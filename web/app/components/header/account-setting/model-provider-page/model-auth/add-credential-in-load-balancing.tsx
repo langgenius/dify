@@ -14,8 +14,8 @@ import {
   ConfigurationMethodEnum,
   ModelModalModeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { Authorized } from '@/app/components/header/account-setting/model-provider-page/model-auth'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
+import Authorized from './authorized'
 
 type AddCredentialInLoadBalancingProps = {
   provider: ModelProvider
@@ -54,7 +54,7 @@ const AddCredentialInLoadBalancing = ({
           {...triggerProps}
           type="button"
           className={cn(
-            'flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-accent hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-accent hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             open && 'bg-state-base-hover',
           )}
         >

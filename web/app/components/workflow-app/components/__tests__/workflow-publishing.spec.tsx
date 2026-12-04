@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Features } from '@/app/components/base/features/types'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { ORPCError } from '@orpc/client'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
@@ -22,6 +22,7 @@ import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
@@ -70,6 +71,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': async () => createFeaturesFixture({ workflow_max_tree_depth: 30 }),
       'apps.byAppId.workflows.publish.post': api.publish,
       'apps.byAppId.get': api.app,
       'workspaces.current.toolProvider.workflow.get.get': api.toolDetail,

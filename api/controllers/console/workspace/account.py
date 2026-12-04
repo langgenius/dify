@@ -601,12 +601,11 @@ def send_change_email_code(
     change the Account; service failures retain their existing Console responses.
     """
     ip_address = extract_remote_ip(request)
-    language = "zh-Hans" if args.language == "zh-Hans" else "en-US"
     try:
         token = application_services().accounts.change_email.send_code(
             context,
             requested_email=args.email,
-            language=language,
+            language=args.language,
             phase=args.phase,
             predecessor_token=args.token,
             ip_address=ip_address,

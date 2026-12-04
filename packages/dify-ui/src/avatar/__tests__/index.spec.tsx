@@ -1,5 +1,10 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage } from '..'
+import { IconButton } from '../../icon-button'
+import { expectA11yThemes } from '../../internal/a11y-test'
+import { Menu, MenuContent, MenuLinkItem, MenuTrigger } from '../../menu'
 
 const avatarDataUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
 
@@ -104,4 +109,95 @@ it('keeps a failed mounted image from covering the fallback and displays its rep
   await vi.waitFor(() => expect(image).toBeVisible())
   await expect.element(screen.getByText('A')).not.toBeInTheDocument()
   await expect.element(screen.getByRole('img', { name: 'Alice' })).toBeVisible()
+})
+
+it('composes AvatarGroup inside a Menu trigger and restores focus on Escape', async () => {
+  const collaborators = [
+    { name: 'Emma', initial: 'E', color: 'bg-components-icon-bg-blue-solid', href: '#emma' },
+    { name: 'Sam', initial: 'S', color: 'bg-components-icon-bg-orange-dark-solid', href: '#sam' },
+    { name: 'Robin', initial: 'R', color: 'bg-components-icon-bg-teal-solid', href: '#robin' },
+    { name: 'Alex', initial: 'A', color: 'bg-components-icon-bg-midnight-solid', href: '#alex' },
+  ]
+
+  const screen = await render(
+    <Menu>
+      <MenuTrigger
+        render={
+          <IconButton aria-label="ES+2: View 4 collaborators" variant="secondary">
+            <span aria-hidden="true" className="inline-flex items-center gap-px">
+              <AvatarGroup size="sm">
+                {collaborators.slice(0, 2).map((person) => (
+                  <Avatar key={person.name}>
+                    <AvatarFallback className={person.color}>{person.initial}</AvatarFallback>
+                  </Avatar>
+                ))}
+                <AvatarGroupCount>+{collaborators.length - 2}</AvatarGroupCount>
+              </AvatarGroup>
+            </span>
+          </IconButton>
+        }
+      />
+      <MenuContent>
+        {collaborators.map((person) => (
+          <MenuLinkItem key={person.name} href={person.href}>
+            <Avatar size="sm" aria-hidden="true">
+              <AvatarFallback className={person.color}>{person.initial}</AvatarFallback>
+            </Avatar>
+            {person.name}
+          </MenuLinkItem>
+        ))}
+      </MenuContent>
+    </Menu>,
+  )
+
+  const trigger = screen.getByRole('button', { name: 'ES+2: View 4 collaborators' })
+  ;(trigger.element() as HTMLElement).focus()
+  await userEvent.keyboard('{Enter}')
+
+  const firstCollaborator = page.getByRole('menuitem', { name: 'Emma' })
+  await expect.element(firstCollaborator).toBeVisible()
+  await expect.element(firstCollaborator).toHaveFocus()
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+
+  await userEvent.keyboard('{Escape}')
+  await expect.element(firstCollaborator).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across standalone, fallback, decorative, and grouped avatars in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-3">
+          <Avatar size="xl" role="img" aria-label="Alex Doe">
+            <AvatarFallback>A</AvatarFallback>
+            <AvatarImage src={avatarDataUrl} alt="" />
+          </Avatar>
+          <Avatar size="md" role="img" aria-label="Emma">
+            <AvatarFallback>E</AvatarFallback>
+          </Avatar>
+          <div className="flex items-center gap-2">
+            <Avatar size="sm" aria-hidden="true">
+              <AvatarFallback>S</AvatarFallback>
+            </Avatar>
+            <span>Sam</span>
+          </div>
+        </div>
+
+        <AvatarGroup size="sm">
+          <Avatar role="img" aria-label="Alex Doe">
+            <AvatarFallback>A</AvatarFallback>
+            <AvatarImage src={avatarDataUrl} alt="" />
+          </Avatar>
+          <Avatar role="img" aria-label="Emma">
+            <AvatarFallback className="bg-components-icon-bg-blue-solid">E</AvatarFallback>
+          </Avatar>
+          <AvatarGroupCount role="img" aria-label="2 more people">
+            +2
+          </AvatarGroupCount>
+        </AvatarGroup>
+      </div>
+    ))
+  })
 })

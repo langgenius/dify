@@ -12,38 +12,6 @@ export const uploadFile = async (file: File, isBundle: boolean): Promise<unknown
     : consoleClient.workspaces.current.plugin.upload.pkg.post({ body: { pkg: file } }, options)
 }
 
-export const updateFromGitHub = async (
-  repoUrl: string,
-  selectedVersion: string,
-  selectedPackage: string,
-  originalPlugin: string,
-  newPlugin: string,
-) => {
-  return consoleClient.workspaces.current.plugin.upgrade.github.post({
-    body: {
-      repo: repoUrl,
-      version: selectedVersion,
-      package: selectedPackage,
-      original_plugin_unique_identifier: originalPlugin,
-      new_plugin_unique_identifier: newPlugin,
-    },
-  })
-}
-
-export const uploadGitHub = async (
-  repoUrl: string,
-  selectedVersion: string,
-  selectedPackage: string,
-) => {
-  return consoleClient.workspaces.current.plugin.upload.github.post({
-    body: {
-      repo: repoUrl,
-      version: selectedVersion,
-      package: selectedPackage,
-    },
-  })
-}
-
 export const fetchManifestFromMarketPlace = async (uniqueIdentifier: string) => {
   return marketplaceClient.pluginByIdentifier({
     query: { unique_identifier: uniqueIdentifier },
@@ -64,10 +32,6 @@ export const fetchPluginInfoFromMarketPlace = async ({ org, name }: Record<strin
   return marketplaceClient.pluginDetail({
     params: { organization: org!, pluginName: name! },
   })
-}
-
-export const checkTaskStatus = async (taskId: string) => {
-  return consoleClient.workspaces.current.plugin.tasks.byTaskId.get({ params: { task_id: taskId } })
 }
 
 export const uninstallPlugin = async (

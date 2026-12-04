@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { RoleName } from './index'
+import type { RoleName } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RiMoreFill } from '@remixicon/react'
@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_HISTORY_EVENT_EMITTER } from '../../constants'
 import { useSelectOrDelete, useTrigger } from '../../hooks'
-import { DELETE_HISTORY_BLOCK_COMMAND } from './index'
+import { DELETE_HISTORY_BLOCK_COMMAND } from './commands'
 
 type HistoryBlockComponentProps = {
   nodeKey: string
@@ -22,7 +22,9 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
   onEditRole,
 }) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND)
+  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND, {
+    notifyOnRangeDelete: true,
+  })
   const [triggerRef, open, setOpen] = useTrigger<HTMLButtonElement>()
   const { eventEmitter } = useEventEmitterContextContext()
   const [localRoleName, setLocalRoleName] = useState<RoleName>(roleName)
@@ -40,7 +42,7 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
 
   return (
     <div
-      className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent ps-1 pe-0.5 text-[#DD2590] hover:bg-[#FCE7F6] ${open ? 'bg-[#FCE7F6]' : 'bg-[#FDF2FA]'} ${isSelected && 'border-[#F670C7]!'} `}
+      className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent ps-1 pe-0.5 text-util-colors-pink-pink-700 hover:bg-util-colors-pink-pink-100 ${open ? 'bg-util-colors-pink-pink-100' : 'bg-util-colors-pink-pink-50'} ${isSelected && 'border-util-colors-pink-pink-400!'} `}
       ref={ref}
     >
       <span
@@ -56,7 +58,7 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.more'], { ns: 'common' })}
-              className={`flex h-4.5 w-4.5 items-center justify-center rounded ${open ? 'bg-[#DD2590] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
+              className={`flex h-4.5 w-4.5 items-center justify-center rounded ${open ? 'bg-[#DD2590] text-text-primary-on-surface' : 'bg-background-default-lighter group-hover:bg-components-panel-bg group-hover:shadow-xs'} `}
               ref={triggerRef}
               onClick={(e) => e.preventDefault()}
             >
@@ -71,23 +73,23 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
           alignOffset={-148}
           className="border-none bg-transparent shadow-none"
         >
-          <div className="w-90 rounded-xl bg-white shadow-lg">
+          <div className="w-90 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
             <div className="p-4">
-              <div className="mb-2 text-xs font-medium text-gray-500">
+              <div className="mb-2 text-xs font-medium text-text-tertiary">
                 {t(($) => $['promptEditor.history.modal.title'], { ns: 'common' })}
               </div>
-              <div className="flex items-center text-sm text-gray-700">
+              <div className="flex items-center text-sm text-text-secondary">
                 <div className="me-1 w-20 text-xs font-semibold">{localRoleName?.user}</div>
                 {t(($) => $['promptEditor.history.modal.user'], { ns: 'common' })}
               </div>
-              <div className="flex items-center text-sm text-gray-700">
+              <div className="flex items-center text-sm text-text-secondary">
                 <div className="me-1 w-20 text-xs font-semibold">{localRoleName?.assistant}</div>
                 {t(($) => $['promptEditor.history.modal.assistant'], { ns: 'common' })}
               </div>
             </div>
             <button
               type="button"
-              className="w-full rounded-b-xl border-t border-black/5 px-4 py-3 text-start text-xs text-primary-600"
+              className="w-full rounded-b-xl border-t border-divider-subtle px-4 py-3 text-start text-xs text-text-accent"
               onClick={onEditRole}
             >
               {t(($) => $['promptEditor.history.modal.edit'], { ns: 'common' })}

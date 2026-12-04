@@ -33,6 +33,7 @@ import { getSupportedPresetConfig } from './presets-parameter-utils'
 
 export type ModelParameterModalProps = Pick<PopoverContentProps, 'side' | 'align'> & {
   trigger?: ReactElement<ComponentPropsWithRef<'button'>>
+  onClose?: () => void
   triggerContainerClassName?: string
   popupClassName?: string
   modelSelectorPopupClassName?: string
@@ -66,6 +67,7 @@ export type ModelParameterModalProps = Pick<PopoverContentProps, 'side' | 'align
 
 const ModelParameterModal: FC<ModelParameterModalProps> = ({
   trigger,
+  onClose,
   triggerContainerClassName,
   popupClassName,
   modelSelectorPopupClassName,
@@ -160,12 +162,21 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
     currentModel.status === ModelStatusEnum.active &&
     (modelPredicate?.(currentProvider, currentModel) ?? true)
 
+  const changeOpen = (nextOpen: boolean) => {
+    if (nextOpen === open) return
+    setOpen(nextOpen)
+    if (!nextOpen) onClose?.()
+  }
+
   return (
     <Popover
       open={open}
-      onOpenChange={(newOpen) => {
-        if (readonly && newOpen) return
-        setOpen(newOpen)
+      onOpenChange={(nextOpen, details) => {
+        if (readonly && nextOpen) {
+          details.cancel()
+          return
+        }
+        changeOpen(nextOpen)
       }}
     >
       {trigger ? (
@@ -227,7 +238,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
                 loading={modelListLoading}
                 disabled={modelSelectorReadonly}
                 onValueChange={handleChangeModel}
-                onHide={() => setOpen(false)}
+                onHide={() => changeOpen(false)}
               />
             </div>
           )}
@@ -257,7 +268,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
                 [...parameterRules, ...(isAdvancedMode ? [STOP_PARAMETER_RULE] : [])].map(
                   (parameter) => (
                     <ParameterItem
-                      key={`${modelId}-${parameter.name}`}
+                      key={`${provider}-${modelId}-${parameter.name}`}
                       parameterRule={parameter}
                       value={completionParams?.[parameter.name]}
                       onChange={(v) => handleParamChange(parameter.name, v)}

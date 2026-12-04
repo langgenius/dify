@@ -16,7 +16,7 @@ import { Resolution, TransferMethod } from '@/types/app'
 const MIN = 1
 const MAX = 6
 const optionClassName =
-  'flex h-8 w-full cursor-default items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary data-unchecked:cursor-pointer data-unchecked:hover:border-components-option-card-option-border-hover data-unchecked:hover:bg-components-option-card-option-bg-hover data-unchecked:hover:shadow-xs focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium data-checked:shadow-xs'
+  'flex h-8 w-full cursor-default items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary data-unchecked:cursor-pointer data-unchecked:hover:border-components-option-card-option-border-hover data-unchecked:hover:bg-components-option-card-option-bg-hover data-unchecked:hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-state-accent-solid data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium data-checked:shadow-xs'
 const ParamConfigContent: FC = () => {
   const resolutionLabelId = React.useId()
 
@@ -71,7 +71,7 @@ const ParamConfigContent: FC = () => {
           <div className="mb-2 flex items-center space-x-1">
             <FieldsetLegend
               id={resolutionLabelId}
-              className="m-0 py-0 text-[13px] leading-4.5 font-semibold text-text-secondary"
+              className="text-[13px] leading-4.5 font-semibold text-text-secondary"
             >
               {t(($) => $['vision.visionSettings.resolution'], { ns: 'fileUpload' })}
             </FieldsetLegend>
@@ -129,7 +129,7 @@ const ParamConfigContent: FC = () => {
             />
           }
         >
-          <FieldsetLegend className="mb-2 py-0 text-[13px] leading-4.5 font-semibold text-text-secondary">
+          <FieldsetLegend className="mb-2 text-[13px] leading-4.5 font-semibold text-text-secondary">
             {t(($) => $['vision.visionSettings.uploadMethod'], { ns: 'fileUpload' })}
           </FieldsetLegend>
           <div className="flex items-center gap-1">

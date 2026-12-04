@@ -77,7 +77,7 @@ const InputItem: FC<Props> = ({
           onFocusChange={setIsFocus}
           placeholder={t(($) => $['nodes.http.insertVarPlaceholder'], {
             ns: 'workflowIntegrations',
-          })!}
+          })}
           placeholderClassName="truncate leading-[21px]!"
           insertVarTipToLeft={insertVarTipToLeft}
         />
@@ -103,7 +103,7 @@ const InputItem: FC<Props> = ({
               onFocusChange={setIsFocus}
               placeholder={t(($) => $['nodes.http.insertVarPlaceholder'], {
                 ns: 'workflowIntegrations',
-              })!}
+              })}
               placeholderClassName="truncate leading-[21px]!"
               promptMinHeightClassName="h-full"
               insertVarTipToLeft={insertVarTipToLeft}

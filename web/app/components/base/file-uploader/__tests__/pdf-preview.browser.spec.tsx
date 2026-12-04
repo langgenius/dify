@@ -10,6 +10,43 @@ import { FileItem } from '../file-uploader-in-chat-input/file-item'
 
 beforeEach(() => onTestFinished(guardPreviewFetch()))
 
+function srgbToLinear(channel: number) {
+  const value = channel / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]) {
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b)
+}
+
+function measureContrastOverWhite(button: HTMLElement) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1
+  canvas.height = 1
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, 1, 1)
+  ctx.fillStyle = getComputedStyle(button).backgroundColor
+  ctx.fillRect(0, 0, 1, 1)
+  const bgData = ctx.getImageData(0, 0, 1, 1).data
+  const bg: [number, number, number] = [bgData[0]!, bgData[1]!, bgData[2]!]
+
+  const icon = button.querySelector('span')!
+  ctx.fillStyle = `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`
+  ctx.fillRect(0, 0, 1, 1)
+  ctx.fillStyle = getComputedStyle(icon).color
+  ctx.fillRect(0, 0, 1, 1)
+  const fgData = ctx.getImageData(0, 0, 1, 1).data
+  const fg: [number, number, number] = [fgData[0]!, fgData[1]!, fgData[2]!]
+
+  const l1 = relativeLuminance(fg)
+  const l2 = relativeLuminance(bg)
+  return {
+    bg,
+    contrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
+  }
+}
+
 async function openPdf() {
   await page.viewport(1024, 768)
   await render(
@@ -96,3 +133,50 @@ it('keeps PDF text selectable for native browser highlighting', async () => {
 
   await expect.poll(() => window.getSelection()?.toString()).toBe('Dify')
 })
+
+it.each(['light', 'dark'] as const)(
+  'keeps zoom and close controls high-contrast over an enlarged white PDF page in %s mode',
+  async (theme) => {
+    onTestFinished(() => {
+      document.documentElement.dataset.theme = 'light'
+    })
+    document.documentElement.dataset.theme = theme
+
+    const { dialog } = await openPdf()
+    const zoomIn = dialog.getByRole('button', { name: 'common.operation.zoomIn' })
+    for (let step = 0; step < 6; step++) await zoomIn.click()
+
+    const pdfPage = dialog.element().querySelector('.page') as HTMLElement
+    expect(pdfPage).not.toBeNull()
+    await expect.poll(() => pdfPage.getBoundingClientRect().right).toBeGreaterThan(1000)
+    await expect.poll(() => pdfPage.getBoundingClientRect().top).toBeLessThanOrEqual(24)
+
+    for (const name of [
+      'common.operation.zoomOut',
+      'common.operation.zoomIn',
+      'common.operation.close',
+    ]) {
+      const control = dialog.getByRole('button', { name }).element() as HTMLElement
+      const rect = control.getBoundingClientRect()
+      const stack = document.elementsFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+      )
+      expect(stack[0] === control || control.contains(stack[0]!)).toBe(true)
+      expect(stack.some((el) => el === pdfPage || pdfPage.contains(el))).toBe(true)
+
+      const { bg, contrast } = measureContrastOverWhite(control)
+      expect(bg[0]).toBeLessThan(100)
+      expect(bg[1]).toBeLessThan(100)
+      expect(bg[2]).toBeLessThan(100)
+      expect(contrast).toBeGreaterThanOrEqual(4.5)
+    }
+
+    await userEvent.keyboard('{Tab}')
+    const focused = document.activeElement as HTMLElement | null
+    expect(focused?.tagName).toBe('BUTTON')
+    expect(focused?.matches(':focus-visible')).toBe(true)
+    expect(getComputedStyle(focused!).outlineStyle).toBe('solid')
+    expect(getComputedStyle(focused!).outlineWidth).toBe('2px')
+  },
+)

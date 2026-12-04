@@ -109,7 +109,15 @@ export function DemoCanvasLayer({
   const [layer, setLayer] = useState<HTMLDivElement | null>(null)
   const [marker, setMarker] = useState<HTMLDivElement | null>(null)
   const [popup, setPopup] = useState<HTMLDivElement | null>(null)
-  const [threadBox, setThreadBox] = useState<Box>()
+  const [threadBox, setThreadBox] = useState<{
+    box: Box
+    layer: HTMLDivElement
+    popup: HTMLDivElement
+  }>()
+  const activeThreadBox =
+    popup && layer && threadBox?.popup === popup && threadBox.layer === layer
+      ? threadBox.box
+      : undefined
   const listRef = useRef<HTMLDivElement>(null)
   const markerTriggerRef = useRef<HTMLButtonElement>(null)
   const returnFocusRef = useRef(false)
@@ -123,26 +131,49 @@ export function DemoCanvasLayer({
       list.scrollTo({ top: list.scrollHeight, behavior: reducedMotion ? 'instant' : 'smooth' })
   }, [reducedMotion, visibleMessages])
 
-  // Cursors move to the reply box only during playback, which renders every frame.
-  const measureThread = () => {
-    if (!popup || !layer) return setThreadBox(undefined)
-    const origin = layer.getBoundingClientRect()
-    const rect = popup.getBoundingClientRect()
-    const box = { left: rect.left - origin.left, top: rect.top - origin.top, height: rect.height }
-    setThreadBox((current) =>
-      current?.left === box.left && current.top === box.top && current.height === box.height
-        ? current
-        : box,
-    )
-  }
-  useLayoutEffect(measureThread)
+  // Measure the thread popup whenever its size, position, or the canvas viewport changes so cursors track the reply box.
+  useEffect(() => {
+    if (!popup || !layer) return
+    const measureThread = () => {
+      const origin = layer.getBoundingClientRect()
+      const rect = popup.getBoundingClientRect()
+      const box = { left: rect.left - origin.left, top: rect.top - origin.top, height: rect.height }
+      setThreadBox((current) =>
+        current?.popup === popup &&
+        current.layer === layer &&
+        current.box.left === box.left &&
+        current.box.top === box.top &&
+        current.box.height === box.height
+          ? current
+          : { box, layer, popup },
+      )
+    }
+    const frameId = requestAnimationFrame(measureThread)
+    const resizeObserver = new ResizeObserver(measureThread)
+    resizeObserver.observe(popup)
+    resizeObserver.observe(layer)
+    const positionObserver = new MutationObserver(measureThread)
+    const positionTarget = popup.parentElement ?? popup
+    positionObserver.observe(positionTarget, {
+      attributes: true,
+      attributeFilter: ['style', 'data-side', 'data-align'],
+    })
+    return () => {
+      cancelAnimationFrame(frameId)
+      resizeObserver.disconnect()
+      positionObserver.disconnect()
+    }
+  }, [layer, popup, vx, vy, zoom])
 
   const toScreen = ({ x, y }: Point) => ({ x: x * zoom + vx, y: y * zoom + vy })
   const pin = toScreen(demoCommentPosition)
   const anchorToScreen = (anchor: CursorAnchor) =>
     anchor === 'reply'
-      ? threadBox
-        ? { x: threadBox.left + 72, y: threadBox.top + threadBox.height - 32 }
+      ? activeThreadBox
+        ? {
+            x: activeThreadBox.left + 72,
+            y: activeThreadBox.top + activeThreadBox.height - 32,
+          }
         : pin
       : toScreen(anchor)
   const cursorPosition = ({ from, to, progress }: PlaybackFrame['alex']) => {
@@ -187,7 +218,7 @@ export function DemoCanvasLayer({
                 name: demoUsers.alex.name,
                 count: visibleMessages - 1,
               })}
-              className="pointer-events-auto flex rounded-[13.5px] rounded-es-[3px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-default"
+              className="pointer-events-auto flex rounded-[13.5px] rounded-es-[3px] disabled:cursor-default"
             >
               <CommentMarker participants={participants} selected={threadShown} />
             </PopoverTrigger>

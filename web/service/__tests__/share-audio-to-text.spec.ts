@@ -9,13 +9,13 @@ const request = vi.hoisted(() =>
 )
 
 vi.mock('../base', () => ({
-  getPublic: vi.fn(),
   request,
 }))
 
 vi.mock('../webapp-auth', () => ({
   getOrCreateWebAppSessionId: vi.fn(() => 'webapp-session-1'),
   getWebAppAccessToken: vi.fn(),
+  getWebAppAuthSessionSnapshot: vi.fn(() => 0),
 }))
 
 const sentRequest = (index = 0) => {
@@ -26,6 +26,11 @@ const sentRequest = (index = 0) => {
 describe('audioToText', () => {
   beforeEach(() => {
     request.mockReset().mockImplementation(async () => Response.json({ text: 'transcript' }))
+    window.history.replaceState({}, '', '/')
+  })
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/')
   })
 
   // Each chat owner maps to one concrete backend route instead of route-param guessing.
@@ -52,13 +57,14 @@ describe('audioToText', () => {
     })
 
     it('should upload to the public web app endpoint', async () => {
+      window.history.replaceState({}, '', '/chat/shared-app')
       const { AppSourceType, audioToText } = await import('../share')
       const file = new File(['audio'], 'recording.mp3', { type: 'audio/mp3' })
 
       await audioToText(AppSourceType.webApp, undefined, file)
 
       const sent = sentRequest()
-      expect(sent.url).toBe('/audio-to-text')
+      expect(new URL(sent.url).pathname).toBe('/api/audio-to-text')
       expect(sent.options?.isPublicAPI).toBe(true)
       expect((await sent.request.formData()).get('file')).toEqual(
         expect.objectContaining({ name: 'recording.mp3' }),

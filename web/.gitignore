@@ -48,10 +48,6 @@ package-lock.json
 
 .favorites.json
 
-# storybook
-/storybook-static
-*storybook.log
-
 # mise
 mise.toml
 

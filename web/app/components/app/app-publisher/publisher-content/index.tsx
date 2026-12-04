@@ -305,8 +305,9 @@ export function PublisherContent({
           onPublish={versionInfo.updateVersionInfo}
         />
       )}
-      {workflowTool.drawerOpen && workflowTool.canManageTools && (
+      {workflowTool.canManageTools && (
         <WorkflowToolDrawer
+          open={workflowTool.drawerOpen}
           isAdd={!workflowTool.published}
           payload={workflowTool.configuration.payload}
           onHide={workflowTool.closeDrawer}

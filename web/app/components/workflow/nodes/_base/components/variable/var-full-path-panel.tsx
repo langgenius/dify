@@ -18,7 +18,7 @@ const VarFullPathPanel: FC<Props> = ({ nodeName, path, varType, nodeType = Block
   const schema: StructuredOutput = (() => {
     const schema: StructuredOutput['schema'] = {
       type: Type.object,
-      properties: {} as { [key: string]: Field },
+      properties: {},
       required: [],
       additionalProperties: false,
     }

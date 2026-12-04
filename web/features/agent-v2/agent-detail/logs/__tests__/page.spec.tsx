@@ -6,9 +6,12 @@ import type {
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import { consoleQuery } from '@/service/console'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +33,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.summary.get': () => initialWorkspaceSummary,
       'systemFeatures.get': async () =>
         createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
       'agent.byAgentId.logs.get': mocks.logsQueryFn,
@@ -204,10 +208,16 @@ const renderPage = () => {
     consoleQuery.systemFeatures.get.queryKey(),
     createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
   )
+  seedAccountProfileQuery(queryClient, { timezone: 'UTC' })
+  queryClient.setQueryDefaults(consoleQuery.account.profile.get.queryKey(), { staleTime: Infinity })
+
+  const { wrapper: UrlState } = createNuqsTestWrapper()
 
   render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <AgentLogsPage agentId="agent-1" />
+      <UrlState>
+        <AgentLogsPage agentId="agent-1" />
+      </UrlState>
     </QueryClientTestProvider>,
   )
 

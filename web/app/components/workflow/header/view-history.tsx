@@ -8,14 +8,15 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks/use-input-field-panel'
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
+import { useHooksStore } from '../hooks-store/store'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
 import { ControlMode, WorkflowRunningStatus } from '../types'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { formatWorkflowRunIdentifier } from '../utils/common'
 
 // Only chatflow runs carry a conversation id.
 const getRunConversationId = (run: { id: string; conversation_id?: string | null }) =>
@@ -34,6 +35,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
   const { handleNodesCancelSelected } = useNodesInteractions()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowStore = useWorkflowStore()
+  const onWorkflowHistoryOpen = useHooksStore((s) => s.onWorkflowHistoryOpen)
   const setControlMode = useStore((s) => s.setControlMode)
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const { handleBackupDraft } = useWorkflowRun()
@@ -137,7 +139,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                     type="button"
                     key={item.id}
                     className={cn(
-                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                      'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                       item.id === historyWorkflowData?.id &&
                         'bg-state-accent-hover hover:bg-state-accent-hover',
                     )}
@@ -152,6 +154,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                         showInputsPanel: false,
                         showEnvPanel: false,
                       })
+                      onWorkflowHistoryOpen()
                       closeAllInputFieldPanels()
                       handleBackupDraft()
                       setOpen(false)

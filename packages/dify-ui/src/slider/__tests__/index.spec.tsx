@@ -1,6 +1,8 @@
 import type { SliderProps, SliderThumbProps } from '../index'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Slider,
   SliderControl,
@@ -8,6 +10,7 @@ import {
   SliderLabel,
   SliderThumb,
   SliderTrack,
+  SliderValue,
 } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
@@ -123,5 +126,115 @@ describe('Slider', () => {
     await expect
       .element(screen.getByRole('slider', { name: 'Temperature' }))
       .toHaveAttribute('aria-valuetext', '50 degrees')
+  })
+
+  it('links SliderValue output to the slider input and updates it on keyboard navigation', async () => {
+    const screen = await render(
+      <Slider defaultValue={50} min={0} max={100} step={1} className="w-80 flex-col gap-3">
+        <SliderLabel className="sr-only">Demo slider</SliderLabel>
+        <SliderControl>
+          <SliderTrack>
+            <SliderIndicator />
+            <SliderThumb />
+          </SliderTrack>
+        </SliderControl>
+        <SliderValue />
+      </Slider>,
+    )
+
+    const slider = screen.getByRole('slider', { name: 'Demo slider' })
+    const output = screen.getByRole('status')
+    await expect.element(output).toHaveTextContent('50')
+    await expect.element(output).toHaveAttribute('for', slider.element().id)
+
+    await userEvent.tab()
+    await expect.element(slider).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.element(output).toHaveTextContent('51')
+  })
+
+  it('updates range SliderValue output when adjusting the minimum thumb via keyboard', async () => {
+    type PriceRange = readonly [number, number]
+    const screen = await render(
+      <Slider<PriceRange> defaultValue={[25, 75]} min={0} max={100} className="w-80 flex-col gap-1">
+        <SliderLabel>Price range</SliderLabel>
+        <SliderControl>
+          <SliderTrack>
+            <SliderIndicator />
+            <SliderThumb index={0} aria-label="Minimum price" />
+            <SliderThumb index={1} aria-label="Maximum price" />
+          </SliderTrack>
+        </SliderControl>
+        <SliderValue />
+      </Slider>,
+    )
+
+    const slider = screen.getByRole('slider', { name: 'Minimum price' })
+    const output = screen.getByRole('status')
+    await expect.element(output).toHaveTextContent('25 – 75')
+
+    await userEvent.tab()
+    await expect.element(slider).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.element(output).toHaveTextContent('26 – 75')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations for single and range sliders across light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="grid w-80 gap-4">
+          <Slider defaultValue={50} min={0} max={100} className="flex-col gap-2">
+            <SliderLabel>Temperature</SliderLabel>
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb />
+              </SliderTrack>
+            </SliderControl>
+            <SliderValue className="system-sm-medium text-text-secondary" />
+          </Slider>
+          <Slider<readonly [number, number]>
+            defaultValue={[25, 75]}
+            min={0}
+            max={100}
+            className="flex-col gap-2"
+          >
+            <SliderLabel>Price range</SliderLabel>
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb index={0} aria-label="Minimum price" />
+                <SliderThumb index={1} aria-label="Maximum price" />
+              </SliderTrack>
+            </SliderControl>
+            <SliderValue className="system-sm-medium text-text-secondary" />
+          </Slider>
+        </div>
+      ))
+    })
+
+    it('has no axe violations for disabled sliders across light and dark themes', async () => {
+      await expectA11yThemes({
+        rules: [
+          {
+            // Disabled slider applies `data-disabled:opacity-30` on root; WCAG 1.4.3 exempts inactive controls, and axe-core does not recognize `data-disabled` on `<output>` (`SliderValue`).
+            id: 'color-contrast',
+            selector: '*:not(output[data-disabled])',
+          },
+        ],
+        render: () => (
+          <Slider defaultValue={75} min={0} max={100} disabled className="w-80 flex-col gap-2">
+            <SliderLabel className="sr-only">Disabled threshold</SliderLabel>
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb />
+              </SliderTrack>
+            </SliderControl>
+            <SliderValue className="system-sm-medium text-text-secondary" />
+          </Slider>
+        ),
+      })
+    })
   })
 })

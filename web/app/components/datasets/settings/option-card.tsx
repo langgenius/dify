@@ -65,7 +65,7 @@ const OptionCard = <T,>({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'relative flex w-full rounded-t-xl border-0 bg-transparent p-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset',
+          'relative flex w-full rounded-t-xl border-0 bg-transparent p-2 text-start outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           className,
         )}
       >

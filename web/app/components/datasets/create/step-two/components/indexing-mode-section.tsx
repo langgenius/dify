@@ -19,6 +19,7 @@ import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import {
   MultimodalRetrievalGuidance,
@@ -27,10 +28,9 @@ import {
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useDocLink } from '@/context/i18n'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import Link from '@/next/link'
 import { indexMethodIcon } from '../../icons'
-import { IndexingType } from '../hooks'
 import s from '../index.module.css'
 import { OptionCard } from './option-card'
 
@@ -183,9 +183,9 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
       {hasSetIndexType && indexType === IndexingType.ECONOMICAL && (
         <div className="mt-2 system-xs-medium text-text-tertiary">
           {t(($) => $['stepTwo.indexSettingTip'], { ns: 'datasetCreation' })}
-          <Link className="text-text-accent" href={`/datasets/${datasetId}/settings`}>
+          <TextLink render={<Link href={`/datasets/${datasetId}/settings`} />}>
             {t(($) => $['stepTwo.datasetSettingLink'], { ns: 'datasetCreation' })}
-          </Link>
+          </TextLink>
         </div>
       )}
 
@@ -216,9 +216,9 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
           {isModelAndRetrievalConfigDisabled && (
             <div className="mt-2 system-xs-medium text-text-tertiary">
               {t(($) => $['stepTwo.indexSettingTip'], { ns: 'datasetCreation' })}
-              <Link className="text-text-accent" href={`/datasets/${datasetId}/settings`}>
+              <TextLink render={<Link href={`/datasets/${datasetId}/settings`} />}>
                 {t(($) => $['stepTwo.datasetSettingLink'], { ns: 'datasetCreation' })}
-              </Link>
+              </TextLink>
             </div>
           )}
         </div>
@@ -234,14 +234,12 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
               {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
             </h2>
             <div className="body-xs-regular text-text-tertiary">
-              <a
+              <TextLink
                 target="_blank"
-                rel="noopener noreferrer"
                 href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-                className="text-text-accent"
               >
                 {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-              </a>
+              </TextLink>
               {t(($) => $['form.retrievalSetting.longDescription'], { ns: 'datasetSettings' })}
             </div>
           </div>

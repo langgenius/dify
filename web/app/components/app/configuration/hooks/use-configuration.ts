@@ -38,9 +38,9 @@ import { useModelChangeHandler } from './configuration-lifecycle/model'
 import { useConfigurationAppContext } from './configuration-lifecycle/use-configuration-app-context'
 import { useConfigurationLoader } from './configuration-lifecycle/use-configuration-loader'
 import { useConfigurationPublish } from './configuration-lifecycle/use-configuration-publish'
-import { useDatasetConfigurationState } from './configuration-lifecycle/use-dataset-configuration-state'
-import { useFeatureConfigurationState } from './configuration-lifecycle/use-feature-configuration-state'
-import { useModelConfigurationState } from './configuration-lifecycle/use-model-configuration-state'
+import { useDatasetConfiguration } from './configuration-lifecycle/use-dataset-configuration-state'
+import { useFeatureConfiguration } from './configuration-lifecycle/use-feature-configuration-state'
+import { useModelConfiguration } from './configuration-lifecycle/use-model-configuration-state'
 import { useMultipleModelDebug } from './configuration-lifecycle/use-multiple-model-debug'
 import { usePublishedConfigSync } from './configuration-lifecycle/use-published-config-sync'
 
@@ -63,8 +63,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const [showAppConfigureFeaturesModal, setShowAppConfigureFeaturesModal] = useState(false)
   const [formattingChanged, setFormattingChanged] = useState(false)
   const [hasFetchedDetail, setHasFetchedDetail] = useState(false)
-  // oxlint-disable-next-line eslint-react/use-state -- This custom hook returns a state object.
-  const featureConfiguration = useFeatureConfigurationState()
+  const featureConfiguration = useFeatureConfiguration()
   const [mode, setMode] = useState<ConfigurationAppMode>('chat')
   const [publishedConfig, setPublishedConfig] = useState<ConfigurationPublishConfig | null>(null)
   const [conversationId, setConversationId] = useState<string | null>('')
@@ -94,8 +93,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
   })
   const [inputs, setInputs] = useState<Inputs>({})
   const [query, setQuery] = useState('')
-  // oxlint-disable-next-line eslint-react/use-state -- This custom hook returns a state object.
-  const modelConfiguration = useModelConfigurationState({
+  const modelConfiguration = useModelConfiguration({
     formattingChangedDispatcher,
   })
   const {
@@ -112,8 +110,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const isAgent = mode === 'agent-chat'
 
   const [collectionList, setCollectionList] = useState<Collection[]>([])
-  // oxlint-disable-next-line eslint-react/use-state -- This custom hook returns a state object.
-  const datasetConfiguration = useDatasetConfigurationState()
+  const datasetConfiguration = useDatasetConfiguration()
   const { dataSets, datasetConfigs, datasetConfigsRef, setDataSets, setDatasetConfigs } =
     datasetConfiguration
   const contextVar = modelConfig.configs.prompt_variables.find((item) => item.is_context_var)?.key

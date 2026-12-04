@@ -8,7 +8,7 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import { QueryBlockNode } from '../index'
+import { QueryBlockNode } from '../node'
 import QueryBlockReplacementBlock from '../query-block-replacement-block'
 
 const renderReplacementPlugin = (

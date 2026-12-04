@@ -41,7 +41,14 @@ from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
     LogstoreWorkflowNodeExecutionRepository,
 )
-from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent, NodeRunSucceededEvent
+from graphon.engine_events import (
+    NodeEvent,
+    NodeRunFailedEvent,
+    NodeRunPauseRequestedEvent,
+    NodeRunStartedEvent,
+    NodeRunSucceededEvent,
+)
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -52,6 +59,8 @@ from graphon.errors import WorkflowNodeRunFailedError
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.node_events import NodeRunResult
 from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpRequestNode, HttpRequestNodeConfig
+from graphon.nodes.start.entities import StartNodeData
+from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import StringVariable
 from graphon.variables.input_entities import VariableEntityType
@@ -81,12 +90,14 @@ from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeEx
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.billing_client import billing
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
 from services.errors.workflow_service import (
     DraftWorkflowDeletionError,
     WorkflowDraftInitializationBusyError,
     WorkflowInUseError,
 )
+from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
 from services.workflow_ref_service import WorkflowRef
@@ -97,6 +108,7 @@ from services.workflow_service import (
     _rebuild_single_file,
     _setup_variable_pool,
 )
+from tests.helpers import billing_builders as builders
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -164,6 +176,44 @@ def test_publish_locks_and_refreshes_the_latest_draft_graph(
     assert published.graph_dict == new_graph
     assert draft.graph_dict == new_graph
     assert len(locking_reads) == 1
+
+
+@pytest.mark.parametrize(("limit", "allowed"), [(2, False), (3, True)])
+def test_cloud_publication_uses_the_apps_tenant_depth(
+    sqlite_session: Session,
+    sqlite_engine: _workflow_service_Engine,
+    config_overrides: Callable[..., None],
+    limit: int,
+    allowed: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    app = make_app(mode=AppMode.WORKFLOW)
+    account = make_account()
+    draft = make_workflow(
+        graph={
+            "nodes": [{"id": n, "data": {"type": n}} for n in ("start", "code", "end")],
+            "edges": [{"source": "start", "target": "code"}, {"source": "code", "target": "end"}],
+        }
+    )
+    sqlite_session.add_all([app, account, draft])
+    sqlite_session.commit()
+    service = WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
+    with (
+        patch.object(
+            billing,
+            "subscription_get_subscription_info",
+            return_value=builders.subscription_info(workflow_max_tree_depth=limit),
+        ) as read_subscription,
+        workflow_service_module.app_published_workflow_was_updated.muted(),
+    ):
+        if allowed:
+            published = service.publish_workflow(session=sqlite_session, app_model=app, account=account)
+            assert published.graph_dict == draft.graph_dict
+        else:
+            with pytest.raises(ValueError, match=f"{limit} nodes per workflow branch"):
+                service.publish_workflow(session=sqlite_session, app_model=app, account=account)
+            assert list(sqlite_session.scalars(select(Workflow))) == [draft]
+    read_subscription.assert_called_once_with(tenant_id=app.tenant_id, exclude_vector_space=True)
 
 
 def test_restore_locks_both_the_source_and_destination_draft(
@@ -1865,7 +1915,10 @@ class TestWorkflowServiceCases:
             sqlite_session.commit()
 
             with (
-                patch("services.workflow_service.FeatureService.get_workspace_plan", return_value=CloudPlan.SANDBOX),
+                patch(
+                    "services.workflow_service.FeatureService.get_workflow_publish_entitlement",
+                    return_value=WorkflowPublishEntitlement(plan=CloudPlan.SANDBOX, workflow_max_tree_depth=30),
+                ),
                 patch("services.workflow_service.app_published_workflow_was_updated"),
             ):
                 if exceeds_limit:
@@ -3372,6 +3425,34 @@ class TestWorkflowServiceCases:
             # Act + Assert
             with pytest.raises(ValueError, match="no result returned"):
                 service._execute_node_safely(invoke_fn)
+
+        def test_execute_node_safely_ignores_other_external_wait_types(self, service: WorkflowService) -> None:
+            state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
+            node = StartNode(
+                "start",
+                StartNodeData(title="Start", variables=[]),
+                init_params=build_test_graph_init_params(),
+                runtime_state=state,
+            )
+            reason = ExternalWait(
+                wait_type="other.approval",
+                wait_id="approval",
+                node_id=node.id,
+                node_title=node.title,
+                node_execution_id="execution",
+                frame_id="root",
+            )
+
+            def events() -> Generator[NodeEvent]:
+                yield NodeRunPauseRequestedEvent(
+                    id=reason.node_execution_id,
+                    node_id=node.id,
+                    node_type=node.node_type,
+                    reason=reason,
+                )
+
+            with pytest.raises(ValueError, match="no result returned"):
+                service._execute_node_safely(lambda: (node, events()))
 
         # --- _apply_error_strategy with FAIL_BRANCH strategy ---
 

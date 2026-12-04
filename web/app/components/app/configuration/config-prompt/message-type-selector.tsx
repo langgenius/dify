@@ -24,7 +24,7 @@ const MessageTypeSelector: FC<Props> = ({ value, onChange }) => {
         onClick={toggleShow}
         className={cn(
           showOption && 'bg-indigo-100',
-          'flex h-7 w-full items-center space-x-0.5 rounded-lg ps-1.5 pe-1 text-start text-indigo-800 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          'flex h-7 w-full items-center space-x-0.5 rounded-lg ps-1.5 pe-1 text-start text-indigo-800 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         )}
       >
         <div className="text-sm font-semibold uppercase">{value}</div>
@@ -43,7 +43,7 @@ const MessageTypeSelector: FC<Props> = ({ value, onChange }) => {
                 setHide()
                 onChange(type)
               }}
-              className="flex h-9 w-full min-w-11 items-center rounded-lg px-3 text-start text-sm font-medium text-text-secondary uppercase hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex h-9 w-full min-w-11 items-center rounded-lg px-3 text-start text-sm font-medium text-text-secondary uppercase hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               {type}
             </button>

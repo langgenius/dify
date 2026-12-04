@@ -11,7 +11,8 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { emailRegex } from '@/config'
 import Link from '@/next/link'
@@ -125,12 +126,12 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
           <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
         </PasswordField>
         {isEmailSetup ? (
-          <Link
-            href={`/reset-password?${searchParams.toString()}`}
-            className="absolute inset-e-0 top-1 rounded-sm system-xs-regular text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          <TextLink
+            render={<Link href={`/reset-password?${searchParams.toString()}`} />}
+            className="absolute inset-e-0 top-1 system-xs-regular"
           >
             {t(($) => $.forget, { ns: 'login' })}
-          </Link>
+          </TextLink>
         ) : (
           <span className="absolute inset-e-0 top-1 system-xs-regular text-components-button-secondary-accent-text-disabled">
             {t(($) => $.forget, { ns: 'login' })}
