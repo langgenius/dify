@@ -97,13 +97,13 @@ Run from the repository root:
 
 ```bash
 uv sync --project api --group dev
-make test
 make test TARGET_TESTS=./api/tests/unit_tests/<path>
+PYTEST_XDIST_AUTO_NUM_WORKERS=2 make test
 make lint
 make type-check
 ```
 
-`make test` includes provider unit tests and runs controller tests separately. Integration suites are CI-only and are not expected to run locally. Test environment defaults live in `api/pyproject.toml` under `tool.pytest_env`; see the backend [agent guide](AGENTS.md) for package conventions.
+`make test` runs the full backend unit-test suite (including provider unit tests and a separate controller pass); prefer `TARGET_TESTS` locally or cap pytest-xdist workers with `PYTEST_XDIST_AUTO_NUM_WORKERS` when running the full suite. Integration suites are CI-only and are not expected to run locally. Test environment defaults live in `api/pyproject.toml` under `tool.pytest_env`; see the backend [agent guide](AGENTS.md) for package conventions.
 
 ## API contracts
 
