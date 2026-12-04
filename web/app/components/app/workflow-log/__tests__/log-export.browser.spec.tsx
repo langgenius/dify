@@ -188,7 +188,7 @@ it('shares the Workflow list filters with export preview while keeping edits iso
   expect(latestPreviewQuery()).not.toHaveProperty('keyword')
   expect(latestPreviewQuery()).not.toHaveProperty('page')
 
-  await dialog.getByRole('button', { name: /time\.picker\.endDate/ }).click()
+  await dialog.getByRole('button', { name: /time\.picker\.to/ }).click()
   await page.getByRole('button', { name: /November 24th, 2026/ }).click()
   const exportEnd = '2026-11-24T23:59:59.999999Z'
   await expect.poll(() => latestPreviewQuery()?.created_at__before).toBe(exportEnd)

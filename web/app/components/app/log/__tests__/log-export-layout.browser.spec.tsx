@@ -111,8 +111,10 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
 
   await period.click()
   await page.getByRole('option', { name: appLog['filter.period.custom'] }).click()
-  const startDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.startDate']}`) })
-  const endDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.endDate']}`) })
+  const startDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.from']} `) })
+  const endDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.to']} `) })
+  await expect.element(dialog.getByText(time['picker.from'], { exact: true })).toBeVisible()
+  await expect.element(dialog.getByText(time['picker.to'], { exact: true })).toBeVisible()
   const status = dialog.getByRole('combobox', { name: appLog['export.annotationStatus'] })
   const identity = dialog.getByRole('combobox', { name: appLog['table.header.endUser'] })
   const filters = [period, startDate, endDate, status, identity]

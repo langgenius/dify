@@ -58,10 +58,28 @@ export function LogTimeRangePicker<T extends string>({
   const today = logDayjs().tz(timezone)
   const todayDate = today.format('YYYY-MM-DD')
   const range = allowCustom && value.period === 'custom' ? value.customRange : undefined
-  const dateTriggerClassName = isField ? 'min-w-0 flex-1' : 'h-8 w-auto gap-1 px-2'
+  const dateFieldClassName = isField ? 'flex min-w-0 flex-col gap-2' : 'contents'
+  const dateLabelClassName = isField ? 'system-xs-regular text-text-tertiary' : 'sr-only'
+  const dateTriggerClassName = isField
+    ? 'w-full justify-start gap-1.5 px-2'
+    : 'h-8 w-auto gap-1 px-2'
+  const dateIcon = isField && (
+    <span
+      aria-hidden="true"
+      className="i-ri-calendar-line size-4 shrink-0 text-text-tertiary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+    />
+  )
 
   function dateLabel(dateValue: string) {
-    if (isField) return undefined
+    if (isField) {
+      return new Intl.DateTimeFormat(locale, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        calendar: 'gregory',
+        timeZone: 'UTC',
+      }).format(new Date(dateValue))
+    }
     const date = logDayjs(dateValue)
     return formatToLocalTime(date, locale, date.year() === today.year() ? 'MMM D' : 'MMM D, YYYY')
   }
@@ -120,7 +138,9 @@ export function LogTimeRangePicker<T extends string>({
         />
       )}
       {range && (
-        <div className="flex min-w-0 items-center gap-2">
+        <div
+          className={isField ? 'grid min-w-0 grid-cols-2 gap-2' : 'flex min-w-0 items-center gap-2'}
+        >
           <DatePicker
             value={range.start}
             maxDate={range.end}
@@ -129,17 +149,24 @@ export function LogTimeRangePicker<T extends string>({
               start && onChange({ period: 'custom', customRange: { ...range, start } })
             }
           >
-            <DatePickerLabel className="sr-only">
-              {t(($) => $['picker.startDate'], { ns: 'time' })}
-            </DatePickerLabel>
-            <DatePickerTrigger className={dateTriggerClassName}>
-              <DatePickerValue>{dateLabel(range.start)}</DatePickerValue>
-            </DatePickerTrigger>
+            <div className={dateFieldClassName}>
+              <DatePickerLabel className={dateLabelClassName}>
+                {t(($) => $[isField ? 'picker.from' : 'picker.startDate'], { ns: 'time' })}
+              </DatePickerLabel>
+              <DatePickerTrigger className={dateTriggerClassName}>
+                {dateIcon}
+                <DatePickerValue className="min-w-0 truncate">
+                  {dateLabel(range.start)}
+                </DatePickerValue>
+              </DatePickerTrigger>
+            </div>
             <DatePickerContent />
           </DatePicker>
-          <span aria-hidden="true" className="text-text-tertiary">
-            –
-          </span>
+          {!isField && (
+            <span aria-hidden="true" className="text-text-tertiary">
+              –
+            </span>
+          )}
           <DatePicker
             value={range.end}
             minDate={range.start}
@@ -149,12 +176,17 @@ export function LogTimeRangePicker<T extends string>({
               end && onChange({ period: 'custom', customRange: { ...range, end } })
             }
           >
-            <DatePickerLabel className="sr-only">
-              {t(($) => $['picker.endDate'], { ns: 'time' })}
-            </DatePickerLabel>
-            <DatePickerTrigger className={dateTriggerClassName}>
-              <DatePickerValue>{dateLabel(range.end)}</DatePickerValue>
-            </DatePickerTrigger>
+            <div className={dateFieldClassName}>
+              <DatePickerLabel className={dateLabelClassName}>
+                {t(($) => $[isField ? 'picker.to' : 'picker.endDate'], { ns: 'time' })}
+              </DatePickerLabel>
+              <DatePickerTrigger className={dateTriggerClassName}>
+                {dateIcon}
+                <DatePickerValue className="min-w-0 truncate">
+                  {dateLabel(range.end)}
+                </DatePickerValue>
+              </DatePickerTrigger>
+            </div>
             <DatePickerContent />
           </DatePicker>
         </div>
