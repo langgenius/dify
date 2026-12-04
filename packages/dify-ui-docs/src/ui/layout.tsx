@@ -38,7 +38,7 @@ const mobileNavHandle = createDrawerHandle()
 
 function DifyWordmark() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 88 22" className="h-5.25 w-auto shrink-0 -translate-y-0.5">
+    <svg aria-hidden="true" viewBox="0 0 79 22" className="h-5.25 w-auto shrink-0 -translate-y-0.5">
       <path
         className="fill-dify-logo-blue"
         d="M21.2 3.735c1.363 0 1.867-.836 1.867-1.867S22.562.002 21.2.002c-1.362 0-1.866.835-1.866 1.866 0 1.031.504 1.867 1.866 1.867ZM27.734 4.134v1.2h-3.067v2.668h3.067v6.667h-5.067V5.336H16v2.667h3.734v6.667h-4.4v2.667h20v-2.667h-4.667V8.003h4.667V5.336h-4.667V2.669h4.667V.002h-3.467a4.133 4.133 0 0 0-4.133 4.133Z"
@@ -47,12 +47,11 @@ function DifyWordmark() {
         className="fill-dify-logo-black"
         d="M5.667.001H0v17.333h5.667c7 0 9-4 9-8.667S12.667 0 5.667 0Zm.067 14.667H3.2v-12h2.534c4.024 0 5.733 1.976 5.733 6s-1.709 6-5.733 6ZM44.834 5.335l-2.667 8.667-2.667-8.667h-3.167l3.868 11.212c.403 1.167-.278 2.121-1.512 2.121h-1.356v2.667h1.993a4.133 4.133 0 0 0 3.889-2.734L48 5.335h-3.166Z"
       />
-      <path className="stroke-text-quaternary" strokeWidth="1.4" d="M52.75 17.333 58.25 0" />
       <path
         className="stroke-text-logo-text"
         fill="none"
         strokeWidth="2.2"
-        d="M64 0v11.333a4.5 5 0 0 0 9 0V0M77.5 1.1h9M82 1.1v15.133M77.5 16.233h9"
+        d="M55 0v11.333a4.5 5 0 0 0 9 0V0M68.5 1.1h9M73 1.1v15.133M68.5 16.233h9"
       />
     </svg>
   )
