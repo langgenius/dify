@@ -70,13 +70,13 @@ A filterable menu wraps the root in `MenuFilterProvider` and fills `MenuContent`
 
 ### Opening a dialog from an item
 
-Each row has its own menu, and one `AlertDialog` serves the whole list. The Delete item calls `openWithPayload` on the dialog's handle with its app, and the dialog reads the payload of the session.
+Each row has its own menu, and one `AlertDialog` serves the whole list. The Clear logs item calls `openWithPayload` on the dialog's handle with its app, and the dialog reads the payload of the session.
 
 <Demo src="./demos/open-dialog.tsx" />
 
 ### Checkbox and radio items
 
-Radio items choose one option of a group and checkbox items toggle a setting. Both keep the menu open after a change.
+Radio items choose one option of a group and checkbox items toggle a setting. Both keep the menu open after a change, and controlling their state preserves the selection when the popup unmounts on close.
 
 <Demo src="./demos/checkbox-radio.tsx" />
 

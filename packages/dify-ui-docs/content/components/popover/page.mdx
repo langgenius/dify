@@ -52,7 +52,7 @@ import {
 
 ### Trigger outside the root
 
-The trigger sits in a toolbar while the root lives elsewhere, connected by a shared handle. The button in the hint calls `handle.open(triggerId)` to open the popover anchored to the toolbar trigger.
+The trigger sits outside the root and connects to it through a shared handle. The separate button calls `handle.open(triggerId)` to open the popover anchored to that registered trigger.
 
 <Demo src="./demos/detached-trigger.tsx" />
 

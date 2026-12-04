@@ -1,6 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { Field, FieldLabel } from '@langgenius/dify-ui/field'
-import { Input } from '@langgenius/dify-ui/input'
 import {
   Popover,
   PopoverClose,
@@ -12,48 +10,39 @@ import {
 
 export function PopoverHeroDemo() {
   return (
-    <div className="flex w-full max-w-96 flex-wrap items-center justify-between gap-3 rounded-xl border border-divider-subtle bg-components-panel-bg px-4 py-3">
-      <div className="min-w-0">
-        <p className="system-sm-semibold text-text-primary">Members</p>
-        <p className="system-xs-regular text-text-tertiary tabular-nums">3 of 10 seats used</p>
-      </div>
-      <Popover>
-        <PopoverTrigger
-          render={
-            <Button className="data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover" />
-          }
-        >
-          Invite members
-        </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3.5 p-4"
-        >
-          <div className="flex flex-col gap-1">
-            <PopoverTitle className="system-md-semibold text-text-primary">
-              Invite members
-            </PopoverTitle>
-            <PopoverDescription className="system-xs-regular text-text-tertiary">
-              Invitees join this workspace as editors once they accept the email.
-            </PopoverDescription>
-          </div>
-          <Field name="email">
-            <FieldLabel>Email</FieldLabel>
-            <Input
-              type="email"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="teammate@example.com"
-            />
-          </Field>
-          <div className="flex justify-end gap-2 pt-0.5">
-            <PopoverClose render={<Button size="small" />}>Cancel</PopoverClose>
-            <PopoverClose render={<Button size="small" variant="primary" />}>
-              Send invite
-            </PopoverClose>
-          </div>
-        </PopoverContent>
-      </Popover>
-    </div>
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button className="data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover" />
+        }
+      >
+        Service API
+      </PopoverTrigger>
+      <PopoverContent className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 p-4">
+        <div className="flex flex-col gap-1">
+          <PopoverTitle className="system-md-semibold text-text-primary">Service API</PopoverTitle>
+          <PopoverDescription className="system-xs-regular text-text-tertiary">
+            Authenticate requests with a workspace secret key in the Authorization header.
+          </PopoverDescription>
+        </div>
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 border-t border-divider-subtle pt-3 system-xs-regular">
+          <dt className="text-text-tertiary">Endpoint</dt>
+          <dd className="truncate font-mono text-text-secondary">/v1/chat-messages</dd>
+          <dt className="text-text-tertiary">Rate limit</dt>
+          <dd className="text-text-secondary tabular-nums">60 requests / min</dd>
+        </dl>
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <a
+            href="https://docs.dify.ai"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-xs system-xs-medium text-text-accent underline decoration-text-accent/70 decoration-1 underline-offset-[0.2em] outline-offset-2 outline-state-accent-solid transition-colors hover:decoration-current hover:decoration-2 focus-visible:outline-2 focus-visible:outline-solid active:opacity-80"
+          >
+            API reference
+          </a>
+          <PopoverClose render={<Button size="small" />}>Done</PopoverClose>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }

@@ -20,42 +20,26 @@ export function PopoverDetachedTriggerDemo() {
   const triggerId = React.useId()
 
   return (
-    <div className="w-full max-w-md overflow-hidden rounded-xl border border-divider-subtle bg-components-panel-bg">
-      <div className="flex items-center justify-between gap-2 border-b border-divider-subtle px-3.5 py-2">
-        <span className="truncate system-xs-semibold text-text-secondary">
-          Customer support workflow
-        </span>
-        <div className="flex shrink-0 items-center gap-1">
-          <IconButton aria-label="Run history">
-            <span aria-hidden="true" className="i-ri-history-line size-4" />
-          </IconButton>
-          <PopoverTrigger
-            id={triggerId}
-            handle={handle}
-            render={
-              <IconButton
-                aria-label="Environment variables"
-                className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
-              >
-                <span aria-hidden="true" className="i-ri-key-2-line size-4" />
-              </IconButton>
-            }
-          />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-background-section px-3.5 py-3">
-        <p className="min-w-0 flex-1 system-xs-regular text-text-secondary">
-          Store secrets once and reference them in any node.
-        </p>
-        <Button size="small" className="shrink-0" onClick={() => handle.open(triggerId)}>
-          Show variables
-        </Button>
+    <React.Fragment>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Button onClick={() => handle.open(triggerId)}>Show variables</Button>
+        <PopoverTrigger
+          id={triggerId}
+          handle={handle}
+          render={
+            <IconButton
+              variant="secondary"
+              size="lg"
+              aria-label="Environment variables"
+              className="data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover"
+            >
+              <span aria-hidden="true" className="i-ri-key-2-line size-4" />
+            </IconButton>
+          }
+        />
       </div>
       <Popover handle={handle}>
-        <PopoverContent
-          align="end"
-          className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 p-4"
-        >
+        <PopoverContent className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 p-4">
           <div className="flex flex-col gap-1">
             <PopoverTitle className="system-md-semibold text-text-primary">
               Environment variables
@@ -79,6 +63,6 @@ export function PopoverDetachedTriggerDemo() {
           </dl>
         </PopoverContent>
       </Popover>
-    </div>
+    </React.Fragment>
   )
 }

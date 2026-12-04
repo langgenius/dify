@@ -20,6 +20,7 @@ export function MenuSubmenuDemo() {
         }
       >
         Document actions
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
       </MenuTrigger>
       <MenuContent className="w-48">
         <MenuItem>Rename</MenuItem>

@@ -36,9 +36,11 @@ export function ContextMenuCanvasDemo() {
   return (
     <div className="relative w-full max-w-120">
       <ContextMenu>
-        <ContextMenuTrigger className="relative flex h-52 flex-col justify-between overflow-hidden rounded-xl border border-divider-subtle bg-background-body p-4 select-none">
-          <div className="flex items-center gap-2">
-            <span className="system-xs-medium text-text-tertiary">Support triage workflow</span>
+        <ContextMenuTrigger className="relative flex h-52 flex-col justify-between overflow-hidden rounded-xl border border-divider-subtle bg-background-body p-4 transition-colors select-none hover:border-divider-regular data-popup-open:border-divider-deep data-popup-open:bg-background-section">
+          <div className="flex min-w-0 items-center gap-2 pe-10">
+            <span className="truncate system-xs-medium text-text-tertiary">
+              Support triage workflow
+            </span>
           </div>
           <div aria-hidden="true" className="flex items-center justify-center gap-2">
             <div className="flex items-center gap-2 rounded-xl border border-components-card-border bg-components-card-bg px-3 py-2 shadow-xs">
@@ -99,7 +101,7 @@ export function ContextMenuCanvasDemo() {
             render={
               <IconButton
                 aria-label="Canvas actions"
-                className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
               >
                 <span aria-hidden="true" className="i-ri-more-fill size-4" />
               </IconButton>

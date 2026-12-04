@@ -55,6 +55,18 @@ Preserve upstream `className` and `style` callbacks. Resolve `className` with th
 
 Document every prop the package declares, or whose upstream default it changes, with a short statement and an `@default` that matches the runtime value. Keep upstream documentation for passthrough props by deriving their types with `Pick` or a direct alias instead of copying text. Write only what stays true while the API is unchanged.
 
+## Documentation demos
+
+Keep the hero demo focused on the primitive itself and the minimum context needed to operate it, so readers reach the component immediately and most of the source code shows its own anatomy. Do not wrap a standalone control in a decorative card or synthetic header bar.
+
+Add surrounding layout or sibling controls only when removing them would leave the primitive unintelligible or untriggerable, clarify why it is chosen over a neighboring primitive, or break the API contract being demonstrated. Carry realism through domain vocabulary and data rather than extra chrome; the preview stage already provides a bordered surface, so multi-row contexts use borderless lists instead of nested cards.
+
+Give each example a single non-redundant question and enough data or configuration to genuinely exercise that feature. Do not repeat the same behavior across two examples on one page, export one named component per demo file, and size containers fluidly (`w-full max-w-*`) instead of hard-coding bare widths.
+
+Give every interactive element on the stage complete `hover`, `active`, `focus-visible` and `disabled` states using package primitives and tokens without overriding component styling contracts. Anchored popup triggers keep a visible open state with `data-popup-open:`, modal and transient hint triggers do not, and region triggers cover their full interactive surface without dead perimeter padding.
+
+Keep demos uncontrolled by default and introduce state only when the example specifically demonstrates controlled ownership, shared state or payload flow. Ordinary items and buttons may remain side-effect-free instead of accumulating unrelated state, but controls must never silently discard user input or rely on `#hash` links that mutate the documentation URL.
+
 ## Evidence
 
 Use local public-subpath type tests to protect generic inference, required relationships, and intentional errors. Read current official Base UI documentation and installed type declarations before changing an upstream-derived contract.

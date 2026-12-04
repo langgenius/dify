@@ -10,7 +10,7 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import * as React from 'react'
 
 type App = {
@@ -22,54 +22,57 @@ type App = {
 const apps: App[] = [
   { id: 'support-bot', name: 'Customer support bot', mode: 'Chatflow' },
   { id: 'release-notes', name: 'Release notes writer', mode: 'Workflow' },
+  { id: 'contract-review', name: 'Contract reviewer', mode: 'Workflow' },
 ]
 
 export function MenuOpenDialogDemo() {
-  const [deleteDialog] = React.useState(() => createAlertDialogHandle<App>())
+  const [confirmDialog] = React.useState(() => createAlertDialogHandle<App>())
 
   return (
     <React.Fragment>
-      <ul className="flex w-80 flex-col divide-y-[0.5px] divide-divider-subtle rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg px-3 shadow-xs">
+      <ul className="flex w-full max-w-sm flex-col divide-y divide-divider-subtle">
         {apps.map((app) => (
-          <li key={app.id} className="flex items-center gap-2 py-2.5">
-            <div className="min-w-0 grow">
-              <p className="truncate system-sm-medium text-text-secondary">{app.name}</p>
-              <p className="system-xs-regular text-text-tertiary">{app.mode}</p>
+          <li key={app.id} className="flex items-center gap-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="truncate system-sm-medium text-text-primary">{app.name}</p>
+              <p className="truncate system-xs-regular text-text-tertiary">{app.mode}</p>
             </div>
             <Menu>
               <MenuTrigger
                 render={
                   <IconButton
                     aria-label={`More actions for ${app.name}`}
-                    className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                    className="shrink-0 active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                   >
-                    <span aria-hidden className="i-ri-more-fill size-4" />
+                    <span aria-hidden="true" className="i-ri-more-fill size-4" />
                   </IconButton>
                 }
               />
               <MenuContent align="end" className="w-40">
                 <MenuItem>Duplicate</MenuItem>
-                <MenuItem variant="destructive" onClick={() => deleteDialog.openWithPayload(app)}>
-                  Delete
+                <MenuItem>Export DSL</MenuItem>
+                <MenuSeparator />
+                <MenuItem variant="destructive" onClick={() => confirmDialog.openWithPayload(app)}>
+                  Clear logs
                 </MenuItem>
               </MenuContent>
             </Menu>
           </li>
         ))}
       </ul>
-      <AlertDialog<App> handle={deleteDialog}>
+      <AlertDialog<App> handle={confirmDialog}>
         {({ payload }) => (
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete {payload?.name}?</AlertDialogTitle>
+              <AlertDialogTitle>Clear logs for {payload?.name}?</AlertDialogTitle>
               <AlertDialogDescription>
-                The app, its logs and its API keys are removed. This cannot be undone.
+                All run logs for this app are permanently removed. This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancelButton>Cancel</AlertDialogCancelButton>
-              <AlertDialogConfirmButton onClick={() => deleteDialog.close()}>
-                Delete
+              <AlertDialogConfirmButton onClick={() => confirmDialog.close()}>
+                Clear logs
               </AlertDialogConfirmButton>
             </AlertDialogFooter>
           </AlertDialogContent>

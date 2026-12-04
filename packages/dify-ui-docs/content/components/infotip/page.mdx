@@ -33,15 +33,9 @@ import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgeni
 
 ## Examples
 
-### Named by a visible topic
-
-When a visible label already states the topic, reference it with `aria-labelledby` from both the trigger and the popup. One short topic can name both.
-
-<Demo src="./demos/visible-topic.tsx" />
-
 ### Named by a title
 
-When the popup has its own visible heading, `InfotipTitle` gives the dialog its name. The trigger still needs its own `aria-label`.
+When adjacent text states a value rather than the topic, `InfotipTitle` gives the dialog its name while the trigger carries a matching `aria-label`.
 
 <Demo src="./demos/title.tsx" />
 
@@ -50,6 +44,12 @@ When the popup has its own visible heading, `InfotipTitle` gives the dialog its 
 The popup can hold interactive content. Opening it from the keyboard moves focus to the first link.
 
 <Demo src="./demos/link.tsx" />
+
+### Icon variants
+
+`iconVariant` selects the trigger glyph: `question` for general help, `information` for factual details and `warning` for caveats.
+
+<Demo src="./demos/icon-variants.tsx" />
 
 ### Sizes
 

@@ -12,10 +12,14 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import * as React from 'react'
 
 type SortOrder = 'updated' | 'created' | 'name'
 
 export function MenuCheckboxRadioDemo() {
+  const [sortOrder, setSortOrder] = React.useState<SortOrder>('updated')
+  const [showArchived, setShowArchived] = React.useState(false)
+
   return (
     <Menu>
       <MenuTrigger
@@ -23,13 +27,14 @@ export function MenuCheckboxRadioDemo() {
           <Button className="data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover" />
         }
       >
-        <span aria-hidden className="i-ri-equalizer-line size-4" />
+        <span aria-hidden="true" className="i-ri-equalizer-line size-4" />
         View
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
       </MenuTrigger>
       <MenuContent className="w-52">
         <MenuGroup>
           <MenuGroupLabel>Sort by</MenuGroupLabel>
-          <MenuRadioGroup<SortOrder> defaultValue="updated">
+          <MenuRadioGroup<SortOrder> value={sortOrder} onValueChange={setSortOrder}>
             <MenuRadioItem<SortOrder> value="updated">
               Last edited
               <MenuRadioItemIndicator />
@@ -45,7 +50,7 @@ export function MenuCheckboxRadioDemo() {
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
-        <MenuCheckboxItem>
+        <MenuCheckboxItem checked={showArchived} onCheckedChange={setShowArchived}>
           Show archived apps
           <MenuCheckboxItemIndicator />
         </MenuCheckboxItem>

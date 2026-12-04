@@ -37,22 +37,19 @@ export function PopoverMultipleTriggersDemo() {
     <Popover<NodeInfo>>
       {({ payload }) => (
         <React.Fragment>
-          <div className="flex w-full max-w-md flex-col gap-2.5 rounded-xl border border-divider-subtle bg-components-panel-bg p-4">
-            <p className="system-xs-medium text-text-tertiary">Workflow blocks</p>
-            <div className="flex flex-wrap gap-2">
-              {nodes.map((node) => (
-                <PopoverTrigger<NodeInfo>
-                  key={node.name}
-                  payload={node}
-                  render={
-                    <Button className="data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover" />
-                  }
-                >
-                  <span aria-hidden="true" className={`${node.icon} size-4 text-text-tertiary`} />
-                  {node.name}
-                </PopoverTrigger>
-              ))}
-            </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {nodes.map((node) => (
+              <PopoverTrigger<NodeInfo>
+                key={node.name}
+                payload={node}
+                render={
+                  <Button className="data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover" />
+                }
+              >
+                <span aria-hidden="true" className={`${node.icon} size-4 text-text-tertiary`} />
+                {node.name}
+              </PopoverTrigger>
+            ))}
           </div>
           <PopoverContent className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-1.5 p-4">
             <PopoverTitle className="system-md-semibold text-text-primary">
