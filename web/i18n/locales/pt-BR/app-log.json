@@ -109,6 +109,7 @@
   "export.previewUnavailable": "A contagem está indisponível. Você ainda pode exportar.",
   "export.previewWorkflowDescription": "Cada linha contém uma execução do fluxo de trabalho, com entradas, saídas, identidade, ID da execução, hora de início, status e origem do acionamento.",
   "export.progressBackground": "Você pode fechar esta janela. A exportação continuará em segundo plano.",
+  "export.progressDownloadAgain": "Se você não encontrar o arquivo, pode <download>tentar baixá-lo novamente</download>.",
   "export.progressDownloadLater": "Para baixar o arquivo depois, acesse “Registros” → “Exportar logs”.",
   "export.progressEstimatedRows": "{{written}} de {{total}} linhas estimadas",
   "export.progressPreparing": "Preparando a exportação…",

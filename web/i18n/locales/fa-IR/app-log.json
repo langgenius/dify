@@ -104,6 +104,7 @@
   "export.previewUnavailable": "تعداد در دسترس نیست. همچنان می‌توانید خروجی بگیرید.",
   "export.previewWorkflowDescription": "هر ردیف شامل یک اجرای گردش کار، ورودی‌ها، خروجی‌ها، هویت، شناسه اجرا، زمان شروع، وضعیت و منبع راه‌اندازی است.",
   "export.progressBackground": "می‌توانید این پنجره را ببندید. فرایند خروجی گرفتن در پس‌زمینه ادامه می‌یابد.",
+  "export.progressDownloadAgain": "اگر فایل خود را نمی‌بینید، می‌توانید <download>دوباره برای دانلود آن تلاش کنید</download>.",
   "export.progressDownloadLater": "برای دانلود در فرصتی دیگر، به «لاگ‌ها» ← «خروجی گرفتن از گزارش‌ها» بروید.",
   "export.progressEstimatedRows": "{{written}} ردیف از مجموع تقریبی {{total}} ردیف",
   "export.progressPreparing": "در حال آماده‌سازی خروجی…",

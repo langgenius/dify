@@ -124,6 +124,7 @@
   "export.previewUnavailable": "لا يتوفر العدد الآن. لا يزال بإمكانك التصدير.",
   "export.previewWorkflowDescription": "يحتوي كل صف على تشغيل واحد لسير العمل، مع المدخلات والمخرجات والهوية ومعرّف التشغيل ووقت البدء والحالة ومصدر التشغيل.",
   "export.progressBackground": "يمكنك إغلاق هذه النافذة. سيستمر التصدير في الخلفية.",
+  "export.progressDownloadAgain": "إذا لم يظهر ملفك، يمكنك <download>محاولة تنزيله مرة أخرى</download>.",
   "export.progressDownloadLater": "للتنزيل لاحقًا، انتقل إلى «السجلات» ← «تصدير السجلات».",
   "export.progressEstimatedRows": "تمت كتابة {{written}} من إجمالي الصفوف المقدّر بـ {{total}}",
   "export.progressPreparing": "جارٍ تحضير التصدير…",

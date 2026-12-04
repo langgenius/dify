@@ -114,6 +114,7 @@
   "export.previewUnavailable": "Кількість недоступна. Ви все одно можете експортувати.",
   "export.previewWorkflowDescription": "Кожен рядок містить один запуск робочого процесу, вхідні й вихідні дані, ідентифікаційні дані, ID запуску, час початку, стан і джерело запуску.",
   "export.progressBackground": "Ви можете закрити це вікно. Експортування продовжиться у фоновому режимі.",
+  "export.progressDownloadAgain": "Якщо файл не з’явився, можна <download>спробувати завантажити його ще раз</download>.",
   "export.progressDownloadLater": "Щоб завантажити файл пізніше, перейдіть до «Журнали» → «Експортувати журнали».",
   "export.progressEstimatedRows": "{{written}} з приблизно {{total}} рядків",
   "export.progressPreparing": "Підготовка експорту…",

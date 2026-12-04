@@ -114,6 +114,7 @@
   "export.previewUnavailable": "Liczba wyników jest niedostępna. Eksport jest nadal możliwy.",
   "export.previewWorkflowDescription": "Każdy wiersz zawiera jedno uruchomienie przepływu pracy, dane wejściowe i wyjściowe, tożsamość, identyfikator uruchomienia, czas rozpoczęcia, stan i źródło wyzwolenia.",
   "export.progressBackground": "Możesz zamknąć to okno. Eksport będzie kontynuowany w tle.",
+  "export.progressDownloadAgain": "Jeśli plik się nie pojawił, możesz <download>spróbować pobrać go ponownie</download>.",
   "export.progressDownloadLater": "Aby pobrać plik później, przejdź do „Dzienniki” → „Eksportuj dzienniki”.",
   "export.progressEstimatedRows": "{{written}} z szacowanych {{total}} wierszy",
   "export.progressPreparing": "Przygotowywanie eksportu…",

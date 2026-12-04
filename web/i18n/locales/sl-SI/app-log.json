@@ -114,6 +114,7 @@
   "export.previewUnavailable": "Število ni na voljo. Izvoz je še vedno mogoč.",
   "export.previewWorkflowDescription": "Vsaka vrstica vsebuje eno izvedbo delovnega toka z vhodi, izhodi, identiteto, ID-jem izvedbe, časom začetka, stanjem in virom sprožitve.",
   "export.progressBackground": "To okno lahko zaprete. Izvoz se bo nadaljeval v ozadju.",
+  "export.progressDownloadAgain": "Če datoteke ne vidite, jo lahko <download>poskusite prenesti znova</download>.",
   "export.progressDownloadLater": "Za poznejši prenos pojdite na »Dnevniki« → »Izvozi dnevnike«.",
   "export.progressEstimatedRows": "{{written}} od ocenjenih {{total}} vrstic",
   "export.progressPreparing": "Priprava izvoza…",

@@ -109,6 +109,7 @@
   "export.previewUnavailable": "Il conteggio non è disponibile. Puoi comunque esportare.",
   "export.previewWorkflowDescription": "Ogni riga contiene un’esecuzione del workflow, con input, output, identità, ID di esecuzione, ora di avvio, stato e origine dell’attivazione.",
   "export.progressBackground": "Puoi chiudere questa finestra. L’esportazione continuerà in background.",
+  "export.progressDownloadAgain": "Se non vedi il file, puoi <download>provare a scaricarlo di nuovo</download>.",
   "export.progressDownloadLater": "Per scaricare il file in un secondo momento, vai a «Registri» → «Esporta registri».",
   "export.progressEstimatedRows": "{{written}} di {{total}} righe stimate",
   "export.progressPreparing": "Preparazione dell’esportazione…",

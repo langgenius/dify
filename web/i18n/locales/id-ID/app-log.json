@@ -104,6 +104,7 @@
   "export.previewUnavailable": "Jumlah tidak tersedia. Anda tetap dapat mengekspor.",
   "export.previewWorkflowDescription": "Setiap baris berisi satu eksekusi alur kerja, termasuk input, output, identitas, ID eksekusi, waktu mulai, status, dan sumber pemicu.",
   "export.progressBackground": "Anda dapat menutup jendela ini. Ekspor akan berlanjut di latar belakang.",
+  "export.progressDownloadAgain": "Jika file Anda tidak muncul, Anda dapat <download>mencoba mengunduhnya lagi</download>.",
   "export.progressDownloadLater": "Untuk mengunduhnya nanti, buka “Log” → “Ekspor log”.",
   "export.progressEstimatedRows": "{{written}} dari perkiraan {{total}} baris",
   "export.progressPreparing": "Menyiapkan ekspor…",

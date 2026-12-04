@@ -104,6 +104,7 @@
   "export.previewUnavailable": "Die Anzahl ist nicht verfügbar. Der Export ist trotzdem möglich.",
   "export.previewWorkflowDescription": "Jede Zeile enthält einen Workflow-Lauf mit Eingaben, Ausgaben, Identität, Lauf-ID, Startzeit, Status und Auslöserquelle.",
   "export.progressBackground": "Sie können dieses Fenster schließen. Der Export läuft im Hintergrund weiter.",
+  "export.progressDownloadAgain": "Wenn Ihre Datei nicht angezeigt wird, können Sie <download>den Download erneut versuchen</download>.",
   "export.progressDownloadLater": "Zum späteren Herunterladen gehen Sie zu „Protokolle“ → „Protokolle exportieren“.",
   "export.progressEstimatedRows": "{{written}} von geschätzt {{total}} Zeilen",
   "export.progressPreparing": "Export wird vorbereitet…",

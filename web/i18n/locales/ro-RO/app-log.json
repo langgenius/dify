@@ -109,6 +109,7 @@
   "export.previewUnavailable": "Numărul nu este disponibil. Poți totuși exporta.",
   "export.previewWorkflowDescription": "Fiecare rând conține o rulare a fluxului de lucru, cu datele de intrare și de ieșire, identitatea, ID-ul rulării, ora de începere, starea și sursa declanșării.",
   "export.progressBackground": "Poți închide această fereastră. Exportul va continua în fundal.",
+  "export.progressDownloadAgain": "Dacă nu găsești fișierul, poți <download>încerca să îl descarci din nou</download>.",
   "export.progressDownloadLater": "Pentru a descărca fișierul mai târziu, accesează „Jurnale” → „Exportă jurnalele”.",
   "export.progressEstimatedRows": "{{written}} din {{total}} rânduri estimate",
   "export.progressPreparing": "Se pregătește exportul…",

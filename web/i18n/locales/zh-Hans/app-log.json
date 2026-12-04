@@ -104,6 +104,7 @@
   "export.previewUnavailable": "暂时无法统计数量，仍可导出。",
   "export.previewWorkflowDescription": "每次工作流运行占一行，包含输入、输出、身份、运行 ID、开始时间、状态和触发来源。",
   "export.progressBackground": "你可以关闭此窗口，导出任务会继续在后台运行。",
+  "export.progressDownloadAgain": "如果未看到文件，可以<download>尝试重新下载</download>。",
   "export.progressDownloadLater": "如需稍后下载，请前往「日志」→「导出日志」。",
   "export.progressEstimatedRows": "已写入 {{written}} 行，预计共 {{total}} 行",
   "export.progressPreparing": "正在准备导出…",

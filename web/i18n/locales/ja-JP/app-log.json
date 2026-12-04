@@ -104,6 +104,7 @@
   "export.previewUnavailable": "件数を取得できません。エクスポートは可能です。",
   "export.previewWorkflowDescription": "ワークフローの実行ごとに 1 行を使用し、入力、出力、ユーザーまたはアカウントの情報、実行 ID、開始時刻、ステータス、トリガー元を含めます。",
   "export.progressBackground": "このウィンドウを閉じても、バックグラウンドでエクスポートが続行されます。",
+  "export.progressDownloadAgain": "ファイルが見つからない場合は、<download>もう一度ダウンロード</download>してみてください。",
   "export.progressDownloadLater": "後でダウンロードするには、「ログ」→「ログをエクスポート」を開いてください。",
   "export.progressEstimatedRows": "推定 {{total}} 行のうち {{written}} 行を書き込み済み",
   "export.progressPreparing": "エクスポートを準備しています…",

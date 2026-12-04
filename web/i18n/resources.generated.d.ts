@@ -1810,6 +1810,7 @@ export default interface Resources {
     'export.previewUnavailable': 'The count is unavailable. You can still export.'
     'export.previewWorkflowDescription': 'Each row contains one workflow run, with inputs, outputs, identity, run ID, start time, status, and trigger source.'
     'export.progressBackground': 'You can close this window. Your export will continue in the background.'
+    'export.progressDownloadAgain': 'If you don’t see your file, you can <download>try downloading it again</download>.'
     'export.progressDownloadLater': 'To download it later, go to Logs → Export logs.'
     'export.progressEstimatedRows': '{{written}} of {{total}} estimated rows'
     'export.progressPreparing': 'Preparing your export…'

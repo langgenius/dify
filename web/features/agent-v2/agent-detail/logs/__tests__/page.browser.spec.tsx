@@ -22,6 +22,12 @@ import { AgentLogsPage } from '../page'
 
 vi.unmock('react-i18next')
 
+// boundary: Prevent the automatic download from navigating away from the test.
+vi.mock('@/utils/download', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/download')>()),
+  downloadUrl: vi.fn(),
+}))
+
 const emptyLogs: AgentLogListResponse = {
   data: [],
   has_more: false,
@@ -265,7 +271,7 @@ it('keeps identities selectable after narrowing the list and exports both select
         ...identities,
         estimated_rows: 3,
       })
-    const download = dialog.getByRole('link', { name: 'Download' })
+    const download = dialog.getByRole('link', { name: 'try downloading it again' })
     await expect.element(download).toBeVisible()
     await expect
       .element(download)

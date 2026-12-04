@@ -9,7 +9,14 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { downloadUrl } from '@/utils/download'
 import Logs from '../index'
+
+// boundary: Observe download requests without navigating away from the test.
+vi.mock('@/utils/download', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/download')>()),
+  downloadUrl: vi.fn(),
+}))
 
 const appId = '39fa5551-dc66-483f-9f30-44c178f75983'
 const taskId = '419fd6d3-861f-4159-a7fe-7220fe78a5e2'
@@ -313,11 +320,14 @@ it('disables export when preview has zero matches and submits the selected filte
         estimated_rows: 3,
       }),
     ])
-  const download = dialog.getByRole('link', { name: 'common.operation.download' })
-  await expect.element(download).toBeVisible()
   await expect
-    .element(download)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`)
+    .element(dialog.getByText('appLog.export.progressReady', { exact: true }))
+    .toBeVisible()
+  await expect
+    .poll(() => vi.mocked(downloadUrl).mock.lastCall?.[0])
+    .toEqual({
+      url: `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
+    })
 })
 
 it('restores the completed export summary and download link when reopened', async () => {
@@ -334,7 +344,7 @@ it('restores the completed export summary and download link when reopened', asyn
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
 
   await expect
-    .element(dialog.getByRole('link', { name: 'common.operation.download' }))
+    .element(dialog.getByText('appLog.export.progressReady', { exact: true }))
     .toBeVisible()
   await dialog.getByRole('button', { name: 'common.operation.close', exact: true }).last().click()
   await expect.element(dialog).not.toBeInTheDocument()

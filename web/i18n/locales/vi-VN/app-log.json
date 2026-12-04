@@ -104,6 +104,7 @@
   "export.previewUnavailable": "Không có số liệu đếm. Bạn vẫn có thể xuất.",
   "export.previewWorkflowDescription": "Mỗi dòng chứa một lần chạy quy trình, gồm dữ liệu đầu vào, đầu ra, danh tính, ID lần chạy, thời gian bắt đầu, trạng thái và nguồn kích hoạt.",
   "export.progressBackground": "Bạn có thể đóng cửa sổ này. Quá trình xuất sẽ tiếp tục chạy trong nền.",
+  "export.progressDownloadAgain": "Nếu không thấy tệp, bạn có thể <download>thử tải xuống lại</download>.",
   "export.progressDownloadLater": "Để tải xuống sau, hãy vào “Nhật ký” → “Xuất nhật ký”.",
   "export.progressEstimatedRows": "{{written}} trên {{total}} dòng ước tính",
   "export.progressPreparing": "Đang chuẩn bị xuất…",

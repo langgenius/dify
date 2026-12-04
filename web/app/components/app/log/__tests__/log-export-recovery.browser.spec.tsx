@@ -2,6 +2,7 @@ import type {
   ConversationLogExportLatestTaskResponse,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { ComponentProps } from 'react'
 import { focusManager } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -16,8 +17,11 @@ import { logsStateCache } from '../list-query'
 // boundary: Use English copy for interpolated expiration and search strings while keeping semantic keys for controls.
 vi.mock('react-i18next', async (importOriginal) => {
   const original = await importOriginal<typeof import('react-i18next')>()
+  const { createInstance } = await import('i18next')
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   const { default: copy } = await import('@/i18n/locales/en-US/app-log.json')
+  const i18n = createInstance()
+  await i18n.init({ lng: 'en-US', keySeparator: false, resources: { 'en-US': { appLog: copy } } })
   const mock = createReactI18nextMock({
     'export.expiresAt': copy['export.expiresAt'],
     'export.lastRange': copy['export.lastRange'],
@@ -26,6 +30,9 @@ vi.mock('react-i18next', async (importOriginal) => {
   return {
     ...original,
     ...mock,
+    Trans: (props: ComponentProps<typeof original.Trans>) => (
+      <original.Trans {...props} i18n={i18n} />
+    ),
     useTranslation: (...args: Parameters<typeof mock.useTranslation>) => ({
       ...mock.useTranslation(...args),
       ready: true,
@@ -61,6 +68,20 @@ const toIsoUtc = (value?: string | null) =>
   value ? new Date(`${value.replace(' ', 'T')}:00Z`).toISOString() : null
 
 let latestTask: ConversationLogExportLatestTaskResponse | null = null
+let downloadRequests: string[]
+
+beforeEach(() => {
+  downloadRequests = []
+  const recordDownload = (event: MouseEvent) => {
+    const href =
+      event.target instanceof Element ? event.target.closest('a')?.getAttribute('href') : null
+    if (!href?.startsWith('/log-exports/')) return
+    event.preventDefault()
+    downloadRequests.push(href)
+  }
+  document.addEventListener('click', recordDownload, true)
+  onTestFinished(() => document.removeEventListener('click', recordDownload, true))
+})
 
 function createLatestTask(
   overrides: Partial<ConversationLogExportLatestTaskResponse> = {},
@@ -383,7 +404,7 @@ it('offers a status retry when polling an active export fails', async () => {
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
 })
 
-it('waits for status refresh instead of showing stale active progress on reopen', async () => {
+it('reopens a finished export without automatically downloading after progress was closed', async () => {
   latestTask = createLatestTask({ status: 'processing' })
   const { trigger, dialog, lastExport } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
@@ -391,6 +412,13 @@ it('waits for status refresh instead of showing stale active progress on reopen'
   await trigger.click()
   const viewProgress = lastExport.getByRole('button', { name: 'appLog.export.viewProgress' })
   await expect.element(viewProgress).toBeVisible()
+  conversationLogExports.byTaskId.get.mockResolvedValueOnce({
+    task_id: previousTaskId,
+    status: 'processing',
+    estimated_rows: 4,
+  })
+  await viewProgress.click()
+  await expect.element(dialog.getByText('appLog.export.progressPreparing')).toBeVisible()
   await dialog.getByRole('button', { name: 'common.operation.close' }).last().click()
   await expect.element(dialog).not.toBeInTheDocument()
 
@@ -406,6 +434,7 @@ it('waits for status refresh instead of showing stale active progress on reopen'
     .element(lastExport.getByRole('link', { name: 'common.operation.download' }))
     .toBeVisible()
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
+  expect(downloadRequests).toEqual([])
 })
 
 it('does not disable the open form or refetch latest on window focus', async () => {
@@ -431,7 +460,7 @@ it('can export the same filters again after a CSV is ready', async () => {
   const { screen, trigger, dialog, lastExport } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
   const progress = dialog.filter({ has: page.getByRole('progressbar') })
-  const progressDownload = progress.getByRole('link', { name: 'common.operation.download' })
+  const progressDownload = progress.getByRole('link', { name: 'try downloading it again' })
   const progressClose = progress.getByRole('button', { name: 'common.operation.close' }).last()
   await expect.element(screen.getByText(sampleConversation.summary, { exact: true })).toBeVisible()
   await trigger.click()
@@ -474,7 +503,7 @@ it('can export the same filters again after a CSV is ready', async () => {
     )
 })
 
-it('keeps Download available when a follow-up email status poll fails after ready', async () => {
+it('keeps the download link available when a follow-up email status poll fails after ready', async () => {
   const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
   const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
   byTaskId.get
@@ -490,9 +519,21 @@ it('keeps Download available when a follow-up email status poll fails after read
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  const progressDownload = dialog.getByRole('link', { name: 'common.operation.download' })
+  const progressDownload = dialog.getByRole('link', { name: 'try downloading it again' })
   await expect.element(progressDownload).toBeVisible()
+  const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
+  await expect.poll(() => downloadRequests).toEqual([href])
   await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
   await expect.element(progressDownload).toBeVisible()
-  await expect.element(dialog.getByRole('button', { name: 'common.operation.retry' })).toBeVisible()
+
+  byTaskId.get.mockResolvedValueOnce({
+    task_id: taskId,
+    status: 'ready',
+    estimated_rows: 4,
+    email_notification: 'queued',
+  })
+  await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
+  await expect.element(progressDownload).toBeVisible()
+  expect(downloadRequests).toEqual([href])
 })

@@ -188,9 +188,10 @@ function AgentLogExportFilters({
 }
 
 function AgentLogExportSession({
+  open,
   onCanceled,
   ...props
-}: AgentLogExportDialogProps & { onCanceled: () => void }) {
+}: AgentLogExportDialogProps & { open: boolean; onCanceled: () => void }) {
   const { data: agentName = '' } = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: { params: { agent_id: props.agentId } },
@@ -207,6 +208,7 @@ function AgentLogExportSession({
   if (progressTask && props.planState === 'unrestricted') {
     return (
       <LogExportProgress
+        open={open}
         byTaskId={exportsApi.byTaskId}
         params={{ agent_id: props.agentId, task_id: progressTask.task_id }}
         appName={agentName}
@@ -235,7 +237,7 @@ export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
         {props.planState !== 'pending' && (
-          <AgentLogExportSession {...props} onCanceled={dialog.close} />
+          <AgentLogExportSession {...props} open={dialog.open} onCanceled={dialog.close} />
         )}
       </DialogContent>
     </Dialog>

@@ -11,6 +11,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { downloadUrl } from '@/utils/download'
 import Logs from '../index'
 import { logsStateCache } from '../list-query'
 
@@ -54,6 +55,12 @@ vi.mock('react-i18next', async (importOriginal) => {
 // boundary: Supply the docs URL without mounting the application locale provider.
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
+}))
+
+// boundary: Observe download requests without navigating away from the test.
+vi.mock('@/utils/download', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/download')>()),
+  downloadUrl: vi.fn(),
 }))
 
 const appId = '9c3a7d1e-26e4-4c36-8d49-5e27f8c3a901'
@@ -263,7 +270,7 @@ async function renderLogs({ mode = 'chat' }: { mode?: AppDetailWithSite['mode'] 
 
 const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
-const progressDownload = progressDialog.getByRole('link', { name: 'common.operation.download' })
+const progressReady = progressDialog.getByText('appLog.export.progressReady', { exact: true })
 
 it.each([
   ['chat', 'previewConversationDescription'],
@@ -332,11 +339,12 @@ it('previews the message count and submits a Completion export with the list ide
   await trigger.click()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('4 messages')
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  await expect.element(progressDownload).toBeVisible()
+  await expect.element(progressReady).toBeVisible()
   await expect
-    .element(progressDownload)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`)
-  await expect.element(progressDownload).not.toHaveAttribute('download')
+    .poll(() => vi.mocked(downloadUrl).mock.lastCall?.[0])
+    .toEqual({
+      url: `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`,
+    })
   expect(conversationLogExports.post.mock.calls.map(([{ body }]) => body)).toEqual([
     expect.objectContaining({
       estimated_rows: 4,
@@ -371,7 +379,7 @@ it('can select identities beyond the visible Logs page and restores the last exp
   await expect.element(dialog).toBeVisible()
 
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  await expect.element(progressDownload).toBeVisible()
+  await expect.element(progressReady).toBeVisible()
   await progressClose.click()
   await screen.unmount()
 

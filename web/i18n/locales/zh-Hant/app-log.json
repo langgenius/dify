@@ -104,6 +104,7 @@
   "export.previewUnavailable": "暫時無法統計數量，仍可匯出。",
   "export.previewWorkflowDescription": "每次工作流程執行占一列，包含輸入、輸出、身分、執行 ID、開始時間、狀態和觸發來源。",
   "export.progressBackground": "你可以關閉此視窗，匯出作業會在背景繼續執行。",
+  "export.progressDownloadAgain": "如果沒有看到檔案，可以<download>嘗試重新下載</download>。",
   "export.progressDownloadLater": "如需稍後下載，請前往「日誌」→「匯出日誌」。",
   "export.progressEstimatedRows": "已寫入 {{written}} 行，預計共 {{total}} 行",
   "export.progressPreparing": "正在準備匯出…",

@@ -4,7 +4,7 @@ import type {
   LogExportTaskProcedures,
   LogExportTaskStatus,
 } from './types'
-import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
   DialogBody,
@@ -17,8 +17,10 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { describeRequestError } from '@/service/request-error-message'
+import { downloadUrl } from '@/utils/download'
 import { LogExportProgressBar } from './progress-bar'
 import {
   retryLogExportTransientOnce,
@@ -30,6 +32,7 @@ import {
 export function LogExportProgress<TParams extends { task_id: string }, TError>({
   byTaskId,
   params,
+  open,
   appName,
   initialTask,
   fileUrl,
@@ -37,6 +40,7 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
 }: {
   byTaskId: LogExportTaskProcedures<TParams, TError>
   params: TParams
+  open: boolean
   appName: string
   initialTask: LogExportTaskStatus
   fileUrl?: string
@@ -54,6 +58,20 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
       refetchInterval,
     }),
   )
+  const downloadedTaskIdRef = useRef<string | null>(null)
+  const taskId = params.task_id
+  const shouldDownload =
+    open &&
+    statusQuery.isFetchedAfterMount &&
+    statusQuery.isSuccess &&
+    statusQuery.data.status === 'ready'
+
+  useEffect(() => {
+    if (!shouldDownload || !fileUrl || downloadedTaskIdRef.current === taskId) return
+    downloadedTaskIdRef.current = taskId
+    downloadUrl({ url: fileUrl })
+  }, [shouldDownload, taskId, fileUrl])
+
   const emailMutation = useMutation(byTaskId.put.mutationOptions({ meta: { errorToast: false } }))
   const emailNotification = useLogExportEmailNotification({
     task: statusQuery.data,
@@ -187,6 +205,15 @@ function LogExportProgressContent({
             {alertText}
           </p>
         )}
+        {ready && fileUrl && (
+          <p className="system-sm-regular text-text-tertiary">
+            <Trans
+              ns="appLog"
+              i18nKey={($) => $['export.progressDownloadAgain']}
+              components={{ download: <TextLink href={fileUrl} /> }}
+            />
+          </p>
+        )}
         {active && (
           <p className="system-sm-regular text-text-tertiary">
             {t(($) => $['export.progressBackground'], { ns: 'appLog' })}{' '}
@@ -228,14 +255,9 @@ function LogExportProgressContent({
           {closeLabel}
         </DialogClose>
         {hasStatusError && (
-          <Button type="button" variant={ready ? 'secondary' : 'primary'} onClick={onRetry}>
+          <Button type="button" variant="primary" onClick={onRetry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
-        )}
-        {ready && fileUrl && (
-          <a href={fileUrl} className={buttonVariants({ variant: 'primary' })}>
-            {t(($) => $['operation.download'], { ns: 'common' })}
-          </a>
         )}
       </DialogFooter>
     </>

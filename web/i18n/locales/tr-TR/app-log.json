@@ -104,6 +104,7 @@
   "export.previewUnavailable": "Sayı kullanılamıyor. Yine de dışa aktarabilirsiniz.",
   "export.previewWorkflowDescription": "Her satır bir iş akışı çalıştırmasını, girdileri, çıktıları, kimliği, çalıştırma kimliğini, başlangıç zamanını, durumu ve tetikleme kaynağını içerir.",
   "export.progressBackground": "Bu pencereyi kapatabilirsiniz. Dışa aktarma arka planda devam edecek.",
+  "export.progressDownloadAgain": "Dosyanızı göremiyorsanız <download>yeniden indirmeyi deneyebilirsiniz</download>.",
   "export.progressDownloadLater": "Daha sonra indirmek için “Günlükler” → “Günlükleri dışa aktar” bölümüne gidin.",
   "export.progressEstimatedRows": "Tahmini {{total}} satırdan {{written}} satır yazıldı",
   "export.progressPreparing": "Dışa aktarma hazırlanıyor…",

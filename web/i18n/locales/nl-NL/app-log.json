@@ -104,6 +104,7 @@
   "export.previewUnavailable": "Het aantal is niet beschikbaar. Je kunt wel exporteren.",
   "export.previewWorkflowDescription": "Elke rij bevat één workflowuitvoering, met invoer, uitvoer, identiteit, uitvoerings-ID, starttijd, status en triggerbron.",
   "export.progressBackground": "Je kunt dit venster sluiten. De export gaat op de achtergrond verder.",
+  "export.progressDownloadAgain": "Als je het bestand niet ziet, kun je <download>het opnieuw proberen te downloaden</download>.",
   "export.progressDownloadLater": "Ga naar ‘Logs’ → ‘Logboeken exporteren’ om het bestand later te downloaden.",
   "export.progressEstimatedRows": "{{written}} van de naar schatting {{total}} rijen",
   "export.progressPreparing": "Export voorbereiden…",

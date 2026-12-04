@@ -206,9 +206,10 @@ function ConversationLogExportFilters({
 }
 
 function ConversationLogExportSession({
+  open,
   onCanceled,
   ...props
-}: ConversationLogExportDialogProps & { onCanceled: () => void }) {
+}: ConversationLogExportDialogProps & { open: boolean; onCanceled: () => void }) {
   const [progressTask, setProgressTask] = useState<LogExportTaskStatus | null>(null)
   const fileUrlForTask = useLogExportFileUrl('conversation', props.appId)
   const cancellation = useLogExportCancellation({
@@ -219,6 +220,7 @@ function ConversationLogExportSession({
   if (progressTask && props.planState === 'unrestricted') {
     return (
       <LogExportProgress
+        open={open}
         byTaskId={exportsApi.byTaskId}
         params={{ app_id: props.appId, task_id: progressTask.task_id }}
         appName={props.appName}
@@ -246,7 +248,7 @@ export function ConversationLogExportDialog(props: ConversationLogExportDialogPr
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
         {props.planState !== 'pending' && (
-          <ConversationLogExportSession {...props} onCanceled={dialog.close} />
+          <ConversationLogExportSession {...props} open={dialog.open} onCanceled={dialog.close} />
         )}
       </DialogContent>
     </Dialog>

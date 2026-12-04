@@ -3,6 +3,7 @@ import type {
   ConversationLogExportStatusResponse,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { ComponentProps } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
@@ -18,8 +19,11 @@ import { logsStateCache } from '../list-query'
 // boundary: Use the English progress and count copy while retaining semantic keys for controls.
 vi.mock('react-i18next', async (importOriginal) => {
   const original = await importOriginal<typeof import('react-i18next')>()
+  const { createInstance } = await import('i18next')
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   const { default: copy } = await import('@/i18n/locales/en-US/app-log.json')
+  const i18n = createInstance()
+  await i18n.init({ lng: 'en-US', keySeparator: false, resources: { 'en-US': { appLog: copy } } })
   const mock = createReactI18nextMock({
     'export.emailNotifyWhenFinished': copy['export.emailNotifyWhenFinished'],
     'export.previewConversationCount': copy['export.previewConversationCount_other'],
@@ -30,6 +34,9 @@ vi.mock('react-i18next', async (importOriginal) => {
   return {
     ...original,
     ...mock,
+    Trans: (props: ComponentProps<typeof original.Trans>) => (
+      <original.Trans {...props} i18n={i18n} />
+    ),
     useTranslation: (...args: Parameters<typeof mock.useTranslation>) => ({
       ...mock.useTranslation(...args),
       ready: true,
@@ -70,6 +77,20 @@ let previewRows = 4
 let emailState: ConversationLogExportStatusResponse['email_notification'] = null
 let omitEmailNotification = false
 let nextStatus: () => TaskOverride = () => ({ status: 'ready' })
+let downloadRequests: string[]
+
+beforeEach(() => {
+  downloadRequests = []
+  const recordDownload = (event: MouseEvent) => {
+    const href =
+      event.target instanceof Element ? event.target.closest('a')?.getAttribute('href') : null
+    if (!href?.startsWith('/log-exports/')) return
+    event.preventDefault()
+    downloadRequests.push(href)
+  }
+  document.addEventListener('click', recordDownload, true)
+  onTestFinished(() => document.removeEventListener('click', recordDownload, true))
+})
 
 const fake = setupFakeApi(() => {
   logsStateCache.clear()
@@ -192,7 +213,7 @@ const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressBar = progressDialog.getByRole('progressbar', { name: 'appLog.export.title' })
 const progressStatus = progressDialog.getByRole('status')
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
-const progressDownload = progressDialog.getByRole('link', { name: 'common.operation.download' })
+const progressDownload = progressDialog.getByRole('link', { name: 'try downloading it again' })
 const cancelExport = progressDialog.getByRole('button', { name: 'appLog.export.cancel' })
 const canceledToast = page.getByRole('dialog', { name: 'appLog.export.canceled' })
 const emailWhenFinishedCheckbox = progressDialog.getByRole('checkbox', {
@@ -359,11 +380,12 @@ it('opens task progress after creating an export and resumes polling it when reo
   )
 })
 
-it('lets the user opt in or out before completion and shows when a requested email is queued', async () => {
+it('downloads once while email status is still polling and lets the user download again', async () => {
   let status: ConversationLogExportStatusResponse['status'] = 'processing'
+  let notification: ConversationLogExportStatusResponse['email_notification'] = 'waiting'
   nextStatus = () => ({
     status,
-    ...(status === 'ready' ? { email_notification: 'queued' } : {}),
+    ...(status === 'ready' ? { email_notification: notification } : {}),
   })
   const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
   const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
@@ -386,8 +408,15 @@ it('lets the user opt in or out before completion and shows when a requested ema
 
   status = 'ready'
   await expect.element(progressDownload).toBeVisible()
+  const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
+  await expect.poll(() => downloadRequests).toEqual([href])
+  await expect.element(progressDownload).toHaveAttribute('href', href)
   await expect.element(emailWhenFinishedCheckbox).not.toBeInTheDocument()
+  notification = 'queued'
   await expect.element(progressDialog.getByText('appLog.export.emailQueued')).toBeVisible()
+  expect(downloadRequests).toEqual([href])
+  await progressDownload.click()
+  expect(downloadRequests).toEqual([href, href])
   expect(
     byTaskId.put.mock.calls.map(([{ params, body }]) => ({ taskId: params.task_id, ...body })),
   ).toEqual([

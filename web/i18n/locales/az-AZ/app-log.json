@@ -104,6 +104,7 @@
   "export.previewUnavailable": "Say mövcud deyil. Buna baxmayaraq ixrac edə bilərsiniz.",
   "export.previewWorkflowDescription": "Hər sətirdə bir iş axınının icrası, giriş və çıxış məlumatları, kimlik, icra ID-si, başlanğıc vaxtı, status və işə salınma mənbəyi göstərilir.",
   "export.progressBackground": "Bu pəncərəni bağlaya bilərsiniz. İxrac arxa planda davam edəcək.",
+  "export.progressDownloadAgain": "Faylınızı görmürsünüzsə, <download>onu yenidən endirməyə cəhd edə bilərsiniz</download>.",
   "export.progressDownloadLater": "Daha sonra endirmək üçün «Jurnallar» → «Jurnalları ixrac et» bölməsinə keçin.",
   "export.progressEstimatedRows": "Təxmini {{total}} sətirdən {{written}} sətir yazılıb",
   "export.progressPreparing": "İxrac hazırlanır…",

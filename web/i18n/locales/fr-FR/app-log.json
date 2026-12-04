@@ -109,6 +109,7 @@
   "export.previewUnavailable": "Le nombre est indisponible. Vous pouvez quand même exporter.",
   "export.previewWorkflowDescription": "Chaque ligne contient une exécution du workflow, ses entrées, ses sorties, l’identité, l’identifiant d’exécution, l’heure de début, le statut et la source du déclenchement.",
   "export.progressBackground": "Vous pouvez fermer cette fenêtre. L’exportation se poursuivra en arrière-plan.",
+  "export.progressDownloadAgain": "Si vous ne voyez pas votre fichier, vous pouvez <download>essayer de le télécharger à nouveau</download>.",
   "export.progressDownloadLater": "Pour télécharger le fichier plus tard, accédez à « Journaux » → « Exporter les journaux ».",
   "export.progressEstimatedRows": "{{written}} sur un total estimé de {{total}} lignes",
   "export.progressPreparing": "Préparation de l’exportation…",

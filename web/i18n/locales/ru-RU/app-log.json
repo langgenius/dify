@@ -114,6 +114,7 @@
   "export.previewUnavailable": "Количество недоступно. Экспорт всё равно возможен.",
   "export.previewWorkflowDescription": "Каждая строка содержит один запуск рабочего процесса, включая входные и выходные данные, сведения о пользователе или аккаунте, ID запуска, время начала, статус и источник запуска.",
   "export.progressBackground": "Это окно можно закрыть. Экспорт продолжится в фоновом режиме.",
+  "export.progressDownloadAgain": "Если файл не появился, можно <download>попробовать скачать его ещё раз</download>.",
   "export.progressDownloadLater": "Чтобы скачать файл позже, перейдите в «Логирование» → «Экспорт журналов».",
   "export.progressEstimatedRows": "{{written}} из примерно {{total}} строк",
   "export.progressPreparing": "Подготовка экспорта…",
