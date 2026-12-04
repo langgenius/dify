@@ -104,7 +104,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
         render={
           <button
             type="button"
-            className="group flex w-full items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 text-start outline-hidden hover:bg-components-input-bg-normal focus-visible:bg-components-input-bg-normal"
+            className="group flex w-full items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 text-start hover:bg-components-input-bg-normal focus-visible:bg-components-input-bg-normal"
             aria-label={t(($) => $['metrics.custom.workflowLabel'])}
           >
             <div className="flex min-w-0 grow items-center gap-2">

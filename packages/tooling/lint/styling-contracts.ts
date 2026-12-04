@@ -126,6 +126,14 @@ export const stylingContractRules = {
             '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width and color; callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping. A different focus owner requires a documented local exception.',
         },
         {
+          pattern:
+            '^(DialogTrigger|AlertDialogTrigger|DrawerTrigger|PopoverTrigger|MenuTrigger|CollapsibleTrigger|ComboboxTrigger|SelectTrigger|BreadcrumbLink|Toggle|Checkbox|Switch|Radio)$',
+          allow: ['*'],
+          deny: focusIndicatorOverrides,
+          message:
+            '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width and color; callers may use -outline-offset-2 (or focus-visible:-outline-offset-2) to avoid clipping. A different focus owner requires a documented local exception.',
+        },
+        {
           pattern: '^TabsIndicator$',
           allow: [],
           message:
