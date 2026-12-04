@@ -21,6 +21,7 @@ from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps
 
 # Give a fresh child one recovery tick to confirm an accepted run whose
@@ -181,14 +182,14 @@ class Capability(AbstractCapability[Deps]):
             payload = await self._post(deps, action, arguments, timeout=remaining)
             if payload.get("kind") == "closed":
                 self._closed = True
-                raise asyncio.CancelledError("Agent Call child is closed")
+                raise RunScopeClosed("Agent Call child is closed")
             if payload.get("kind") != "pending":
                 self._assignment_verified = True
                 return payload
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining > 0:
                 await asyncio.sleep(min(_POLL_SECONDS, remaining))
-        raise asyncio.CancelledError("Agent Call child is closed")
+        raise RunScopeClosed("Agent Call child is closed")
 
     async def _drain(self, deps: Deps, *, budget: float = _MAIL_SECONDS) -> tuple[list[JsonValue], int]:
         """Validate increasing pages before committing a cursor; malformed pages cannot skip unseen mail."""
@@ -260,7 +261,7 @@ class Capability(AbstractCapability[Deps]):
                 if remaining <= 0:
                     return {"kind": "timeout", "messages": messages, "next_sequence": cursor}
                 await asyncio.sleep(min(_POLL_SECONDS, remaining))
-            raise asyncio.CancelledError("Agent Call child is closed")
+            raise RunScopeClosed("Agent Call child is closed")
         except ValidationError:
             return {"kind": "rejected", "reason": "invalid_parent_input_arguments"}
         except ChildMailboxError as exc:

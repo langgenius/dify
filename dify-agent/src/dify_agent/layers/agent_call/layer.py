@@ -35,6 +35,7 @@ from dify_agent.layers.agent_call.configs import (
     AgentCallReceiptState,
     AgentCallState,
 )
+from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps
 
 _DELIVERY_PREFIX = "Agent Call update:\n"
@@ -229,7 +230,7 @@ class Capability(AbstractCapability[Deps]):
             payload = await self._client(deps).request(AgentCallAction.PENDING, arguments)
             if payload.get("kind") == "closed":
                 self._closed = True
-                raise asyncio.CancelledError("Agent Call Parent is closed")
+                raise RunScopeClosed("Agent Call Parent is closed")
             pending = PendingResults.model_validate(payload)
             for event in pending.results:
                 if isinstance(event, TerminalDelivery):
@@ -364,7 +365,7 @@ class Capability(AbstractCapability[Deps]):
                 raise AgentCallClientError("agent_call_protocol_error")
             if isinstance(event, ClosedDelivery):
                 self._closed = True
-                raise asyncio.CancelledError("Agent Call Parent is closed")
+                raise RunScopeClosed("Agent Call Parent is closed")
             if not isinstance(event, PendingDelivery):
                 return self._claim(event, tool_call_id=ctx.tool_call_id)
             self._sequences[arguments.call_id] = max(self._sequences.get(arguments.call_id, 0), event.sequence)
