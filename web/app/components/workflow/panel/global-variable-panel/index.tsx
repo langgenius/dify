@@ -5,7 +5,7 @@ import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { isInWorkflowPage } from '../../constants'
 import Item from './item'
 
@@ -78,7 +78,7 @@ const Panel = () => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setShowPanel(false)}
           >
             <RiCloseLine className="size-4 text-text-tertiary" />

@@ -1,7 +1,7 @@
 """Track the current pipeline execution log on its document.
 
 Revision ID: 79bac23506e1
-Revises: 6ef794ace1e2
+Revises: 3d9a6f1c2b84
 """
 
 import sqlalchemy as sa
@@ -10,7 +10,7 @@ from alembic import op
 from models.types import StringUUID
 
 revision = "79bac23506e1"
-down_revision = "6ef794ace1e2"
+down_revision = "3d9a6f1c2b84"
 branch_labels = None
 depends_on = None
 

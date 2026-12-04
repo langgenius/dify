@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Protocol
 
-from domain.workflow.datasource_parameters import datasource_variable_names
+from domain.rag_pipeline.datasource_parameters import datasource_variable_names
 from fields.workflow_version_fields import WorkflowResponse
 from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration

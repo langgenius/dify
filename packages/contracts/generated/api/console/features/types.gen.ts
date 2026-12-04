@@ -8,6 +8,7 @@ export type ConsoleFeatureResponse = {
   agent_preview_enabled: boolean
   annotation_quota_limit: LimitationModel
   api_rate_limit: Quota
+  app_runs?: Quota
   apps: LimitationModel
   billing: BillingModel
   can_replace_logo: boolean
@@ -29,6 +30,7 @@ export type ConsoleFeatureResponse = {
   webapp_copyright_enabled: boolean
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean
+  workflow_max_tree_depth: number | null
   workspace_members: LicenseLimitationModel
 }
 

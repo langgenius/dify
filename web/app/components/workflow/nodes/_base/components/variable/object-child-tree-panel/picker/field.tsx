@@ -34,35 +34,40 @@ const Field: FC<Props> = ({ valueSelector, name, payload, depth = 1, readonly, o
         <TooltipTrigger
           disabled={depth !== MAX_DEPTH + 1}
           render={
-            <div
+            <button
+              type="button"
+              disabled={readonly && depth !== MAX_DEPTH + 1}
               className={cn(
-                'flex items-center justify-between rounded-md pe-2 outline-hidden focus:outline-hidden focus-visible:outline-hidden',
+                'flex w-full items-center justify-between rounded-md border-0 bg-transparent p-0 pe-2 text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 !readonly && 'hover:bg-state-base-hover',
-                depth !== MAX_DEPTH + 1 && 'cursor-pointer',
+                (readonly || depth === MAX_DEPTH + 1) && 'cursor-default',
               )}
               onMouseDown={() => !readonly && onSelect?.([...valueSelector, name])}
+              onClick={(e) => {
+                if (!readonly && e.detail === 0) onSelect?.([...valueSelector, name])
+              }}
             >
-              <div className="flex grow items-stretch">
+              <span className="flex grow items-stretch">
                 <TreeIndentLine depth={depth} />
                 {depth === MAX_DEPTH + 1 ? (
-                  <RiMoreFill className="size-3 text-text-tertiary" />
+                  <RiMoreFill className="size-3 text-text-tertiary" aria-hidden />
                 ) : (
-                  <div
+                  <span
                     className={cn(
-                      'h-6 w-0 grow truncate system-sm-medium leading-6 text-text-secondary',
+                      'block h-6 w-0 grow truncate system-sm-medium leading-6 text-text-secondary',
                       isHighlight && 'text-text-accent',
                     )}
                   >
                     {name}
-                  </div>
+                  </span>
                 )}
-              </div>
+              </span>
               {depth < MAX_DEPTH + 1 && (
-                <div className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
+                <span className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
                   {getFieldType(payload)}
-                </div>
+                </span>
               )}
-            </div>
+            </button>
           }
         />
         <TooltipContent>{t(($) => $['structOutput.moreFillTip'], { ns: 'app' })}</TooltipContent>

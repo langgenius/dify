@@ -16,7 +16,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import * as React from 'react'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
 import {
   DatePicker,
   DatePickerClear,
@@ -125,13 +125,28 @@ function getTextContent(node: HastElement): string {
   return textChild?.value ?? ''
 }
 
+function isPrimitive(val: unknown): val is string | number | boolean {
+  return typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean'
+}
+
 function getLabelTarget(node: HastElement): string {
-  return str(node.properties.htmlFor || node.properties.for || node.properties.name)
+  return str(node.properties.htmlFor) || str(node.properties.for) || str(node.properties.name)
 }
 
 function str(val: unknown): string {
-  if (val == null) return ''
-  return String(val)
+  if (isPrimitive(val)) return String(val)
+  if (Array.isArray(val)) {
+    // HAST parses space-separated attributes like `htmlFor` as token arrays.
+    const tokens: string[] = []
+    for (const item of val) {
+      if (isPrimitive(item)) {
+        const token = String(item)
+        if (token) tokens.push(token)
+      }
+    }
+    return tokens.join(' ')
+  }
+  return ''
 }
 
 function computeInitialFormValues(children: HastElement[]): FormValues {
@@ -172,10 +187,9 @@ function computeInitialFormValues(children: HastElement[]): FormValues {
 function getElementKey(child: HastElement, index: number): string {
   const tag = child.tagName
   const name = str(child.properties.name)
-  const htmlFor = str(child.properties.htmlFor)
   const type = str(child.properties.type)
 
-  if (tag === SUPPORTED_TAGS.LABEL) return `label-${index}-${htmlFor || name}`
+  if (tag === SUPPORTED_TAGS.LABEL) return `label-${index}-${getLabelTarget(child)}`
   if (tag === SUPPORTED_TAGS.INPUT) return `input-${index}-${type}-${name}`
   if (tag === SUPPORTED_TAGS.TEXTAREA) return `textarea-${index}-${name}`
   if (tag === SUPPORTED_TAGS.BUTTON) return `button-${index}-${getTextContent(child)}`
@@ -187,7 +201,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   const { t } = useTranslation(['common'])
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const typedNode = node
-  const { onSend } = useChatContext()
+  const onSend = useChatContextSelector((value) => value.onSend)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const elementChildren = useMemo(

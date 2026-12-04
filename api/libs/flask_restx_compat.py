@@ -447,6 +447,7 @@ def install_swagger_compatibility() -> None:
             payload = _merge_registered_schemas(original_as_dict(self), self.api.models)
             if isinstance(self.api, DocumentFinisher):
                 payload = self.api.finish_document(payload)
+            # Finishers can add typed error details with order-insensitive arrays.
             return finalize_openapi_payload(payload)
         finally:
             current_app.config["RESTX_INCLUDE_ALL_MODELS"] = include_all_models

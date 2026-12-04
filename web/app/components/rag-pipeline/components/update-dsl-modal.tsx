@@ -82,7 +82,7 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
               disabled={!currentFile}
               variant="primary"
               tone="destructive"
-              onClick={handleImport}
+              onClick={() => void handleImport()}
               loading={loading}
             >
               {t(($) => $['common.overwriteAndImport'], { ns: 'workflow' })}
@@ -94,7 +94,7 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
         <DSLConfirmModal
           versions={versions}
           onCancel={onCancel}
-          onConfirm={onUpdateDSLConfirm}
+          onConfirm={() => void onUpdateDSLConfirm()}
           confirmLoading={loading}
         />
       )}

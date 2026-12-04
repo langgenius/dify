@@ -23,7 +23,7 @@ from core.datasource.online_document.online_document_plugin import OnlineDocumen
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
 from core.rag.entities import DatasourceCompletedEvent, DatasourceErrorEvent, DatasourceProcessingEvent
-from domain.workflow.datasource_parameters import datasource_variable_names, resolve_datasource_parameters
+from domain.rag_pipeline.datasource_parameters import datasource_variable_names, resolve_datasource_parameters
 from libs.login import resolve_account_fallback, resolve_tenant_id_fallback
 from models import Account
 from models.dataset import (  # type: ignore
@@ -206,7 +206,12 @@ class RagPipelineService:
         resolve_credentials: Callable[[str, str, str, str | None], Mapping[str, Any]],
     ) -> Generator[Mapping[str, Any]]:
         """
-        Run published workflow datasource
+        Run the selected datasource with its bound user inputs.
+
+        The selected draft or published workflow must contain the node. Resolve
+        configured bindings, preserving literal and missing-input values, then
+        stream the datasource result without changing the stored configuration.
+        Configuration and provider failures produce a datasource error event.
         """
         workflow = self.get_published_workflow(pipeline) if is_published else self.get_draft_workflow(pipeline)
         return stream_datasource_node(
@@ -293,7 +298,10 @@ class RagPipelineService:
         datasource_providers: DatasourceProviderService,
     ) -> list[dict]:
         """
-        Get datasource plugins
+        Return datasource plugins, their bound input fields, and credential summaries.
+
+        Require the tenant's dataset, pipeline and selected workflow, raising
+        ValueError if any is missing. Preserve stored variables and their order.
         """
         dataset: Dataset | None = self._session.scalar(
             select(Dataset)

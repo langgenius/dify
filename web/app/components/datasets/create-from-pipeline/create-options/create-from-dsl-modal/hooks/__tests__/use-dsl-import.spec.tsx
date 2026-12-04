@@ -462,9 +462,7 @@ describe('useDSLImport', () => {
       expect(result.current.showConfirmModal).toBe(true)
 
       // Call onDSLConfirm
-      await act(async () => {
-        result.current.onDSLConfirm()
-      })
+      await act(() => result.current.onDSLConfirm())
 
       await waitFor(() => {
         expect(mockImportDSLConfirm).toHaveBeenCalledWith({ params: { import_id: 'import-123' } })
@@ -501,9 +499,7 @@ describe('useDSLImport', () => {
       await act(() => result.current.handleCreateApp())
 
       // Call onDSLConfirm
-      await act(async () => {
-        result.current.onDSLConfirm()
-      })
+      await act(() => result.current.onDSLConfirm())
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith(
@@ -542,9 +538,7 @@ describe('useDSLImport', () => {
       await act(() => result.current.handleCreateApp())
 
       // Call onDSLConfirm
-      await act(async () => {
-        result.current.onDSLConfirm()
-      })
+      await act(() => result.current.onDSLConfirm())
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith({
@@ -587,9 +581,7 @@ describe('useDSLImport', () => {
 
       await act(() => result.current.handleCreateApp())
 
-      await act(async () => {
-        result.current.onDSLConfirm()
-      })
+      await act(() => result.current.onDSLConfirm())
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith({
@@ -610,9 +602,7 @@ describe('useDSLImport', () => {
       )
 
       // Call onDSLConfirm without triggering pending status
-      await act(async () => {
-        result.current.onDSLConfirm()
-      })
+      await act(() => result.current.onDSLConfirm())
 
       expect(mockImportDSLConfirm).not.toHaveBeenCalled()
     })
@@ -731,14 +721,10 @@ describe('useDSLImport', () => {
       })
 
       // Second call should be ignored
-      await act(async () => {
-        result.current.handleCreateApp()
-      })
+      await act(() => result.current.handleCreateApp())
 
       // Third call should be ignored
-      await act(async () => {
-        result.current.handleCreateApp()
-      })
+      await act(() => result.current.handleCreateApp())
 
       // Only one call should be made
       await waitFor(() => expect(mockImportDSL).toHaveBeenCalledOnce())

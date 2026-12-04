@@ -1,5 +1,7 @@
 import * as React from 'react'
+import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import { StatusDot, StatusDotSkeleton } from '../index'
 
 describe('StatusDot', () => {
@@ -30,5 +32,23 @@ describe('StatusDot', () => {
     await expect.element(screen.getByTestId('dot')).toHaveAttribute('aria-hidden', 'true')
     await expect.element(screen.getByTestId('labelled-dot')).toHaveAttribute('aria-hidden', 'true')
     await expect.element(screen.getByTestId('skeleton')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across all statuses, sizes, and skeleton in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="flex flex-wrap items-center gap-4">
+          {(['success', 'warning', 'error', 'normal', 'disabled'] as const).map((status) => (
+            <div key={status} className="flex items-center gap-1.5">
+              <StatusDot status={status} size="small" />
+              <StatusDot status={status} size="medium" />
+              <span className="system-xs-medium text-text-secondary">{status}</span>
+            </div>
+          ))}
+          <StatusDotSkeleton size="small" />
+          <StatusDotSkeleton size="medium" />
+        </div>
+      ))
+    })
   })
 })

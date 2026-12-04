@@ -53,10 +53,8 @@ d('install-r2.ps1', () => {
       encoding: 'utf8',
       env: { ...process.env, DIFYCTL_R2_BASE: '' },
     })
-    if (hasPwsh) {
-      expect(r.status).not.toBe(0)
-      expect(r.stderr + r.stdout).toMatch(/DIFYCTL_R2_BASE/)
-    }
+    expect(r.status).not.toBe(0)
+    expect(r.stderr + r.stdout).toMatch(/DIFYCTL_R2_BASE/)
   })
 })
 

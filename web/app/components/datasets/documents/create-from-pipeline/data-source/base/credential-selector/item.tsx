@@ -20,7 +20,7 @@ const Item = ({ credential, isSelected, onCredentialChange }: ItemProps) => {
   return (
     <button
       type="button"
-      className="flex w-full items-center gap-x-2 rounded-lg p-2 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex w-full items-center gap-x-2 rounded-lg p-2 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={handleCredentialChange}
     >
       <CredentialIcon avatarUrl={avatar_url ?? undefined} name={name} size={20} />

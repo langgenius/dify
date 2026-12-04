@@ -1,6 +1,7 @@
 import type { PipelineTemplate } from '@/models/pipeline'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { ChunkingMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import {
@@ -16,7 +17,7 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 // Mock amplitude tracking
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -164,53 +165,55 @@ it.each(['card', 'details'])(
   },
 )
 
-it.each(['confirm', 'cancel'])(
-  'waits for the user to %s an incompatible template',
-  async (decision) => {
-    const user = userEvent.setup()
-    const { trackEvent } = await import('@/app/components/base/amplitude')
-    mockCreateDataset.mockResolvedValueOnce({
-      id: 'pending-import',
-      status: 'pending',
-      dataset_id: null,
-      pipeline_id: null,
-      imported_dsl_version: '2.0.0',
-      current_dsl_version: '1.0.0',
-    })
-    mockConfirmImport.mockResolvedValueOnce({
-      status: 'completed',
-      dataset_id: 'confirmed-dataset',
-      pipeline_id: 'confirmed-pipeline',
-    })
-    setup()
-    await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
-    const dialog = await screen.findByRole('alertdialog')
-    expect(dialog).toHaveTextContent('2.0.0')
-    expect(dialog).toHaveTextContent('1.0.0')
-    expect(mockToastSuccess).not.toHaveBeenCalled()
-    expect(trackEvent).not.toHaveBeenCalled()
-    expect(mockPush).not.toHaveBeenCalled()
-    if (decision === 'cancel') {
-      await user.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
-      expect(mockConfirmImport).not.toHaveBeenCalled()
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      expect(mockPush).not.toHaveBeenCalled()
-      return
-    }
-    await user.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
-    await waitFor(() =>
-      expect(mockPush).toHaveBeenCalledExactlyOnceWith('/datasets/confirmed-dataset/pipeline'),
-    )
-    expect(mockConfirmImport).toHaveBeenCalledExactlyOnceWith({
-      params: { import_id: 'pending-import' },
-    })
-    expect(mockHandleCheckPluginDependencies).toHaveBeenCalledExactlyOnceWith(
-      'confirmed-pipeline',
-      true,
-    )
-    expect(trackEvent).toHaveBeenCalledOnce()
-  },
-)
+async function openIncompatibleTemplate() {
+  const user = userEvent.setup()
+  mockCreateDataset.mockResolvedValueOnce({
+    id: 'pending-import',
+    status: 'pending',
+    dataset_id: null,
+    pipeline_id: null,
+    imported_dsl_version: '2.0.0',
+    current_dsl_version: '1.0.0',
+  })
+  mockConfirmImport.mockResolvedValueOnce({
+    status: 'completed',
+    dataset_id: 'confirmed-dataset',
+    pipeline_id: 'confirmed-pipeline',
+  })
+  setup()
+  await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('2.0.0')
+  expect(dialog).toHaveTextContent('1.0.0')
+  expect(mockToastSuccess).not.toHaveBeenCalled()
+  expect(trackEvent).not.toHaveBeenCalled()
+  expect(mockPush).not.toHaveBeenCalled()
+  return user
+}
+
+it('cancels an incompatible template without creating a dataset', async () => {
+  const user = await openIncompatibleTemplate()
+  await user.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
+  expect(mockConfirmImport).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(mockPush).not.toHaveBeenCalled()
+})
+
+it('confirms the pending template before navigating to its dataset', async () => {
+  const user = await openIncompatibleTemplate()
+  await user.click(screen.getByRole('button', { name: 'app.newApp.Confirm' }))
+  await waitFor(() =>
+    expect(mockPush).toHaveBeenCalledExactlyOnceWith('/datasets/confirmed-dataset/pipeline'),
+  )
+  expect(mockConfirmImport).toHaveBeenCalledExactlyOnceWith({
+    params: { import_id: 'pending-import' },
+  })
+  expect(mockHandleCheckPluginDependencies).toHaveBeenCalledExactlyOnceWith(
+    'confirmed-pipeline',
+    true,
+  )
+  expect(trackEvent).toHaveBeenCalledOnce()
+})
 
 it('navigates without a dependency check when the created dataset has no pipeline ID', async () => {
   const user = userEvent.setup()
@@ -225,17 +228,30 @@ it('navigates without a dependency check when the created dataset has no pipelin
   expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
 })
 
-it.each(['fetch', 'create'])('keeps the template available after a %s failure', async (stage) => {
-  const user = userEvent.setup()
-  if (stage === 'fetch') mockGetPipelineTemplateInfo.mockRejectedValueOnce(new Error('offline'))
-  else mockCreateDataset.mockRejectedValueOnce(new Error('offline'))
-  const queryClient = setup()
-  await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
-  await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('offline'))
-  expect(mockPush).not.toHaveBeenCalled()
-  expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
-  if (stage === 'fetch') expect(mockCreateDataset).not.toHaveBeenCalled()
-})
+it.each([
+  {
+    stage: 'fetch',
+    failStage: () => mockGetPipelineTemplateInfo.mockRejectedValueOnce(new Error('offline')),
+    expectedCreateCalls: 0,
+  },
+  {
+    stage: 'create',
+    failStage: () => mockCreateDataset.mockRejectedValueOnce(new Error('offline')),
+    expectedCreateCalls: 1,
+  },
+])(
+  'keeps the template available after a $stage failure',
+  async ({ failStage, expectedCreateCalls }) => {
+    const user = userEvent.setup()
+    failStage()
+    const queryClient = setup()
+    await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('offline'))
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
+    expect(mockCreateDataset).toHaveBeenCalledTimes(expectedCreateCalls)
+  },
+)
 
 it('downloads the exported YAML once while an export is pending', async () => {
   const user = userEvent.setup()

@@ -111,6 +111,7 @@ export const zConsoleFeatureResponse = z.object({
     reset_date: 0,
     usage: 0,
   }),
+  app_runs: zQuota.optional(),
   apps: zLimitationModel.default({ limit: 10, size: 0 }),
   billing: zBillingModel.default({ subscription: { interval: '', plan: 'sandbox' } }),
   can_replace_logo: z.boolean().default(false),
@@ -136,6 +137,7 @@ export const zConsoleFeatureResponse = z.object({
   webapp_copyright_enabled: z.boolean().default(false),
   workflow_collaboration_enabled: z.boolean().default(false),
   workflow_collaboration_upgrade_available: z.boolean().default(false),
+  workflow_max_tree_depth: z.int().gt(0).nullable(),
   workspace_members: zLicenseLimitationModel.default({
     enabled: false,
     limit: 0,

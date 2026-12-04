@@ -145,7 +145,7 @@ def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
                         "plugin_id": "plugin",
                         "datasource_name": "crawl",
                         "datasource_parameters": {
-                            "url": {"type": "mixed", "value": "{{#rag.shared.site#}}/{{#rag.shared.page#}}"}
+                            "url": {"type": "mixed", "value": "{{#rag.input-node.site#}}/{{#input-node.page#}}"}
                         },
                     },
                 }

@@ -16,16 +16,18 @@ vi.mock('@/service/console', async (importOriginal) => {
   const { rag } = await import('@dify/contracts/api/console/rag/orpc.gen')
   const { validateDefinedErrors } = await import('@/service/console/defined-errors')
   const validate = validateDefinedErrors({ rag })
-  const post = (input: { params: { pipeline_id: string }; body: unknown }) =>
+  const post = (input: { params: { pipeline_id: string }; body: unknown }, options?: unknown) =>
     validate({
       context: {},
       input,
       path: ['rag', 'pipelines', 'byPipelineId', 'workflows', 'draft', 'post'],
-      next: () =>
-        mockSyncWorkflowDraft({
+      next: () => {
+        const request = {
           url: `/rag/pipelines/${input.params.pipeline_id}/workflows/draft`,
           params: input.body,
-        }),
+        }
+        return options ? mockSyncWorkflowDraft(request, options) : mockSyncWorkflowDraft(request)
+      },
     })
   return {
     ...(await importOriginal<typeof import('@/service/console')>()),
@@ -38,17 +40,6 @@ vi.mock('../use-pipeline-refresh-draft', () => ({
   usePipelineRefreshDraft: () => ({
     handleRefreshWorkflowDraft: mockHandleRefreshWorkflowDraft,
   }),
-}))
-
-vi.mock('@/config', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/config')>()),
-  API_PREFIX: '/api',
-}))
-
-const mockPostWithKeepalive = vi.fn()
-vi.mock('@/service/fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/fetch')>()),
-  postWithKeepalive: (...args: unknown[]) => mockPostWithKeepalive(...args),
 }))
 
 const startNode = createNode({ id: 'node-1', data: { type: BlockEnum.Start, title: 'Start' } })
@@ -105,82 +96,90 @@ describe('useNodesSyncDraft', () => {
     mockSyncWorkflowDraft.mockResolvedValue({ hash: 'new-hash', updated_at: 1_704_067_200 })
   })
 
-  it.each(['page close', 'queued sync'] as const)(
-    'sends the complete sanitized draft on %s without changing the canvas',
-    async (mode) => {
-      const node = createNode({
-        id: 'node-1',
-        data: { type: BlockEnum.Start, title: 'Start', _privateData: 'secret' },
-      })
-      const temp = createNode({
-        id: 'temp',
-        position: { x: 50, y: 0 },
-        data: { type: BlockEnum.Start, _isTempNode: true },
-      })
-      const edge = createEdge({
-        id: 'edge-1',
-        source: 'node-1',
-        target: 'node-2',
-        data: { _hidden: true, isInIteration: false },
-      })
-      const environmentVariables: EnvironmentVariable[] = [
-        {
-          id: 'env',
-          name: 'URL',
-          value_type: 'string',
-          value: 'https://example.com',
-          description: '',
-        },
-      ]
-      const ragPipelineVariables = [
-        { variable: 'input', type: 'text-input', label: 'Input', belong_to_node_id: 'shared' },
-      ] as RAGPipelineVariables
-      const { result, store } = renderPipelineDraftSync({
-        nodes: [node, temp],
-        edges: [edge],
-        transform: [100, 200, 1.5],
-        environmentVariables,
-        ragPipelineVariables,
-      })
-      const payload = {
-        graph: {
-          nodes: [expect.objectContaining({ id: 'node-1', data: savedStartData })],
-          edges: [
-            {
-              ...edge,
-              data: {
-                sourceType: BlockEnum.Start,
-                targetType: BlockEnum.Code,
-                isInIteration: false,
-              },
+  function setupSanitizedDraftScenario() {
+    const node = createNode({
+      id: 'node-1',
+      data: { type: BlockEnum.Start, title: 'Start', _privateData: 'secret' },
+    })
+    const temp = createNode({
+      id: 'temp',
+      position: { x: 50, y: 0 },
+      data: { type: BlockEnum.Start, _isTempNode: true },
+    })
+    const edge = createEdge({
+      id: 'edge-1',
+      source: 'node-1',
+      target: 'node-2',
+      data: { _hidden: true, isInIteration: false },
+    })
+    const environmentVariables: EnvironmentVariable[] = [
+      {
+        id: 'env',
+        name: 'URL',
+        value_type: 'string',
+        value: 'https://example.com',
+        description: '',
+      },
+    ]
+    const ragPipelineVariables = [
+      { variable: 'input', type: 'text-input', label: 'Input', belong_to_node_id: 'shared' },
+    ] as RAGPipelineVariables
+    const { result, store } = renderPipelineDraftSync({
+      nodes: [node, temp],
+      edges: [edge],
+      transform: [100, 200, 1.5],
+      environmentVariables,
+      ragPipelineVariables,
+    })
+    const payload = {
+      graph: {
+        nodes: [expect.objectContaining({ id: 'node-1', data: savedStartData })],
+        edges: [
+          {
+            ...edge,
+            data: {
+              sourceType: BlockEnum.Start,
+              targetType: BlockEnum.Code,
+              isInIteration: false,
             },
-          ],
-          viewport: { x: 100, y: 200, zoom: 1.5 },
-        },
-        environment_variables: environmentVariables,
-        rag_pipeline_variables: ragPipelineVariables,
-        hash: 'test-hash',
-      }
-      if (mode === 'page close') {
-        act(() => result.current.syncWorkflowDraftWhenPageClose())
-        expect(mockPostWithKeepalive).toHaveBeenCalledExactlyOnceWith(`/api${draftUrl}`, payload)
-      } else {
-        await act(async () => {
-          await result.current.doSyncWorkflowDraft()
-        })
-        expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith({
-          url: draftUrl,
-          params: payload,
-        })
-        expect(store.getState()).toMatchObject({
-          syncWorkflowDraftHash: 'new-hash',
-          draftUpdatedAt: 1_704_067_200_000,
-        })
-      }
-      expect(node.data).toHaveProperty('_privateData', 'secret')
-      expect(edge.data).toHaveProperty('_hidden', true)
-    },
-  )
+          },
+        ],
+        viewport: { x: 100, y: 200, zoom: 1.5 },
+      },
+      environment_variables: environmentVariables,
+      rag_pipeline_variables: ragPipelineVariables,
+      hash: 'test-hash',
+    }
+    return { result, store, node, edge, payload }
+  }
+
+  it('sends the complete sanitized draft on page close without changing the canvas', async () => {
+    const { result, node, edge, payload } = setupSanitizedDraftScenario()
+    await act(async () => result.current.syncWorkflowDraftWhenPageClose())
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+      { url: draftUrl, params: payload },
+      { context: { keepalive: true } },
+    )
+    expect(node.data).toHaveProperty('_privateData', 'secret')
+    expect(edge.data).toHaveProperty('_hidden', true)
+  })
+
+  it('sends the complete sanitized draft on queued sync without changing the canvas', async () => {
+    const { result, store, node, edge, payload } = setupSanitizedDraftScenario()
+    await act(async () => {
+      await result.current.doSyncWorkflowDraft()
+    })
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith({
+      url: draftUrl,
+      params: payload,
+    })
+    expect(store.getState()).toMatchObject({
+      syncWorkflowDraftHash: 'new-hash',
+      draftUpdatedAt: 1_704_067_200_000,
+    })
+    expect(node.data).toHaveProperty('_privateData', 'secret')
+    expect(edge.data).toHaveProperty('_hidden', true)
+  })
 
   it.each([
     { scenario: 'the canvas is read-only', canvasReadOnly: true, nodes: [startNode] },
@@ -198,7 +197,6 @@ describe('useNodesSyncDraft', () => {
       await result.current.doSyncWorkflowDraft()
     })
 
-    expect(mockPostWithKeepalive).not.toHaveBeenCalled()
     expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
   })
 

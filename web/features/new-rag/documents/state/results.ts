@@ -14,6 +14,7 @@ import {
   documentsQueryHasNextPageAtom,
   documentsQueryIsFetchingNextPageAtom,
   documentsQueryIsFetchNextPageErrorAtom,
+  documentsQueryIsPlaceholderDataAtom,
   sourceNamesAtom,
   sourcesQueryErrorAtom,
   sourcesQueryHasDataAtom,
@@ -325,6 +326,7 @@ export const documentRenderWindowIdentityAtom = atom(
 
 export const documentTableContentFactsAtom = atom((get) => ({
   documents: get(filteredDocumentsAtom),
+  isPlaceholderData: get(documentsQueryIsPlaceholderDataAtom),
   resultsIncomplete: get(filteredResultsIncompleteAtom),
   sourcesPending: get(sourceResultsIncompleteAtom),
   documentSnapshotPending: get(documentSnapshotPendingAtom),

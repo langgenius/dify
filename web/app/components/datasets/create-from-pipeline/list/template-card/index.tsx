@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import { toast } from '@/app/notifications'
 import DSLConfirmModal from '@/features/dsl-import/version-confirmation'
@@ -142,7 +142,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
       {showConfirmModal && (
         <DSLConfirmModal
           versions={versions}
-          onConfirm={onDSLConfirm}
+          onConfirm={() => void onDSLConfirm()}
           onCancel={handleCancelConfirm}
           confirmLoading={isConfirming}
         />

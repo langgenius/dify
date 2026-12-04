@@ -99,6 +99,20 @@ function CreateFromDSLModal({
   const [currentFile, setCurrentFile] = useState<File | undefined>(droppedFile)
   const [currentTab, setCurrentTab] = useState(activeTab)
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
+  const [retainedVersions, setRetainedVersions] = useState<{
+    importedVersion: string
+    systemVersion: string
+  }>()
+  if (
+    pendingImport &&
+    (pendingImport.importedVersion !== retainedVersions?.importedVersion ||
+      pendingImport.systemVersion !== retainedVersions?.systemVersion)
+  ) {
+    setRetainedVersions({
+      importedVersion: pendingImport.importedVersion,
+      systemVersion: pendingImport.systemVersion,
+    })
+  }
   const { mutateAsync: requestImport } = useMutation(
     consoleQuery.apps.imports.post.mutationOptions({
       meta: { errorToast: false },
@@ -396,19 +410,15 @@ function CreateFromDSLModal({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {pendingImport && (
-        <DSLConfirmModal
-          versions={{
-            importedVersion: pendingImport.importedVersion,
-            systemVersion: pendingImport.systemVersion,
-          }}
-          onCancel={() => {
-            if (!isConfirming) setPendingImport(null)
-          }}
-          onConfirm={handleConfirm}
-          confirmLoading={isConfirming}
-        />
-      )}
+      <DSLConfirmModal
+        open={Boolean(pendingImport)}
+        versions={retainedVersions}
+        onCancel={() => {
+          if (!isConfirming) setPendingImport(null)
+        }}
+        onConfirm={handleConfirm}
+        confirmLoading={isConfirming}
+      />
     </>
   )
 }

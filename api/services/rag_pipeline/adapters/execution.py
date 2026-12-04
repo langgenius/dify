@@ -14,7 +14,7 @@ from core.datasource.entities.datasource_entities import (
     GetOnlineDocumentPageContentRequest,
 )
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
-from domain.workflow.datasource_parameters import resolve_datasource_parameters
+from domain.rag_pipeline.datasource_parameters import resolve_datasource_parameters
 from enums.creator import CreatorUserRole
 from fields.workflow_run_fields import WorkflowRunNodeExecutionResponse, node_execution_response_source
 from models.model import AppMode

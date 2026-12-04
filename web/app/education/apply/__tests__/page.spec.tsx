@@ -99,7 +99,7 @@ describe('EducationApplyPage billing boundary', () => {
     vi.stubGlobal('location', {
       href: 'https://console.example.com/education/apply?token=education-token',
       reload: vi.fn(),
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {

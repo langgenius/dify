@@ -3,7 +3,7 @@ import json
 from typing import Any
 
 from core.app.app_config.entities import RagPipelineVariableEntity
-from domain.workflow.datasource_parameters import datasource_variable_names
+from domain.rag_pipeline.datasource_parameters import datasource_variable_names
 from graphon.variables.input_entities import VariableEntity
 from models.workflow import Workflow
 
@@ -50,9 +50,10 @@ class WorkflowVariablesConfigManager:
     @classmethod
     def convert_rag_pipeline_variable(cls, workflow: Workflow, start_node_id: str) -> list[RagPipelineVariableEntity]:
         """
-        Convert workflow start variables to variables
+        Validate the node's second-step inputs after excluding datasource bindings.
 
-        :param workflow: workflow instance
+        Accept a stored workflow and start node ID. Return validated input entities
+        without changing the configuration; propagate invalid-entity errors.
         """
         node = next(
             (n.get("data", {}) for n in workflow.graph_dict.get("nodes", []) if n.get("id") == start_node_id), {}

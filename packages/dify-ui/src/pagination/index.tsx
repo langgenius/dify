@@ -14,12 +14,61 @@ import { useRender } from '../use-render'
 
 type PageItem = number | 'ellipsis-start' | 'ellipsis-end'
 
+type PaginationLabels = {
+  /**
+   * The accessible name of the previous page button.
+   * @default 'Previous page'
+   */
+  previous: string
+  /**
+   * The accessible name of the next page button.
+   * @default 'Next page'
+   */
+  next: string
+  /**
+   * Returns the accessible name of the page summary button that starts page number editing.
+   * @default (page, totalPages) => `${page}/${totalPages}: Edit page number`
+   */
+  editPageNumber: (page: number, totalPages: number) => string
+  /**
+   * The accessible name of the page number input shown while editing.
+   * @default 'Page number'
+   */
+  pageNumberInput: string
+  /**
+   * The visible and accessible label of the page size selector.
+   * @default 'Items per page'
+   */
+  perPage: string
+  /**
+   * Returns the accessible name of a non-current page button.
+   * @default (page) => `Go to page ${page}`
+   */
+  goToPage: (page: number) => string
+  /**
+   * Returns the accessible name of the current page button.
+   * @default (page) => `Page ${page}, current page`
+   */
+  currentPage: (page: number) => string
+}
+
+const defaultLabels: PaginationLabels = {
+  previous: 'Previous page',
+  next: 'Next page',
+  editPageNumber: (page, totalPages) => `${page}/${totalPages}: Edit page number`,
+  pageNumberInput: 'Page number',
+  perPage: 'Items per page',
+  goToPage: (page) => `Go to page ${page}`,
+  currentPage: (page) => `Page ${page}, current page`,
+}
+
 type PaginationContextValue = {
   page: number
   totalPages: number
   hasPages: boolean
   onPageChange: (page: number) => void
   items: PageItem[]
+  labels: PaginationLabels
 }
 
 const PaginationContext = React.createContext<PaginationContextValue | null>(null)
@@ -27,7 +76,7 @@ const PaginationContext = React.createContext<PaginationContextValue | null>(nul
 function usePaginationContext(component: string) {
   const context = React.useContext(PaginationContext)
 
-  if (!context) throw new Error(`${component} must be used inside PaginationRoot.`)
+  if (!context) throw new Error(`${component} must be used inside Pagination.`)
 
   return context
 }
@@ -112,25 +161,56 @@ function getPageItems({
   return items
 }
 
-type PaginationRootProps = Omit<useRender.ComponentProps<'nav'>, 'onChange'> & {
+type PaginationProps = Omit<useRender.ComponentProps<'nav'>, 'onChange'> & {
+  /**
+   * The current page, starting at 1.
+   * Values outside `1` to `totalPages` are clamped.
+   */
   page: number
+  /**
+   * The total number of pages.
+   * When it is 0 or less, the pagination bar renders nothing.
+   */
   totalPages: number
+  /**
+   * Callback fired when the user navigates to a different page.
+   * Receives the clamped target page and is not called when the page does not change.
+   */
   onPageChange: (page: number) => void
+  /**
+   * The number of pages shown on each side of the current page before an ellipsis.
+   * @default 1
+   */
   siblingCount?: number
+  /**
+   * The number of pages always shown at the start and end of the page list.
+   * @default 1
+   */
   boundaryCount?: number
+  /**
+   * Accessible names and labels for the built-in controls, usually translated strings.
+   * Missing entries fall back to English.
+   */
+  labels?: Partial<PaginationLabels>
 }
 
-function PaginationRoot({
+/**
+ * Provides pagination state, page-range computation, and default control labels for composed
+ * pagination layouts.
+ * Renders a `<nav>` element, or `null` when `totalPages <= 0`.
+ */
+function Pagination({
   page,
   totalPages,
   onPageChange,
   siblingCount = 1,
   boundaryCount = 1,
+  labels,
   render,
   children,
   className,
   ...props
-}: PaginationRootProps) {
+}: PaginationProps) {
   const normalizedTotalPages = normalizeTotalPages(totalPages)
   const normalizedPage = clampPage(page, normalizedTotalPages)
   const hasPages = normalizedTotalPages > 0
@@ -144,6 +224,26 @@ function PaginationRoot({
       }),
     [boundaryCount, normalizedPage, normalizedTotalPages, siblingCount],
   )
+  const resolvedLabels = React.useMemo<PaginationLabels>(
+    () => ({
+      previous: labels?.previous ?? defaultLabels.previous,
+      next: labels?.next ?? defaultLabels.next,
+      editPageNumber: labels?.editPageNumber ?? defaultLabels.editPageNumber,
+      pageNumberInput: labels?.pageNumberInput ?? defaultLabels.pageNumberInput,
+      perPage: labels?.perPage ?? defaultLabels.perPage,
+      goToPage: labels?.goToPage ?? defaultLabels.goToPage,
+      currentPage: labels?.currentPage ?? defaultLabels.currentPage,
+    }),
+    [
+      labels?.currentPage,
+      labels?.editPageNumber,
+      labels?.goToPage,
+      labels?.next,
+      labels?.pageNumberInput,
+      labels?.perPage,
+      labels?.previous,
+    ],
+  )
 
   const context = React.useMemo<PaginationContextValue>(
     () => ({
@@ -156,8 +256,9 @@ function PaginationRoot({
         if (normalizedNextPage !== normalizedPage) onPageChange(normalizedNextPage)
       },
       items,
+      labels: resolvedLabels,
     }),
-    [hasPages, items, normalizedPage, normalizedTotalPages, onPageChange],
+    [hasPages, items, normalizedPage, normalizedTotalPages, onPageChange, resolvedLabels],
   )
 
   const defaultProps: useRender.ElementProps<'nav'> = {
@@ -173,6 +274,7 @@ function PaginationRoot({
     defaultTagName: 'nav',
     render,
     props: mergeProps<'nav'>(defaultProps, props),
+    enabled: hasPages,
   })
 }
 
@@ -211,10 +313,16 @@ function PaginationNavigation({ render, className, ...props }: PaginationNavigat
 }
 
 type PaginationPreviousProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The button content. Renders a left arrow icon when omitted.
+   */
   children?: React.ReactNode
 }
 
 type PaginationNextProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The button content. Renders a right arrow icon when omitted.
+   */
   children?: React.ReactNode
 }
 
@@ -239,7 +347,7 @@ function PaginationPrevious({
     <BaseButton
       {...props}
       type="button"
-      aria-label={ariaLabel ?? 'Previous page'}
+      aria-label={ariaLabel ?? pagination.labels.previous}
       className={(state) => cn(paginationArrowButtonClassName, resolveClassName(className, state))}
       disabled={disabled}
       onClick={(event) => {
@@ -274,7 +382,7 @@ function PaginationNext({
     <BaseButton
       {...props}
       type="button"
-      aria-label={ariaLabel ?? 'Next page'}
+      aria-label={ariaLabel ?? pagination.labels.next}
       className={(state) => cn(paginationArrowButtonClassName, resolveClassName(className, state))}
       disabled={disabled}
       onClick={(event) => {
@@ -294,14 +402,21 @@ function PaginationNext({
 }
 
 type PaginationPageJumpProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The accessible name of the page number input shown while editing.
+   * Defaults to `labels.pageNumberInput` from `Pagination`, or `'Page number'`.
+   */
   inputLabel?: string
+  /**
+   * The button content. Renders the current page and the total pages when omitted.
+   */
   children?: React.ReactNode
 }
 
 function PaginationPageJump({
   className,
   ref,
-  inputLabel = 'Page number',
+  inputLabel,
   children,
   'aria-label': ariaLabel,
   ...props
@@ -348,7 +463,7 @@ function PaginationPageJump({
         >
           <NumberFieldGroup className="h-7 w-full min-w-0 rounded-lg border-[0.5px] border-components-input-border-active bg-components-input-bg-active shadow-xs">
             <NumberFieldInput
-              aria-label={inputLabel}
+              aria-label={inputLabel ?? pagination.labels.pageNumberInput}
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- Editing starts after an explicit user action and focus must move to the replacement input.
               autoFocus
               className="px-2 py-1.5 text-center system-xs-medium tabular-nums"
@@ -380,7 +495,9 @@ function PaginationPageJump({
       {...props}
       ref={mergedSummaryRef}
       type="button"
-      aria-label={ariaLabel ?? `${pagination.page}/${pagination.totalPages}: Edit page number`}
+      aria-label={
+        ariaLabel ?? pagination.labels.editPageNumber(pagination.page, pagination.totalPages)
+      }
       className={(state) =>
         cn(
           'inline-flex h-7 touch-manipulation items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 system-xs-medium text-text-secondary tabular-nums hover:cursor-text hover:bg-state-base-hover-alt',
@@ -431,7 +548,14 @@ function PaginationPageList({ render, className, ...props }: PaginationPageListP
 }
 
 type PaginationPageProps = Omit<BaseButton.Props, 'children'> & {
+  /**
+   * The page this button navigates to.
+   * Marked with `aria-current="page"` when it is the current page.
+   */
   page: number
+  /**
+   * The button content. Renders the page number when omitted.
+   */
   children?: React.ReactNode
 }
 
@@ -450,7 +574,10 @@ function PaginationPage({
       {...props}
       type="button"
       aria-current={current ? 'page' : undefined}
-      aria-label={ariaLabel ?? (current ? `Page ${page}, current page` : `Go to page ${page}`)}
+      aria-label={
+        ariaLabel ??
+        (current ? pagination.labels.currentPage(page) : pagination.labels.goToPage(page))
+      }
       className={(state) =>
         cn(
           'inline-flex h-8 min-w-8 touch-manipulation items-center justify-center rounded-lg px-1 py-2 system-sm-medium text-text-tertiary tabular-nums hover:bg-components-button-ghost-bg-hover hover:text-text-secondary',
@@ -491,11 +618,31 @@ function PaginationEllipsis({ render, className, ...props }: PaginationEllipsisP
 }
 
 type PaginationPageSizeProps<Value extends number = number> = {
+  /**
+   * The selected page size.
+   */
   value: Value
+  /**
+   * The page sizes to choose from.
+   */
   options: readonly Value[]
+  /**
+   * Callback fired when a different page size is selected.
+   */
   onValueChange: (value: Value) => void
+  /**
+   * The visible label shown while the selector is hovered or focused.
+   * Defaults to `labels.perPage` from `Pagination`, or `'Items per page'`.
+   */
   label?: React.ReactNode
+  /**
+   * The accessible name of the page size options.
+   * Defaults to `labels.perPage` from `Pagination`, or `'Items per page'`.
+   */
   'aria-label'?: string
+  /**
+   * CSS class applied to the container element.
+   */
   className?: string
 }
 
@@ -503,10 +650,15 @@ function PaginationPageSize<Value extends number = number>({
   value,
   options,
   onValueChange,
-  label = 'Items per page',
-  'aria-label': ariaLabel = 'Items per page',
+  label,
+  'aria-label': ariaLabel,
   className,
 }: PaginationPageSizeProps<Value>) {
+  const pagination = React.useContext(PaginationContext)
+  const resolvedLabel =
+    label === undefined ? (pagination?.labels.perPage ?? defaultLabels.perPage) : label
+  const resolvedAriaLabel = ariaLabel ?? pagination?.labels.perPage ?? defaultLabels.perPage
+
   return (
     <div
       className={cn(
@@ -515,11 +667,11 @@ function PaginationPageSize<Value extends number = number>({
       )}
     >
       <div className="w-13 shrink-0 text-end system-2xs-regular-uppercase text-text-tertiary opacity-0 transition-opacity group-focus-within/page-size:opacity-100 group-hover/page-size:opacity-100 motion-reduce:transition-none">
-        {label}
+        {resolvedLabel}
       </div>
       <SegmentedControl
         value={value}
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         onValueChange={(value) => onValueChange(value)}
       >
         {options.map((option) => (
@@ -533,63 +685,6 @@ function PaginationPageSize<Value extends number = number>({
         ))}
       </SegmentedControl>
     </div>
-  )
-}
-
-type PaginationLabels = {
-  previous?: string
-  next?: string
-  editPageNumber?: (page: number, totalPages: number) => string
-  pageNumberInput?: string
-}
-
-type PaginationPageSizeConfig<Value extends number = number> = {
-  value: Value
-  options: readonly Value[]
-  onValueChange: (value: Value) => void
-  label?: React.ReactNode
-  ariaLabel?: string
-}
-
-type PaginationProps<Value extends number = number> = Omit<PaginationRootProps, 'children'> & {
-  labels?: PaginationLabels
-  pageSize?: PaginationPageSizeConfig<Value>
-}
-
-function Pagination<Value extends number = number>({
-  labels,
-  pageSize,
-  page,
-  totalPages,
-  onPageChange,
-  ...props
-}: PaginationProps<Value>) {
-  const normalizedTotalPages = normalizeTotalPages(totalPages)
-  const normalizedPage = clampPage(page, normalizedTotalPages)
-  const editPageNumber = labels?.editPageNumber?.(normalizedPage, normalizedTotalPages)
-
-  if (normalizedTotalPages <= 0) return null
-
-  return (
-    <PaginationRoot page={page} totalPages={totalPages} onPageChange={onPageChange} {...props}>
-      <PaginationContent>
-        <PaginationNavigation>
-          <PaginationPrevious aria-label={labels?.previous} />
-          <PaginationPageJump aria-label={editPageNumber} inputLabel={labels?.pageNumberInput} />
-          <PaginationNext aria-label={labels?.next} />
-        </PaginationNavigation>
-        <PaginationPageList />
-        {pageSize && (
-          <PaginationPageSize
-            value={pageSize.value}
-            options={pageSize.options}
-            onValueChange={pageSize.onValueChange}
-            label={pageSize.label}
-            aria-label={pageSize.ariaLabel}
-          />
-        )}
-      </PaginationContent>
-    </PaginationRoot>
   )
 }
 
@@ -642,7 +737,6 @@ export {
   PaginationPageList,
   PaginationPageSize,
   PaginationPrevious,
-  PaginationRoot,
   PaginationSkeleton,
 }
 export type {
@@ -656,6 +750,5 @@ export type {
   PaginationPageSizeProps,
   PaginationPreviousProps,
   PaginationProps,
-  PaginationRootProps,
   PaginationSkeletonProps,
 }

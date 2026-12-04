@@ -354,8 +354,9 @@ class TestRagPipelineServiceCases:
         assert rag_pipeline_service.service.is_workflow_exist(pipeline) is False
 
     @staticmethod
+    @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
     def test_run_datasource_workflow_node_website_crawl(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
     ) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
@@ -372,7 +373,7 @@ class TestRagPipelineServiceCases:
                             "plugin_id": "p-1",
                             "provider_name": "firecrawl",
                             "datasource_name": "website_crawl",
-                            "datasource_parameters": {"url": {"value": "{{#start.url#}}"}},
+                            "datasource_parameters": {"url": {"value": f"{{{{#{source_node_id}.url#}}}}"}},
                         },
                     }
                 ]
@@ -419,6 +420,9 @@ class TestRagPipelineServiceCases:
 
         # 6. Assertions
         assert len(events) == 2
+        assert mock_runtime.get_website_crawl.call_args.kwargs["datasource_parameters"] == {
+            "url": "https://example.com"
+        }
         assert events[0]["total"] == 10
         assert events[0]["completed"] == 2
         assert events[1]["data"] == [page.model_dump()]
@@ -1384,8 +1388,9 @@ class TestRagPipelineServiceCases:
         assert len(result) == 1
 
     @staticmethod
+    @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
     def test_get_datasource_plugins_extracts_user_inputs_and_credentials(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
     ) -> None:
         dataset = _make_dataset()
         pipeline = _make_pipeline(workflow_id="wf-1", is_published=True)
@@ -1402,8 +1407,9 @@ class TestRagPipelineServiceCases:
                             "provider_type": "online_document",
                             "title": "Datasource",
                             "datasource_parameters": {
-                                "a": {"value": "{{#start.v1#}}"},
+                                "a": {"value": f"{{{{#{source_node_id}.v1#}}}}"},
                                 "b": {"value": ["x", "v2"]},
+                                "label": {"value": "v3"},
                             },
                         },
                     }
@@ -1432,7 +1438,7 @@ class TestRagPipelineServiceCases:
         )
 
         assert len(result) == 1
-        assert len(result[0]["user_input_variables"]) == 2
+        assert [field["variable"] for field in result[0]["user_input_variables"]] == ["v1", "v2"]
         assert result[0]["credentials"][0]["id"] == "c1"
 
     @staticmethod

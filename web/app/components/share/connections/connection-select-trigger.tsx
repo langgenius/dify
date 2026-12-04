@@ -1,11 +1,12 @@
 'use client'
 
 import type { ComponentProps } from 'react'
+import type { DistributiveOmit } from '@/types/distributive'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import Badge from '@/app/components/base/badge'
 
-type Props = Omit<ComponentProps<typeof Button>, 'children'> & {
+type Props = DistributiveOmit<ComponentProps<typeof Button>, 'children'> & {
   connectionName: string
   nameId?: string
   methodLabel?: string

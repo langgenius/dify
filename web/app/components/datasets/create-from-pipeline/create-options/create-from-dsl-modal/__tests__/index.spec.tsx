@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DSLConfirmModal from '@/features/dsl-import/version-confirmation'
-import CreateFromDSLModal, { CreateFromDSLModalTab } from '../index'
+import { CreateFromDSLModalTab } from '../hooks/use-dsl-import'
+import CreateFromDSLModal from '../index'
 
 const mockPush = vi.fn()
 vi.mock('@/next/navigation', () => ({
@@ -132,7 +133,7 @@ describe('CreateFromDSLModal', () => {
       const input = screen.getByRole('textbox', { name: 'DSL URL' })
       await user.tab()
 
-      expect(input)!.toHaveFocus()
+      expect(input).toHaveFocus()
     })
 
     it('should have disabled import button when no file is selected in file tab', () => {
@@ -146,7 +147,7 @@ describe('CreateFromDSLModal', () => {
       )
 
       const importButton = screen.getByText('app.newApp.import').closest('button')
-      expect(importButton)!.toBeDisabled()
+      expect(importButton).toBeDisabled()
     })
 
     it('should have disabled import button when no URL is entered in URL tab', () => {
@@ -160,7 +161,7 @@ describe('CreateFromDSLModal', () => {
       )
 
       const importButton = screen.getByText('app.newApp.import').closest('button')
-      expect(importButton)!.toBeDisabled()
+      expect(importButton).toBeDisabled()
     })
   })
 
@@ -454,7 +455,7 @@ describe('CreateFromDSLModal', () => {
 
       // Wait for file to be displayed
       await waitFor(() => {
-        expect(screen.getByText('test.pipeline'))!.toBeInTheDocument()
+        expect(screen.getByText('test.pipeline')).toBeInTheDocument()
       })
 
       await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
@@ -517,7 +518,7 @@ describe('CreateFromDSLModal', () => {
       })
 
       await waitFor(() => {
-        expect(screen.getByText('app.newApp.Confirm'))!.toBeInTheDocument()
+        expect(screen.getByText('app.newApp.Confirm')).toBeInTheDocument()
       })
 
       expect(screen.getByText('0.9.0')).toBeInTheDocument()
@@ -574,7 +575,7 @@ describe('CreateFromDSLModal', () => {
       })
 
       await waitFor(() => {
-        expect(screen.getByText('app.newApp.Confirm'))!.toBeInTheDocument()
+        expect(screen.getByText('app.newApp.Confirm')).toBeInTheDocument()
       })
 
       await user.click(screen.getByText('app.newApp.Confirm'))
@@ -620,7 +621,7 @@ describe('CreateFromDSLModal', () => {
 
       // Error modal should be visible
       await waitFor(() => {
-        expect(screen.getByText('app.newApp.appCreateDSLErrorTitle'))!.toBeInTheDocument()
+        expect(screen.getByText('app.newApp.appCreateDSLErrorTitle')).toBeInTheDocument()
       })
 
       // There are two Cancel buttons now (one in main modal footer, one in error modal)
@@ -646,7 +647,7 @@ describe('DSLConfirmModal', () => {
       render(<DSLConfirmModal onCancel={vi.fn()} onConfirm={vi.fn()} confirmDisabled={true} />)
 
       const confirmButton = screen.getByText('app.newApp.Confirm').closest('button')
-      expect(confirmButton)!.toBeDisabled()
+      expect(confirmButton).toBeDisabled()
     })
   })
 })
