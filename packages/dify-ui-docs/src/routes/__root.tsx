@@ -1,5 +1,5 @@
-import type * as React from 'react'
 import { createRootRoute, HeadContent, Outlet, ScriptOnce, Scripts } from '@tanstack/react-router'
+import * as React from 'react'
 import { rootHeadMeta } from '../site/seo'
 import appCss from '../styles/app.css?url'
 import { DocsShell } from '../ui/layout'
@@ -33,7 +33,7 @@ export const Route = createRootRoute({
   },
   shellComponent: RootDocument,
   component: RootLayout,
-  notFoundComponent: NotFoundPage,
+  notFoundComponent: RootNotFound,
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {
@@ -48,6 +48,14 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <Scripts />
       </body>
     </html>
+  )
+}
+
+function RootNotFound() {
+  return (
+    <React.Suspense>
+      <NotFoundPage />
+    </React.Suspense>
   )
 }
 
