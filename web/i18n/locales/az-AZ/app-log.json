@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Silmək üçün Backspace və ya Delete düyməsini basın.",
   "export.identitySearchPlaceholder": "Ada və ya ID-yə görə axtar",
   "export.identitySelectionHint": "Seçilmiş istifadəçi və hesablara fokuslanmaq üçün giriş sahəsinin əvvəlində sol ox düyməsini basın.",
+  "export.inProgress": "İxrac edilir",
   "export.last": "Son ixrac",
   "export.lastFailed": "Son ixrac uğursuz oldu.",
   "export.lastFrom": "{{start}} tarixindən",

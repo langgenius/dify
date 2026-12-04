@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "按 Backspace 或 Delete 删除。",
   "export.identitySearchPlaceholder": "按姓名或 ID 搜索",
   "export.identitySelectionHint": "在输入框开头按左方向键，将焦点移至已选的用户和账号。",
+  "export.inProgress": "正在导出",
   "export.last": "上一次导出",
   "export.lastFailed": "上次导出失败。",
   "export.lastFrom": "自 {{start}} 起",

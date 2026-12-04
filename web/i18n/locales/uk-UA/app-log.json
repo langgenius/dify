@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Натисніть Backspace або Delete, щоб видалити.",
   "export.identitySearchPlaceholder": "Пошук за іменем або ідентифікатором",
   "export.identitySelectionHint": "На початку поля натисніть стрілку вліво, щоб перемістити фокус на вибраних користувачів і облікові записи.",
+  "export.inProgress": "Триває експорт",
   "export.last": "Останній експорт",
   "export.lastFailed": "Останній експорт не вдався.",
   "export.lastFrom": "З {{start}}",

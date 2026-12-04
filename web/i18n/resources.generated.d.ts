@@ -1785,6 +1785,7 @@ export default interface Resources {
     'export.identityRemoveHint': 'Press Backspace or Delete to remove.'
     'export.identitySearchPlaceholder': 'Search by name or ID'
     'export.identitySelectionHint': 'At the start of the input, press Left Arrow to focus selected identities.'
+    'export.inProgress': 'Export in progress'
     'export.last': 'Last export'
     'export.lastFailed': 'Last export failed.'
     'export.lastFrom': 'From {{start}}'

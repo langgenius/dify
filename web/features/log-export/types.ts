@@ -30,9 +30,8 @@ export type LogExportCounts = {
 }
 
 export type LastLogExportDetails = {
-  status: LogExportStatus
+  task: LogExportLatestTask
   fileUrl?: string
-  expiresAt?: string | null
   start?: string | null
   end?: string | null
   keyword?: string | null

@@ -19,6 +19,7 @@ import { useAtomValue } from 'jotai'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -184,6 +185,42 @@ export function useLogExportFiltersPhase({
       void latest.refetch()
     },
   }
+}
+
+export function useLogExportProgressDisplay(task?: LogExportTaskStatus) {
+  const { t } = useTranslation(['appLog'])
+  const locale = useLocale()
+  const progress = task?.progress
+  const written = progress?.rows_written ?? 0
+  const estimate = task?.estimated_rows
+  const hasEstimate = estimate != null && estimate > 0
+  const uploading = progress?.stage === 'uploading'
+  const active = isLogExportActive(task?.status)
+  const ready = task?.status === 'ready'
+
+  let percentage: number | undefined
+  if (ready) percentage = 100
+  else if (hasEstimate)
+    percentage = uploading ? 99 : Math.min(99, Math.floor((written / estimate) * 100))
+
+  let rows: string | undefined
+  if (active && hasEstimate && !uploading) {
+    rows = t(($) => $['export.progressEstimatedRows'], {
+      written: written.toLocaleString(locale),
+      total: estimate.toLocaleString(locale),
+    })
+  } else if (progress && (ready || (active && (uploading || progress.stage === 'writing')))) {
+    rows = t(($) => $['export.progressRows'], {
+      count: written,
+      written: written.toLocaleString(locale),
+    })
+  }
+
+  const percentageLabel =
+    percentage === undefined
+      ? undefined
+      : (percentage / 100).toLocaleString(locale, { style: 'percent' })
+  return { percentage, percentageLabel, rows }
 }
 
 export function useLogExportProgressRefetchInterval() {

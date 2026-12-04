@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Kaldırmak için Backspace veya Delete tuşuna basın.",
   "export.identitySearchPlaceholder": "Ada veya kimliğe göre ara",
   "export.identitySelectionHint": "Giriş alanının başında, odağı seçilen kullanıcılara ve hesaplara taşımak için sol ok tuşuna basın.",
+  "export.inProgress": "Dışa aktarma devam ediyor",
   "export.last": "Son dışa aktarma",
   "export.lastFailed": "Son dışa aktarma başarısız oldu.",
   "export.lastFrom": "{{start}} başlangıçlı",

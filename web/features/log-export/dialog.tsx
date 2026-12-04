@@ -13,11 +13,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { describeRequestError } from '@/service/request-error-message'
+import { LogExportProgressBar } from './progress-bar'
+import { useLogExportProgressDisplay } from './use-log-export'
 
 function formatLocalizedDateTime(value: string, locale: string, timezone: string) {
   const date = new Date(value)
@@ -34,9 +35,8 @@ function formatList(items: string[], locale: string) {
 }
 
 function LastLogExport({
+  task,
   fileUrl,
-  expiresAt,
-  status,
   start,
   end,
   keyword,
@@ -48,7 +48,9 @@ function LastLogExport({
 }: LastLogExportDetails & { timezone: string }) {
   const { t } = useTranslation(['appLog', 'common'])
   const intlLocale = useLocale()
-  const headingId = useId()
+  const { status, expires_at: expiresAt } = task
+  const processing = status === 'processing'
+  const { percentage, percentageLabel, rows } = useLogExportProgressDisplay(task)
   const title = t(($) => $['export.last'], { ns: 'appLog' })
   const startLabel = start ? formatLocalizedDateTime(start, intlLocale, timezone) : undefined
   const endLabel = end ? formatLocalizedDateTime(end, intlLocale, timezone) : undefined
@@ -68,18 +70,46 @@ function LastLogExport({
     statusLabel,
   ].filter((part): part is string => Boolean(part))
 
+  let progressSummary: string | undefined
+  if (processing) {
+    const stage = task.progress?.stage
+    const detail =
+      stage === 'uploading'
+        ? t(($) => $['export.progressUploading'], { ns: 'appLog' })
+        : stage === 'writing'
+          ? rows
+          : t(($) => $['export.progressPreparing'], { ns: 'appLog' })
+    progressSummary = [percentageLabel, detail].filter(Boolean).join(' · ')
+  }
+
   return (
     <div
       role="group"
-      aria-labelledby={headingId}
-      className="flex items-center justify-between gap-3 rounded-lg bg-background-section-burn px-3 py-2.5"
+      aria-label={title}
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5',
+        processing
+          ? 'rounded-xl bg-background-section p-3'
+          : 'rounded-lg bg-background-section-burn px-3 py-2.5',
+      )}
     >
-      <div className="min-w-0 space-y-1">
-        <p id={headingId} className="system-sm-medium text-text-primary">
-          {title}
+      <div className={cn('min-w-0 flex-1', processing ? 'space-y-0.5' : 'space-y-1')}>
+        <p
+          className={
+            processing
+              ? 'system-xs-regular text-text-tertiary'
+              : 'system-sm-medium text-text-primary'
+          }
+        >
+          {processing ? t(($) => $['export.inProgress'], { ns: 'appLog' }) : title}
         </p>
         {(summaryParts.length > 0 || (identities.length === 0 && sources.length === 0)) && (
-          <p className="system-sm-regular wrap-anywhere text-text-secondary">
+          <p
+            className={cn(
+              'wrap-anywhere text-text-secondary',
+              processing ? 'system-sm-semibold' : 'system-sm-regular',
+            )}
+          >
             {summaryParts.length > 0
               ? formatList(summaryParts, intlLocale)
               : t(($) => $['export.all'], { ns: 'appLog' })}
@@ -108,10 +138,8 @@ function LastLogExport({
             {t(($) => $['export.progressQueued'], { ns: 'appLog' })}
           </p>
         )}
-        {status === 'processing' && (
-          <p className="system-sm-regular text-text-secondary">
-            {t(($) => $['export.progressPreparing'], { ns: 'appLog' })}
-          </p>
+        {progressSummary && (
+          <p className="system-xs-regular text-text-tertiary">{progressSummary}</p>
         )}
         {status === 'failed' && (
           <p className="system-sm-regular text-text-destructive">
@@ -142,6 +170,9 @@ function LastLogExport({
         >
           {t(($) => $['export.viewProgress'], { ns: 'appLog' })}
         </Button>
+      )}
+      {processing && (
+        <LogExportProgressBar percentage={percentage} rows={rows} className="w-full shrink-0" />
       )}
     </div>
   )

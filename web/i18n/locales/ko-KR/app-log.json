@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Backspace 또는 Delete 키를 눌러 삭제하세요.",
   "export.identitySearchPlaceholder": "이름 또는 ID로 검색",
   "export.identitySelectionHint": "입력란의 시작에서 왼쪽 화살표 키를 누르면 선택한 사용자와 계정으로 포커스가 이동합니다.",
+  "export.inProgress": "내보내기 진행 중",
   "export.last": "마지막 내보내기",
   "export.lastFailed": "이전 내보내기에 실패했습니다.",
   "export.lastFrom": "{{start}}부터",

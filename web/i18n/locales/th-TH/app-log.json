@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "กด Backspace หรือ Delete เพื่อลบ",
   "export.identitySearchPlaceholder": "ค้นหาด้วยชื่อหรือ ID",
   "export.identitySelectionHint": "กดปุ่มลูกศรซ้ายที่จุดเริ่มต้นของช่องป้อนข้อมูลเพื่อย้ายโฟกัสไปยังผู้ใช้และบัญชีที่เลือก",
+  "export.inProgress": "กำลังส่งออก",
   "export.last": "การส่งออกครั้งล่าสุด",
   "export.lastFailed": "การส่งออกครั้งล่าสุดล้มเหลว",
   "export.lastFrom": "ตั้งแต่ {{start}}",

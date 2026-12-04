@@ -108,9 +108,8 @@ function AgentLogExportFilters({
         ? parsedEnd.subtract(1, 'minute').toISOString()
         : task.filters.end
     lastExport = {
-      status: task.status,
+      task,
       fileUrl: fileUrlForTask(task.task_id),
-      expiresAt: task.expires_at,
       onViewProgress: taskInProgress ? () => onOpenProgress(task) : undefined,
       start: task.filters.start,
       end: inclusiveEnd,

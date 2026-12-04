@@ -165,14 +165,19 @@ async function renderLogs({
   return { screen, trigger, dialog, lastExport }
 }
 
-it('keeps the previous export and Download link available while editing the form', async () => {
+it('updates active export progress in the form and offers Download when ready', async () => {
   const expiresAt = '2026-12-02T18:45:00Z'
   const expectedExpiry = new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
     timeStyle: 'short',
     timeZone: 'Asia/Shanghai',
   }).format(new Date(expiresAt))
-  latestTask = createLatestTask({ status: 'processing', expires_at: expiresAt })
+  latestTask = createLatestTask({
+    status: 'processing',
+    estimated_rows: 100,
+    progress: { stage: 'writing', rows_written: 35 },
+    expires_at: expiresAt,
+  })
 
   const { trigger, dialog, lastExport } = await renderLogs({ timezone: 'Asia/Shanghai' })
   const { conversationLogExports } = fake.console.apps.byAppId
@@ -183,17 +188,29 @@ it('keeps the previous export and Download link available while editing the form
     .element(lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }))
     .toBeVisible()
   const nextPoll = hold(conversationLogExports.latest.get)
+  const progress = lastExport.getByRole('progressbar', { name: 'appLog.export.title' })
   await expect.element(submit).toBeDisabled()
-  await expect.element(lastExport.getByText('appLog.export.progressPreparing')).toBeVisible()
+  await expect.element(lastExport.getByText('appLog.export.inProgress')).toBeVisible()
+  await expect.element(lastExport.getByText(/^35%/)).toBeVisible()
+  await expect.element(progress).toHaveAttribute('aria-valuenow', '35')
   await expect.element(lastExport.getByRole('status')).not.toBeInTheDocument()
   await expect.element(lastExport.getByText(/^Expires /)).not.toBeInTheDocument()
 
   await nextPoll.arrived
-  latestTask = { ...latestTask, status: 'ready' }
+  const readyPoll = hold(conversationLogExports.latest.get)
+  latestTask = { ...latestTask, progress: { stage: 'writing', rows_written: 70 } }
   nextPoll.resolve({ task: latestTask })
+  await expect.element(lastExport.getByText(/^70%/)).toBeVisible()
+  await expect.element(progress).toHaveAttribute('aria-valuenow', '70')
+  await expect.element(submit).toBeDisabled()
+
+  await readyPoll.arrived
+  latestTask = { ...latestTask, status: 'ready' }
+  readyPoll.resolve({ task: latestTask })
 
   const download = lastExport.getByRole('link', { name: 'common.operation.download' })
   await expect.element(download).toBeVisible()
+  await expect.element(progress).not.toBeInTheDocument()
   await expect
     .element(download)
     .toHaveAttribute(
@@ -267,7 +284,7 @@ it.each(['response-lost', 'active-export'] as const)(
       })
     })
     await submit.click()
-    await expect.element(lastExport.getByText('appLog.export.progressPreparing')).toBeVisible()
+    await expect.element(lastExport.getByText(/appLog\.export\.progressPreparing/)).toBeVisible()
     const nextPoll = hold(conversationLogExports.latest.get)
     await expect.element(submit).toBeDisabled()
     await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()

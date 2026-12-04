@@ -107,9 +107,8 @@ function WorkflowLogExportFilters({
   if (task && phase !== 'checking') {
     const latestStatus = task.filters.status
     lastExport = {
-      status: task.status,
+      task,
       fileUrl: fileUrlForTask(task.task_id),
-      expiresAt: task.expires_at,
       onViewProgress: taskInProgress ? () => onOpenProgress(task) : undefined,
       start: task.filters.created_at__after,
       end: task.filters.created_at__before,

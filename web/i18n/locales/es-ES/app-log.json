@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Pulsa Retroceso o Supr para eliminar.",
   "export.identitySearchPlaceholder": "Buscar por nombre o ID",
   "export.identitySelectionHint": "Al inicio del campo, pulsa la flecha izquierda para mover el foco a los usuarios y las cuentas seleccionados.",
+  "export.inProgress": "Exportación en curso",
   "export.last": "Última exportación",
   "export.lastFailed": "Error en la última exportación.",
   "export.lastFrom": "Desde {{start}}",

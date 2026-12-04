@@ -15,20 +15,15 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import {
-  Progress,
-  ProgressIndicator,
-  ProgressLabel,
-  ProgressTrack,
-} from '@langgenius/dify-ui/progress'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocale } from '#i18n'
 import { describeRequestError } from '@/service/request-error-message'
+import { LogExportProgressBar } from './progress-bar'
 import {
   retryLogExportTransientOnce,
   useLogExportEmailNotification,
+  useLogExportProgressDisplay,
   useLogExportProgressRefetchInterval,
 } from './use-log-export'
 
@@ -102,7 +97,7 @@ function LogExportProgressContent({
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
-  const intlLocale = useLocale()
+  const { percentage, percentageLabel, rows } = useLogExportProgressDisplay(task)
   const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -118,30 +113,7 @@ function LogExportProgressContent({
   const active = !hasStatusError && !ready && !failed && !canceled
   const emailQueued = emailNotification?.state === 'queued'
   const progress = task?.progress
-  const written = progress?.rows_written ?? 0
-  const estimate = task?.estimated_rows
-  const hasEstimate = estimate != null && estimate > 0
   const uploading = progress?.stage === 'uploading'
-
-  let percentage: number | undefined
-  if (ready) percentage = 100
-  else if (hasEstimate)
-    percentage = uploading ? 99 : Math.min(99, Math.floor((written / estimate) * 100))
-
-  let rows: string | undefined
-  if (active && hasEstimate && !uploading) {
-    rows = t(($) => $['export.progressEstimatedRows'], {
-      ns: 'appLog',
-      written: written.toLocaleString(intlLocale),
-      total: estimate.toLocaleString(intlLocale),
-    })
-  } else if (progress && (ready || (active && (uploading || progress.stage === 'writing')))) {
-    rows = t(($) => $['export.progressRows'], {
-      ns: 'appLog',
-      count: written,
-      written: written.toLocaleString(intlLocale),
-    })
-  }
 
   let statusText: string | undefined
   if (canceled) statusText = t(($) => $['export.canceled'], { ns: 'appLog' })
@@ -193,25 +165,15 @@ function LogExportProgressContent({
               <span role="status">{statusText}</span>
               {rows && <span className="system-sm-regular text-text-tertiary"> · {rows}</span>}
             </p>
-            {percentage !== undefined && (
+            {percentageLabel && (
               <span
                 aria-hidden
                 className="system-sm-regular whitespace-nowrap text-text-tertiary tabular-nums"
               >
-                {(percentage / 100).toLocaleString(intlLocale, { style: 'percent' })}
+                {percentageLabel}
               </span>
             )}
-            <Progress
-              value={percentage ?? null}
-              locale={intlLocale}
-              getAriaValueText={rows ? () => rows : undefined}
-              className="col-span-full"
-            >
-              <ProgressLabel className="sr-only">{title}</ProgressLabel>
-              <ProgressTrack className="h-1.5 rounded-full bg-components-progress-brand-bg">
-                <ProgressIndicator className="rounded-full bg-components-progress-brand-progress" />
-              </ProgressTrack>
-            </Progress>
+            <LogExportProgressBar percentage={percentage} rows={rows} className="col-span-full" />
           </div>
         ) : (
           statusText && (

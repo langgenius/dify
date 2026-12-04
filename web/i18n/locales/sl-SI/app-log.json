@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Za odstranitev pritisnite Backspace ali Delete.",
   "export.identitySearchPlaceholder": "Išči po imenu ali ID-ju",
   "export.identitySelectionHint": "Na začetku vnosnega polja pritisnite puščico levo, da premaknete fokus na izbrane uporabnike in račune.",
+  "export.inProgress": "Izvoz poteka",
   "export.last": "Zadnji izvoz",
   "export.lastFailed": "Zadnji izvoz ni uspel.",
   "export.lastFrom": "Od {{start}}",

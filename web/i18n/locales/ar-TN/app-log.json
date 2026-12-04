@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "اضغط على Backspace أو Delete للإزالة.",
   "export.identitySearchPlaceholder": "البحث بالاسم أو المعرّف",
   "export.identitySelectionHint": "في بداية حقل الإدخال، اضغط على مفتاح السهم الأيمن لنقل التركيز إلى المستخدمين والحسابات المحددة.",
+  "export.inProgress": "جارٍ التصدير",
   "export.last": "آخر تصدير",
   "export.lastFailed": "فشل التصدير الأخير.",
   "export.lastFrom": "من {{start}}",

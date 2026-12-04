@@ -128,9 +128,8 @@ function ConversationLogExportFilters({
           ? t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' })
           : undefined
     lastExport = {
-      status: task.status,
+      task,
       fileUrl: fileUrlForTask(task.task_id),
-      expiresAt: task.expires_at,
       onViewProgress: taskInProgress ? () => onOpenProgress(task) : undefined,
       start: task.filters.start,
       end: task.filters.end,
