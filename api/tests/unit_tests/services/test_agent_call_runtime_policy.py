@@ -115,6 +115,22 @@ def test_enabled_temporary_uses_parent_config_and_materials_without_catalog(harn
     )
 
 
+def test_known_text_only_modes_are_preserved_for_material_rejection(harness: _PolicyHarness) -> None:
+    card = CallAgentCard("Text child", "", "published", input_modes=("text/plain",))
+    harness.targets.resolve.return_value = CatalogTarget(
+        _NATIVE, TargetState.AVAILABLE, version_id=card.version_id, card=card
+    )
+    harness.materials.check_materials.return_value = "material_media_not_supported"
+    request = AdmissionRequest("key", _NATIVE, None, ("file",))
+
+    assert harness.service.check_admission(_SCOPE, request, None) == PolicyDecision(
+        False, reason="material_media_not_supported"
+    )
+    harness.materials.check_materials.assert_called_once_with(
+        _SCOPE, _NATIVE, ("file",), granted_upload_ids=_GRANTS, input_modes=("text/plain",)
+    )
+
+
 def test_fresh_external_preflight_does_not_pin_connection(harness: _PolicyHarness) -> None:
     harness.targets.resolve.return_value = _resolved(_EXTERNAL, "preflight")
     request = AdmissionRequest("key", _EXTERNAL, None)

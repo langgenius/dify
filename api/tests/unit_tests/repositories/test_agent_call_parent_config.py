@@ -22,6 +22,7 @@ from services.agent_calls.contracts import (
     IdempotencyConflictError,
     InvalidAgentCallError,
     ParentCallConfig,
+    ParentEntryPoint,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -72,7 +73,13 @@ class _Store:
     repository: SqlAlchemyAgentCallRepository
 
     def child(
-        self, parent: ParentScope, *, target: Target, app_id: str, configuration_id: str | None = None
+        self,
+        parent: ParentScope,
+        *,
+        target: Target,
+        app_id: str,
+        configuration_id: str | None = None,
+        entry_point: ParentEntryPoint | None = None,
     ) -> ParentScope:
         """Drive real Call lifecycle rows; target policy is deliberately separate from lineage tests."""
         decision = PolicyDecision(True, _id())
@@ -86,7 +93,7 @@ class _Store:
         scope = replace(
             parent, parent_run_id=run_id, parent_agent_id=target.id, parent_call_id=call.call_id, app_id=app_id
         )
-        config = replace(_config(), configuration_id=configuration_id or permit.snapshot_id)
+        config = replace(_config(), configuration_id=configuration_id or permit.snapshot_id, entry_point=entry_point)
         self.repository.register_parent(ParentRegistration(scope, _DEADLINE, config))
         return scope
 
@@ -126,7 +133,8 @@ def test_registered_config_roundtrips_and_replays_without_mutating_authority(
 
 
 @pytest.mark.parametrize(
-    "change", ["configuration_id", "configured_targets", "allow_temporary", "granted_upload_ids", "unbound"]
+    "change",
+    ["configuration_id", "configured_targets", "allow_temporary", "granted_upload_ids", "entry_point", "unbound"],
 )
 def test_registration_cannot_rebind_an_existing_run_config(store: _Store, change: str) -> None:
     scope, config = _scope(ParentSurface.AGENT_APP), _config()
@@ -136,6 +144,7 @@ def test_registration_cannot_rebind_an_existing_run_config(store: _Store, change
         "configured_targets": replace(config, configured_targets=frozenset({Target(TargetKind.DIFY, _id())})),
         "allow_temporary": replace(config, allow_temporary=False),
         "granted_upload_ids": replace(config, granted_upload_ids=frozenset({_id()})),
+        "entry_point": replace(config, entry_point=ParentEntryPoint.WEB_APP),
         "unbound": None,
     }
     proposed = changes[change]
@@ -153,6 +162,37 @@ def test_legacy_registration_and_malformed_stored_config_fail_closed(store: _Sto
     with store.sessions.begin() as session:
         session.get_one(AgentCallParentRun, scope.parent_run_id).config = {"configuration_id": "orphan"}
     assert store.repository.get_parent_config(scope) is None
+
+
+def test_legacy_absent_entry_point_replays_as_none_without_inventing_an_origin(store: _Store) -> None:
+    scope, config = _scope(ParentSurface.AGENT_APP), _config()
+    registration = ParentRegistration(scope, _DEADLINE, config)
+    store.repository.register_parent(registration)
+    with store.sessions.begin() as session:
+        parent = session.get_one(AgentCallParentRun, scope.parent_run_id)
+        assert parent.config is not None
+        parent.config = {key: value for key, value in parent.config.items() if key != "entry_point"}
+    store.repository.register_parent(registration)
+    assert store.repository.get_parent_config(scope) == config
+    assert store.repository.get_root_principal_entry(scope) == (scope.app_id, None)
+    with store.sessions() as session:
+        payload = session.get_one(AgentCallParentRun, scope.parent_run_id).config
+        assert payload is not None
+        assert "entry_point" not in payload
+
+
+def test_root_entry_is_frozen_and_is_not_replaced_by_a_cross_app_child_entry(store: _Store) -> None:
+    root = _scope(ParentSurface.AGENT_APP)
+    config = replace(_config(), entry_point=ParentEntryPoint.WEB_APP)
+    store.repository.register_parent(ParentRegistration(root, _DEADLINE, config))
+    child = store.child(
+        root, target=Target(TargetKind.DIFY, _id()), app_id=_id(), entry_point=ParentEntryPoint.SERVICE_API
+    )
+    child_config = store.repository.get_parent_config(child)
+    assert child_config is not None
+    assert child_config.entry_point == ParentEntryPoint.SERVICE_API
+    assert store.repository.get_root_principal_entry(child) == (root.app_id, ParentEntryPoint.WEB_APP)
+    assert store.repository.get_root_principal_app_id(child) == root.app_id
 
 
 @pytest.mark.parametrize(
@@ -297,13 +337,17 @@ def test_soul_adapter_copies_exact_effective_configuration_and_only_explicit_upl
         }
     )
     config = parent_call_config_from_soul(
-        configuration_id="actual-debug-draft", soul=soul, granted_upload_ids=frozenset({upload})
+        configuration_id="actual-debug-draft",
+        soul=soul,
+        granted_upload_ids=frozenset({upload}),
+        entry_point=ParentEntryPoint.OPENAPI,
     )
     soul.call_agents.clear()
     soul.allow_temporary_agents = False
     assert config.configuration_id == "actual-debug-draft"
     assert config.configured_targets == frozenset({Target(TargetKind.DIFY, target)})
     assert config.allow_temporary
+    assert config.entry_point == ParentEntryPoint.OPENAPI
     assert config.granted_upload_ids == frozenset({upload})
     assert (
         parent_call_config_from_soul(configuration_id="another-effective-config", soul=soul).granted_upload_ids

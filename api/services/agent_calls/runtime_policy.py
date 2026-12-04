@@ -74,11 +74,7 @@ class RuntimeAgentCallPolicy:
                 if resolved.state != TargetState.AVAILABLE or resolved.card is None:
                     return PolicyDecision(False, reason=resolved.state.value)
                 snapshot_id = resolved.version_id
-                # A native text prompt alone does not declare a file input.
-                if target.kind == TargetKind.DIFY and "application/octet-stream" not in resolved.card.input_modes:
-                    input_modes = ()
-                else:
-                    input_modes = resolved.card.input_modes
+                input_modes = resolved.card.input_modes
 
             material_denial = self._materials.check_materials(
                 scope,
