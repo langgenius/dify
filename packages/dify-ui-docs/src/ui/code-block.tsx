@@ -55,7 +55,7 @@ function CodeBlockPre({ label, className, children, ...props }: CodeBlockPreProp
           className={cn(
             'docs-code w-max min-w-full px-4 py-3 text-(--docs-syntax-plain)',
             '[&_span]:text-(--shiki-docs)',
-            '[&>code]:grid',
+            '[&>code]:block [&>code:has(>.line)]:grid',
             '[&_.line]:-mx-4 [&_.line]:min-h-lh [&_.line]:px-4',
             '[&_.highlighted]:bg-state-accent-active [&_.highlighted]:shadow-[inset_2px_0_0_var(--color-state-accent-solid)]',
             '[&_.highlighted-word]:rounded-sm [&_.highlighted-word]:bg-state-accent-hover [&_.highlighted-word]:px-0.5',
