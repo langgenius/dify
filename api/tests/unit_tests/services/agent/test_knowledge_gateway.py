@@ -443,7 +443,7 @@ def test_real_context_scope_rejects_foreign_tenant_wrong_agent_and_changed_workf
     service = gateway.AgentKnowledgeGateway(
         contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
         configs=authorized_configs,
-        load_runtime=lambda: cast(KnowledgeFSRuntime, FakeRuntime()),
+        load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
     )
     assert service._authorize_context(request()) == SOUL
     with pytest.raises(AgentConfigTargetError):
@@ -490,7 +490,7 @@ def test_execution_admission_closes_its_session_before_config_reads(
     service = gateway.AgentKnowledgeGateway(
         contexts=AgentKnowledgeRepository(session_factory=admission_session),
         configs=AgentConfigRepository(session_factory=config_session),
-        load_runtime=lambda: cast(KnowledgeFSRuntime, FakeRuntime()),
+        load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
     )
     assert service._authorize_context(request()) == SOUL
     assert len(admission_sessions) == len(config_sessions) == 1
