@@ -15,6 +15,7 @@ from machinery.context import RequestContext
 from models.model import AppMode
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
@@ -41,10 +42,8 @@ from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.knowledge_gateway import AgentKnowledgeGateway
-from services.agent.knowledge_spaces import (
-    authorize_composer_knowledge,
-    authorize_published_agent_knowledge_bindings,
-)
+from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
+from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
@@ -67,6 +66,7 @@ from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.file_request_service import FileRequestService
 from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
+from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
@@ -122,6 +122,24 @@ def build_agent_resource_collection_service(
     )
 
 
+def build_agent_knowledge_authorization(
+    *, database_client: sessionmaker[Session], store: AgentKnowledgeAuthoringStore
+) -> AgentKnowledgeAuthorization:
+    """Wire scoped Knowledge reads and defer KnowledgeFS binding authorization until needed."""
+
+    def authorize_bindings(*, tenant_id: str, actor_account_id: str, control_space_ids: list[str]) -> None:
+        """Use the product binding manager to authorize the requested publication targets."""
+        get_knowledge_fs_runtime(database_client).app_bindings.authorize_agent_bindings(
+            tenant_id=tenant_id,
+            actor_account_id=actor_account_id,
+            control_space_ids=control_space_ids,
+        )
+
+    return AgentKnowledgeAuthorization(
+        store=store, rbac=DifyKnowledgeFSProductRBACPort(), authorize_bindings=authorize_bindings
+    )
+
+
 def build_workflow_composer(
     *, database_client: sessionmaker[Session]
 ) -> tuple[WorkflowComposerStore, WorkflowComposer]:
@@ -157,10 +175,13 @@ def build_workflow_composer(
         session_factory=database_client,
         stage_publication_bindings=partial(stage_published_agent_knowledge_bindings, load_stager=load_binding_manager),
     )
+    knowledge = build_agent_knowledge_authorization(
+        database_client=database_client, store=AgentKnowledgeRepository(session_factory=database_client)
+    )
     return store, WorkflowComposer(
         store=store,
         workspace_tools=list_workspace_dify_tools,
-        authorize_knowledge=partial(authorize_composer_knowledge, session_factory=database_client),
+        authorize_knowledge=knowledge.authorize,
         authorize_publication_bindings=authorize_bindings,
         prepare_app_creation=AppService.prepare_creation,
         resolve_default_model=partial(
@@ -183,6 +204,10 @@ def build_agent_app_services(
 ) -> AgentAppServices:
     """Wire Agent App use cases to the shared repositories and their post-commit effects."""
     configs = AgentConfigRepository(session_factory=database_client)
+    knowledge_store = AgentKnowledgeRepository(session_factory=database_client)
+    knowledge_authorization = build_agent_knowledge_authorization(
+        database_client=database_client, store=knowledge_store
+    )
     deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
     detail = AgentAppDetailService(
         store=apps,
@@ -215,19 +240,19 @@ def build_agent_app_services(
             collect_resources=enqueue_agent_resource_collection,
         ),
         config_assets=AgentConfigService(configs=configs, files=config_files),
-        knowledge=AgentKnowledgeGateway(configs=configs),
+        knowledge=AgentKnowledgeGateway(
+            configs=configs, contexts=knowledge_store, load_runtime=lambda: get_knowledge_fs_runtime(database_client)
+        ),
         composer=AgentAppComposer(
             store=apps,
-            authorize_knowledge=partial(authorize_composer_knowledge, session_factory=database_client),
+            authorize_knowledge=knowledge_authorization.authorize,
             workspace_tools=list_workspace_dify_tools,
-            authorize_publication_bindings=partial(
-                authorize_published_agent_knowledge_bindings, session_maker=database_client
-            ),
+            authorize_publication_bindings=knowledge_authorization.authorize_publication,
         ),
         build_session=AgentBuildSessionService(
             store=apps,
             collect_resources=enqueue_agent_resource_collection,
-            config=AgentBuildConfigGateway(session_factory=database_client),
+            config=AgentBuildConfigGateway(knowledge=knowledge_authorization),
             snapshots=AgentBuildSnapshotGateway(create_home_snapshot_client),
         ),
         sandbox=AgentAppSandboxService(
