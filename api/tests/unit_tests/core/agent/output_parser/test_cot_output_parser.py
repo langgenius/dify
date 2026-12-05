@@ -430,3 +430,73 @@ class TestCotAgentOutputParserJsonStringContext:
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
         assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="search", action_input="q")]
         assert self._text(result).strip() == "the set } is empty"
+
+
+class TestCotAgentOutputParserFenceRecovery:
+    """Non-JSON fences and stray braces must not stall streaming (issue #47832).
+
+    Closing a fence without JSON used to leave ``in_code_block`` set forever, so
+    everything after the fence was swallowed into the buffer; a stray ``{`` in
+    prose started JSON accumulation and the following fenced action was never
+    detected; and pure-letter lines inside multiline JSON string values were
+    stripped. Each test below pins one of those cases.
+    """
+
+    @staticmethod
+    def _actions(result: list[str | AgentScratchpadUnit.Action]) -> list[AgentScratchpadUnit.Action]:
+        return [item for item in result if isinstance(item, AgentScratchpadUnit.Action)]
+
+    @staticmethod
+    def _text(result: list[str | AgentScratchpadUnit.Action]) -> str:
+        return "".join(item for item in result if isinstance(item, str))
+
+    def test_non_json_fence_then_raw_json_action(self, make_chunk, usage_dict) -> None:
+        content = 'Thought: example\n```python\nprint(1)\n```\nAction: {"action": "run", "action_input": "1"}'
+        chunks = [make_chunk(content)]
+        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="run", action_input="1")]
+        assert "```python\nprint(1)\n```" in self._text(result)
+        assert "example" in self._text(result)
+
+    def test_non_json_fence_then_raw_json_action_char_by_char(self, make_chunk, usage_dict) -> None:
+        content = 'Thought: example\n```python\nprint(1)\n```\nAction: {"action": "run", "action_input": "1"}'
+        chunks = [make_chunk(char) for char in content]
+        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="run", action_input="1")]
+        assert "```python\nprint(1)\n```" in self._text(result)
+
+    def test_non_json_fence_and_prose_then_fenced_json_action(self, make_chunk, usage_dict) -> None:
+        content = '```python\nx = 1\n```\nExplanation here.\n```json\n{"action": "run", "action_input": "x"}\n```'
+        chunks = [make_chunk(content)]
+        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="run", action_input="x")]
+        assert "x = 1" in self._text(result)
+        assert "Explanation here." in self._text(result)
+
+    def test_stray_opening_brace_then_fenced_json_action(self, make_chunk, usage_dict) -> None:
+        content = 'If x > 0 {\n```json\n{"action": "search", "action_input": "x"}\n```'
+        chunks = [make_chunk(content)]
+        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="search", action_input="x")]
+        assert "If x > 0 {" in self._text(result)
+
+    def test_stray_opening_brace_then_fenced_json_action_char_by_char(self, make_chunk, usage_dict) -> None:
+        content = 'If x > 0 {\n```json\n{"action": "search", "action_input": "x"}\n```'
+        chunks = [make_chunk(char) for char in content]
+        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="search", action_input="x")]
+        assert "If x > 0 {" in self._text(result)
+
+    def test_multiline_string_value_keeps_letter_only_lines(self, make_chunk, usage_dict) -> None:
+        content = '```json\n{"action": "write", "action_input": "first\nsecond\n"}\n```'
+        chunks = [make_chunk(content)]
+        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+        assert self._actions(result) == [
+            AgentScratchpadUnit.Action(action_name="write", action_input="first\nsecond\n")
+        ]
+
+    def test_embedded_backticks_in_json_string_do_not_close_fence(self, make_chunk, usage_dict) -> None:
+        content = '```json\n{"action": "write", "action_input": "code ``` here"}\n```'
+        chunks = [make_chunk(content)]
+        result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
+        assert self._actions(result) == [AgentScratchpadUnit.Action(action_name="write", action_input="code ``` here")]
