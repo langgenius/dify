@@ -292,6 +292,75 @@ def _seed_batch(session: Session) -> WorkflowRun:
     return run
 
 
+def _seed_active_conversation(session: Session) -> dict[str, str]:
+    """Seed one conversation with two messages on two runs plus one variable.
+
+    The first run/message models an expired workflow run; the second run/message
+    models a live one, i.e. a conversation that is still in use after the
+    retention window (the exact scenario of issue #47568).
+    """
+    tenant_id, app_id, workflow_id, user_id = (str(uuid4()) for _ in range(4))
+    conversation_id = str(uuid4())
+    expired_run_id, live_run_id = str(uuid4()), str(uuid4())
+    expired_message_id, live_message_id = str(uuid4()), str(uuid4())
+
+    def _run(run_id: str) -> WorkflowRun:
+        return WorkflowRun(
+            id=run_id,
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_id=workflow_id,
+            type=WorkflowType.CHAT,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=user_id,
+        )
+
+    def _message(message_id: str, run_id: str) -> Message:
+        return Message(
+            id=message_id,
+            app_id=app_id,
+            conversation_id=conversation_id,
+            workflow_run_id=run_id,
+            _inputs={},
+            query="question",
+            message={},
+            answer="answer",
+            message_unit_price=Decimal(0),
+            answer_unit_price=Decimal(0),
+            currency="USD",
+            from_source=ConversationFromSource.CONSOLE,
+        )
+
+    session.add_all(
+        [
+            _run(expired_run_id),
+            _run(live_run_id),
+            Conversation(
+                id=conversation_id,
+                app_id=app_id,
+                mode=AppMode.ADVANCED_CHAT,
+                name="active conversation",
+                _inputs={},
+                from_source=ConversationFromSource.CONSOLE,
+            ),
+            _message(expired_message_id, expired_run_id),
+            _message(live_message_id, live_run_id),
+            ConversationVariable(id=str(uuid4()), conversation_id=conversation_id, app_id=app_id, data="{}"),
+        ]
+    )
+    session.flush()
+    return {
+        "conversation_id": conversation_id,
+        "expired_run_id": expired_run_id,
+        "live_run_id": live_run_id,
+        "expired_message_id": expired_message_id,
+        "live_message_id": live_message_id,
+    }
+
+
 def _row_ids(session: Session) -> dict[str, set[str]]:
     return {table.name: set(session.scalars(select(table.c.id))) for table in TABLES}
 
@@ -332,3 +401,68 @@ def test_delete_batch_keeps_cascade_in_caller_transaction(
 
     with session_maker() as session:
         assert _row_ids(session) == (retained_rows if outcome == "commit" else original_rows)
+
+
+def test_delete_batch_keeps_conversation_with_live_message(
+    cleanup_module: ModuleType,
+    session_maker: sessionmaker[Session],
+) -> None:
+    """Regression test for #47568: deleting an expired run must not delete a
+    conversation that still has a message attached to a live run.
+
+    The expired message and its run are removed, but the conversation, its
+    conversation variable, the live message and the live run all survive, so
+    the conversation stays usable afterwards.
+    """
+    with session_maker.begin() as session:
+        ids = _seed_active_conversation(session)
+
+    repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    with session_maker() as session:
+        expired_run = session.get(WorkflowRun, ids["expired_run_id"])
+        assert cleanup_module._delete_batch(session, repository, [expired_run], attempt_count=0) is True
+        session.commit()
+
+    with session_maker() as session:
+        assert session.get(Message, ids["expired_message_id"]) is None
+        assert session.get(WorkflowRun, ids["expired_run_id"]) is None
+        assert session.get(Message, ids["live_message_id"]) is not None
+        assert session.get(WorkflowRun, ids["live_run_id"]) is not None
+        assert session.get(Conversation, ids["conversation_id"]) is not None
+        assert (
+            session.scalars(
+                select(ConversationVariable).where(ConversationVariable.conversation_id == ids["conversation_id"])
+            ).first()
+            is not None
+        )
+
+
+def test_delete_batch_removes_conversation_once_last_message_expires(
+    cleanup_module: ModuleType,
+    session_maker: sessionmaker[Session],
+) -> None:
+    """Once the last message of a conversation expires, the conversation and
+    its variables are removed with it (the intended end state of #47568)."""
+    with session_maker.begin() as session:
+        ids = _seed_active_conversation(session)
+
+    repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    with session_maker() as session:
+        expired_run = session.get(WorkflowRun, ids["expired_run_id"])
+        assert cleanup_module._delete_batch(session, repository, [expired_run], attempt_count=0) is True
+        live_run = session.get(WorkflowRun, ids["live_run_id"])
+        assert cleanup_module._delete_batch(session, repository, [live_run], attempt_count=0) is True
+        session.commit()
+
+    with session_maker() as session:
+        assert session.get(Message, ids["expired_message_id"]) is None
+        assert session.get(Message, ids["live_message_id"]) is None
+        assert session.get(WorkflowRun, ids["expired_run_id"]) is None
+        assert session.get(WorkflowRun, ids["live_run_id"]) is None
+        assert session.get(Conversation, ids["conversation_id"]) is None
+        assert (
+            session.scalars(
+                select(ConversationVariable).where(ConversationVariable.conversation_id == ids["conversation_id"])
+            ).first()
+            is None
+        )
