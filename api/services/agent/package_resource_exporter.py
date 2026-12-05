@@ -6,22 +6,21 @@ import hashlib
 import os
 import re
 import zipfile
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
-
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants import IMAGE_EXTENSIONS
 from extensions.ext_storage import storage
-from models.agent import Agent
 from models.agent_config_entities import AgentSoulConfig
-from models.model import UploadFile
-from models.tools import ToolFile
-from services.agent.dsl_entities import AgentPackage, AgentPackageWorkspaceSkill, make_portable_agent_package
+from services.agent.dsl_entities import (
+    AgentPackage,
+    AgentPackageWorkspaceSkill,
+    make_portable_agent_package_from_metadata,
+)
 from services.agent.errors import RosterAgentPackageExportFailedError, RosterAgentPackageTooLargeError
+from services.agent.package_export_store import AgentPackageExportSource, AgentPackageFiles, PackageFile
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,
@@ -53,7 +52,7 @@ class _FileSource:
 
 
 class AgentPackageResourceExporter:
-    """Collect database references, resolve workspace Skills, then stream the archive."""
+    """Remap detached resource metadata, resolve workspace Skills, then stream the archive."""
 
     def __init__(self, *, storage_backend: _Storage = storage) -> None:
         self._storage = storage_backend
@@ -65,42 +64,52 @@ class AgentPackageResourceExporter:
     def collect_package(
         self,
         *,
-        session: Session,
-        agent: Agent,
-        soul: AgentSoulConfig,
-        snapshot_id: str | None,
+        source: AgentPackageExportSource,
         package_ref: str,
-        include_draft: bool = False,
     ) -> AgentPackage:
+        """Remap a loaded export source into a portable package and collect its payload references.
+
+        The caller supplies tenant-scoped detached metadata. No database or
+        storage reads occur here. Required missing payloads raise export errors.
+        """
         soul, skills, files = self._collect_payloads(
-            session=session,
-            tenant_id=agent.tenant_id,
-            soul=soul,
+            soul=source.soul,
+            metadata=source.files,
             skill_offset=sum(len(skills) for skills, _ in self.sources.values()),
             file_offset=sum(len(files) for _, files in self.sources.values()),
         )
         self.sources[package_ref] = skills, files
-        package = make_portable_agent_package(agent, soul, include_assets=True)
+        package = make_portable_agent_package_from_metadata(source.metadata, soul, include_assets=True)
         metadata = package.metadata.model_dump()
-        self.collect_icon(session=session, tenant_id=agent.tenant_id, metadata=metadata)
+        self.collect_icon(metadata=metadata, upload_files=source.files.upload_files)
         package.metadata.icon = metadata["icon"]
         self.packages[package_ref] = package
-        self._workspace_sources[package_ref] = agent.tenant_id, agent.id, snapshot_id, include_draft
+        self._workspace_sources[package_ref] = (
+            source.tenant_id,
+            source.agent_id,
+            source.snapshot_id,
+            source.include_draft,
+        )
         return package
 
-    def collect_icon(self, *, session: Session, tenant_id: str, metadata: dict[str, Any]) -> None:
+    def collect_icon(self, *, metadata: dict[str, Any], upload_files: Mapping[str, PackageFile]) -> None:
+        """Rewrite uploaded image IDs from loaded metadata and deduplicate archive icons.
+
+        Non-image metadata remains unchanged. An unavailable or unsupported
+        image raises an export error before any archive bytes are written.
+        """
         if metadata.get("icon_type") != "image" or not metadata.get("icon"):
             return
         file_id = metadata["icon"]
         if file_id not in self.icon_sources:
-            upload = self._upload_files(session=session, tenant_id=tenant_id, file_ids=[file_id]).get(file_id)
+            upload = upload_files.get(file_id)
             if upload is None:
                 raise RosterAgentPackageExportFailedError("App icon payload is unavailable")
-            extension = upload.extension.lower()
+            extension = (upload.extension or "").lower()
             if extension not in IMAGE_EXTENSIONS:
                 raise RosterAgentPackageExportFailedError("App icon must be an image")
             resource_id = f"i_{len(self.icon_sources) + 1:06d}"
-            self.icon_sources[file_id] = f"{resource_id}.{extension}", upload.key
+            self.icon_sources[file_id] = f"{resource_id}.{extension}", upload.storage_key
         metadata["icon"] = self.icon_sources[file_id][0].split(".")[0]
 
     def write_icons(self, archive: zipfile.ZipFile, *, total_size: int) -> tuple[list[PackageIcon], int]:
@@ -123,6 +132,7 @@ class AgentPackageResourceExporter:
 
     def collect_workspace_skills(self) -> None:
         """Resolve legacy Skill metadata after the caller closes its database read session."""
+        # TODO: Inject the workspace Skill archive reader when SkillManagementService is migrated.
         for ref, (tenant_id, agent_id, snapshot_id, include_draft) in self._workspace_sources.items():
             package = self.packages[ref]
             archives = SkillManagementService().list_runtime_agent_skill_archives(
@@ -295,23 +305,21 @@ class AgentPackageResourceExporter:
     def _collect_payloads(
         self,
         *,
-        session: Session,
-        tenant_id: str,
         soul: AgentSoulConfig,
+        metadata: AgentPackageFiles,
         skill_offset: int = 0,
         file_offset: int = 0,
     ) -> tuple[AgentSoulConfig, list[_SkillSource], list[_FileSource]]:
+        """Build a new Soul with package-local asset IDs and ordered payload references."""
         resource_data = soul.model_dump(mode="json")
         skill_sources: list[_SkillSource] = []
         file_sources: list[_FileSource] = []
 
-        skill_file_ids = [item.file_id for item in soul.config_skills if not item.is_missing]
-        tool_files = self._tool_files(session=session, tenant_id=tenant_id, file_ids=skill_file_ids)
         for skill_ref, portable_skill_ref in zip(soul.config_skills, resource_data["config_skills"], strict=False):
             if skill_ref.is_missing:
                 continue
             resource_id = f"s_{skill_offset + len(skill_sources) + 1:06d}"
-            tool_file = tool_files.get(skill_ref.file_id)
+            tool_file = metadata.tool_files.get(skill_ref.file_id)
             if tool_file is None:
                 raise RosterAgentPackageExportFailedError(f"Config skill {skill_ref.name!r} payload is unavailable")
             path = f"{resource_id}.zip"
@@ -320,69 +328,36 @@ class AgentPackageResourceExporter:
             skill_sources.append(
                 _SkillSource(
                     path=path,
-                    storage_key=tool_file.file_key,
+                    storage_key=tool_file.storage_key,
                     id=resource_id,
                     scope="agent_config",
                     name=skill_ref.name,
                 )
             )
 
-        tool_file_refs = [
-            item.file_id for item in soul.config_files if not item.is_missing and item.file_kind == "tool_file"
-        ]
-        upload_file_refs = [
-            item.file_id for item in soul.config_files if not item.is_missing and item.file_kind == "upload_file"
-        ]
-        file_tool_files = self._tool_files(session=session, tenant_id=tenant_id, file_ids=tool_file_refs)
-        upload_files = self._upload_files(session=session, tenant_id=tenant_id, file_ids=upload_file_refs)
         for file_ref, portable_file_ref in zip(soul.config_files, resource_data["config_files"], strict=False):
             if file_ref.is_missing:
                 continue
             resource_id = f"f_{file_offset + len(file_sources) + 1:06d}"
             extension = self._safe_extension(file_ref.name)
             path = f"{resource_id}{extension}"
-            if file_ref.file_kind == "tool_file":
-                tool_file = file_tool_files.get(file_ref.file_id)
-                if tool_file is None:
-                    raise RosterAgentPackageExportFailedError(f"Config file {file_ref.name!r} payload is unavailable")
-                storage_key = tool_file.file_key
-                mime_type = file_ref.mime_type or tool_file.mimetype
-            else:
-                upload_file = upload_files.get(file_ref.file_id)
-                if upload_file is None:
-                    raise RosterAgentPackageExportFailedError(f"Config file {file_ref.name!r} payload is unavailable")
-                storage_key = upload_file.key
-                mime_type = file_ref.mime_type or upload_file.mime_type
+            files = metadata.tool_files if file_ref.file_kind == "tool_file" else metadata.upload_files
+            stored_file = files.get(file_ref.file_id)
+            if stored_file is None:
+                raise RosterAgentPackageExportFailedError(f"Config file {file_ref.name!r} payload is unavailable")
+            mime_type = file_ref.mime_type or stored_file.mime_type
             portable_file_ref["file_id"] = resource_id
             portable_file_ref["is_missing"] = False
             portable_file_ref["mime_type"] = mime_type or "application/octet-stream"
             file_sources.append(
                 _FileSource(
                     path=path,
-                    storage_key=storage_key,
+                    storage_key=stored_file.storage_key,
                     id=resource_id,
                 )
             )
 
         return AgentSoulConfig.model_validate(resource_data), skill_sources, file_sources
-
-    @staticmethod
-    def _tool_files(*, session: Session, tenant_id: str, file_ids: Sequence[str]) -> dict[str, ToolFile]:
-        if not file_ids:
-            return {}
-        rows = session.scalars(
-            select(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(set(file_ids)))
-        ).all()
-        return {item.id: item for item in rows}
-
-    @staticmethod
-    def _upload_files(*, session: Session, tenant_id: str, file_ids: Sequence[str]) -> dict[str, UploadFile]:
-        if not file_ids:
-            return {}
-        rows = session.scalars(
-            select(UploadFile).where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(set(file_ids)))
-        ).all()
-        return {item.id: item for item in rows}
 
     def _write_storage_member(
         self,

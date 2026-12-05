@@ -59,6 +59,7 @@ def build_app_services(
     database_client: sessionmaker[Session],
     oauth: OAuthServerService,
     recommended_packages: RecommendedAppPackageService,
+    agent_packages: RosterAgentPackageExporter,
     repository: ConsoleAppRepository,
     rbac_members: MemberService,
     tracing_configs: AppTracingConfigService,
@@ -67,7 +68,7 @@ def build_app_services(
         session_factory=database_client,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
+        agent_packages=agent_packages,
         agent_importer=RosterAgentPackageImporter(),
         recommended_packages=recommended_packages,
     )

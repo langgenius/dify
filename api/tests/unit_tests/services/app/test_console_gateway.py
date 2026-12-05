@@ -34,6 +34,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
 from services.agent.package_resource_exporter import AgentPackageResourceExporter
@@ -513,7 +514,7 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
         session_factory=factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
+        agent_packages=RosterAgentPackageExporter(store=SQLAlchemyAgentRosterRepository(session_factory=factory)),
         agent_importer=RosterAgentPackageImporter(),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
@@ -624,7 +625,7 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
         session_factory=factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
+        agent_packages=RosterAgentPackageExporter(store=SQLAlchemyAgentRosterRepository(session_factory=factory)),
         agent_importer=RosterAgentPackageImporter(),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
@@ -970,7 +971,9 @@ def test_import_creator_access_runs_after_successful_commit(
         session_factory=sqlite_session_factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
+        agent_packages=RosterAgentPackageExporter(
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        ),
         agent_importer=RosterAgentPackageImporter(),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )

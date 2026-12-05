@@ -199,6 +199,37 @@ def make_portable_agent_package(
     YAML and clipboard exports mark resources missing because they omit payloads.
     """
 
+    return make_portable_agent_package_from_metadata(
+        agent_package_metadata(agent), agent_soul, workspace_skills, include_assets=include_assets
+    )
+
+
+def agent_package_metadata(agent: Agent) -> AgentPackageMetadata:
+    """Project a loaded Agent's display fields without retaining the ORM object."""
+    icon_type = agent.icon_type.value if agent.icon_type is not None else None
+    return AgentPackageMetadata(
+        name=agent.name,
+        description=agent.description or "",
+        role=agent.role or "",
+        icon_type=icon_type,
+        icon=agent.icon,
+        icon_background=agent.icon_background,
+    )
+
+
+def make_portable_agent_package_from_metadata(
+    metadata: AgentPackageMetadata,
+    agent_soul: AgentSoulConfig,
+    workspace_skills: list[AgentPackageWorkspaceSkill] | None = None,
+    *,
+    include_assets: bool = False,
+) -> AgentPackage:
+    """Build a portable package from detached metadata and the selected Soul.
+
+    Preserve package-local assets only for asset-bearing exports. Return a new
+    package so rewriting archive icons cannot mutate the supplied metadata.
+    """
+
     portable_soul = make_portable_agent_soul(agent_soul)
     omitted_assets = [
         AgentPackageOmittedAsset(
@@ -230,16 +261,8 @@ def make_portable_agent_package(
         if not include_assets or file_ref.is_missing:
             file_ref.file_id = ""
             file_ref.is_missing = True
-    icon_type = agent.icon_type.value if agent.icon_type is not None else None
     return AgentPackage(
-        metadata=AgentPackageMetadata(
-            name=agent.name,
-            description=agent.description or "",
-            role=agent.role or "",
-            icon_type=icon_type,
-            icon=agent.icon,
-            icon_background=agent.icon_background,
-        ),
+        metadata=metadata.model_copy(deep=True),
         soul=portable_soul,
         omitted_assets=omitted_assets,
         workspace_skills=workspace_skills or [],

@@ -35,7 +35,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.base import Base, TypeBase
 from models.model import App, AppMode, AppModelConfig, InstalledApp, Site, UploadFile
 from models.tools import ToolFile
-from services.agent import roster_package_importer as importer_module
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.dsl_entities import (
     AgentPackage,
     AgentPackageMetadata,
@@ -439,16 +439,14 @@ def test_local_template_copies_published_resources_without_outer_archive(
     monkeypatch.setattr(RosterAgentPackageExporter, "export", unexpected_archive)
     monkeypatch.setattr(RosterAgentPackageReader, "read", unexpected_archive)
     monkeypatch.setattr("services.app_import_source.remote_fetcher.make_request", unexpected_archive)
-    monkeypatch.setattr(
-        importer_module,
-        "RosterAgentPackageExporter",
-        lambda: RosterAgentPackageExporter(
-            storage_backend=storage,
-            dependency_provider=lambda *_args: [],
-        ),
+    exporter = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        storage_backend=storage,
+        dependency_provider=lambda *_args: [],
     )
     result = importer.import_template(
         source=RecommendedAgentPackageSource("tenant-1", original.agent_id, version_id),
+        exporter=exporter,
         tenant_id=target.id,
         account=account,
         name="Local copy",
