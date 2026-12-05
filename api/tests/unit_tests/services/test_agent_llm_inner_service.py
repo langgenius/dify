@@ -34,6 +34,7 @@ from graphon.model_runtime.entities.message_entities import (
     VideoPromptMessageContent,
 )
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError
 from models.model import App, AppMode
 from models.provider import ProviderType
 from services.agent_llm_inner_service import (
@@ -649,6 +650,37 @@ def test_gateway_forwards_prompt_messages_without_revalidation(mocker: MockerFix
 
     assert list(AgentLLMInnerService().invoke(prepared)) == []
     assert invoke.call_args.kwargs["prompt_messages"] is prompt_messages
+
+
+def test_gateway_retries_rate_limit_before_the_first_stream_chunk(mocker: MockerFixture) -> None:
+    request = _request()
+    model_instance = make_model_instance(provider=request.target.provider, model=request.target.model)
+    chunk = _chunk("recovered")
+    calls = 0
+
+    def provider_invoke(**_: object) -> Generator[LLMResultChunk]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+
+            def rejected() -> Generator[LLMResultChunk]:
+                raise InvokeRateLimitError("429 Too Many Requests")
+                yield chunk
+
+            return rejected()
+
+        def delivered() -> Generator[LLMResultChunk]:
+            yield chunk
+
+        return delivered()
+
+    mocker.patch.object(model_instance.model_type_instance, "invoke", side_effect=provider_invoke)
+    sleep = mocker.patch("core.model_manager.time.sleep")
+    prepared = PreparedAgentLLMInvocation(request=request, model_instance=model_instance)
+
+    assert list(AgentLLMInnerService().invoke(prepared)) == [chunk]
+    assert calls == 2
+    sleep.assert_called_once_with(0.5)
 
 
 def test_standalone_agent_app_gateway_is_attributed_to_app(mocker: MockerFixture) -> None:

@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+import time
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from typing import (
@@ -60,6 +61,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
 R = TypeVar("R")
+
+# Provider rate limits are transient. Retry a bounded number of times with a
+# short backoff before surfacing the failure to the agent/workflow layer.
+_RATE_LIMIT_MAX_ATTEMPTS = 3
+_RATE_LIMIT_BACKOFF_SECONDS = (0.5, 1.5)
 
 
 class LLMModerationPolicy(Protocol):
@@ -531,9 +537,87 @@ class ModelInstance:
         :return:
         """
         if not self.load_balancing_manager:
-            return function(*args, **kwargs)
+            return self._invoke_with_rate_limit_retry(function, *args, **kwargs)
 
-        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None = None
+        return self._round_robin_invoke_with_load_balancing(
+            function,
+            args,
+            kwargs,
+            remaining_rate_limit_retries=_RATE_LIMIT_MAX_ATTEMPTS - 1,
+        )
+
+    @staticmethod
+    def _wait_before_rate_limit_retry(retry_index: int) -> None:
+        delay = _RATE_LIMIT_BACKOFF_SECONDS[min(retry_index, len(_RATE_LIMIT_BACKOFF_SECONDS) - 1)]
+        logger.info("Model invocation hit a provider rate limit; retrying in %ss", delay)
+        time.sleep(delay)
+
+    def _invoke_with_rate_limit_retry(self, function: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
+        """Retry rate-limited calls, including streams that fail before their first chunk.
+
+        Errors raised after a chunk has been yielded are not replayed: the caller
+        already observed that output and retrying would duplicate it.
+        """
+        retries = 0
+        while True:
+            try:
+                result = function(*args, **kwargs)
+            except InvokeRateLimitError:
+                if retries >= _RATE_LIMIT_MAX_ATTEMPTS - 1:
+                    raise
+                self._wait_before_rate_limit_retry(retries)
+                retries += 1
+                continue
+
+            if not isinstance(result, Iterator):
+                return result
+            return cast(R, self._stream_with_rate_limit_retry(result, function, args, kwargs, retries))
+
+    def _stream_with_rate_limit_retry(
+        self,
+        stream: Iterator[R],
+        function: Callable[P, R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        retries: int,
+    ) -> Generator[R]:
+        while True:
+            try:
+                first_chunk = next(stream)
+            except StopIteration:
+                return
+            except InvokeRateLimitError:
+                if retries >= _RATE_LIMIT_MAX_ATTEMPTS - 1:
+                    raise
+                self._wait_before_rate_limit_retry(retries)
+                retries += 1
+                while True:
+                    try:
+                        stream = function(*args, **kwargs)
+                    except InvokeRateLimitError:
+                        if retries >= _RATE_LIMIT_MAX_ATTEMPTS - 1:
+                            raise
+                        self._wait_before_rate_limit_retry(retries)
+                        retries += 1
+                        continue
+                    if not isinstance(stream, Iterator):
+                        raise TypeError("Streaming model invocation did not return an iterator.") from None
+                    break
+                continue
+
+            yield first_chunk
+            yield from stream
+            return
+
+    def _round_robin_invoke_with_load_balancing(
+        self,
+        function: Callable[P, R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        *,
+        remaining_rate_limit_retries: int,
+        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None = None,
+    ) -> R:
         while True:
             lb_config = self.load_balancing_manager.fetch_next()
             if not lb_config:
@@ -561,7 +645,7 @@ class ModelInstance:
 
             try:
                 kwargs["credentials"] = lb_config.credentials
-                return function(*args, **kwargs)
+                result = function(*args, **kwargs)
             except InvokeRateLimitError as e:
                 # expire in 60 seconds
                 self.load_balancing_manager.cooldown(lb_config, expire=60)
@@ -574,6 +658,59 @@ class ModelInstance:
                 continue
             except Exception as e:
                 raise e
+
+            if not isinstance(result, Iterator):
+                return result
+            return cast(
+                R,
+                self._stream_with_load_balancing_retry(
+                    result,
+                    lb_config,
+                    function,
+                    args,
+                    kwargs,
+                    remaining_rate_limit_retries=remaining_rate_limit_retries,
+                    last_exception=last_exception,
+                ),
+            )
+
+    def _stream_with_load_balancing_retry(
+        self,
+        stream: Iterator[R],
+        lb_config: ModelLoadBalancingConfiguration,
+        function: Callable[P, R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        *,
+        remaining_rate_limit_retries: int,
+        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None,
+    ) -> Generator[R]:
+        while True:
+            try:
+                first_chunk = next(stream)
+            except StopIteration:
+                return
+            except InvokeRateLimitError as e:
+                self.load_balancing_manager.cooldown(lb_config, expire=60)
+                if remaining_rate_limit_retries <= 0:
+                    raise
+                retry_index = _RATE_LIMIT_MAX_ATTEMPTS - 1 - remaining_rate_limit_retries
+                self._wait_before_rate_limit_retry(retry_index)
+                retried = self._round_robin_invoke_with_load_balancing(
+                    function,
+                    args,
+                    kwargs,
+                    remaining_rate_limit_retries=remaining_rate_limit_retries - 1,
+                    last_exception=e,
+                )
+                if not isinstance(retried, Iterator):
+                    raise TypeError("Streaming model invocation did not return an iterator.") from None
+                yield from retried
+                return
+
+            yield first_chunk
+            yield from stream
+            return
 
     def get_tts_voices(self, language: str | None = None):
         """
