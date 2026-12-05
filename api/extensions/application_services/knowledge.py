@@ -74,6 +74,7 @@ from services.knowledge.indexing.adapters.sources import (
     WebsiteSourceAdapter,
 )
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
+from services.knowledge.indexing.locks import KnowledgeIndexingLock
 from services.knowledge.metadata.application import MetadataService
 from services.knowledge.retrieval.adapters import (
     DataPostProcessorReranker,
@@ -97,7 +98,6 @@ from services.knowledge.segments.adapters import (
 from services.knowledge.segments.application import DatasetSegmentApplicationService
 from services.knowledge.segments.indexing import SegmentIndexingGateway
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
-from services.rag_pipeline.deliveries import PipelineDeliveries
 from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
@@ -121,7 +121,7 @@ class KnowledgeServices:
     document_sync: DocumentSyncApplicationService
     indexing_estimates: IndexingEstimateApplicationService
     segments: DatasetSegmentApplicationService
-    pipeline_deliveries: PipelineDeliveries
+    indexing_locks: KnowledgeIndexingLock
     pipeline_generator: PipelineGenerator
     pipeline: ConsolePipelineServices
     upgrades: KnowledgeUpgradeApplicationService
@@ -216,6 +216,7 @@ def build_knowledge_services(
         limits=limits,
     )
     pipeline_generator = PipelineGenerator(
+        dispatch=partial(dispatch_pipeline_jobs, files=files),
         run_writer=partial(WorkflowRepositoryFactory.create_workflow_execution_repository, database_client),
         node_writer=partial(
             WorkflowRepositoryFactory.create_workflow_node_execution_repository, database_client, files=files
@@ -304,7 +305,7 @@ def build_knowledge_services(
             tasks=document_tasks,
             presenter=DocumentResponsePresentationAdapter(),
         ),
-        pipeline_deliveries=PipelineDeliveries(documents, indexing_locks, partial(dispatch_pipeline_jobs, files=files)),
+        indexing_locks=indexing_locks,
         pipeline_generator=pipeline_generator,
         pipeline=build_console_pipeline_services(
             database_client,

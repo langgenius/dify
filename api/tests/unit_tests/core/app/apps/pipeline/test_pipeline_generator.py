@@ -1,5 +1,6 @@
 import contextlib
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, create_autospec
@@ -14,6 +15,7 @@ import core.app.apps.pipeline.pipeline_generator as module
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
+from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
 from core.datasource.__base.datasource_runtime import DatasourceRuntime
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
@@ -69,8 +71,14 @@ class _FileAdmission:
 
 
 @pytest.fixture
-def generator(mocker: MockerFixture, sqlite_engine: Engine):
+def queued_batches() -> list[Sequence[RagPipelineInvokeEntity]]:
+    return []
+
+
+@pytest.fixture
+def generator(mocker: MockerFixture, sqlite_engine: Engine, queued_batches: list[Sequence[RagPipelineInvokeEntity]]):
     gen = module.PipelineGenerator(
+        dispatch=queued_batches.append,
         run_writer=lambda *_: create_autospec(WorkflowExecutionRepository, instance=True),
         node_writer=lambda *_: create_autospec(WorkflowNodeExecutionRepository, instance=True),
         execution_driver=WorkflowRunAgg.run,
@@ -240,7 +248,7 @@ def test_generate_debugger_calls_generate(generator, mocker: MockerFixture, sqli
 
 
 def test_generate_published_pipeline_creates_documents_and_delay(
-    generator, mocker: MockerFixture, sqlite_session: Session
+    generator, mocker: MockerFixture, sqlite_session: Session, queued_batches: list[Sequence[RagPipelineInvokeEntity]]
 ):
     pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
     sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
@@ -275,8 +283,6 @@ def test_generate_published_pipeline_creates_documents_and_delay(
     )
     check_limits = mocker.patch.object(module, "check_document_creation_limits")
 
-    dispatch = mocker.patch.object(module, "dispatch_pipeline_jobs")
-
     result = generator.generate(
         session=sqlite_session,
         pipeline=pipeline,
@@ -299,7 +305,8 @@ def test_generate_published_pipeline_creates_documents_and_delay(
     ).all()
     assert {log.document_id for log in persisted_logs} == {document.id for document in persisted_documents}
     assert {d.pipeline_execution_log_id for d in persisted_documents} == {log.id for log in persisted_logs}
-    dispatch.assert_called_once()
+    assert {log.workflow_id for log in persisted_logs} == {workflow.id}
+    assert len(queued_batches) == 1
     load_environment.assert_called_once_with(TENANT_ID)
 
 
@@ -1318,7 +1325,9 @@ def test_generate_published_pipeline_validates_inputs_before_creating_documents(
     assert not sqlite_session.new
 
 
-def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: MockerFixture, sqlite_session: Session):
+def test_generate_published_pipeline_prepares_inputs_once(
+    generator, mocker: MockerFixture, sqlite_session: Session, queued_batches: list[Sequence[RagPipelineInvokeEntity]]
+):
     """Given two datasource items, prepare inputs once and pass the result to both runs."""
     pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
     sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
@@ -1339,7 +1348,6 @@ def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: Moc
     )
     mocker.patch.object(module, "check_document_creation_limits")
     mocker.patch.object(module, "RagPipelineGenerateEntity", RagPipelineGenerateEntity)
-    dispatch = mocker.patch.object(module, "dispatch_pipeline_jobs")
 
     generator.generate(
         session=sqlite_session,
@@ -1352,5 +1360,5 @@ def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: Moc
     )
 
     prepare_inputs.assert_called_once()
-    invoke_entities = dispatch.call_args.args[0]
+    (invoke_entities,) = queued_batches
     assert [entity.application_generate_entity["inputs"] for entity in invoke_entities] == [{"k": "v"}, {"k": "v"}]

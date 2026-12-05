@@ -60,7 +60,6 @@ from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
-from domain.workflow.reference import WorkflowRef
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
@@ -105,6 +104,7 @@ from services.errors.evaluation import (
 from services.errors.llm import InvokeRateLimitError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
+from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning

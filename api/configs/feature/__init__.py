@@ -1607,9 +1607,6 @@ class CeleryBeatConfig(BaseSettings):
 
 
 class CeleryScheduleTasksConfig(BaseSettings):
-    ENABLE_PIPELINE_DELIVERY_RECOVERY: bool = Field(
-        description="Recover unclaimed and interrupted document pipeline executions", default=True
-    )
     ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK: bool = Field(
         description="Enable periodic recovery of log exports waiting for worker delivery",
         default=True,

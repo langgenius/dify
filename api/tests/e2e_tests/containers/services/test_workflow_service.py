@@ -15,7 +15,6 @@ from faker import Faker
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from domain.workflow.reference import WorkflowRef
 from enums.creator import CreatorUserRole
 from events.app_event import app_draft_workflow_was_synced
 from graphon.entities.base_node_data import BaseNodeData
@@ -24,6 +23,7 @@ from models import Account, AccountStatus, App, TenantStatus, Workflow
 from models.model import AppMode
 from models.workflow import WorkflowType
 from services.errors.app import WorkflowHashNotEqualError
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

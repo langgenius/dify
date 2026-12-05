@@ -9,14 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.llm_environment_variable import validate_llm_environment_model_references
-from domain.workflow.reference import WorkflowRef
 from factories import variable_factory
 from fields.workflow_version_fields import WorkflowResponse, WorkflowResponseSource
 from libs.datetime_utils import naive_utc_now
-from models.dataset import Pipeline, PipelineDelivery
+from models.dataset import Pipeline
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import has_unversioned_pipeline_delivery
+from repositories.knowledge.document_repository import has_pending_pipeline_version
 from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow, require_pipeline
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
@@ -30,6 +29,7 @@ from services.rag_pipeline.entity.workflow import (
     PublicationSource,
     StepInputs,
 )
+from services.workflow.reference import WorkflowRef
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 
 
@@ -217,14 +217,7 @@ class PipelineWorkflowVersionRepository:
         """Delete an inactive version and return retirement candidates after commit."""
         with self._sessions.begin() as session:
             pipeline = require_pipeline(session, scope, lock=True)
-            pending = select(PipelineDelivery.id).where(
-                PipelineDelivery.payload["tenant_id"].as_string() == pipeline.tenant_id,
-                PipelineDelivery.payload["pipeline_id"].as_string() == pipeline.id,
-                PipelineDelivery.payload["workflow_id"].as_string() == workflow_id,
-            )
-            if session.scalar(pending.limit(1)) is not None or has_unversioned_pipeline_delivery(
-                session, scope.dataset, pipeline.id
-            ):
+            if has_pending_pipeline_version(session, pipeline.tenant_id, pipeline.id, workflow_id):
                 raise WorkflowInUseError("Cannot delete a workflow version with pending pipeline runs")
             try:
                 return delete_workflow(

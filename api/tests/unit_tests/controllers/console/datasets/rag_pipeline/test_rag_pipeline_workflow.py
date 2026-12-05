@@ -2,9 +2,7 @@
 
 import json
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Never
 
 import pytest
@@ -17,7 +15,6 @@ from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
 from core.datasource.__base.datasource_runtime import DatasourceRuntime
 from core.datasource.datasource_manager import DatasourceManager
 from core.datasource.entities.datasource_entities import (
@@ -31,7 +28,7 @@ from core.datasource.online_document.online_document_plugin import OnlineDocumen
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
-from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline, PipelineDelivery
+from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import IndexingStatus, PermissionEnum
 from models.oauth import DatasourceProvider
 from models.workflow import Workflow
@@ -42,7 +39,6 @@ from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVe
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
 from tests.helpers.unit.core.datasource.factories import datasource_entity
@@ -492,11 +488,10 @@ def test_replacement_rejects_incompatible_start_before_enqueuing(
     assert reprocess([{"url": "page"}], source_type=source, node=node).status_code == 400
     with sqlite_session_factory() as session:
         assert session.get_one(Document, "doc").indexing_status == IndexingStatus.COMPLETED
-        assert session.scalar(select(PipelineDelivery.id)) is None
         assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
 
 
-def test_pending_delivery_protects_its_published_version(
+def test_queued_document_protects_only_its_published_version(
     reprocess: Callable[..., ClientResponse],
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
@@ -507,11 +502,13 @@ def test_pending_delivery_protects_its_published_version(
     old = BASE + "/workflows/" + client.get(publish).get_json()["id"]
     assert reprocess([{"url": "page"}]).status_code == 200
     assert client.post(publish).status_code == 200
+    unrelated = BASE + "/workflows/" + client.get(publish).get_json()["id"]
+    assert client.post(publish).status_code == 200
+    assert client.delete(unrelated).status_code == 204
     assert client.delete(old).status_code == 400
     with sqlite_session_factory.begin() as session:
         doc = session.get_one(Document, "doc")
         doc.indexing_status = IndexingStatus.COMPLETED
-        session.delete(session.get_one(PipelineDelivery, doc.pipeline_execution_log_id))
     assert client.delete(old).status_code == 204
 
 
@@ -546,78 +543,11 @@ def test_unversioned_queue_protects_history_until_the_attempt_finishes(
     assert client.delete(old).status_code == 204
 
 
-@pytest.mark.parametrize(
-    "status", [IndexingStatus.WAITING, IndexingStatus.PARSING, IndexingStatus.INDEXING, IndexingStatus.COMPLETED]
-)
-def test_recovery_after_uncertain_delivery(
-    reprocess: Callable[..., ClientResponse],
-    client: FlaskClient,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-    status: IndexingStatus,
-) -> None:
-    def unavailable(_proxy: RagPipelineTaskProxy) -> Never:
-        raise OSError("Delivery unconfirmed")
-
-    monkeypatch.setattr(RagPipelineTaskProxy, "delay", unavailable)
-    assert reprocess([{"url": "page"}]).status_code == 200
-
-    def make_due() -> str:
-        with sqlite_session_factory.begin() as session:
-            doc = session.get_one(Document, "doc")
-            delivery = session.get_one(PipelineDelivery, doc.pipeline_execution_log_id)
-            delivery.due_at = datetime(2020, 1, 1)
-            return delivery.id
-
-    marker = make_due()
-    with sqlite_session_factory.begin() as session:
-        doc = session.get_one(Document, "doc")
-        assert doc.data_source_info_dict == {"url": "page"}
-        assert doc.data_source_type == "website_crawl"
-        assert doc.indexing_status == "waiting"
-        doc.indexing_status = status
-    if status in {"parsing", "indexing"}:
-        assert reprocess([{"url": "next"}]).status_code == 409
-
-    service = client.application.extensions["application_services"].knowledge.pipeline_deliveries
-    busy = True
-
-    class Lease:
-        def assert_owned(self) -> None:
-            assert not busy
-
-    @contextmanager
-    def hold(doc_id: str) -> Generator[Lease]:
-        assert doc_id == "doc"
-        if busy:
-            raise KnowledgeIndexingLockBusyError
-        yield Lease()
-
-    sent: list[RagPipelineInvokeEntity] = []
-    monkeypatch.setattr(service, "hold", hold)
-    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda proxy: sent.extend(proxy._rag_pipeline_invoke_entities))
-    service.recover()
-    with sqlite_session_factory() as session:
-        assert session.get_one(Document, "doc").indexing_status == status
-    busy = False
-    assert make_due() == marker
-    service.recover()
-    service.recover()
-    with sqlite_session_factory() as session:
-        assert session.get_one(Document, "doc").indexing_status == (
-            "error" if status in {"parsing", "indexing"} else status
-        )
-        assert (session.get(PipelineDelivery, marker) is not None) == (status == "waiting")
-    assert [job.execution_log_id for job in sent] == ([marker] if status == "waiting" else [])
-
-
-def test_failed_dispatch_without_recovery_is_visible(
+def test_failed_dispatch_marks_unclaimed_document_for_retry(
     reprocess: Callable[..., ClientResponse],
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    config_overrides: Callable[..., None],
 ) -> None:
-    config_overrides(ENABLE_PIPELINE_DELIVERY_RECOVERY=False)
 
     def unavailable(_proxy: RagPipelineTaskProxy) -> Never:
         raise OSError("Broker unavailable")
@@ -626,7 +556,6 @@ def test_failed_dispatch_without_recovery_is_visible(
     assert reprocess([{"url": "page"}]).status_code == 500
     with sqlite_session_factory() as session:
         assert session.get_one(Document, "doc").indexing_status == "error"
-        assert session.scalar(select(PipelineDelivery.id)) is None
 
 
 def test_replace_local_file_validates_owner_and_updates_download(

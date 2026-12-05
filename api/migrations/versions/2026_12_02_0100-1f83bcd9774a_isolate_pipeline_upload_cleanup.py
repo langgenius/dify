@@ -1,7 +1,7 @@
 """Keep pipeline cleanup candidates separate from external datasource inputs.
 
 Revision ID: 1f83bcd9774a
-Revises: 38e76e7992b1
+Revises: 79bac23506e1
 """
 
 import json
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "1f83bcd9774a"
-down_revision = "38e76e7992b1"
+down_revision = "79bac23506e1"
 branch_labels = None
 depends_on = None
 

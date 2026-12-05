@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from domain.workflow.reference import WorkflowRef
 from enums.account import TenantAccountRole
 from extensions.ext_database import db
 from models.account import Account, Tenant, TenantAccountJoin
@@ -14,6 +13,7 @@ from models.model import App, AppMode, IconType
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
 from models.workflow import WorkflowType as ModelWorkflowType
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
 
 

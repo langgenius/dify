@@ -5,7 +5,7 @@ import secrets
 import threading
 import time
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 from flask import Flask, current_app
@@ -56,7 +56,6 @@ from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY
 from services.knowledge.indexing.locks import current_pipeline_lease
 from services.rag_pipeline.drive import get_files_in_folder
-from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVarLoader, WorkflowDraftVariableService
 
@@ -94,6 +93,7 @@ class PipelineGenerator(BaseAppGenerator):
             [str, Account | EndUser, str, WorkflowNodeExecutionTriggeredFrom], WorkflowNodeExecutionRepository
         ],
         documents: PipelineDocumentStore,
+        dispatch: Callable[[Sequence[RagPipelineInvokeEntity]], None],
         credentials: ActorAwareDatasourceCredentialGateway,
         knowledge_retrieval: "KnowledgeRetriever",
         summary_index_service: SummaryIndexServiceProtocol,
@@ -104,6 +104,7 @@ class PipelineGenerator(BaseAppGenerator):
         self._node_writer = node_writer
         self._execution_driver = execution_driver
         self._documents = documents
+        self._dispatch = dispatch
         self._credentials = credentials
         self._knowledge_retrieval = knowledge_retrieval
         self._summary_index_service = summary_index_service
@@ -263,6 +264,7 @@ class PipelineGenerator(BaseAppGenerator):
                     datasource_node_id=start_node_id,
                     input_data=dict(inputs),
                     pipeline_id=pipeline.id,
+                    workflow_id=workflow.id,
                     created_by=user.id,
                 )
                 self._documents.record_pipeline_execution(
@@ -326,28 +328,24 @@ class PipelineGenerator(BaseAppGenerator):
                     application_generate_entity=application_generate_entity.model_dump(),
                 )
                 rag_pipeline_invoke_entities.append(job)
-                if execution_log_id:
-                    self._documents.stage_delivery(session, execution_log_id, job.model_dump(mode="json"))
 
         if publishing:
             session.commit()
         if rag_pipeline_invoke_entities:
             try:
-                dispatch_pipeline_jobs(rag_pipeline_invoke_entities, files=self._files)
+                self._dispatch(rag_pipeline_invoke_entities)
             except Exception:
                 if invoke_from != InvokeFrom.PUBLISHED_PIPELINE:
                     raise
-                if not dify_config.ENABLE_PIPELINE_DELIVERY_RECOVERY:
-                    self._documents.fail_unclaimed_pipeline_deliveries(
-                        DatasetRef(pipeline.tenant_id, dataset.id),
-                        {
-                            job.application_generate_entity["document_id"]: job.execution_log_id
-                            for job in rag_pipeline_invoke_entities
-                            if job.execution_log_id
-                        },
-                    )
-                    raise
-                logger.exception("Pipeline dispatch deferred to durable delivery recovery")
+                self._documents.fail_unclaimed_pipeline_runs(
+                    DatasetRef(pipeline.tenant_id, dataset.id),
+                    {
+                        job.application_generate_entity["document_id"]: job.execution_log_id
+                        for job in rag_pipeline_invoke_entities
+                        if job.execution_log_id
+                    },
+                )
+                raise
         # return batch, dataset, documents
         return {
             "batch": batch,

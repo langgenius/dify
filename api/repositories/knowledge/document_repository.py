@@ -28,7 +28,6 @@ from models.dataset import (
     DocumentPipelineExecutionLog,
     DocumentSegment,
     Pipeline,
-    PipelineDelivery,
     build_built_in_field_values,
 )
 from models.enums import (
@@ -116,7 +115,6 @@ from services.knowledge.indexing.errors import (
 
 logger = logging.getLogger(__name__)
 
-_DELIVERY_INTERVAL = datetime.timedelta(minutes=30)
 _PIPELINE_ACTIVE = (IndexingStatus.PARSING, IndexingStatus.CLEANING, IndexingStatus.SPLITTING, IndexingStatus.INDEXING)
 _MAPPING_ADAPTER = TypeAdapter(dict[str, object])
 _PENDING_NOTION_SOURCE_VERSION_KEY = "pending_last_edited_time"
@@ -223,12 +221,6 @@ def mark_document_indexing_error(document: Document, error: str) -> None:
     document.stopped_at = naive_utc_now()
 
 
-def reject_pipeline_delivery(session: Session, document: Document, error: str) -> None:
-    """Given a locked current document, fail it and retire its delivery in the caller's transaction."""
-    mark_document_indexing_error(document, error)
-    session.execute(sa.delete(PipelineDelivery).where(PipelineDelivery.id == document.pipeline_execution_log_id))
-
-
 def latest_document_execution_log(session: Session, document: Document) -> DocumentPipelineExecutionLog | None:
     if document.pipeline_execution_log_id:
         return session.scalar(
@@ -266,8 +258,7 @@ def adopt_pipeline_delivery(
     log = latest_document_execution_log(session, doc)
     if log is None or log.pipeline_id != pipeline_id or log.created_by != actor_id:
         return None
-    running = doc.indexing_status in _PIPELINE_ACTIVE and doc.processing_started_at is None
-    if doc.indexing_status != IndexingStatus.WAITING and not running:
+    if doc.indexing_status != IndexingStatus.WAITING:
         if not (
             replacement
             and doc.indexing_status == IndexingStatus.COMPLETED
@@ -322,10 +313,6 @@ def adopt_pipeline_delivery(
         ):
             return None  # Initial ingestion was superseded. Its replacement owns the next transition.
         matches = True
-    if running:
-        # Enroll interrupted work for lease-based recovery, including indistinguishable file inputs.
-        doc.pipeline_execution_log_id = log.id
-        return log.id
     if not matches:
         mark_document_indexing_error(doc, "The queued pipeline version is ambiguous. Retry the document.")
         return None
@@ -345,41 +332,37 @@ def adopt_pipeline_delivery(
     return log.id
 
 
-def has_unversioned_pipeline_delivery(session: Session, dataset: DatasetRef, pipeline_id: str) -> bool:
-    """Retain inactive versions while a pre-outbox attempt has no recorded version."""
+def has_pending_pipeline_version(session: Session, tenant_id: str, pipeline_id: str, workflow_id: str) -> bool:
+    """Under the pipeline lock, keep versions needed by unfinished documents in this tenant.
+
+    Older logs have no workflow ID, so an outstanding attempt can still need any previous version.
+    """
     log = DocumentPipelineExecutionLog
     earlier = aliased(log)
     previous_attempt = select(earlier.id).where(earlier.document_id == Document.id, earlier.id != log.id).exists()
-    query = (
+    pending = (
         select(log.id)
         .join(Document, Document.id == log.document_id)
         .where(
-            Document.tenant_id == dataset.tenant_id,
-            Document.dataset_id == dataset.dataset_id,
+            Document.tenant_id == tenant_id,
             log.pipeline_id == pipeline_id,
-            sa.or_(
-                Document.pipeline_execution_log_id.is_(None),
-                sa.and_(
-                    Document.pipeline_execution_log_id == log.id,
-                    ~select(PipelineDelivery.id).where(PipelineDelivery.id == log.id).exists(),
-                    Document.indexing_status.in_((IndexingStatus.WAITING, *_PIPELINE_ACTIVE)),
-                ),
-            ),
+            sa.or_(log.workflow_id == workflow_id, log.workflow_id.is_(None)),
+            sa.or_(Document.pipeline_execution_log_id == log.id, Document.pipeline_execution_log_id.is_(None)),
             sa.or_(
                 sa.and_(
                     Document.indexing_status.in_((IndexingStatus.WAITING, *_PIPELINE_ACTIVE)),
                     Document.processing_started_at.is_(None),
                 ),
                 sa.and_(
+                    Document.pipeline_execution_log_id.is_(None),
                     Document.indexing_status == IndexingStatus.COMPLETED,
                     log.created_at >= Document.completed_at,
                     sa.or_(Document.created_from == DocumentCreatedFrom.RAG_PIPELINE, previous_attempt),
                 ),
             ),
         )
-        .limit(1)
     )
-    return session.scalar(query) is not None
+    return session.scalar(pending.limit(1)) is not None
 
 
 def set_pipeline_document_source(doc: Document, *, datasource_type: str, source: Mapping[str, object]) -> str:
@@ -400,20 +383,23 @@ def set_pipeline_document_source(doc: Document, *, datasource_type: str, source:
 
 
 def pending_pipeline_document(
-    session: Session, ref: DocumentRef, log_id: str, pipeline_id: str, actor_id: str, *, include_running: bool = False
+    session: Session, ref: DocumentRef, log_id: str, pipeline_id: str, actor_id: str, workflow_id: str
 ) -> Document | None:
+    """Lock the waiting document only if the message still owns its actor, attempt and published workflow."""
     doc = _lock_document(session, ref)
     if (
         doc is not None
         and doc.pipeline_execution_log_id == log_id
-        and (
-            doc.indexing_status == IndexingStatus.WAITING
-            or (include_running and doc.indexing_status in _PIPELINE_ACTIVE)
-        )
+        and doc.indexing_status == IndexingStatus.WAITING
         and doc.processing_started_at is None
     ):
         log = latest_document_execution_log(session, doc)
-        if log and log.pipeline_id == pipeline_id and log.created_by == actor_id:
+        if (
+            log
+            and log.pipeline_id == pipeline_id
+            and log.created_by == actor_id
+            and log.workflow_id in (None, workflow_id)
+        ):
             return doc
     return None
 
@@ -1704,10 +1690,6 @@ class SQLAlchemyDocumentRepository:
                 document.indexing_status == IndexingStatus.WAITING and document.processing_started_at is not None
             ):
                 raise DatasetConcurrentUpdateError("A document indexing attempt is already active")
-            if document.pipeline_execution_log_id:
-                session.execute(
-                    sa.delete(PipelineDelivery).where(PipelineDelivery.id == document.pipeline_execution_log_id)
-                )
             set_pipeline_document_source(
                 document, datasource_type=log.datasource_type, source=_mapping(log.datasource_info) or {}
             )
@@ -1717,17 +1699,8 @@ class SQLAlchemyDocumentRepository:
         document.pipeline_execution_log_id = log.id
         session.add(log)
 
-    @staticmethod
-    def stage_delivery(session: Session, log_id: str, payload: dict) -> None:
-        session.add(PipelineDelivery(id=log_id, payload=payload, due_at=naive_utc_now() + _DELIVERY_INTERVAL))
-
-    @classmethod
-    def ensure_delivery(cls, session: Session, log_id: str, payload: dict) -> None:
-        """The document owner lock serializes recovery enrollment with other workers."""
-        if session.get(PipelineDelivery, log_id) is None:
-            cls.stage_delivery(session, log_id, payload)
-
-    def fail_unclaimed_pipeline_deliveries(self, ref: DatasetRef, attempts: Mapping[str, str]) -> None:
+    def fail_unclaimed_pipeline_runs(self, ref: DatasetRef, attempts: Mapping[str, str]) -> None:
+        """Mark a failed enqueue retryable only while its document still awaits this attempt."""
         with self._session_factory.begin() as session:
             for doc in _lock_documents(session, ref, tuple(attempts)):
                 if (
@@ -1735,7 +1708,7 @@ class SQLAlchemyDocumentRepository:
                     and doc.indexing_status == IndexingStatus.WAITING
                     and doc.processing_started_at is None
                 ):
-                    reject_pipeline_delivery(session, doc, "Pipeline task could not be queued. Retry the document.")
+                    mark_document_indexing_error(doc, "Pipeline task could not be queued. Retry the document.")
 
     def finish_pipeline_execution(
         self, ref: DocumentRef, log_id: str | None, retry_at: datetime.datetime | None
@@ -1748,36 +1721,6 @@ class SQLAlchemyDocumentRepository:
                     doc.completed_at = naive_utc_now()
                 elif doc.indexing_status == IndexingStatus.PARSING:
                     mark_document_indexing_error(doc, "Pipeline finished without indexing the document.")
-            if log_id:
-                session.execute(sa.delete(PipelineDelivery).where(PipelineDelivery.id == log_id))
-
-    def due_pipeline_deliveries(self) -> list[tuple[str, dict]]:
-        now = naive_utc_now()
-        with self._session_factory.begin() as session:
-            rows = session.scalars(
-                select(PipelineDelivery)
-                .where(PipelineDelivery.due_at <= now)
-                .order_by(PipelineDelivery.due_at, PipelineDelivery.id)
-                .limit(100)
-                .with_for_update(skip_locked=True)
-            ).all()
-            for row in rows:
-                row.due_at = now + _DELIVERY_INTERVAL
-            return [(row.id, row.payload) for row in rows]
-
-    def recover_pipeline_delivery(self, ref: DocumentRef, log_id: str) -> bool:
-        """Called under the indexing lease. Redeliver waiting work, expose interrupted executions for manual retry."""
-        with self._session_factory.begin() as session:
-            doc = _lock_document(session, ref)
-            if doc and doc.pipeline_execution_log_id == log_id and doc.processing_started_at is None:
-                if doc.indexing_status == IndexingStatus.WAITING:
-                    return True
-                if doc.indexing_status in _PIPELINE_ACTIVE:
-                    mark_document_indexing_error(
-                        doc, "Pipeline worker stopped before indexing finished. Retry the document."
-                    )
-            session.execute(sa.delete(PipelineDelivery).where(PipelineDelivery.id == log_id))
-            return False
 
     def next_document_position(self, session: Session, *, workspace_id: str, dataset_id: str) -> int:
         return get_documents_position(session, tenant_id=workspace_id, dataset_id=dataset_id)

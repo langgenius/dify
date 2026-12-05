@@ -1131,17 +1131,7 @@ class DocumentPipelineExecutionLog(TypeBase):
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )
-
-
-class PipelineDelivery(TypeBase):
-    """Retain the worker envelope until the document has left this execution."""
-
-    __tablename__ = "pipeline_deliveries"
-    __table_args__ = (sa.Index("pipeline_delivery_due_idx", "due_at", "id"),)
-
-    id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
-    payload: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False)
-    due_at: Mapped[datetime] = mapped_column(sa.DateTime, nullable=False)
+    workflow_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
 
 
 class PipelineRecommendedPlugin(TypeBase):

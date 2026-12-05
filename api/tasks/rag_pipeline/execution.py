@@ -10,7 +10,6 @@ from flask import Flask, g
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from configs import dify_config
 from core.app.app_config.entities import RagPipelineVariableEntity
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
@@ -21,15 +20,18 @@ from graphon.variables.input_entities import VariableEntityType
 from models import Account, Tenant
 from models.enums import IndexingStatus
 from repositories.knowledge.document_repository import (
-    SQLAlchemyDocumentRepository,
     adopt_pipeline_delivery,
+    mark_document_indexing_error,
     pending_pipeline_document,
-    reject_pipeline_delivery,
 )
 from repositories.knowledge.pipeline_query_repository import queued_pipeline_version
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError, bind_pipeline_lease
+from services.knowledge.indexing.locks import (
+    KnowledgeIndexingLockBusyError,
+    bind_pipeline_lease,
+    document_index_lock_name,
+)
 
 
 def _queued_input_matcher(
@@ -95,27 +97,12 @@ def run_single_rag_pipeline_task(payload: Mapping[str, Any], flask_app: Flask, e
                         node_id=entity.start_node_id,
                         matches_inputs=_queued_input_matcher(session, job, entity),
                     )
-                    if job.execution_log_id is not None:
-                        SQLAlchemyDocumentRepository.stage_delivery(
-                            session, job.execution_log_id, job.model_dump(mode="json")
-                        )
                     session.commit()
                     if job.execution_log_id is None:
                         return
-                if dify_config.ENABLE_PIPELINE_DELIVERY_RECOVERY:
-                    current = pending_pipeline_document(
-                        session, ref, job.execution_log_id, job.pipeline_id, job.user_id, include_running=True
-                    )
-                    if current is None:
-                        return
-                    SQLAlchemyDocumentRepository.ensure_delivery(
-                        session, job.execution_log_id, job.model_dump(mode="json")
-                    )
-                    running = current.indexing_status != IndexingStatus.WAITING
-                    session.commit()
-                    if running:
-                        return
-                doc = pending_pipeline_document(session, ref, job.execution_log_id, job.pipeline_id, job.user_id)
+                doc = pending_pipeline_document(
+                    session, ref, job.execution_log_id, job.pipeline_id, job.user_id, job.workflow_id
+                )
                 if doc is None:
                     session.commit()
                     return
@@ -132,8 +119,7 @@ def run_single_rag_pipeline_task(payload: Mapping[str, Any], flask_app: Flask, e
                 pipeline, workflow = queued_pipeline_version(session, job.tenant_id, job.pipeline_id, job.workflow_id)
             except (PipelineNotFoundError, ValueError):
                 if doc is not None:
-                    reject_pipeline_delivery(
-                        session,
+                    mark_document_indexing_error(
                         doc,
                         "Pipeline run could not start. Check the workflow and permissions before retrying.",
                     )
@@ -141,35 +127,34 @@ def run_single_rag_pipeline_task(payload: Mapping[str, Any], flask_app: Flask, e
                 raise
             except SQLAlchemyError:
                 session.rollback()
-                if (
-                    doc is not None
-                    and not dify_config.ENABLE_PIPELINE_DELIVERY_RECOVERY
-                    and job.execution_log_id
-                    and entity.document_id
-                ):
+                if doc is not None and job.execution_log_id and entity.document_id:
                     owned = pending_pipeline_document(
                         session,
                         DatasetRef(job.tenant_id, entity.dataset_id).document(entity.document_id),
                         job.execution_log_id,
                         job.pipeline_id,
                         job.user_id,
+                        job.workflow_id,
                     )
                     if owned is not None:
-                        reject_pipeline_delivery(
-                            session, owned, "Pipeline worker could not load the workflow. Retry the document."
+                        mark_document_indexing_error(
+                            owned, "Pipeline worker could not load the workflow. Retry the document."
                         )
                         session.commit()
                 raise
 
             if doc is not None:
                 try:
-                    lease = ownership.enter_context(application_services().knowledge.pipeline_deliveries.hold(doc.id))
+                    lease = ownership.enter_context(
+                        application_services().knowledge.indexing_locks.hold(
+                            document_index_lock_name(doc.id), timeout=600
+                        )
+                    )
                     lease.assert_owned()
                 except Exception as error:
-                    if not dify_config.ENABLE_PIPELINE_DELIVERY_RECOVERY:
-                        reject_pipeline_delivery(
-                            session, doc, "Pipeline worker could not claim the document. Retry the document."
-                        )
+                    mark_document_indexing_error(
+                        doc, "Pipeline worker could not claim the document. Retry the document."
+                    )
                     session.commit()
                     if isinstance(error, KnowledgeIndexingLockBusyError):
                         return

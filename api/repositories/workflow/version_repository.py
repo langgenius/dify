@@ -6,13 +6,13 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from domain.workflow.reference import WorkflowRef
 from libs.datetime_utils import naive_utc_now
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.model import App
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
+from services.workflow.reference import WorkflowRef
 
 
 def update_workflow(
