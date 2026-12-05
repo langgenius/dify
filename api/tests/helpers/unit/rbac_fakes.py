@@ -1,5 +1,6 @@
 """Explicit RBAC transport and task fakes for exercising real application services."""
 
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from unittest.mock import create_autospec
@@ -37,6 +38,7 @@ class RBACTransport:
     failure: Exception | None = None
     requests: list[RecordedRequest] = field(default_factory=list)
     responses: dict[str, JsonValue] = field(default_factory=dict)
+    request_handlers: dict[tuple[str, str], Callable[[RecordedRequest], JsonValue]] = field(default_factory=dict)
 
     def send(
         self,
@@ -49,9 +51,13 @@ class RBACTransport:
         params: dict[str, object] | None,
         timeout: float,
     ) -> JsonValue:
-        self.requests.append(RecordedRequest(method, endpoint, tenant_id, account_id, json, params, timeout))
+        """Record an RBAC request before returning its configured response or raising its configured error."""
+        request = RecordedRequest(method, endpoint, tenant_id, account_id, json, params, timeout)
+        self.requests.append(request)
         if self.failure:
             raise self.failure
+        if handler := self.request_handlers.get((method, endpoint)):
+            return handler(request)
         return self.responses.get(endpoint, self.response)
 
     @property
