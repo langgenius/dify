@@ -848,9 +848,10 @@ class ProviderManager:
                     using_provider_type = ProviderType.CUSTOM
 
             else:
-                if not custom_configuration.provider and not custom_configuration.models:
-                    if system_configuration.enabled and has_valid_quota:
-                        using_provider_type = ProviderType.SYSTEM
+                if (not custom_configuration.provider and not custom_configuration.models) and (
+                    system_configuration.enabled and has_valid_quota
+                ):
+                    using_provider_type = ProviderType.SYSTEM
 
             # Get provider load balancing configs
             provider_model_settings = provider_name_to_provider_model_settings_dict.get(provider_name)
