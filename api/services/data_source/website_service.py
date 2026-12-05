@@ -7,9 +7,11 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, NotRequired, TypedDict, cast
+from uuid import uuid4
 
 import httpx
 from flask_login import current_user
+from pydantic import TypeAdapter, ValidationError
 
 from core.helper import encrypter
 from core.helper.http_client_pooling import get_pooled_http_client
@@ -26,6 +28,7 @@ from services.data_source.entities.website import (
     WebsiteJobSelection,
 )
 from services.data_source.firecrawl import CrawlStatusResponse, FirecrawlApp, FirecrawlDocumentData
+from services.data_source.jina_site_crawl import crawl_jina_site, jina_crawl_url
 from services.data_source.provider_service import DatasourceProviderService
 from services.data_source.watercrawl_provider import WaterCrawlProvider
 from services.data_source.website_crawl_cache import (
@@ -39,21 +42,13 @@ from services.data_source.website_crawl_cache import (
 
 _CRAWL_REFERENCE_TTL_SECONDS = 24 * 60 * 60
 _RECEIPT_CLEANUP_INTERVAL_SECONDS = 60 * 60
+_JINA_CRAWL_TIMEOUT = datetime.timedelta(minutes=10)
+_JINA_CRAWL_PROGRESS = TypeAdapter(CrawlProgress)
 logger = logging.getLogger(__name__)
 
-# Reuse pooled HTTP clients to avoid creating new connections per request and ease testing.
-# Both clients carry a bounded read/connect timeout so a stalled Jina or
-# adaptive-crawl endpoint fails fast instead of pinning a worker. The values
-# match the floor used in the WaterCrawl PR (#37512). See #39859.
+# Single-page reads reuse a pooled client with bounded timeouts. See #39859.
 _jina_http_client: httpx.Client = get_pooled_http_client(
     "website:jinareader",
-    lambda: httpx.Client(
-        timeout=httpx.Timeout(30.0, connect=5.0),
-        limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
-    ),
-)
-_adaptive_http_client: httpx.Client = get_pooled_http_client(
-    "website:adaptivecrawl",
     lambda: httpx.Client(
         timeout=httpx.Timeout(30.0, connect=5.0),
         limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
@@ -263,6 +258,8 @@ class WebsiteService:
         elif request.provider == "watercrawl":
             result = self._crawl_with_watercrawl(request=request, api_key=api_key, config=config)
         elif request.provider == "jinareader":
+            if request.options.crawl_sub_pages:
+                return self._start_jina_crawl(tenant_id, provider_instance_id, request)
             result = self._crawl_with_jinareader(request=request, api_key=api_key)
         else:
             raise ValueError("Invalid provider")
@@ -325,8 +322,7 @@ class WebsiteService:
         if self._has_scoped_job_evidence(job_ref):
             return job_ref
         if provider == "jinareader":
-            # The legacy Jina status endpoint is not tenant-authenticated, so a
-            # bare pre-receipt task ID cannot establish ownership.
+            # Jina job IDs prove nothing about ownership without scoped evidence.
             raise ValueError("Crawl job provider instance is not recorded")
         self._verify_remote_job_access(job_id=job_id, provider=provider, api_key=api_key, config=config)
         self._save_job_receipt(job_ref)
@@ -397,7 +393,20 @@ class WebsiteService:
         if job_ref.provider == "watercrawl":
             return self._get_watercrawl_url_data(job_ref.job_id, url, api_key, config)
         if job_ref.provider == "jinareader":
-            return self._get_jinareader_url_data(job_ref.job_id if use_job else "", url, api_key)
+            if use_job and job_ref.job_id:
+                result = self._get_jinareader_status(job_ref)
+                if result.status != "completed":
+                    raise ValueError("Crawl job is not completed")
+                page = next((page for page in result.data if page.source_url == url), None)
+                if page is None:
+                    return None
+                return {
+                    "url": page.source_url,
+                    "title": page.title,
+                    "description": page.description,
+                    "content": page.markdown,
+                }
+            return self._get_jinareader_url_data(url, api_key)
         raise ValueError("Invalid provider")
 
     def get_scrape_url_data_by_ref(self, job_ref: WebsiteJobRef, url: str, only_main_content: bool) -> dict[str, Any]:
@@ -487,47 +496,97 @@ class WebsiteService:
 
     @classmethod
     def _crawl_with_jinareader(cls, request: CrawlRequest, api_key: str | None) -> dict[str, Any]:
-        if not request.options.crawl_sub_pages:
-            api_key = (api_key or "").strip()
-            response = cls._request_jina_reader(request.url, api_key)
-            fallback = "Jina Reader failed to crawl the page."
-            try:
-                result = response.json()
-            except ValueError as error:
-                raise ValueError(fallback) from error
-            if not isinstance(result, dict):
-                raise ValueError(fallback)
-            if result.get("code") == 200:
-                return {"status": "active", "data": result.get("data")}
-
-            message = result.get("message")
-            if isinstance(message, str):
-                message = message.strip()
-                if (
-                    0 < len(message) <= 256
-                    and message.isprintable()
-                    and not message.startswith(("{", "[", "<"))
-                    and "traceback" not in message.lower()
-                    and (not api_key or str(api_key) not in message)
-                ):
-                    raise ValueError(message)
+        """Return the seed page inline when the caller selected single-page mode."""
+        api_key = (api_key or "").strip()
+        response = cls._request_jina_reader(request.url, api_key)
+        fallback = "Jina Reader failed to crawl the page."
+        try:
+            result = response.json()
+        except ValueError as error:
+            raise ValueError(fallback) from error
+        if not isinstance(result, dict):
             raise ValueError(fallback)
-        else:
-            response = _adaptive_http_client.post(
-                "https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
-                json={
-                    "url": request.url,
-                    "maxPages": request.options.limit,
-                    "useSitemap": request.options.use_sitemap,
-                },
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}",
-                },
-            )
-            if response.json().get("code") != 200:
-                raise ValueError("Failed to crawl")
-            return {"status": "active", "job_id": response.json().get("data", {}).get("taskId")}
+        if result.get("code") == 200:
+            return {"status": "active", "data": result.get("data")}
+
+        message = result.get("message")
+        if isinstance(message, str):
+            message = message.strip()
+            if (
+                0 < len(message) <= 256
+                and message.isprintable()
+                and not message.startswith(("{", "[", "<"))
+                and "traceback" not in message.lower()
+                and (not api_key or str(api_key) not in message)
+            ):
+                raise ValueError(message)
+        raise ValueError(fallback)
+
+    def _start_jina_crawl(self, tenant_id: str, provider_instance_id: str, request: CrawlRequest) -> CrawlStarted:
+        """Validate a multi-page request and record tenant ownership before dispatching the job."""
+        from tasks.jina_website_crawl_task import jina_website_crawl_task
+
+        limit = request.options.limit
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("Jina Reader page limit must be an integer between 1 and 100")
+        url = str(jina_crawl_url(request.url))
+        job_id = f"jina-{uuid4().hex}"
+        job_ref = WebsiteJobRef(
+            tenant_id=tenant_id, provider="jinareader", provider_instance_id=provider_instance_id, job_id=job_id
+        )
+        self._remember_job_ref(job_ref, created_at=utc_now())
+        jina_website_crawl_task.apply_async(
+            args=(tenant_id, job_id, url, limit), expires=_JINA_CRAWL_TIMEOUT.total_seconds()
+        )
+        return CrawlStarted(status="active", job_id=job_id)
+
+    def run_jina_crawl(self, tenant_id: str, job_id: str, url: str, limit: int) -> None:
+        """Run a recorded job and publish one terminal snapshot for preview and import.
+
+        The scoped receipt must exist before any fetch. Completed snapshots are reusable on redelivery, and a
+        job that expires without a snapshot becomes failed when polled.
+        """
+        job_ref = WebsiteJobRef(
+            tenant_id=tenant_id,
+            provider="jinareader",
+            provider_instance_id=website_crawl_provider_instance_id(provider="jinareader"),
+            job_id=job_id,
+        )
+        receipt = self._load_job_receipt(job_ref)
+        if receipt is None:
+            raise ValueError("Jina Reader crawl job not found")
+        cache_key = self._jina_crawl_cache_key(job_ref)
+        deadline = receipt.created_at + _JINA_CRAWL_TIMEOUT
+        if utc_now() >= deadline:
+            return
+
+        lock = redis_client.lock(f"{cache_key}:worker", timeout=_JINA_CRAWL_TIMEOUT.total_seconds())
+        if not lock.acquire(blocking=False):
+            return
+        try:
+            if self._load_jina_crawl_result(job_ref, cache_key) is not None:
+                return
+            try:
+                api_key, _ = self._get_credentials_for_job_ref(job_ref)
+                # Leave time for the final Reader request and the terminal storage write.
+                attempted, pages = crawl_jina_site(url, api_key, limit, deadline - datetime.timedelta(seconds=30))
+            except Exception:
+                logger.exception("Jina Reader crawl failed tenant=%s job=%s", tenant_id, job_id)
+                attempted, pages = 0, []
+
+            finished_at = utc_now()
+            if finished_at < deadline:
+                result = CrawlProgress(
+                    status="completed" if pages else "failed",
+                    job_id=job_id,
+                    total=attempted,
+                    current=attempted,
+                    data=pages,
+                    time_consuming=(finished_at - receipt.created_at).total_seconds(),
+                )
+                storage.save(cache_key, _JINA_CRAWL_PROGRESS.dump_json(result))
+        finally:
+            lock.release()
 
     def get_crawl_status_typed(self, api_request: WebsiteCrawlStatusApiRequest) -> CrawlProgress:
         """Get crawl status using tenant-scoped creation evidence."""
@@ -539,6 +598,8 @@ class WebsiteService:
                 job_id=api_request.job_id,
             ),
         )
+        if job_ref.provider == "jinareader":
+            return self._get_jinareader_status(job_ref)
         api_key, config = self._get_credentials_for_job_ref(job_ref)
 
         if api_request.provider == "firecrawl":
@@ -551,8 +612,6 @@ class WebsiteService:
             )
         elif api_request.provider == "watercrawl":
             result = self._get_watercrawl_status(api_request.job_id, api_key, config)
-        elif api_request.provider == "jinareader":
-            result = self._get_jinareader_status(api_request.job_id, api_key)
         else:
             raise ValueError("Invalid provider")
         return CrawlProgress(
@@ -649,52 +708,43 @@ class WebsiteService:
     def _get_watercrawl_status(cls, job_id: str, api_key: str, config: dict[str, Any]) -> CrawlStatusDict:
         return cast(CrawlStatusDict, dict(WaterCrawlProvider(api_key, config.get("base_url")).get_crawl_status(job_id)))
 
-    @classmethod
-    def _get_jinareader_status(cls, job_id: str, api_key: str) -> CrawlStatusDict:
-        response = _adaptive_http_client.post(
-            "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-            json={"taskId": job_id},
+    @staticmethod
+    def _jina_crawl_cache_key(job_ref: WebsiteJobRef) -> str:
+        """Return the scoped key for a locally created Jina job or reject a retired remote ID."""
+        if re.fullmatch(r"jina-[0-9a-f]{32}", job_ref.job_id) is None:
+            raise ValueError("Jina Reader crawl job is no longer available; crawl the website again")
+        return website_crawl_cache_key(
+            tenant_id=job_ref.tenant_id,
+            provider=job_ref.provider,
+            provider_instance_id=job_ref.provider_instance_id,
+            job_id=job_ref.job_id,
         )
-        data = cls._require_jina_response_data(response, expected_job_id=job_id)
-        status = data.get("status")
-        if status not in {"active", "pending", "processing", "running", "completed", "failed", "cancelled"}:
-            raise ValueError("Invalid Jina Reader crawl status response")
-        urls = data.get("urls", [])
-        processed = data.get("processed", {})
-        failed = data.get("failed", {})
-        if not isinstance(urls, list) or not isinstance(processed, dict) or not isinstance(failed, dict):
-            raise ValueError("Invalid Jina Reader crawl status response")
-        crawl_status_data: CrawlStatusDict = {
-            "status": status,
-            "job_id": job_id,
-            "total": len(urls),
-            "current": len(processed) + len(failed),
-            "data": [],
-            "time_consuming": data.get("duration", 0) / 1000,
-        }
 
-        if crawl_status_data["status"] == "completed":
-            response = _adaptive_http_client.post(
-                "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json={"taskId": job_id, "urls": list(processed.keys())},
-            )
-            data = cls._require_jina_response_data(response, expected_job_id=job_id)
-            processed_data = data.get("processed", {})
-            if not isinstance(processed_data, dict):
-                raise ValueError("Invalid Jina Reader crawl data response")
-            formatted_data: list[CrawlStatusPageDict] = [
-                {
-                    "title": item.get("data", {}).get("title"),
-                    "source_url": item.get("data", {}).get("url"),
-                    "description": item.get("data", {}).get("description"),
-                    "markdown": item.get("data", {}).get("content"),
-                }
-                for item in processed_data.values()
-            ]
-            crawl_status_data["data"] = formatted_data
-        return crawl_status_data
+    @classmethod
+    def _get_jinareader_status(cls, job_ref: WebsiteJobRef) -> CrawlProgress:
+        """Read this tenant's terminal snapshot, or report active until the recorded job expires."""
+        result = cls._load_jina_crawl_result(job_ref, cls._jina_crawl_cache_key(job_ref))
+        if result is not None:
+            return result
+        receipt = cls._load_job_receipt(job_ref)
+        active = receipt is not None and utc_now() < receipt.created_at + _JINA_CRAWL_TIMEOUT
+        return CrawlProgress(
+            status="active" if active else "failed", job_id=job_ref.job_id, total=0, current=0, data=[]
+        )
+
+    @staticmethod
+    def _load_jina_crawl_result(job_ref: WebsiteJobRef, cache_key: str) -> CrawlProgress | None:
+        """Load a complete snapshot at the job's scoped key, or return None if it is missing or still being written."""
+        if not storage.exists(cache_key):
+            return None
+        try:
+            result = _JINA_CRAWL_PROGRESS.validate_json(storage.load_once(cache_key))
+        except (FileNotFoundError, ValidationError):
+            # The local storage backend can expose the file before the write finishes.
+            return None
+        if result.job_id != job_ref.job_id or result.status not in {"completed", "failed"}:
+            raise ValueError("Invalid Jina Reader crawl result")
+        return result
 
     @classmethod
     def _get_firecrawl_url_data(
@@ -831,8 +881,13 @@ class WebsiteService:
             receipt.model_dump_json().encode("utf-8"),
         )
 
+    @classmethod
+    def _has_job_receipt(cls, job_ref: WebsiteJobRef) -> bool:
+        return cls._load_job_receipt(job_ref) is not None
+
     @staticmethod
-    def _has_job_receipt(job_ref: WebsiteJobRef) -> bool:
+    def _load_job_receipt(job_ref: WebsiteJobRef) -> WebsiteCrawlReceipt | None:
+        """Read and verify the durable receipt for the exact job scope when it exists."""
         receipt_key = website_crawl_receipt_key(
             tenant_id=job_ref.tenant_id,
             provider=job_ref.provider,
@@ -840,14 +895,14 @@ class WebsiteService:
             job_id=job_ref.job_id,
         )
         if not storage.exists(receipt_key):
-            return False
+            return None
         try:
             receipt = WebsiteCrawlReceipt.model_validate_json(storage.load_once(receipt_key))
         except Exception as error:
             raise ValueError("Invalid crawl job receipt") from error
         if receipt.job_ref != job_ref:
             raise ValueError("Crawl job receipt does not match requested job")
-        return True
+        return receipt
 
     @classmethod
     def _validate_job_lookup_inputs(cls, *, provider: str, job_id: str) -> None:
@@ -902,22 +957,6 @@ class WebsiteService:
             raise ValueError("Crawl job response does not match requested job")
 
     @staticmethod
-    def _require_jina_response_data(response: httpx.Response, *, expected_job_id: str) -> dict[str, Any]:
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict) or payload.get("code") != 200:
-            raise ValueError("Invalid Jina Reader response")
-        data = payload.get("data")
-        if not isinstance(data, dict) or not data:
-            raise ValueError("Invalid Jina Reader response")
-        response_job_id = data.get("_id", data.get("taskId"))
-        # Adaptive status returns the task identity as `_id`; older test and
-        # proxy fixtures may use `taskId`. Bind either spelling exactly.
-        if expected_job_id and response_job_id is not None and response_job_id != expected_job_id:
-            raise ValueError("Jina Reader response does not match requested job")
-        return data
-
-    @staticmethod
     def _save_firecrawl_crawl_data(file_key: str, crawl_data: list[FirecrawlDocumentData]) -> None:
         if not crawl_data:
             return
@@ -936,35 +975,17 @@ class WebsiteService:
         return dict(result) if result is not None else None
 
     @classmethod
-    def _get_jinareader_url_data(cls, job_id: str, url: str, api_key: str | None) -> dict[str, Any] | None:
-        if not job_id:
-            response = cls._request_jina_reader(url, api_key)
-            return cls._require_jina_response_data(response, expected_job_id="")
-        else:
-            # Get crawl status first
-            status_response = _adaptive_http_client.post(
-                "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json={"taskId": job_id},
-            )
-            status_data = cls._require_jina_response_data(status_response, expected_job_id=job_id)
-            if status_data.get("status") != "completed":
-                raise ValueError("Crawl job is not completed")
-
-            # Get processed data
-            data_response = _adaptive_http_client.post(
-                "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json={"taskId": job_id, "urls": list(status_data.get("processed", {}).keys())},
-            )
-            processed_data = cls._require_jina_response_data(data_response, expected_job_id=job_id)
-            processed = processed_data.get("processed", {})
-            if not isinstance(processed, dict):
-                raise ValueError("Invalid Jina Reader crawl data response")
-            for item in processed.values():
-                if item.get("data", {}).get("url") == url:
-                    return dict(item.get("data", {}))
-        return None
+    def _get_jinareader_url_data(cls, url: str, api_key: str | None) -> dict[str, Any]:
+        """Return source content by reading one URL directly, raising if Reader rejects it."""
+        response = cls._request_jina_reader(url, api_key)
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("code") != 200:
+            raise ValueError("Invalid Jina Reader response")
+        data = payload.get("data")
+        if not isinstance(data, dict) or not data:
+            raise ValueError("Invalid Jina Reader response")
+        return data
 
     @classmethod
     def _scrape_with_firecrawl(cls, request: ScrapeRequest, api_key: str, config: dict[str, Any]) -> dict[str, Any]:

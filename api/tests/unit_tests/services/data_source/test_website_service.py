@@ -9,16 +9,18 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock, create_autospec, patch
 
 import httpx
 import pytest
 
+import services.data_source.jina_site_crawl as jina_site_crawl_module
 import services.data_source.website_service as website_service_module
 from services.data_source.credential_gateway import DatasourceProviderCredentialStore
 from services.data_source.entities.website import (
+    CrawledPage,
     CrawlProgress,
     CrawlStarted,
     PageCrawled,
@@ -38,6 +40,7 @@ from services.data_source.website_service import (
     WebsiteCrawlStatusApiRequest,
     WebsiteService,
 )
+from tasks.jina_website_crawl_task import jina_website_crawl_task
 from tests.helpers.unit.credential_refresh import build_datasource_provider_service
 
 _FIRECRAWL_INSTANCE = website_crawl_provider_instance_id(provider="firecrawl")
@@ -52,16 +55,6 @@ class _DummyHttpxResponse:
 
     def raise_for_status(self) -> None:
         return None
-
-
-@dataclass
-class _HttpPostSequence:
-    responses: list[_DummyHttpxResponse]
-    calls: list[tuple[str, dict[str, object]]] = field(default_factory=list)
-
-    def __call__(self, url: str, **kwargs: object) -> _DummyHttpxResponse:
-        self.calls.append((url, kwargs))
-        return self.responses.pop(0)
 
 
 @dataclass
@@ -590,7 +583,7 @@ def test_resolve_stored_jina_single_page_uses_fixed_provider_instance(monkeypatc
     assert resolved == WebsiteJobRef(
         tenant_id="tenant-1",
         provider="jinareader",
-        provider_instance_id=website_crawl_provider_instance_id(provider="jinareader"),
+        provider_instance_id="b1f29bbf5f0f7bb49859bf04c53bdda5d53d0d17624c79c2f20f20c9f89785cb",
         job_id="",
     )
     credentials_mock.assert_not_called()
@@ -772,38 +765,160 @@ def test_crawl_with_jinareader_single_page_failure(
     ).to_crawl_request()
 
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
-        WebsiteService._crawl_with_jinareader(request=req, api_key="jina-secret-key")
+        WebsiteService._crawl_with_jinareader(request=req, api_key=" jina-secret-key ")
 
 
-def test_crawl_with_jinareader_multi_page_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    post_mock = MagicMock(return_value=_DummyHttpxResponse({"code": 200, "data": {"taskId": "t1"}}))
-    monkeypatch.setattr(website_service_module._adaptive_http_client, "post", post_mock)
-
-    req = WebsiteCrawlApiRequest(
-        provider="jinareader",
-        url="https://example.com",
-        options={"crawl_sub_pages": True, "limit": 5, "use_sitemap": True},
-    ).to_crawl_request()
-    req.options.crawl_sub_pages = True
-
-    result = WebsiteService._crawl_with_jinareader(request=req, api_key="k")
-    assert result == {"status": "active", "job_id": "t1"}
-    post_mock.assert_called_once()
-
-
-def test_crawl_with_jinareader_multi_page_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("api_key", "authorization"),
+    [
+        (None, None),
+        ("", None),
+        ("  ", None),
+        ("tenant-key", "Bearer tenant-key"),
+        (" tenant-key ", "Bearer tenant-key"),
+    ],
+)
+def test_jina_subpage_job_can_be_polled_and_imported(
+    monkeypatch: pytest.MonkeyPatch, stub_storage: _MemoryStorage, api_key: str | None, authorization: str | None
+) -> None:
+    root_url = "https://docs.example.com/start"
+    child_url = "https://docs.example.com/child"
+    broken_url = "https://docs.example.com/broken"
+    leaf_url = "https://docs.example.com/leaf"
+    pages = [
+        CrawledPage(title="Start", description=None, source_url=root_url, markdown="Start content"),
+        CrawledPage(title="Child", description=None, source_url=child_url, markdown="Child content"),
+        CrawledPage(title="Leaf", description=None, source_url=leaf_url, markdown="Leaf content"),
+    ]
+    links: list[dict[str, str]] = [
+        {
+            "Child": child_url,
+            "Child section": f"{child_url}#section",
+            "External": "https://other.example.org/page",
+            "Broken": broken_url,
+        },
+        {"Start": root_url, "Leaf": leaf_url, "Extra": "https://docs.example.com/extra"},
+        {},
+    ]
+    reader_request = httpx.Request("POST", "https://r.jina.ai/")
+    responses = [
+        httpx.Response(
+            200,
+            request=reader_request,
+            json={
+                "code": 200,
+                "data": {
+                    "url": page.source_url,
+                    "finalUrl": page.source_url,
+                    "title": page.title,
+                    "content": page.markdown,
+                    "httpStatus": 200,
+                    "links": page_links,
+                },
+            },
+        )
+        for page, page_links in zip(pages, links, strict=True)
+    ]
+    responses.insert(2, httpx.Response(404, request=reader_request))
+    read = MagicMock(side_effect=responses)
+    monkeypatch.setattr(jina_site_crawl_module.ssrf_proxy, "post", read)
+    enqueue = MagicMock()
+    monkeypatch.setattr(jina_website_crawl_task, "apply_async", enqueue)
+    redis = MagicMock()
+    redis.get.return_value = None
+    redis.set.return_value = False
+    monkeypatch.setattr(website_service_module, "redis_client", redis)
     monkeypatch.setattr(
-        website_service_module._adaptive_http_client, "post", MagicMock(return_value=_DummyHttpxResponse({"code": 400}))
+        WebsiteService, "_get_credentials_and_config", lambda _self, _tenant_id, _provider: (api_key, {})
     )
-    req = WebsiteCrawlApiRequest(
-        provider="jinareader",
-        url="https://example.com",
-        options={"crawl_sub_pages": True, "limit": 2, "use_sitemap": False},
-    ).to_crawl_request()
-    req.options.crawl_sub_pages = True
+    service = _website_service(
+        providers=build_datasource_provider_service(
+            credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
+        )
+    )
+    started = service.crawl_url(
+        WebsiteCrawlApiRequest(
+            provider="jinareader", url=root_url, options={"crawl_sub_pages": True, "limit": 4, "use_sitemap": True}
+        )
+    )
+    assert isinstance(started, CrawlStarted)
+    assert started.job_id.startswith("jina-")
+    enqueue.assert_called_once()
+    assert enqueue.call_args.kwargs["args"] == ("tenant-1", started.job_id, root_url, 4)
+    read.assert_not_called()
 
-    with pytest.raises(ValueError, match="Failed to crawl$"):
-        WebsiteService._crawl_with_jinareader(request=req, api_key="k")
+    selection = WebsiteJobSelection(provider="jinareader", job_id=started.job_id)
+    status_request = WebsiteCrawlStatusApiRequest(provider="jinareader", job_id=started.job_id)
+    assert service.get_crawl_status_typed(status_request).status == "active"
+    with pytest.raises(ValueError, match="provider instance is not recorded"):
+        service.resolve_job_ref(tenant_id="tenant-2", selection=selection)
+
+    job_ref = service.resolve_job_ref(tenant_id="tenant-1", selection=selection)
+    stub_storage.save(service._jina_crawl_cache_key(job_ref), b"{")
+    assert service.get_crawl_status_typed(status_request).status == "active"
+
+    lock = redis.lock.return_value
+    lock.acquire.return_value = False
+    service.run_jina_crawl(*enqueue.call_args.kwargs["args"])
+    read.assert_not_called()
+    lock.release.assert_not_called()
+
+    lock.acquire.return_value = True
+    service.run_jina_crawl(*enqueue.call_args.kwargs["args"])
+    # A redelivery after completion must reuse the stored result.
+    service.run_jina_crawl(*enqueue.call_args.kwargs["args"])
+    assert [call.kwargs["json"] for call in read.call_args_list] == [
+        {"url": root_url},
+        {"url": child_url},
+        {"url": broken_url},
+        {"url": leaf_url},
+    ]
+    for call in read.call_args_list:
+        assert call.args[0] == "https://r.jina.ai/"
+        assert call.kwargs["headers"].get("Authorization") == authorization
+        assert call.kwargs["headers"]["X-With-Links-Summary"] == "true"
+    progress = service.get_crawl_status_typed(status_request)
+    assert progress.status == "completed"
+    assert progress.job_id == started.job_id
+    assert progress.total == progress.current == 4
+    assert progress.data == pages
+
+    result = service.get_crawl_url_data_by_ref(job_ref, child_url)
+    assert result is not None
+    assert result["url"] == child_url
+    assert result["title"] == "Child"
+    assert result["content"] == "Child content"
+    assert service.get_crawl_url_data_by_ref(job_ref, "https://docs.example.com/missing") is None
+
+
+def test_jina_subpage_job_expires_without_reading_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(website_service_module, "utc_now", lambda: now)
+    monkeypatch.setattr(WebsiteService, "_get_credentials_and_config", lambda _self, _tenant_id, _provider: ("key", {}))
+    crawl = MagicMock()
+    monkeypatch.setattr(website_service_module, "crawl_jina_site", crawl)
+    job_ref = WebsiteJobRef(
+        tenant_id="tenant-1",
+        provider="jinareader",
+        provider_instance_id=website_crawl_provider_instance_id(provider="jinareader"),
+        job_id="jina-" + "1" * 32,
+    )
+    WebsiteService._save_job_receipt(
+        job_ref, created_at=now - website_service_module._JINA_CRAWL_TIMEOUT - timedelta(seconds=1)
+    )
+    service = _website_service(
+        providers=build_datasource_provider_service(
+            credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
+        )
+    )
+
+    service.run_jina_crawl(job_ref.tenant_id, job_ref.job_id, "https://example.com/", 3)
+
+    crawl.assert_not_called()
+    progress = service.get_crawl_status_typed(
+        WebsiteCrawlStatusApiRequest(provider=job_ref.provider, job_id=job_ref.job_id)
+    )
+    assert progress == CrawlProgress(status="failed", job_id=job_ref.job_id, total=0, current=0, data=[])
 
 
 def test_get_crawl_status_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -845,18 +960,6 @@ def test_get_crawl_status_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
         WebsiteCrawlStatusApiRequest(provider="watercrawl", job_id="job-2")
     ) == CrawlProgress(status="active", job_id="job-2", total=0, current=0, data=[])
     assert watercrawl_calls == [("job-2", "k", {"base_url": "https://api.firecrawl.dev/"})]
-
-    jinareader_calls: list[tuple[object, ...]] = []
-
-    def jinareader_status(*args: object) -> dict[str, object]:
-        jinareader_calls.append(args)
-        return {"status": "active", "job_id": "j", "total": 0, "current": 0, "data": []}
-
-    monkeypatch.setattr(WebsiteService, "_get_jinareader_status", staticmethod(jinareader_status))
-    assert service.get_crawl_status_typed(
-        WebsiteCrawlStatusApiRequest(provider="jinareader", job_id="job-3")
-    ) == CrawlProgress(status="active", job_id="job-3", total=0, current=0, data=[])
-    assert jinareader_calls == [("job-3", "k")]
 
 
 def test_get_crawl_status_typed_rejects_invalid_provider(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -941,72 +1044,6 @@ def test_get_watercrawl_status_delegates(monkeypatch: pytest.MonkeyPatch) -> Non
         "job_id": "w1",
     }
     assert provider_instance.status_calls == ["job-1"]
-
-
-def test_get_jinareader_status_active(monkeypatch: pytest.MonkeyPatch) -> None:
-    post_mock = _HttpPostSequence(
-        [
-            _DummyHttpxResponse(
-                {
-                    "code": 200,
-                    "data": {
-                        "taskId": "job-1",
-                        "status": "active",
-                        "urls": ["a", "b"],
-                        "processed": {"a": {}},
-                        "failed": {"b": {}},
-                        "duration": 3000,
-                    },
-                }
-            )
-        ]
-    )
-    monkeypatch.setattr(website_service_module._adaptive_http_client, "post", post_mock)
-
-    result = WebsiteService._get_jinareader_status("job-1", "k")
-    assert result["status"] == "active"
-    assert result["total"] == 2
-    assert result["current"] == 2
-    assert result["time_consuming"] == 3.0
-    assert result["data"] == []
-    assert len(post_mock.calls) == 1
-
-
-def test_get_jinareader_status_completed_formats_processed_items(monkeypatch: pytest.MonkeyPatch) -> None:
-    status_payload: dict[str, Any] = {
-        "code": 200,
-        "data": {
-            "taskId": "job-1",
-            "status": "completed",
-            "urls": ["u1"],
-            "processed": {"u1": dict[str, Any]()},
-            "failed": dict[str, Any](),
-            "duration": 1000,
-        },
-    }
-    processed_payload = {
-        "code": 200,
-        "data": {
-            "taskId": "job-1",
-            "processed": {
-                "u1": {
-                    "data": {
-                        "title": "t",
-                        "url": "u1",
-                        "description": "d",
-                        "content": "md",
-                    }
-                }
-            },
-        },
-    }
-    post_mock = MagicMock(side_effect=[_DummyHttpxResponse(status_payload), _DummyHttpxResponse(processed_payload)])
-    monkeypatch.setattr(website_service_module._adaptive_http_client, "post", post_mock)
-
-    result = WebsiteService._get_jinareader_status("job-1", "k")
-    assert result["status"] == "completed"
-    assert result["data"] == [{"title": "t", "source_url": "u1", "description": "d", "markdown": "md"}]
-    assert post_mock.call_count == 2
 
 
 def test_get_firecrawl_url_data_reads_from_storage_when_present(stub_storage: _MemoryStorage) -> None:
@@ -1104,9 +1141,7 @@ def test_get_jinareader_url_data_without_job_id_success(
 
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
         monkeypatch.setattr(website_service_module, "_jina_http_client", client)
-        assert WebsiteService._get_jinareader_url_data("", "https://example.com", api_key) == {
-            "url": "https://example.com"
-        }
+        assert WebsiteService._get_jinareader_url_data("https://example.com", api_key) == {"url": "https://example.com"}
 
 
 def test_get_jinareader_url_data_without_job_id_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1116,50 +1151,7 @@ def test_get_jinareader_url_data_without_job_id_failure(monkeypatch: pytest.Monk
         MagicMock(return_value=_DummyHttpxResponse({"code": 500})),
     )
     with pytest.raises(ValueError, match="Invalid Jina Reader response"):
-        WebsiteService._get_jinareader_url_data("", "u", "k")
-
-
-def test_get_jinareader_url_data_with_job_id_completed_returns_matching_item(monkeypatch: pytest.MonkeyPatch) -> None:
-    status_payload: dict[str, Any] = {
-        "code": 200,
-        "data": {"taskId": "job-1", "status": "completed", "processed": {"u1": dict[str, Any]()}},
-    }
-    processed_payload = {
-        "code": 200,
-        "data": {"taskId": "job-1", "processed": {"u1": {"data": {"url": "u", "title": "t"}}}},
-    }
-
-    post_mock = MagicMock(side_effect=[_DummyHttpxResponse(status_payload), _DummyHttpxResponse(processed_payload)])
-    monkeypatch.setattr(website_service_module._adaptive_http_client, "post", post_mock)
-
-    assert WebsiteService._get_jinareader_url_data("job-1", "u", "k") == {"url": "u", "title": "t"}
-    assert post_mock.call_count == 2
-
-
-def test_get_jinareader_url_data_with_job_id_not_completed_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    post_mock = _HttpPostSequence([_DummyHttpxResponse({"code": 200, "data": {"taskId": "job-1", "status": "active"}})])
-    monkeypatch.setattr(website_service_module._adaptive_http_client, "post", post_mock)
-
-    with pytest.raises(ValueError, match=r"Crawl job is no\s*t completed"):
-        WebsiteService._get_jinareader_url_data("job-1", "u", "k")
-
-
-def test_get_jinareader_url_data_with_job_id_completed_but_not_found_returns_none(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    status_payload: dict[str, Any] = {
-        "code": 200,
-        "data": {"taskId": "job-1", "status": "completed", "processed": {"u1": dict[str, Any]()}},
-    }
-    processed_payload = {
-        "code": 200,
-        "data": {"taskId": "job-1", "processed": {"u1": {"data": {"url": "other"}}}},
-    }
-
-    post_mock = MagicMock(side_effect=[_DummyHttpxResponse(status_payload), _DummyHttpxResponse(processed_payload)])
-    monkeypatch.setattr(website_service_module._adaptive_http_client, "post", post_mock)
-
-    assert WebsiteService._get_jinareader_url_data("job-1", "u", "k") is None
+        WebsiteService._get_jinareader_url_data("u", "k")
 
 
 def test_scrape_with_firecrawl_calls_app(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1199,20 +1191,12 @@ def test_scrape_with_watercrawl_calls_provider(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_pooled_clients_carry_bounded_timeouts() -> None:
-    """Regression for #39859: the Jina and adaptive-crawl pooled clients
-    must carry a read/connect timeout so a stalled endpoint fails fast
-    instead of pinning a worker. Same shape as the WaterCrawl hardening
-    that landed in PR #37512.
-    """
+    """Keep read/connect timeouts on the Jina Reader pooled client so a stalled endpoint fails fast."""
     jina = website_service_module._jina_http_client
-    adaptive = website_service_module._adaptive_http_client
 
     # Read and connect bounds are set.
     assert jina.timeout is not None
-    assert adaptive.timeout is not None
 
     # The values match the documented floor (read 30.0 / connect 5.0).
     assert jina.timeout.read == 30.0
     assert jina.timeout.connect == 5.0
-    assert adaptive.timeout.read == 30.0
-    assert adaptive.timeout.connect == 5.0

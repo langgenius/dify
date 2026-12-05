@@ -11,10 +11,11 @@ from services.data_source.entities.website import WebsiteJobRef
 _SUPPORTED_PROVIDERS = frozenset({"firecrawl", "watercrawl", "jinareader"})
 WEBSITE_CRAWL_STORAGE_PREFIX = "website_files/"
 WEBSITE_CRAWL_RECEIPT_SUFFIX = ".receipt.json"
+# Existing Jina sources and cache keys already use this provider identity.
+_JINA_PROVIDER_INSTANCE_ID = "b1f29bbf5f0f7bb49859bf04c53bdda5d53d0d17624c79c2f20f20c9f89785cb"
 _DEFAULT_BASE_URLS = {
     "firecrawl": "https://api.firecrawl.dev",
     "watercrawl": "https://app.watercrawl.dev",
-    "jinareader": "https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
 }
 
 
@@ -35,12 +36,12 @@ class WebsiteCrawlReceipt(BaseModel):
 
 
 def website_crawl_provider_instance_id(*, provider: str, base_url: str | None = None) -> str:
-    """Return a non-secret stable identity for one provider endpoint."""
+    """Return the stable Jina identity or derive an identity for a configurable provider endpoint."""
+    if provider == "jinareader":
+        return _JINA_PROVIDER_INSTANCE_ID
     if provider not in _SUPPORTED_PROVIDERS:
         raise ValueError("Invalid provider")
-    effective_url = (
-        _DEFAULT_BASE_URLS[provider] if provider == "jinareader" else base_url or _DEFAULT_BASE_URLS[provider]
-    )
+    effective_url = base_url or _DEFAULT_BASE_URLS[provider]
     canonical_url = _normalize_provider_base_url(effective_url, origin_only=provider == "watercrawl")
     return sha256(f"{provider}\0{canonical_url}".encode()).hexdigest()
 

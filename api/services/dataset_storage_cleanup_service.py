@@ -109,7 +109,7 @@ def cleanup_dataset_crawl_cache(
     # Finish the read transaction before accessing object storage.
     for provider, job_id, provider_instance_id in sorted(resolved_candidates):
         keys = []
-        if provider == "firecrawl":
+        if provider in {WebsiteCrawlProvider.FIRECRAWL, WebsiteCrawlProvider.JINAREADER}:
             keys.append(
                 website_crawl_cache_key(
                     tenant_id=tenant_id,
@@ -138,7 +138,7 @@ def cleanup_expired_website_crawl_receipts(
     now: datetime.datetime | None = None,
     limit: int = _RECEIPT_CLEANUP_BATCH_SIZE,
 ) -> int:
-    """Delete expired, unpublished receipts within one tenant/provider-instance shard.
+    """Delete expired, unpublished receipts and their cached results within one provider instance.
 
     Receipts remain usable for at least 48 hours, including when Redis loses its
     timer marker. A persisted document reference retains its receipt beyond that
@@ -218,7 +218,7 @@ def cleanup_expired_website_crawl_receipts(
     for key, receipt in candidates:
         if receipt.job_ref.job_id in protected_job_ids:
             continue
-        if provider == "firecrawl":
+        if provider in {WebsiteCrawlProvider.FIRECRAWL, WebsiteCrawlProvider.JINAREADER}:
             _delete_crawl_artifact(
                 key=website_crawl_cache_key(
                     tenant_id=tenant_id,

@@ -221,6 +221,7 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(screen.getByText('Preview Test')).toBeInTheDocument()
       })
+      expect(props.onJobIdChange).toHaveBeenCalledExactlyOnceWith('')
 
       const previewButton = screen.getByText('datasetCreation.stepOne.website.preview')
       await user.click(previewButton)

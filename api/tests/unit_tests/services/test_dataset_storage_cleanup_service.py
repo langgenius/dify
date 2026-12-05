@@ -55,21 +55,25 @@ def _website_document(
     )
 
 
+@pytest.mark.parametrize(
+    ("provider", "job_id"),
+    [("firecrawl", "firecrawl-job"), ("jinareader", "jina-00000000000000000000000000000001")],
+)
 def test_cleanup_removes_cache_and_receipt_only_after_last_reference(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, provider: str, job_id: str
 ) -> None:
-    firecrawl_instance = website_crawl_provider_instance_id(provider="firecrawl")
+    provider_instance = website_crawl_provider_instance_id(provider=provider)
     watercrawl_instance = website_crawl_provider_instance_id(provider="watercrawl")
     sqlite_session.add_all(
         [
             make_dataset(dataset_id="dataset-1"),
             make_dataset(dataset_id="dataset-2", name="Other"),
             _website_document(
-                document_id="firecrawl-document",
+                document_id="cached-crawl-document",
                 dataset_id="dataset-1",
-                provider="firecrawl",
-                job_id="firecrawl-job",
-                provider_instance_id=firecrawl_instance,
+                provider=provider,
+                job_id=job_id,
+                provider_instance_id=provider_instance,
             ),
             _website_document(
                 document_id="watercrawl-document",
@@ -96,15 +100,15 @@ def test_cleanup_removes_cache_and_receipt_only_after_last_reference(
     assert storage.deleted == [
         website_crawl_cache_key(
             tenant_id="tenant-1",
-            provider="firecrawl",
-            provider_instance_id=firecrawl_instance,
-            job_id="firecrawl-job",
+            provider=provider,
+            provider_instance_id=provider_instance,
+            job_id=job_id,
         ),
         website_crawl_receipt_key(
             tenant_id="tenant-1",
-            provider="firecrawl",
-            provider_instance_id=firecrawl_instance,
-            job_id="firecrawl-job",
+            provider=provider,
+            provider_instance_id=provider_instance,
+            job_id=job_id,
         ),
     ]
 
@@ -173,48 +177,38 @@ def test_cleanup_retains_scoped_artifacts_when_legacy_reference_is_ambiguous(
     assert storage.deleted == []
 
 
-def test_opportunistic_cleanup_removes_only_expired_unpublished_receipts(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("provider", ["watercrawl", "jinareader"])
+def test_opportunistic_cleanup_removes_only_expired_unpublished_artifacts(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
     now = datetime(2026, 10, 29, tzinfo=UTC)
-    provider = "watercrawl"
     provider_instance_id = website_crawl_provider_instance_id(provider=provider)
     storage = _RecordingStorage()
-    refs = {
-        "expired-unpublished": WebsiteJobRef(
-            tenant_id="tenant-1",
-            provider=provider,
-            provider_instance_id=provider_instance_id,
-            job_id="expired-unpublished",
-        ),
-        "active-unpublished": WebsiteJobRef(
-            tenant_id="tenant-1",
-            provider=provider,
-            provider_instance_id=provider_instance_id,
-            job_id="active-unpublished",
-        ),
-        "expired-published": WebsiteJobRef(
-            tenant_id="tenant-1",
-            provider=provider,
-            provider_instance_id=provider_instance_id,
-            job_id="expired-published",
-        ),
-    }
     created_at = {
         "expired-unpublished": now - timedelta(hours=49),
         "active-unpublished": now - timedelta(hours=24),
         "expired-published": now - timedelta(days=7),
     }
+    refs = {
+        name: WebsiteJobRef(
+            tenant_id="tenant-1",
+            provider=provider,
+            provider_instance_id=provider_instance_id,
+            job_id=f"jina-{index:032x}" if provider == "jinareader" else name,
+        )
+        for index, name in enumerate(created_at)
+    }
+    cache_keys: dict[str, str] = {}
+    receipt_keys: dict[str, str] = {}
     for name, job_ref in refs.items():
+        receipt_keys[name] = website_crawl_receipt_key(**job_ref.model_dump())
         storage.save(
-            website_crawl_receipt_key(
-                tenant_id=job_ref.tenant_id,
-                provider=job_ref.provider,
-                provider_instance_id=job_ref.provider_instance_id,
-                job_id=job_ref.job_id,
-            ),
+            receipt_keys[name],
             WebsiteCrawlReceipt(created_at=created_at[name], job_ref=job_ref).model_dump_json().encode(),
         )
+        if provider == "jinareader":
+            cache_keys[name] = website_crawl_cache_key(**job_ref.model_dump())
+            storage.save(cache_keys[name], b"crawl result")
     sqlite_session.add_all(
         [
             make_dataset(),
@@ -222,7 +216,7 @@ def test_opportunistic_cleanup_removes_only_expired_unpublished_receipts(
                 document_id="published-document",
                 dataset_id="dataset-1",
                 provider=provider,
-                job_id="expired-published",
+                job_id=refs["expired-published"].job_id,
                 provider_instance_id=provider_instance_id,
             ),
         ]
@@ -237,28 +231,12 @@ def test_opportunistic_cleanup_removes_only_expired_unpublished_receipts(
         now=now,
     )
 
-    expired_key = website_crawl_receipt_key(
-        tenant_id="tenant-1",
-        provider=provider,
-        provider_instance_id=provider_instance_id,
-        job_id="expired-unpublished",
-    )
+    expired_keys = [receipt_keys.pop("expired-unpublished")]
+    if provider == "jinareader":
+        expired_keys.insert(0, cache_keys.pop("expired-unpublished"))
     assert deleted == 1
-    assert storage.deleted == [expired_key]
-    assert set(storage.objects) == {
-        website_crawl_receipt_key(
-            tenant_id="tenant-1",
-            provider=provider,
-            provider_instance_id=provider_instance_id,
-            job_id="active-unpublished",
-        ),
-        website_crawl_receipt_key(
-            tenant_id="tenant-1",
-            provider=provider,
-            provider_instance_id=provider_instance_id,
-            job_id="expired-published",
-        ),
-    }
+    assert storage.deleted == expired_keys
+    assert set(storage.objects) == set(receipt_keys.values()) | set(cache_keys.values())
     assert all(
         key.startswith(
             website_crawl_provider_instance_prefix(
