@@ -910,6 +910,11 @@ class RBACService:
     # ------------------------------------------------------------------
     class AppAccess:
         @staticmethod
+        def whitelist(tenant_id: str, account_id: str | None, app_id: str) -> ResourceWhitelist:
+            """Return the current whitelist for an app in the actor's workspace."""
+            return _APP_ACCESS.whitelist(tenant_id, account_id, app_id)
+
+        @staticmethod
         def whitelist_resources(
             tenant_id: str, account_id: str | None, *, language: str | None = None
         ) -> ResourceWhitelistResources:
@@ -961,6 +966,11 @@ class RBACService:
     # ------------------------------------------------------------------
     class DatasetAccess:
         @staticmethod
+        def whitelist(tenant_id: str, account_id: str | None, dataset_id: str) -> ResourceWhitelist:
+            """Return the current whitelist for a dataset in the actor's workspace."""
+            return _DATASET_ACCESS.whitelist(tenant_id, account_id, dataset_id)
+
+        @staticmethod
         def whitelist_resources(
             tenant_id: str, account_id: str | None, *, language: str | None = None
         ) -> ResourceWhitelistResources:
@@ -1008,6 +1018,11 @@ class RBACService:
             _DATASET_ACCESS.append_whitelist_members_batch(tenant_id, account_id, data, language=language)
 
     class AgentAccess:
+        @staticmethod
+        def whitelist(tenant_id: str, account_id: str | None, agent_id: str) -> ResourceWhitelist:
+            """Return the current whitelist for an agent in the actor's workspace."""
+            return _AGENT_ACCESS.whitelist(tenant_id, account_id, agent_id)
+
         @staticmethod
         def whitelist_resources(
             tenant_id: str, account_id: str | None, *, language: str | None = None
