@@ -1,0 +1,193 @@
+# Design
+
+## Context
+
+The four console endpoints for knowledge pipeline DSL sit in `controllers/console/datasets/rag_pipeline/rag_pipeline_import.py`. Each handler stacks six or seven decorators, opens a database session, builds `RagPipelineDslService` on it, commits or rolls back by result status, and, for imports, runs the enterprise creator-access sync itself.
+
+`RagPipelineDslService` (`services/rag_pipeline/rag_pipeline_dsl_service.py`, 1,007 lines) does the rest on that caller-owned session: link fetching, YAML parsing, version policy, writes to `pipelines`, `workflows`, `datasets` and `dataset_collection_bindings`, Redis, plugin-runtime calls, the dataset-reference cipher and export shaping. It reads the caller from `flask_login.current_user`, raises bare `ValueError`, and has three catch-all handlers that report any fault as a failed import with the raw exception text.
+
+Two other callers use the class: `rag_pipeline_datasets.py` (create a knowledge base from a DSL) and `RagPipelineService.publish_customized_pipeline_template` (export with secrets).
+
+This change does not overlap API-127, so it runs in parallel: its branch starts from `main` and its pull request targets `main`. The change reuses API-127's shapes: three import contracts per slice, enum members that carry their own traits, frozen `slots` and `kw_only` records, named errors for every expected failure, and a composition-root wiring test.
+
+The agreed inputs are `pipeline-dsl-refactor-plan.md` (problems P1–P18, answers Q1–Q5), `data-structures-review.md` (27 structures) and `behavior-changes.md` (13 changes, four decisions).
+
+## Goals / Non-Goals
+
+Goals:
+
+- Replace `RagPipelineDslService` completely. No wrapper, no forwarding class, no "old service as adapter".
+- Thin handlers on unified admission that call one use case each.
+- Use cases free of framework, ORM, cache, HTTP and execution-kernel imports, enforced by import contracts.
+- Every expected failure is a named error. No catch-all handler.
+- Keep the wire schemas, the Redis records, the exported document and all existing messages.
+
+Non-Goals:
+
+- Any change to who may call the endpoints. Overwrite stays authorized at workspace level.
+- Unifying direct import and confirmed import. Their differences are kept and named.
+- The App and snippet DSL services, including their copies of the dataset-reference cipher.
+- The other problems of `rag_pipeline_datasets.py` and `rag_pipeline.py` (decorator stacks, inline RBAC, static methods on a caller session). Only their call sites into this slice change.
+
+## Decisions
+
+### 1. Layout
+
+```text
+api/
+  domain/rag_pipeline/
+    dsl.py                # PipelineDsl, PipelineWorkflowDsl, PipelineIcon, ImportPhase, constants,
+                          #   import rules, export document builder
+    errors.py             # PipelineDslError and the three rule errors
+  services/rag_pipeline/dsl/
+    contracts.py          # commands, results, port records, ports
+    errors.py             # re-exports the domain errors, adds the application errors
+    importing.py          # PipelineDslImportService
+    exporting.py          # PipelineDslExportService
+  services/rag_pipeline/dsl_adapters.py   # kernel-facing adapters (outside the neutral package)
+  services/entities/dsl_import_status.py  # ImportMode, ImportStatus (moved, import-free)
+  libs/dsl_dataset_reference.py           # per-workspace dataset-reference cipher, shared with the app DSL
+  repositories/knowledge/
+    rag_pipeline_repository.py    # + SQLAlchemyPipelineDslRepository
+    pipeline_dsl_import_store.py  # Redis: pending imports and remembered dependencies
+  fields/rag_pipeline_fields.py   # RagPipelineImportResponse (moved, same name)
+  extensions/application_services/rag_pipeline.py  # wiring
+```
+
+`services/rag_pipeline/dsl/` is the neutral package the application contract covers. `dsl_adapters.py` sits beside it, not inside it, because it must import the execution kernel. `services/rag_pipeline/rag_pipeline_dsl_service.py` and its test are deleted.
+
+### 2. Domain rules are pure
+
+`domain/rag_pipeline/dsl.py` owns everything that can be decided from values alone:
+
+- `PipelineDsl.parse(mapping)` validates the envelope: top level is a mapping, a missing version becomes `CURRENT_PIPELINE_DSL_VERSION`, the version is text, pipeline data is present and is a mapping. It keeps name and description as `str | None`, where absent means "keep the existing value" on overwrite and the empty string on create.
+- `PipelineDsl.require_workflow()` validates the workflow part separately and returns `PipelineWorkflowDsl`. The split is deliberate: a version-mismatch import is held as pending without validating the workflow, as today.
+- `PipelineWorkflowDsl` keeps the graph and the three variable lists as opaque JSON mappings, because they are stored verbatim. It validates only that the graph is a mapping and that `nodes` is a list of mappings with mapping `data`. `without_viewport()` and `with_dataset_references(restore)` return new values. `knowledge_index_nodes()` returns the node data of every Knowledge Index node and raises when there is none.
+- `ImportPhase` (`DIRECT`, `CONFIRMED`) carries the traits that differ between the two paths on the member itself: `uniquifies_dataset_name`, `fallback_dataset_name`, `enforces_published_chunk_structure`, `overwrites_existing_dataset_settings`, `fails_on_missing_target`. The last one was found while writing this design: a direct import with an unknown target fails with "Pipeline not found", and a confirmed import creates a new pipeline. Only a direct import remembers dependencies; that is a step of the direct use case, not a trait, because nothing else branches on it.
+- `chunk_structure_conflicts(...)` is the published-pipeline rule as a pure function. The repository calls it inside the write transaction.
+- `build_export_document(...)` builds the exported mapping from plain values and applies the export rules: default icon, removal of credential references unless secrets are included, and encrypted dataset references.
+  `libs/dsl_dataset_reference.py` holds the cipher with today's key derivation, IV and padding. A golden test pins its output. `AppDslService` uses the same module, so there is one copy; its config flag and plain-UUID passthrough stay in the app service because the pipeline never had them.
+
+Version comparison stays in `services/dsl_version.py`, which is shared with the App DSL. The use case calls it.
+
+### 3. Ports and who implements them
+
+| Port (in `contracts.py`)       | Role                                                                                                    | Implemented by                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PipelineDslRepository`        | `pipeline_exists`, `save_import` (one bounded write transaction), `read_export_source` (one short read) | `SQLAlchemyPipelineDslRepository`                                                                                                                |
+| `PendingImportStore`           | `hold`, `load`, `consume` for pending imports                                                           | `RedisPipelineDslImportStore`                                                                                                                    |
+| `PipelineDependencies`         | `validate(raw)`, `remember`, `missing`, `for_export`                                                    | `PluginPipelineDependencies` in `dsl_adapters.py`, which uses the same Redis store for the remembered record and the plugin runtime for the rest |
+| `KnowledgeIndexSettingsReader` | Knowledge Index node data → `RagPipelineDatasetSettings`                                                | `KnowledgeConfigurationSettingsReader` in `dsl_adapters.py`                                                                                      |
+| `DslSourceFetcher`             | `fetch(url) -> str`                                                                                     | `RemoteDslSourceFetcher` in `dsl_adapters.py`, given `fetch_yaml_url` from `services.dsl_source` by the composition root                         |
+| `GrantDatasetCreatorAccess`    | a callable `(context, dataset_id)`, best effort                                                         | `sync_pipeline_dataset_creator_access` in `dsl_adapters.py`, over `try_sync_creator_access_policy_member_bindings`                               |
+| `PipelineDslExporter`          | `export(context, pipeline_id, *, include_secret)` for other slices                                      | `PipelineDslExportService`                                                                                                                       |
+
+Each port is shaped by what the use case needs and raises named errors. No port returns an ORM object, a Pydantic kernel model or a session.
+
+`save_import` runs the pipeline lookup, the chunk-structure rule, the dataset name lookup, the collection binding, the draft workflow row lock, the upload-file reference lock and all writes in one transaction, so the checks stay atomic with the write as they are today. It reuses `get_or_create_dataset_collection_binding` and builds workflow variables with `variable_factory`, because those are persistence values.
+
+`read_export_source` returns the masked workflow content for the document and the unmasked graph and environment variables as an opaque `WorkflowDependencySource` (the graph and the LLM models named by environment variables) that only `PipelineDependencies.for_export` reads. That matches today, where dependency extraction reads the unmasked draft.
+
+### 4. Use cases and the order of effects
+
+`PipelineDslImportService.import_pipeline(context, command)`:
+
+1. Resolve the source. For a link: rewrite a GitHub blob link, fetch with no session open, check size, decode.
+2. Parse YAML, `PipelineDsl.parse`, compare versions. An unparseable version fails here.
+3. If a target is named, check it exists in the workspace. A target that is not a UUID is "not found".
+4. If the version needs confirmation, hold the pending import and return `ImportPending`.
+5. Validate declared dependencies, then the workflow, then read the Knowledge Index settings.
+6. `save_import` with `ImportPhase.DIRECT`.
+7. After the commit: remember dependencies (failure is logged), grant creator access when a knowledge base was created (best effort), return `ImportCompleted`.
+
+`confirm_import(context, import_id)` loads the pending import, checks the owner, parses the held document, saves with `ImportPhase.CONFIRMED`, then consumes the pending import (failure is logged) and grants creator access.
+
+`create_dataset_from_dsl(context, command)` is step 2 onward with inline content and the caller's icon.
+
+Each use case wraps its body in one `except PipelineDslError` that returns `ImportFailed(import_id, str(error))`. Nothing else is caught.
+
+`PipelineDslExportService.export` reads the source, closes the session, asks `PipelineDependencies.for_export`, builds the document and dumps YAML. `check_dependencies` checks the pipeline exists and returns `PipelineDependencies.missing`.
+
+### 5. Error model and the public contract
+
+`PipelineDslError` is the slice base. Subtypes: `PipelineDslSourceError`, `InvalidPipelineDslError`, `PipelineDslWorkflowError`, `PipelineNotFoundError`, `ChunkStructureConflictError`, `PendingImportError`, `PipelineDslDependencyError`, `PipelineExportError`. Each carries today's message. The base and the three rule errors (`InvalidPipelineDslError`, `PipelineDslWorkflowError`, `ChunkStructureConflictError`) are defined in `domain/rag_pipeline/errors.py` and re-exported by the slice's `errors.py`, so there is one error family and no translation step.
+
+Adapters translate at their edge:
+
+- The fetcher turns `httpx.HTTPError`, `httpx.InvalidURL`, `httpx.StreamError` and the SSRF proxy's errors into `PipelineDslSourceError`. The use case adds the "Error fetching YAML from URL:" prefix.
+- The settings reader and `PipelineDependencies.validate` turn Pydantic validation errors into slice errors with the same text.
+- The repository turns `VariableError` and `UploadFileReferenceNotFoundError` into `PipelineDslWorkflowError`.
+- The Redis store turns unparseable stored JSON into `PendingImportError` or `PipelineDslDependencyError`. Redis connection errors are not translated: before the commit they are server errors, after it the use case logs them.
+
+Handlers map `PipelineNotFoundError` to the existing HTTP `PipelineNotFoundError` (404, `pipeline_not_found`), and `PipelineExportError` and `PipelineDslDependencyError` to `InvalidArgumentError` (400, `invalid_param`, same message). An invalid `mode` is parsed to `ImportMode` in the handler and raises `InvalidArgumentError` with "Invalid import_mode: x", so the wire schema stays a string.
+
+### 6. Admission and the controller
+
+All four handlers use `console_account_admission(allowed_roles=…, rbac_checks=[…])` with the owner, admin and editor roles and the same RBAC permission and locator as today. Each handler validates its payload, builds a command, calls one use case from `application_services().pipeline_dsl`, maps errors and dumps the response. The import handlers `match` on the result variant to choose the status.
+
+`RagPipelineImportResponse` moves to `fields/rag_pipeline_fields.py` under the same name. `get_rag_pipeline` stays in `datasets/wraps.py` for the controllers that still use it.
+
+### 7. Composition
+
+`extensions/application_services/rag_pipeline.py` gains `PipelineDslServices(importing, exporting)` and `build_pipeline_dsl_services(database_client, redis)`. `ApplicationServices` exposes it as `pipeline_dsl`. Nothing else constructs these classes.
+
+The two other callers change at their call site only:
+
+- `rag_pipeline_datasets.py` builds a `RequestContext` as its sibling handler already does, calls `pipeline_dsl.importing.create_dataset_from_dsl`, and drops its own session and commit. Its `201`, its response model and its two RBAC calls stay.
+- `publish_customized_pipeline_template` takes `context` and `dsl_export: PipelineDslExporter` as keyword arguments. Its controller passes `application_services().pipeline_dsl.exporting` and maps `PipelineExportError` to `InvalidArgumentError`, which keeps today's `400 invalid_param` and message.
+
+### 8. Boundary contracts
+
+Three contracts in `api/.importlinter`, shaped like API-127's:
+
+- `rag-pipeline-dsl-application-boundary`: `services.rag_pipeline.dsl` must not import `configs`, `controllers`, `core`, `extensions`, `flask`, `models`, `repositories`, `sqlalchemy`, `tasks`, `werkzeug`. Indirect imports count. This is why `ImportMode` and `ImportStatus` move to `services/entities/dsl_import_status.py`: `dsl_entities.py` and `dsl_version.py` import them from there, and every existing importer keeps working.
+- `rag-pipeline-dsl-domain-privacy`: only `services.rag_pipeline.dsl` may import `domain.rag_pipeline.dsl` and `errors`, plus the pipeline repository for the chunk-structure rule in `domain.rag_pipeline.dsl`. The adapters need none of them. The existing `datasource_parameters` module is not covered.
+- `console-rag-pipeline-dsl-transport-boundary`: `controllers.console.datasets.rag_pipeline.rag_pipeline_import` must not import `extensions.ext_database`, `extensions.ext_redis`, `extensions.ext_storage`, `models`, `repositories`, `sqlalchemy`. This needs `controllers/console/datasets/rag_pipeline/__init__.py` and the parent package's `__init__.py`; API-127 adds the same parent file with the same content. The role enum comes from `enums.account`, and the Redis store declares the three commands it issues as a `Protocol` instead of importing `extensions.ext_redis`, which the existing knowledge-persistence contract forbids.
+
+No baseline exception is added. Any that names the deleted module is removed.
+
+### 9. Tests
+
+- Domain: plain-value tests for parsing, phases, the chunk-structure rule, the export document and the cipher golden values.
+- Use cases: in-memory fakes for every port. One test per failure in decision 5, and a test that an unexpected exception is not turned into `ImportFailed`.
+- Repository: SQLite sessions, the pattern #39053 set for this service. Covers create, overwrite, both phases, the name suffix, the binding reuse, cross-workspace targets and rollback on failure.
+- Redis store: a fake Redis. Golden JSON for both records, written by the old models before they are deleted.
+- Adapters: `httpx.MockTransport` for the fetcher, real kernel models for the settings reader and dependency extraction, a fake plugin installer.
+- Controller: a fake use case, no `MagicMock`, no `SimpleNamespace`.
+- Composition: `test_build_application_services_wires_pipeline_dsl` in `test_ext_application_services.py`.
+
+`test_rag_pipeline_dsl_service.py` is deleted, `test_rag_pipeline_import.py` is rewritten, the GitHub cases of `test_github_import_urls.py` move to the import use-case test, and the `TID251` exemption is removed.
+
+### 10. Helper and inner-function placement
+
+Rule: a helper lives in the narrowest module that owns the fact it encodes, next to its only callers.
+
+| Helper                                                                             | Today                                                     | Planned home                                                                                                                            | Why                                                                                                    |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Envelope defaults and checks                                                       | inline in `import_rag_pipeline`                           | `PipelineDsl.parse`                                                                                                                     | A rule of the document                                                                                 |
+| Viewport removal, dataset-reference restore                                        | inline in `_create_or_update_pipeline`                    | methods on `PipelineWorkflowDsl`                                                                                                        | Transformations of the workflow value                                                                  |
+| `_generate_aes_key`, `encrypt_dataset_id`, `decrypt_dataset_id`                    | instance methods using no state                           | module functions in `libs/dsl_dataset_reference.py`                                                                                     | Pure, shared with the app DSL                                                                          |
+| Export shaping, credential removal                                                 | `export_rag_pipeline_dsl`, `_append_workflow_export_data` | `build_export_document` and a private `_without_credentials` beside it                                                                  | Export format rules, no I/O                                                                            |
+| `_extract_dependencies_from_workflow`, `_extract_dependencies_from_workflow_graph` | service methods                                           | private functions in `dsl_adapters.py`; model nodes go through the shared `DependenciesAnalysisService.extract_model_node_dependencies` | They read kernel models. Splitting by node type removes the 90-line `match` and the nested `if` chains |
+| GitHub blob rewrite                                                                | inline before the fetch                                   | inside the shared `fetch_yaml_url`                                                                                                      | Shared utility, reused                                                                                 |
+| Source resolution (`InlineDsl`, `RemoteDsl`)                                       | `if/elif` on the mode                                     | private `_resolve_source` in `importing.py`                                                                                             | Used only by the import use case                                                                       |
+| Dataset create and update block                                                    | copied in import and confirm                              | private `_stage_dataset` in the repository, reading `ImportPhase` traits                                                                | Persistence, one copy                                                                                  |
+| Collection binding get-or-create                                                   | inline, twice                                             | reuse `get_or_create_dataset_collection_binding`                                                                                        | Already exists                                                                                         |
+| Dataset name suffix                                                                | `generate_incremental_name` on full rows                  | same function on a names-only query, inside `_stage_dataset`                                                                            | Must be read in the write transaction                                                                  |
+| Redis key builders, TTL, stored schemas                                            | module constants and models in the service                | private to `pipeline_dsl_import_store.py`                                                                                               | Stored format                                                                                          |
+| Fetch timeout                                                                      | inline tuple                                              | inside the shared `fetch_yaml_url`                                                                                                      | Shared utility, reused                                                                                 |
+| Result-to-status mapping                                                           | repeated `if` and `match` in two handlers                 | one private `_import_response` in the controller                                                                                        | Transport concern, used by both import handlers                                                        |
+
+No nested functions are planned. I will re-run this audit on the finished code and report it with the result.
+
+### 11. Data structures
+
+As approved in `data-structures-review.md`, with three updates from this design: `ImportPhase` has five traits instead of four, the fetcher is an adapter, and `PipelineExportSource` carries a `WorkflowDependencySource`.
+
+## Risks / Trade-offs
+
+- **A missed expected failure becomes a 500.** Mitigation: one test per failure, and the existing DSL fixtures run through the new code. The fetcher's error list is taken from reading `remote_fetcher` and the SSRF proxy, not from memory.
+- **Message precedence on a double fault.** Workflow variables are now built inside the write, after the Knowledge Index settings are read. A document that has both an invalid variable and an invalid Knowledge Index node reports the node first, where today it reports the variable. Single faults are unaffected.
+- **Domain imports a crypto library.** The cipher needs `Crypto`. If the `domain-boundary` contract rejects it, the cipher moves to `dsl_adapters.py` behind a two-method port, with no behavior effect.
+- **Overlap with #47780.** It rewrites the same controller and service. Whichever merges second resolves the conflict. This design does not try to pre-empt it.
+- **Export read outside the publish transaction.** Publishing a template now reads the draft in its own short session. The publish code does not modify the draft before exporting, so the data is the same.

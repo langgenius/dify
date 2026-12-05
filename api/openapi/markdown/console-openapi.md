@@ -14139,7 +14139,6 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | RAG pipeline dataset import started | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-| 409 | Conflict | **application/json**: [DatasetNameDuplicateError](#datasetnameduplicateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /rag/pipeline/empty-dataset
@@ -32824,6 +32823,12 @@ How Dify forwards the end-user's identity to an MCP server.
 | status | [ImportStatus](#importstatus) |  | Yes |
 | warnings | [ [DslImportWarning](#dslimportwarning) ] |  | No |
 
+#### ImportMode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ImportMode | string |  |  |
+
 #### ImportStatus
 
 | Name | Type | Description | Required |
@@ -40250,7 +40255,7 @@ Resource types understood by access policies.
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | string |  | No |
-| mode | string |  | Yes |
+| mode | [ImportMode](#importmode) |  | Yes |
 | name | string |  | No |
 | pipeline_id | string |  | No |
 | yaml_content | string |  | No |

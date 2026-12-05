@@ -41,11 +41,6 @@ export type RagPipelineImportResponse = {
   status: ImportStatus
 }
 
-export type DatasetNameDuplicateError = ErrorResponse & {
-  code: 'dataset_name_duplicate'
-  status: 409
-}
-
 export type DatasetDetailResponse = {
   app_count: number
   author_name: string | null
@@ -120,7 +115,7 @@ export type RagPipelineImportPayload = {
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
-  mode: string
+  mode: ImportMode
   name?: string | null
   pipeline_id?: string | null
   yaml_content?: string | null
@@ -489,6 +484,8 @@ export type RagPipelineDatasourceProviderResponse = {
   plugin_unique_identifier: string
   provider: string
 }
+
+export type ImportMode = 'yaml-content' | 'yaml-url'
 
 export type PluginDependency = {
   current_identifier?: string | null
@@ -1076,7 +1073,6 @@ export type PostRagPipelineDatasetData = {
 }
 
 export type PostRagPipelineDatasetErrors = {
-  409: DatasetNameDuplicateError | ErrorResponse
   default: ErrorResponse
 }
 

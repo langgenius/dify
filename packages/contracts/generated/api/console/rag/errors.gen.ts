@@ -10,14 +10,6 @@ const zErrorResponse = /* @__PURE__ */ (() =>
     status: z.int(),
   }))()
 
-const zDatasetNameDuplicateError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('dataset_name_duplicate'),
-      status: z.literal(409),
-    }),
-  ))()
-
 const zPipelineNotFoundError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -65,10 +57,6 @@ const zDatasetConcurrentUpdateError = /* @__PURE__ */ (() =>
       status: z.literal(409),
     }),
   ))()
-
-export const post2Errors = {
-  dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError },
-}
 
 export const get4Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
 
