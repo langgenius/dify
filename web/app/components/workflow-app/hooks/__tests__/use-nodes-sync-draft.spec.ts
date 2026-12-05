@@ -41,6 +41,16 @@ vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', ()
       mockCollaborationCanFlushGraphOnPageClose(...args),
     canUseLocalDraftFallback: (...args: unknown[]) =>
       mockCollaborationCanUseLocalDraftFallback(...args),
+    // useCollaborativeWorkflow runs inside useNodesSyncDraft; mirror the
+    // real manager's ready session so local mutations apply immediately.
+    setNodes: () => {},
+    setEdges: () => {},
+    canApplyLocalGraphMutation: () => true,
+    getCurrentAppId: () => null,
+    onGraphReadyChange: (callback: (isReady: boolean) => void) => {
+      callback(true)
+      return () => {}
+    },
   },
 }))
 
