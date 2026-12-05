@@ -21,6 +21,7 @@ Archived tables:
 - workflow_app_logs
 - workflow_node_executions
 - workflow_node_execution_offload
+- workflow_node_execution_files (referenced UploadFile rows and their complete JSON content)
 - workflow_pauses
 - workflow_pause_reasons
 - workflow_trigger_logs
@@ -77,8 +78,10 @@ from services.retention.workflow_run.constants import (
     ARCHIVE_BUNDLE_INDEX_NAME,
     ARCHIVE_BUNDLE_MANIFEST_NAME,
     ARCHIVE_BUNDLE_SCHEMA_VERSION,
+    OFFLOAD_FILES_TABLE,
 )
 from services.retention.workflow_run.db_retry import is_retryable_db_disconnect, run_with_db_retry
+from services.retention.workflow_run.offload_archive import write_offload_files
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -196,6 +199,7 @@ class WorkflowRunArchiver:
             ├── workflow_runs.parquet
             ├── workflow_app_logs.parquet
             ├── workflow_node_executions.parquet
+            ├── workflow_node_execution_files.parquet
             ├── workflow_node_execution_offload.parquet
             ├── workflow_pauses.parquet
             ├── workflow_pause_reasons.parquet
@@ -451,7 +455,7 @@ class WorkflowRunArchiver:
 
     def _echo_summary_estimates(self, summary: ArchiveSummary) -> None:
         click.echo(click.style("[DRY RUN] Estimated archive totals by table:", fg="white"))
-        for table_name in self.ARCHIVED_TABLES:
+        for table_name in [*self.ARCHIVED_TABLES, OFFLOAD_FILES_TABLE]:
             stat = summary.table_stats.get(table_name)
             row_count = stat.row_count if stat else 0
             size_bytes = stat.size_bytes if stat else 0
@@ -681,8 +685,17 @@ class WorkflowRunArchiver:
                 runs = locked_runs
 
             table_data = self._extract_bundle_data(session, runs)
-            table_stats, table_payloads, manifest_data = self._build_archive_payload(identity, runs, table_data)
-            object_size = len(manifest_data) + sum(len(payload) for payload in table_payloads.values())
+            offload_stats = None
+            file_ids = {row["file_id"] for row in table_data.get("workflow_node_execution_offload", [])}
+            if file_ids:
+                info = write_offload_files(
+                    session, None if self.dry_run else storage, identity.object_prefix, identity.tenant_id, file_ids
+                )
+                offload_stats = TableStats(table_name=OFFLOAD_FILES_TABLE, **info)
+            table_stats, table_payloads, manifest_data = self._build_archive_payload(
+                identity, runs, table_data, offload_stats
+            )
+            object_size = len(manifest_data) + sum(stat.size_bytes for stat in table_stats)
 
             if self.dry_run:
                 result.tables = table_stats
@@ -769,7 +782,7 @@ class WorkflowRunArchiver:
         session: Session,
         runs: Sequence[WorkflowRun],
     ) -> dict[str, list[dict[str, Any]]]:
-        """Extract archived rows using Core mappings to avoid ORM hydration on large retention batches."""
+        """Collect the live log rows for one tenant bundle, including references to offloaded files."""
         run_ids = [run.id for run in runs]
         table_data: dict[str, list[dict[str, Any]]] = {}
         table_data["workflow_runs"] = [self._row_to_dict(run) for run in runs]
@@ -841,6 +854,7 @@ class WorkflowRunArchiver:
         identity: ArchiveBundleIdentity,
         runs: Sequence[WorkflowRun],
         table_data: dict[str, list[dict[str, Any]]],
+        offload_stats: TableStats | None = None,
     ) -> tuple[list[TableStats], dict[str, bytes], bytes]:
         """Build the archive payload and size stats without writing it to storage."""
         table_stats: list[TableStats] = []
@@ -861,6 +875,8 @@ class WorkflowRunArchiver:
                 )
             )
 
+        if offload_stats is not None:
+            table_stats.append(offload_stats)
         manifest = self._generate_manifest(identity, runs, table_stats)
         manifest_data = json.dumps(manifest, indent=2, default=str).encode("utf-8")
         return table_stats, table_payloads, manifest_data
