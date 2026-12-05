@@ -106,6 +106,8 @@ export const createModelChangeHandler =
         modelId,
         completionParamsState,
         isAdvancedMode,
+        modelConfig.provider,
+        modelConfig.model_id,
       )
 
       if (Object.keys(removedDetails).length)

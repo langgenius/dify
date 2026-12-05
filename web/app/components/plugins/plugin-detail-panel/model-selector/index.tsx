@@ -165,6 +165,8 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
           model,
           value?.completion_params,
           isAdvancedMode,
+          value?.provider,
+          value?.model,
         )
         nextCompletionParams = filtered
 

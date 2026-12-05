@@ -102,4 +102,65 @@ describe('mergeValidCompletionParams', () => {
       removedDetails: { value: 'unsupported rule type: unknown_type' },
     })
   })
+
+  describe('with oldRules (model switch context)', () => {
+    it('silently drops parameters that were in neither old nor new model rules', () => {
+      // Simulates the default temperature: 0.7 that ships with a new LLM node
+      // when switching between two models that do not expose temperature.
+      const params: FormValue = { temperature: 0.7 }
+      const newRules: ModelParameterRule[] = []
+      const oldRules: ModelParameterRule[] = []
+      expect(mergeValidCompletionParams(params, newRules, false, oldRules)).toEqual({
+        params: {},
+        removedDetails: {},
+      })
+    })
+
+    it('warns about parameters that were in old rules but not new rules', () => {
+      const params: FormValue = { temperature: 0.7 }
+      const newRules: ModelParameterRule[] = []
+      const oldRules: ModelParameterRule[] = [
+        createRule({ name: 'temperature', type: 'float', min: 0, max: 2 }),
+      ]
+      expect(mergeValidCompletionParams(params, newRules, false, oldRules)).toEqual({
+        params: {},
+        removedDetails: { temperature: 'unsupported' },
+      })
+    })
+
+    it('preserves parameters that are in new rules regardless of old rules', () => {
+      const params: FormValue = { temperature: 0.7 }
+      const newRules: ModelParameterRule[] = [
+        createRule({ name: 'temperature', type: 'float', min: 0, max: 2 }),
+      ]
+      const oldRules: ModelParameterRule[] = []
+      expect(mergeValidCompletionParams(params, newRules, false, oldRules)).toEqual({
+        params: { temperature: 0.7 },
+        removedDetails: {},
+      })
+    })
+
+    it('mixes silently-dropped and warned parameters correctly', () => {
+      const params: FormValue = { temperature: 0.7, max_tokens: 5000 }
+      const newRules: ModelParameterRule[] = []
+      const oldRules: ModelParameterRule[] = [
+        createRule({ name: 'max_tokens', type: 'int', min: 1, max: 4096 }),
+      ]
+      // temperature was not in old rules -> silently dropped
+      // max_tokens was in old rules but not new -> warned
+      expect(mergeValidCompletionParams(params, newRules, false, oldRules)).toEqual({
+        params: {},
+        removedDetails: { max_tokens: 'unsupported' },
+      })
+    })
+
+    it('falls back to warning when oldRules is omitted (backward compat)', () => {
+      const params: FormValue = { temperature: 0.7 }
+      const newRules: ModelParameterRule[] = []
+      expect(mergeValidCompletionParams(params, newRules, false)).toEqual({
+        params: {},
+        removedDetails: { temperature: 'unsupported' },
+      })
+    })
+  })
 })
