@@ -218,10 +218,10 @@ class TestRbacAutomaticIncludeCases:
     @staticmethod
     @pytest.fixture
     def service(monkeypatch: pytest.MonkeyPatch) -> Mock:
-        rbac_service = Mock(spec=rbac.RBACService)
-        rbac_service.AppAccess = Mock(spec=rbac.RBACService.AppAccess)
-        rbac_service.DatasetAccess = Mock(spec=rbac.RBACService.DatasetAccess)
-        rbac_service.MemberRoles = Mock(spec=rbac.RBACService.MemberRoles)
+        rbac_service = Mock()
+        rbac_service.AppAccess = Mock()
+        rbac_service.DatasetAccess = Mock()
+        rbac_service.MemberRoles = Mock()
         for access in (rbac_service.AppAccess, rbac_service.DatasetAccess):
             access.whitelist_config.return_value = ResourceWhitelistConfig(automatic_include_workspace_members=False)
 
