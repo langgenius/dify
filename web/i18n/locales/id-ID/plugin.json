@@ -59,7 +59,7 @@
   "auth.connection.setWorkspaceDefault": "Tetapkan sebagai default ruang kerja",
   "auth.credentialUnavailable": "Kredensial saat ini tidak tersedia. Silakan hubungi admin.",
   "auth.credentialUnavailableInButton": "Kredensial tidak tersedia",
-  "auth.custom": "Adat",
+  "auth.custom": "Kustom",
   "auth.customClientInfo": "Gunakan aplikasi OAuth Anda sendiri. Masukkan ID Klien dan Rahasia Klien aplikasi tersebut, lalu daftarkan URI pengalihan berikut.",
   "auth.customCredentialUnavailable": "Kredensial kustom saat ini tidak tersedia",
   "auth.default": "Default",
