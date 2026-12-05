@@ -89,6 +89,41 @@ def test_rejects_record_count_over_maximum() -> None:
         parse_annotation_csv(BytesIO(b"question,answer\nq1,a1\nq2,a2\nq3,a3\n"), min_records=1, max_records=2)
 
 
+def test_reads_valid_records_after_skipped_rows_up_to_the_maximum() -> None:
+    stream = BytesIO(b"question,answer\nq1,a1\n,\nq2,\nq3,a3\n")
+
+    assert parse_annotation_csv(stream, min_records=1, max_records=2) == [
+        {"question": "q1", "answer": "a1"},
+        {"question": "q3", "answer": "a3"},
+    ]
+
+
+def test_rejects_valid_records_over_maximum_after_skipped_rows() -> None:
+    stream = BytesIO(b"question,answer\nq1,a1\nq2,\nq3,a3\nq4,a4\n")
+
+    with pytest.raises(AnnotationImportValidationError, match="Maximum 2 records"):
+        parse_annotation_csv(stream, min_records=1, max_records=2)
+
+
+def test_skipped_rows_after_the_maximum_do_not_count() -> None:
+    stream = BytesIO(b"question,answer\nq1,a1\nq2,a2\n,\nq3,\n")
+
+    assert parse_annotation_csv(stream, min_records=1, max_records=2) == [
+        {"question": "q1", "answer": "a1"},
+        {"question": "q2", "answer": "a2"},
+    ]
+
+
+def test_reads_rows_after_many_skipped_rows_with_their_csv_row_number() -> None:
+    # More skipped rows than the parser reads in one chunk, so the row number spans chunks.
+    stream = BytesIO(("question,answer\n" + ",\n" * 1500 + f"{'q' * 2001},a\n").encode())
+
+    with pytest.raises(AnnotationImportValidationError) as exc_info:
+        parse_annotation_csv(stream, min_records=1, max_records=2)
+
+    assert str(exc_info.value) == "Question at row 1502 is too long. Maximum 2000 characters allowed."
+
+
 def test_accepts_fields_at_length_limits() -> None:
     question = "问" * 2000
     answer = "答" * 10000
