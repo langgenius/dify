@@ -1,6 +1,6 @@
 import type { Locale } from './locale'
 
-export type PluginLanguage = 'en_US' | 'zh_Hans' | 'ja_JP' | 'pt_BR'
+export type PluginLanguage = 'en_US' | 'zh_Hans' | 'ja_JP' | 'pt_BR' | 'fr_FR'
 
 export const getPluginLanguage = (locale: Locale): PluginLanguage => {
   switch (locale) {
@@ -10,6 +10,8 @@ export const getPluginLanguage = (locale: Locale): PluginLanguage => {
       return 'ja_JP'
     case 'pt-BR':
       return 'pt_BR'
+    case 'fr-FR':
+      return 'fr_FR'
     default:
       return 'en_US'
   }

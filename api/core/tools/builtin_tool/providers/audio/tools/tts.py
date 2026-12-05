@@ -102,15 +102,19 @@ class TTSTool(BuiltinTool):
             0,
             ToolParameter(
                 name="model",
-                label=I18nObject(en_US="Model", zh_Hans="Model"),
+                label=I18nObject(en_US="Model", zh_Hans="Model", fr_FR="Modèle"),
                 human_description=I18nObject(
                     en_US="All available TTS models. You can config model in the Model Provider of Settings.",
                     zh_Hans="所有可用的 TTS 模型。你可以在设置中的模型供应商里配置。",
+                    fr_FR=(
+                        "Tous les modèles TTS disponibles. "
+                        "Vous pouvez les configurer dans les fournisseurs de modèles des paramètres."
+                    ),
                 ),
                 type=ToolParameter.ToolParameterType.SELECT,
                 form=ToolParameter.ToolParameterForm.FORM,
                 required=True,
-                placeholder=I18nObject(en_US="Select a model", zh_Hans="选择模型"),
+                placeholder=I18nObject(en_US="Select a model", zh_Hans="选择模型", fr_FR="Sélectionnez un modèle"),
                 options=options,
             ),
         )

@@ -50,11 +50,18 @@ export const pluginManifestToCardPluginProps = (pluginManifest: PluginDeclaratio
 }
 
 /** Plugin card text from a translated object; untranslated locales are left out. */
-export const toPluginText = ({ en_US, zh_Hans, ja_JP, pt_BR }: I18nObject): Plugin['label'] => ({
+export const toPluginText = ({
+  en_US,
+  zh_Hans,
+  ja_JP,
+  pt_BR,
+  fr_FR,
+}: I18nObject): Plugin['label'] => ({
   en_US,
   ...(zh_Hans != null && { zh_Hans }),
   ...(ja_JP != null && { ja_JP }),
   ...(pt_BR != null && { pt_BR }),
+  ...(fr_FR != null && { fr_FR }),
 })
 
 /** Card props for the manifest of a package the console has just uploaded. */

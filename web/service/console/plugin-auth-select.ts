@@ -7,6 +7,7 @@ function selectLabel(label: I18nObject, fallback = label.en_US): TypeWithI18N {
     zh_Hans: label.zh_Hans ?? fallback,
     ...(label.ja_JP != null ? { ja_JP: label.ja_JP } : {}),
     ...(label.pt_BR != null ? { pt_BR: label.pt_BR } : {}),
+    ...(label.fr_FR != null ? { fr_FR: label.fr_FR } : {}),
   }
 }
 
