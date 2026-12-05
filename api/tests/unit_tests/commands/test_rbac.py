@@ -1,28 +1,20 @@
 import json
-from collections.abc import Iterator
-from unittest.mock import Mock, call
+from collections.abc import Callable, Iterator
 
 import click
 import pytest
 from click.testing import CliRunner
+from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
 from commands import rbac
+from configs import dify_config
 from enums.account import TenantAccountRole
 from models import DatasetPermission, DatasetPermissionEnum, TenantAccountJoin
 from models.agent import Agent, AgentScope, AgentSource
-from services.rbac.contracts import (
-    MemberRolesResponse,
-    Pagination,
-    RBACRole,
-    ReplaceMemberBindings,
-    ReplaceUserAccessPolicies,
-    ResourceUserAccessPoliciesResponse,
-    ResourceWhitelistConfig,
-    _ResourceWhitelistConfigSnapshot,
-)
+from services.enterprise.base import EnterpriseRequest
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_tenant
-from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.helpers.unit.rbac_fakes import RBACDomain, RBACTransport, RecordedRequest
 
 """Exercise migration queries against SQLite and the shared RBAC transport fake."""
 
@@ -197,58 +189,134 @@ class TestRbacMemberMigrationCases:
         assert {request.params["account_id"] for request in sent if request.params} == {"first", "second"}
 
 
-def _policy_page(policies: dict[str, list[str]], *, total_pages: int = 1) -> ResourceUserAccessPoliciesResponse:
-    return ResourceUserAccessPoliciesResponse.model_validate(
-        {
-            "data": [
-                {
-                    "account": {"account_id": account_id},
-                    "access_policies": [
-                        {"id": policy_id, "resource_type": "app", "name": policy_id} for policy_id in policy_ids
-                    ],
-                }
-                for account_id, policy_ids in policies.items()
-            ],
-            "pagination": {"total_pages": total_pages},
-        }
+def _policy_page(
+    policies: dict[str, list[str]], *, total_pages: int | None = 1, total_count: int | None = None
+) -> dict[str, JsonValue]:
+    """Build one RBAC policy page, omitting pagination fields whose values are absent."""
+    pagination: dict[str, JsonValue] = {}
+    if total_pages is not None:
+        pagination["total_pages"] = total_pages
+    if total_count is not None:
+        pagination["total_count"] = total_count
+    return {
+        "data": [
+            {
+                "account": {"account_id": account_id},
+                "access_policies": [
+                    {"id": policy_id, "resource_type": "app", "name": policy_id} for policy_id in policy_ids
+                ],
+            }
+            for account_id, policy_ids in policies.items()
+        ],
+        "pagination": pagination,
+    }
+
+
+def _responses_in_order(*responses: JsonValue | Exception) -> Callable[[RecordedRequest], JsonValue]:
+    """Return or raise each scripted outcome once, failing on an unexpected extra request."""
+    pending = iter(responses)
+
+    def respond(_request: RecordedRequest) -> JsonValue:
+        response = next(pending)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    return respond
+
+
+def _resource_requests(
+    transport: RBACTransport, resource_type: str, operation: str = "", *, method: str | None = None
+) -> list[RecordedRequest]:
+    """Return resource requests in their original order, optionally filtered by operation and method."""
+    prefix = f"/rbac/{resource_type}s/"
+    return [
+        request
+        for request in transport.requests
+        if (request.endpoint == prefix + operation if operation else request.endpoint.startswith(prefix))
+        and (method is None or request.method == method)
+    ]
+
+
+def _policy_binding(request: RecordedRequest) -> tuple[object, object]:
+    """Read the target account and policy IDs from a recorded policy replacement."""
+    assert request.params is not None
+    assert request.json is not None
+    return request.params["account_id"], request.json["access_policy_ids"]
+
+
+def _whitelist_request(resource_type: str, resource_id: str, automatic_include: bool | None) -> RecordedRequest:
+    """Describe the expected whitelist read or replacement by the creator in workspace t1."""
+    return RecordedRequest(
+        method="GET" if automatic_include is None else "PUT",
+        endpoint=f"/rbac/{resource_type}s/whitelist",
+        tenant_id="t1",
+        account_id="creator",
+        json=None if automatic_include is None else {"automatic_include_workspace_members": automatic_include},
+        params={f"{resource_type}_id": resource_id},
+        timeout=dify_config.ENTERPRISE_RBAC_REQUEST_TIMEOUT,
     )
+
+
+def _policy_request(
+    resource_type: str, account_id: str, policy_ids: list[str], *, operator: str = "creator"
+) -> RecordedRequest:
+    """Describe a single-account policy replacement on the fixture resource by the given operator."""
+    payload: dict[str, object] = {"access_policy_ids": policy_ids}
+    if resource_type == "app":
+        no_account_ids: list[str] = []
+        payload["account_ids"] = no_account_ids
+    return RecordedRequest(
+        method="PUT",
+        endpoint=f"/rbac/{resource_type}s/user-access-policies",
+        tenant_id="t1",
+        account_id=operator,
+        json=payload,
+        params={f"{resource_type}_id": resource_type, "account_id": account_id},
+        timeout=dify_config.ENTERPRISE_RBAC_REQUEST_TIMEOUT,
+    )
+
+
+def _workspace_role(account_id: str, name: str, is_builtin: bool, tag: str) -> dict[str, JsonValue]:
+    """Build a workspace role response with the requested name, tag and builtin status."""
+    return {
+        "id": account_id,
+        "type": "workspace",
+        "category": "global_system_default",
+        "name": name,
+        "is_builtin": is_builtin,
+        "role_tag": tag,
+    }
 
 
 class TestRbacAutomaticIncludeCases:
     @staticmethod
     @pytest.fixture
-    def service(monkeypatch: pytest.MonkeyPatch) -> Mock:
-        rbac_service = Mock()
-        rbac_service.AppAccess = Mock()
-        rbac_service.DatasetAccess = Mock()
-        rbac_service.MemberRoles = Mock()
-        for access in (rbac_service.AppAccess, rbac_service.DatasetAccess):
-            access.whitelist_config.return_value = ResourceWhitelistConfig(automatic_include_workspace_members=False)
+    def transport(monkeypatch: pytest.MonkeyPatch) -> RBACTransport:
+        """Run the real RBAC adapters against recorded responses with no external transport."""
+        roles_endpoint = "/rbac/members/rbac-roles/batch"
+        transport = RBACTransport(
+            responses={
+                "/rbac/apps/whitelist": {"automatic_include_workspace_members": False},
+                "/rbac/datasets/whitelist": {"automatic_include_workspace_members": False},
+                roles_endpoint: {role: [_workspace_role(role, role, True, role)] for role in ("owner", "admin")},
+            }
+        )
 
-        def get_roles(*, tenant_id: str, account_id: str, member_account_ids: list[str]) -> list[MemberRolesResponse]:
-            assert tenant_id == "t1"
-            assert account_id
-            return [
-                MemberRolesResponse(
-                    account_id=member_id,
-                    roles=[
-                        RBACRole(
-                            id=member_id,
-                            type="workspace",
-                            category="global_system_default",
-                            name=member_id,
-                            is_builtin=True,
-                            role_tag=member_id,
-                        )
-                    ],
-                )
-                for member_id in member_account_ids
-                if member_id in {"owner", "admin"}
-            ]
+        def get_roles(request: RecordedRequest) -> JsonValue:
+            assert request.tenant_id == "t1"
+            assert request.account_id
+            assert request.json is not None
+            member_ids = request.json["member_ids"]
+            roles = transport.responses[roles_endpoint]
+            assert isinstance(member_ids, list)
+            assert isinstance(roles, dict)
+            return {member_id: role for member_id, role in roles.items() if member_id in member_ids}
 
-        rbac_service.MemberRoles.batch_get.side_effect = get_roles
-        monkeypatch.setattr(rbac, "RBACService", rbac_service)
-        return rbac_service
+        transport.request_handlers["POST", roles_endpoint] = get_roles
+        monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", transport.send)
+        monkeypatch.setattr(dify_config, "RBAC_ENABLED", False)
+        return transport
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -259,7 +327,10 @@ class TestRbacAutomaticIncludeCases:
         ],
     )
     def test_migration_without_flag_still_enables_inclusion_and_binds_workspace_members(
-        command: click.Command, legacy_scope: str, service: Mock, sqlite_session_factory: sessionmaker[Session]
+        command: click.Command,
+        legacy_scope: str,
+        transport: RBACTransport,
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_app(app_id="app", tenant_id="t1", maintainer="editor"))
@@ -267,19 +338,16 @@ class TestRbacAutomaticIncludeCases:
                 TenantAccountJoin(tenant_id="t1", account_id=account_id, role=TenantAccountRole.NORMAL)
                 for account_id in ("member", "owner", "admin")
             )
-        access = service.AppAccess
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot(
-            rbac_whitelist_scope=legacy_scope
-        )
+        transport.responses["/rbac/apps/whitelist"] = {"rbac_whitelist_scope": legacy_scope}
 
         result = CliRunner().invoke(command, ["--apply", "--resource-type", "app"])
 
         assert result.exit_code == 0, result.output
-        assert access.replace_whitelist.call_args.kwargs["payload"].automatic_include_workspace_members is True
-        assert access.replace_user_access_policies.call_args.kwargs["payload"] == ReplaceUserAccessPolicies(
-            account_ids=["member"], access_policy_ids=["default"]
-        )
-        access.user_access_policies.assert_not_called()
+        whitelist = _resource_requests(transport, "app", "whitelist", method="PUT")[-1]
+        assert whitelist.json == {"automatic_include_workspace_members": True}
+        policies = _resource_requests(transport, "app", "user-access-policies", method="PUT")[-1]
+        assert policies.json == {"account_ids": ["member"], "access_policy_ids": ["default"]}
+        assert not _resource_requests(transport, "app", "user-access-policies", method="GET")
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -291,19 +359,20 @@ class TestRbacAutomaticIncludeCases:
     )
     @pytest.mark.parametrize("dry_run", [True, False])
     def test_scope_migration_flag_replays_all_pages_and_keeps_explicit_members(
-        command: click.Command, dry_run: bool, service: Mock, sqlite_session_factory: sessionmaker[Session]
+        command: click.Command, dry_run: bool, transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_app(app_id="app", tenant_id="t1", maintainer="creator"))
             session.add(TenantAccountJoin(tenant_id="t1", account_id="unrelated", role=TenantAccountRole.NORMAL))
-        access = service.AppAccess
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot(
-            rbac_whitelist_scope="specific", account_ids=["explicit", "admin"]
-        )
-        access.user_access_policies.side_effect = [
+        transport.responses["/rbac/apps/whitelist"] = {
+            "automatic_include_workspace_members": False,
+            "rbac_whitelist_scope": "specific",
+            "account_ids": ["explicit", "admin"],
+        }
+        transport.request_handlers["GET", "/rbac/apps/user-access-policies"] = _responses_in_order(
             _policy_page({"explicit": ["edit"], "owner": ["custom"], "unrelated": []}, total_pages=2),
             _policy_page({"current": ["default"], "admin": ["custom"]}, total_pages=2),
-        ]
+        )
         args = ["--keep-automatic-include-off", "--resource-type", "app"]
 
         result = CliRunner().invoke(command, args if dry_run else [*args, "--apply"])
@@ -316,23 +385,15 @@ class TestRbacAutomaticIncludeCases:
             "default_policy_account_ids": ["creator", "explicit"],
             "user_access_policy_ids": expected,
         }
-        reads = [call_arg.kwargs["options"].page_number for call_arg in access.user_access_policies.call_args_list]
-        assert reads == [1, 2]
+        reads = _resource_requests(transport, "app", "user-access-policies", method="GET")
+        assert [(request.params or {}).get("page_number") for request in reads] == [1, 2]
         if dry_run:
-            access.replace_whitelist.assert_not_called()
-            access.replace_user_access_policies.assert_not_called()
+            assert not _resource_requests(transport, "app", method="PUT")
         else:
-            assert access.mock_calls[3:] == [
-                call.whitelist_config("t1", "creator", "app"),
-                call.replace_whitelist(
-                    "t1", "creator", "app", ReplaceMemberBindings(automatic_include_workspace_members=False)
-                ),
-                *[
-                    call.replace_user_access_policies(
-                        "t1", "creator", "app", account_id, ReplaceUserAccessPolicies(access_policy_ids=ids)
-                    )
-                    for account_id, ids in expected.items()
-                ],
+            assert _resource_requests(transport, "app")[3:] == [
+                _whitelist_request("app", "app", None),
+                _whitelist_request("app", "app", False),
+                *[_policy_request("app", account_id, ids) for account_id, ids in expected.items()],
             ]
 
     @staticmethod
@@ -352,7 +413,7 @@ class TestRbacAutomaticIncludeCases:
         permission: DatasetPermissionEnum,
         keep_off: bool,
         bindings: dict[str, list[str]],
-        service: Mock,
+        transport: RBACTransport,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         with sqlite_session_factory.begin() as session:
@@ -366,8 +427,9 @@ class TestRbacAutomaticIncludeCases:
                 )
             )
             session.add(DatasetPermission(dataset_id="dataset", tenant_id="t1", account_id="partial"))
-        access = service.DatasetAccess
-        access.user_access_policies.return_value = _policy_page({"custom": ["editor"], "admin": ["editor"]})
+        transport.responses["/rbac/datasets/user-access-policies"] = _policy_page(
+            {"custom": ["editor"], "admin": ["editor"]}
+        )
         args = ["--keep-automatic-include-off"] if keep_off else []
 
         preview = CliRunner().invoke(rbac.migrate_dataset_permissions_to_rbac, args)
@@ -377,35 +439,31 @@ class TestRbacAutomaticIncludeCases:
         assert {
             event["target_account_id"]: _at(event, "after", "rbac_user_access_policy_ids") for event in events[1:]
         } == bindings
-        access.replace_whitelist.assert_not_called()
-        access.replace_user_access_policies.assert_not_called()
+        assert not _resource_requests(transport, "dataset", method="PUT")
 
         result = CliRunner().invoke(rbac.migrate_dataset_permissions_to_rbac, [*args, "--apply"])
 
         assert result.exit_code == 0, result.output
-        access.replace_whitelist.assert_called_once()
-        replace_call = access.replace_whitelist.call_args
-        assert (
-            replace_call.args[-1] if keep_off else replace_call.kwargs["payload"]
-        ).automatic_include_workspace_members is not keep_off
-        assert {
-            item.args[3]: item.args[4].access_policy_ids for item in access.replace_user_access_policies.call_args_list
-        } == bindings
+        assert _resource_requests(transport, "dataset", "whitelist", method="PUT") == [
+            _whitelist_request("dataset", "dataset", not keep_off)
+        ]
+        writes = _resource_requests(transport, "dataset", "user-access-policies", method="PUT")
+        assert dict(map(_policy_binding, writes)) == bindings
 
     @staticmethod
     @pytest.mark.parametrize("scope", ["specific", "all"])
     def test_repair_selects_members_and_dry_run_does_not_write(
-        scope: str, service: Mock, sqlite_session_factory: sessionmaker[Session]
+        scope: str, transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_dataset(dataset_id="dataset", tenant_id="t1", maintainer="creator"))
             session.add(make_dataset(dataset_id="other", tenant_id="t2", maintainer="creator"))
-        access = service.DatasetAccess
-        access.whitelist_config.return_value = ResourceWhitelistConfig(automatic_include_workspace_members=True)
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot(
-            rbac_whitelist_scope=scope, account_ids=["legacy", "legacy-without-policy", "owner"]
-        )
-        access.user_access_policies.return_value = _policy_page(
+        transport.responses["/rbac/datasets/whitelist"] = {
+            "automatic_include_workspace_members": True,
+            "rbac_whitelist_scope": scope,
+            "account_ids": ["legacy", "legacy-without-policy", "owner"],
+        }
+        transport.responses["/rbac/datasets/user-access-policies"] = _policy_page(
             {
                 "creator": ["default"],
                 "custom": ["default", "edit"],
@@ -420,9 +478,11 @@ class TestRbacAutomaticIncludeCases:
         result = CliRunner().invoke(rbac.turn_off_automatic_include, args)
 
         assert result.exit_code == 0, result.output
-        access.whitelist_config.assert_called_once_with("t1", "creator", "dataset")
-        access.replace_whitelist.assert_not_called()
-        access.replace_user_access_policies.assert_not_called()
+        assert _resource_requests(transport, "dataset", "whitelist", method="GET") == [
+            _whitelist_request("dataset", "dataset", None),
+            _whitelist_request("dataset", "dataset", None),
+        ]
+        assert not _resource_requests(transport, "dataset", method="PUT")
         change, summary = _events(result.output)
         expected = {"creator": ["default"], "custom": ["default", "edit"]}
         if scope == "specific":
@@ -433,38 +493,64 @@ class TestRbacAutomaticIncludeCases:
         applied = CliRunner().invoke(rbac.turn_off_automatic_include, [*args, "--apply"])
 
         assert applied.exit_code == 0, applied.output
-        access.replace_whitelist.assert_called_once_with(
-            "t1", "creator", "dataset", ReplaceMemberBindings(automatic_include_workspace_members=False)
-        )
-        assert {
-            item.args[3]: item.args[4].access_policy_ids for item in access.replace_user_access_policies.call_args_list
-        } == expected
+        assert _resource_requests(transport, "dataset", "whitelist", method="PUT") == [
+            _whitelist_request("dataset", "dataset", False)
+        ]
+        writes = _resource_requests(transport, "dataset", "user-access-policies", method="PUT")
+        assert dict(map(_policy_binding, writes)) == expected
 
     @staticmethod
     def test_repair_recovers_failed_binding_write_and_processes_next_resource(
-        service: Mock, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+        transport: RBACTransport, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             for app_id in ("a-first", "b-second", "c-already-off"):
                 session.add(make_app(app_id=app_id, tenant_id="t1", maintainer="creator"))
-        access = service.AppAccess
-        access.whitelist_config.side_effect = [
-            ResourceWhitelistConfig(automatic_include_workspace_members=flag) for flag in (True, True, False)
-        ]
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot()
-        access.user_access_policies.return_value = _policy_page({"custom": ["edit"]})
-        access.replace_user_access_policies.side_effect = [RuntimeError("write failed"), None, None]
-        creator_sync = Mock()
-        monkeypatch.setattr(rbac, "sync_creator_access_policy_member_bindings", creator_sync)
+        transport.request_handlers["GET", "/rbac/apps/whitelist"] = _responses_in_order(
+            {"automatic_include_workspace_members": True},
+            {},  # Legacy whitelist for a-first.
+            {"automatic_include_workspace_members": True},
+            {},  # Legacy whitelist for b-second.
+            {"automatic_include_workspace_members": False},
+        )
+        transport.responses["/rbac/apps/user-access-policies"] = _policy_page({"custom": ["edit"]})
+        transport.request_handlers["PUT", "/rbac/apps/user-access-policies"] = _responses_in_order(
+            RuntimeError("write failed"), None, None
+        )
+        monkeypatch.setattr(dify_config, "RBAC_ENABLED", True)
+        creator_endpoint = "/rbac/access-policies/creator-member-bindings"
+        transport.responses[creator_endpoint] = {
+            "data": [
+                {
+                    "id": "creator-binding",
+                    "tenant_id": "t1",
+                    "resource_type": "app",
+                    "resource_id": "b-second",
+                    "account_id": "creator",
+                    "access_policy_id": "default",
+                }
+            ]
+        }
 
         result = CliRunner().invoke(rbac.turn_off_automatic_include, ["--resource-type", "app", "--apply"])
 
         assert result.exit_code == 1, result.output
-        assert [
-            (item.args[2], item.args[3].automatic_include_workspace_members)
-            for item in access.replace_whitelist.call_args_list
-        ] == [("a-first", False), ("a-first", True), ("b-second", False)]
-        creator_sync.assert_called_once_with("t1", "creator", "app", "b-second")
+        assert _resource_requests(transport, "app", "whitelist", method="PUT") == [
+            _whitelist_request("app", "a-first", False),
+            _whitelist_request("app", "a-first", True),
+            _whitelist_request("app", "b-second", False),
+        ]
+        assert [request for request in transport.requests if request.endpoint == creator_endpoint] == [
+            RecordedRequest(
+                "PUT",
+                creator_endpoint,
+                "t1",
+                "creator",
+                None,
+                {"resource_type": "app", "app_id": "b-second"},
+                dify_config.ENTERPRISE_RBAC_REQUEST_TIMEOUT,
+            )
+        ]
         failure, success, summary = _events(result.output)
         assert failure["resource_id"] == "a-first"
         assert failure["error"] == "write failed"
@@ -473,27 +559,29 @@ class TestRbacAutomaticIncludeCases:
 
     @staticmethod
     def test_repair_attempts_every_account_and_reports_failed_restore(
-        service: Mock, sqlite_session_factory: sessionmaker[Session]
+        transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_app(app_id="app", tenant_id="t1", maintainer="creator"))
-        access = service.AppAccess
-        access.whitelist_config.return_value = ResourceWhitelistConfig(automatic_include_workspace_members=True)
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot()
-        access.user_access_policies.return_value = _policy_page({"first": ["write", "edit"], "second": ["read"]})
-        access.replace_user_access_policies.side_effect = [
+        transport.responses["/rbac/apps/whitelist"] = {"automatic_include_workspace_members": True}
+        transport.responses["/rbac/apps/user-access-policies"] = _policy_page(
+            {"first": ["write", "edit"], "second": ["read"]}
+        )
+        transport.request_handlers["PUT", "/rbac/apps/user-access-policies"] = _responses_in_order(
             RuntimeError("write failed"),
             TimeoutError("restore failed"),
             None,
-        ]
+        )
 
         result = CliRunner().invoke(rbac.turn_off_automatic_include, ["--resource-type", "app", "--apply"])
 
         assert result.exit_code == 1, result.output
-        assert [
-            (item.args[3], item.args[4].access_policy_ids)
-            for item in access.replace_user_access_policies.call_args_list
-        ] == [("first", ["edit", "write"]), ("first", ["edit", "write"]), ("second", ["read"])]
+        writes = _resource_requests(transport, "app", "user-access-policies", method="PUT")
+        assert list(map(_policy_binding, writes)) == [
+            ("first", ["edit", "write"]),
+            ("first", ["edit", "write"]),
+            ("second", ["read"]),
+        ]
         restore_failure, failure, _ = _events(result.output)
         assert restore_failure["event"] == "resource_user_access_policy_restore_failed"
         assert restore_failure["resource_id"] == "app"
@@ -504,29 +592,23 @@ class TestRbacAutomaticIncludeCases:
 
     @staticmethod
     def test_repair_restores_saved_policies_after_initial_whitelist_timeout(
-        service: Mock, sqlite_session_factory: sessionmaker[Session]
+        transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_app(app_id="app", tenant_id="t1", maintainer="creator"))
-        access = service.AppAccess
-        access.whitelist_config.return_value = ResourceWhitelistConfig(automatic_include_workspace_members=True)
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot()
-        access.user_access_policies.return_value = _policy_page({"member": ["default"]})
-        access.replace_whitelist.side_effect = [TimeoutError("response timed out"), None]
+        transport.responses["/rbac/apps/whitelist"] = {"automatic_include_workspace_members": True}
+        transport.responses["/rbac/apps/user-access-policies"] = _policy_page({"member": ["default"]})
+        transport.request_handlers["PUT", "/rbac/apps/whitelist"] = _responses_in_order(
+            TimeoutError("response timed out"), None
+        )
 
         result = CliRunner().invoke(rbac.turn_off_automatic_include, ["--resource-type", "app", "--apply"])
 
         assert result.exit_code == 1, result.output
-        assert access.mock_calls[-3:] == [
-            call.replace_whitelist(
-                "t1", "creator", "app", ReplaceMemberBindings(automatic_include_workspace_members=False)
-            ),
-            call.replace_whitelist(
-                "t1", "creator", "app", ReplaceMemberBindings(automatic_include_workspace_members=True)
-            ),
-            call.replace_user_access_policies(
-                "t1", "creator", "app", "member", ReplaceUserAccessPolicies(access_policy_ids=["default"])
-            ),
+        assert _resource_requests(transport, "app")[-3:] == [
+            _whitelist_request("app", "app", False),
+            _whitelist_request("app", "app", True),
+            _policy_request("app", "member", ["default"]),
         ]
         assert _events(result.output)[0]["error"] == "response timed out"
 
@@ -545,7 +627,7 @@ class TestRbacAutomaticIncludeCases:
         resource_type: str,
         args: list[str],
         automatic_include: bool,
-        service: Mock,
+        transport: RBACTransport,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         with sqlite_session_factory.begin() as session:
@@ -558,73 +640,50 @@ class TestRbacAutomaticIncludeCases:
                     permission=DatasetPermissionEnum.ALL_TEAM,
                 )
             )
-        access = service.AppAccess if resource_type == "app" else service.DatasetAccess
-        access.whitelist_config.return_value = ResourceWhitelistConfig(
-            automatic_include_workspace_members=automatic_include
-        )
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot(rbac_whitelist_scope="only_me")
-        access.user_access_policies.return_value = _policy_page({"member": ["edit"]})
+        transport.responses[f"/rbac/{resource_type}s/whitelist"] = {
+            "automatic_include_workspace_members": automatic_include,
+            "rbac_whitelist_scope": "only_me",
+        }
+        policies_endpoint = f"/rbac/{resource_type}s/user-access-policies"
+        transport.responses[policies_endpoint] = _policy_page({"member": ["edit"]})
         error = RuntimeError("write failed")
-        access.replace_user_access_policies.side_effect = [error, None]
+        transport.request_handlers["PUT", policies_endpoint] = _responses_in_order(error, None)
 
         result = CliRunner().invoke(command, ["--keep-automatic-include-off", "--apply", *args])
 
         assert result.exit_code == 1, result.output
         assert result.exception is error
-        assert access.mock_calls[-5:] == [
-            call.whitelist_config("t1", "creator", resource_type),
-            call.replace_whitelist(
-                "t1", "creator", resource_type, ReplaceMemberBindings(automatic_include_workspace_members=False)
-            ),
-            call.replace_user_access_policies(
-                "t1", "creator", resource_type, "creator", ReplaceUserAccessPolicies(access_policy_ids=["default"])
-            ),
-            call.replace_whitelist(
-                "t1",
-                "creator",
-                resource_type,
-                ReplaceMemberBindings(automatic_include_workspace_members=automatic_include),
-            ),
-            call.replace_user_access_policies(
-                "t1", "creator", resource_type, "member", ReplaceUserAccessPolicies(access_policy_ids=["edit"])
-            ),
+        assert _resource_requests(transport, resource_type)[-5:] == [
+            _whitelist_request(resource_type, resource_type, None),
+            _whitelist_request(resource_type, resource_type, False),
+            _policy_request(resource_type, "creator", ["default"]),
+            _whitelist_request(resource_type, resource_type, automatic_include),
+            _policy_request(resource_type, "member", ["edit"]),
         ]
 
     @staticmethod
     def test_keep_off_protects_both_builtin_and_ui_admin_roles(
-        service: Mock, sqlite_session_factory: sessionmaker[Session]
+        transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_app(app_id="app", tenant_id="t1", maintainer="owner"))
-        access = service.AppAccess
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot(
-            rbac_whitelist_scope="specific", account_ids=["legacy-admin", "tagged-admin", "custom"]
-        )
-        access.user_access_policies.return_value = _policy_page(
+        transport.responses["/rbac/apps/whitelist"] = {
+            "automatic_include_workspace_members": False,
+            "rbac_whitelist_scope": "specific",
+            "account_ids": ["legacy-admin", "tagged-admin", "custom"],
+        }
+        transport.responses["/rbac/apps/user-access-policies"] = _policy_page(
             {account_id: ["edit"] for account_id in ("owner", "legacy-admin", "tagged-admin", "custom")}
         )
-        service.MemberRoles.batch_get.side_effect = None
-        service.MemberRoles.batch_get.return_value = [
-            MemberRolesResponse(
-                account_id=account_id,
-                roles=[
-                    RBACRole(
-                        id=account_id,
-                        type="workspace",
-                        category="global_system_default",
-                        name=name,
-                        is_builtin=is_builtin,
-                        role_tag=tag,
-                    )
-                ],
-            )
+        transport.responses["/rbac/members/rbac-roles/batch"] = {
+            account_id: [_workspace_role(account_id, name, is_builtin, tag)]
             for account_id, name, is_builtin, tag in (
                 ("owner", "Owner", True, "owner"),
                 ("legacy-admin", "ADMIN", True, ""),
                 ("tagged-admin", "Administrator", False, "admin"),
                 ("custom", "Admin", False, ""),
             )
-        ]
+        }
 
         result = CliRunner().invoke(
             rbac.migrate_resource_whitelist_scopes_to_automatic_include,
@@ -632,51 +691,44 @@ class TestRbacAutomaticIncludeCases:
         )
 
         assert result.exit_code == 0, result.output
-        access.replace_user_access_policies.assert_called_once_with(
-            "t1", "owner", "app", "custom", ReplaceUserAccessPolicies(access_policy_ids=["default", "edit"])
-        )
+        assert _resource_requests(transport, "app", "user-access-policies", method="PUT") == [
+            _policy_request("app", "custom", ["default", "edit"], operator="owner")
+        ]
 
     @staticmethod
     @pytest.mark.parametrize(("total_pages", "complete"), [(None, True), (0, True), (0, False)])
     def test_repair_uses_total_count_and_refuses_incomplete_policy_pages(
-        total_pages: int | None, complete: bool, service: Mock, sqlite_session_factory: sessionmaker[Session]
+        total_pages: int | None, complete: bool, transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(make_app(app_id="app", tenant_id="t1", maintainer="owner"))
-        access = service.AppAccess
-        access.whitelist_config.return_value = ResourceWhitelistConfig(automatic_include_workspace_members=True)
-        access.legacy_whitelist_config.return_value = _ResourceWhitelistConfigSnapshot()
+        transport.responses["/rbac/apps/whitelist"] = {"automatic_include_workspace_members": True}
         total_count = 3 if complete else 4
-        first = _policy_page({"first": ["edit"], "empty": []})
-        first.pagination = Pagination(
-            total_count=total_count, **({"total_pages": total_pages} if total_pages is not None else {})
+        transport.request_handlers["GET", "/rbac/apps/user-access-policies"] = _responses_in_order(
+            _policy_page({"first": ["edit"], "empty": []}, total_pages=total_pages, total_count=total_count),
+            _policy_page({"second": ["read"]}, total_pages=None, total_count=total_count),
         )
-        second = _policy_page({"second": ["read"]})
-        second.pagination = Pagination(total_count=total_count)
-        access.user_access_policies.side_effect = [first, second]
 
         result = CliRunner().invoke(rbac.turn_off_automatic_include, ["--resource-type", "app", "--apply"])
 
-        assert [item.kwargs["options"].page_number for item in access.user_access_policies.call_args_list] == [1, 2]
+        reads = _resource_requests(transport, "app", "user-access-policies", method="GET")
+        assert [(request.params or {}).get("page_number") for request in reads] == [1, 2]
         if complete:
             assert result.exit_code == 0, result.output
-            assert [item[0] for item in access.mock_calls[-3:]] == [
-                "replace_whitelist",
-                "replace_user_access_policies",
-                "replace_user_access_policies",
+            assert [(request.method, request.endpoint) for request in _resource_requests(transport, "app")[-3:]] == [
+                ("PUT", "/rbac/apps/whitelist"),
+                ("PUT", "/rbac/apps/user-access-policies"),
+                ("PUT", "/rbac/apps/user-access-policies"),
             ]
-            assert {
-                item.args[3]: item.args[4].access_policy_ids
-                for item in access.replace_user_access_policies.call_args_list
-            } == {"first": ["edit"], "second": ["read"]}
+            writes = _resource_requests(transport, "app", "user-access-policies", method="PUT")
+            assert dict(map(_policy_binding, writes)) == {"first": ["edit"], "second": ["read"]}
         else:
             assert result.exit_code == 1, result.output
             failure, summary = _events(result.output)
             assert failure["event"] == "resource_automatic_include_turn_off_failed"
             assert failure["resource_id"] == "app"
             assert summary["failed_count"] == 1
-            access.replace_whitelist.assert_not_called()
-            access.replace_user_access_policies.assert_not_called()
+            assert not _resource_requests(transport, "app", method="PUT")
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -686,9 +738,9 @@ class TestRbacAutomaticIncludeCases:
             (["--resource-type", "app", "--resource-id", ""], "--resource-id must be nonempty"),
         ],
     )
-    def test_repair_validates_resource_id_filter(args: list[str], error: str, service: Mock) -> None:
+    def test_repair_validates_resource_id_filter(args: list[str], error: str, transport: RBACTransport) -> None:
         result = CliRunner().invoke(rbac.turn_off_automatic_include, args)
 
         assert result.exit_code == 2
         assert error in result.output
-        assert service.mock_calls == []
+        assert transport.requests == []
