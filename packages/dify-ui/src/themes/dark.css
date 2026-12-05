@@ -2,7 +2,7 @@
 html[data-theme='dark'] {
   --color-text-primary: #fbfbfc;
   --color-text-secondary: #d9d9de;
-  --color-text-tertiary: rgb(200 206 218 / 0.6);
+  --color-text-tertiary: rgb(200 206 218 / 0.8);
   --color-text-quaternary: rgb(200 206 218 / 0.4);
   --color-text-empty-state-icon: rgb(200 206 218 / 0.3);
   --color-text-primary-on-surface: rgb(255 255 255 / 0.95);
@@ -317,7 +317,7 @@ html[data-theme='dark'] {
   --color-components-input-bg-disabled: rgb(255 255 255 / 0.03);
   --color-components-input-bg-destructive: rgb(255 255 255 / 0.01);
   --color-components-input-text-filled: #f4f4f5;
-  --color-components-input-text-placeholder: rgb(200 206 218 / 0.3);
+  --color-components-input-text-placeholder: rgb(200 206 218 / 0.7);
   --color-components-input-text-disabled: rgb(200 206 218 / 0.3);
   --color-components-input-text-filled-disabled: rgb(200 206 218 / 0.6);
   --color-components-input-text-filled-blue: #6694ff;
@@ -391,7 +391,7 @@ html[data-theme='dark'] {
   --color-components-button-ghost-text-disabled: rgb(255 255 255 / 0.2);
   --color-components-button-ghost-bg-hover: rgb(200 206 218 / 0.08);
 
-  --color-components-button-destructive-primary-text: rgb(255 255 255 / 0.95);
+  --color-components-button-destructive-primary-text: #ffffff;
   --color-components-button-destructive-primary-text-disabled: rgb(255 255 255 / 0.2);
   --color-components-button-destructive-primary-bg: #d92d20;
   --color-components-button-destructive-primary-bg-hover: #f04438;
@@ -400,7 +400,7 @@ html[data-theme='dark'] {
   --color-components-button-destructive-primary-border-hover: rgb(255 255 255 / 0.2);
   --color-components-button-destructive-primary-border-disabled: rgb(255 255 255 / 0.08);
 
-  --color-components-button-destructive-secondary-text: #f97066;
+  --color-components-button-destructive-secondary-text: #fb8a82;
   --color-components-button-destructive-secondary-text-disabled: rgb(240 68 56 / 0.2);
   --color-components-button-destructive-secondary-bg: rgb(255 255 255 / 0.12);
   --color-components-button-destructive-secondary-bg-hover: rgb(240 68 56 / 0.14);
@@ -409,13 +409,13 @@ html[data-theme='dark'] {
   --color-components-button-destructive-secondary-border-hover: rgb(255 255 255 / 0.12);
   --color-components-button-destructive-secondary-border-disabled: rgb(240 68 56 / 0.08);
 
-  --color-components-button-destructive-tertiary-text: #f97066;
+  --color-components-button-destructive-tertiary-text: #fb8a82;
   --color-components-button-destructive-tertiary-text-disabled: rgb(240 68 56 / 0.2);
   --color-components-button-destructive-tertiary-bg: rgb(240 68 56 / 0.14);
   --color-components-button-destructive-tertiary-bg-hover: rgb(240 68 56 / 0.25);
   --color-components-button-destructive-tertiary-bg-disabled: rgb(240 68 56 / 0.08);
 
-  --color-components-button-destructive-ghost-text: #f97066;
+  --color-components-button-destructive-ghost-text: #fb8a82;
   --color-components-button-destructive-ghost-text-disabled: rgb(240 68 56 / 0.2);
   --color-components-button-destructive-ghost-bg-hover: rgb(240 68 56 / 0.14);
 

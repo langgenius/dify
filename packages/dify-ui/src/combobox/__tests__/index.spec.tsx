@@ -1015,14 +1015,6 @@ describe('Combobox wrappers', () => {
       ]
 
       await expectA11yThemes({
-        rules: [
-          {
-            // Dark-mode `text-text-tertiary` on `data-highlighted:bg-state-base-hover` resolves to 4.06:1.
-            id: 'color-contrast',
-            selector:
-              '*:not(html[data-theme="dark"] [role="option"][data-highlighted] .text-text-tertiary)',
-          },
-        ],
         render: () => (
           <Field name="dataSource" className="w-80">
             <FieldLabel>Connect source</FieldLabel>
