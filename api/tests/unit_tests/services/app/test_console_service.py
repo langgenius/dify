@@ -38,6 +38,7 @@ from models.provider import TenantDefaultModel
 from models.provider_ids import GenericProviderID
 from models.tools import ApiToolProvider, ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from services.agent.errors import (
@@ -1624,15 +1625,18 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
     rbac_domain.transport.response = {"allowed": allowed}
+    agent_packages = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+    )
     gateway = AppTransferGateway(
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
+        agent_packages=agent_packages,
         agent_importer=RosterAgentPackageImporter(),
         recommended_packages=RecommendedAppPackageService(
             sources=DatabaseRecommendedAppCatalogRepository(session_factory=sqlite_session_factory, redis=redis_client),
-            exporter=RosterAgentPackageExporter(),
+            exporter=agent_packages,
         ),
     )
     tool = PackagedWorkflowTool(

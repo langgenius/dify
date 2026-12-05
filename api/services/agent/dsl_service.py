@@ -44,6 +44,8 @@ from models.model import App, AppModelConfig, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.tools import ToolFile
 from models.workflow import Workflow
+from repositories.agent.agent_package_resources import read_agent_package_source
+from repositories.agent.agent_skill_bindings import read_package_workspace_skills
 from repositories.external_agents.workflow_bindings import project_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dependency_service import extract_agent_soul_dependencies
@@ -52,7 +54,6 @@ from services.agent.dsl_entities import (
     AGENT_PACKAGE_REF_KEY,
     AgentPackage,
     AgentPackageMetadata,
-    AgentPackageWorkspaceSkill,
     make_portable_agent_package,
     portable_ref,
 )
@@ -130,7 +131,8 @@ class AgentDslService:
                 soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
 
         package_ref = "agent_1"
-        workspace_skills = self._workspace_skills_for_export(
+        workspace_skills = read_package_workspace_skills(
+            self.session,
             tenant_id=app.tenant_id,
             agent_id=agent.id,
             snapshot_id=snapshot_id,
@@ -191,17 +193,20 @@ class AgentDslService:
                 package_refs_by_source[source_key] = package_ref
                 if resource_exporter is not None:
                     packages[package_ref] = resource_exporter.collect_package(
-                        session=self.session,
-                        agent=agent,
-                        soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
-                        snapshot_id=snapshot.id,
+                        source=read_agent_package_source(
+                            self.session,
+                            agent=agent,
+                            soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
+                            snapshot_id=snapshot.id,
+                        ),
                         package_ref=package_ref,
                     )
                 else:
                     packages[package_ref] = make_portable_agent_package(
                         agent,
                         AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
-                        workspace_skills=self._workspace_skills_for_export(
+                        workspace_skills=read_package_workspace_skills(
+                            self.session,
                             tenant_id=workflow.tenant_id,
                             agent_id=agent.id,
                             snapshot_id=snapshot.id,
@@ -439,58 +444,6 @@ class AgentDslService:
         for package in packages.values():
             dependencies.extend(extract_agent_soul_dependencies(package.soul))
         return dependencies
-
-    def _workspace_skills_for_export(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        snapshot_id: str | None,
-        include_draft: bool,
-    ) -> list[AgentPackageWorkspaceSkill]:
-        if include_draft:
-            rows = list(
-                self.session.execute(
-                    select(AgentSkillBinding, Skill)
-                    .join(Skill, Skill.id == AgentSkillBinding.skill_id)
-                    .where(AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.agent_id == agent_id)
-                    .order_by(AgentSkillBinding.priority)
-                )
-            )
-            if rows or not snapshot_id:
-                return [
-                    AgentPackageWorkspaceSkill(
-                        name=skill.name,
-                        display_name=skill.display_name,
-                        description=skill.description,
-                        priority=binding.priority,
-                    )
-                    for binding, skill in rows
-                ]
-        if snapshot_id:
-            rows = list(
-                self.session.execute(
-                    select(AgentSkillBindingSnapshot, Skill)
-                    .join(Skill, Skill.id == AgentSkillBindingSnapshot.skill_id)
-                    .where(
-                        AgentSkillBindingSnapshot.tenant_id == tenant_id,
-                        AgentSkillBindingSnapshot.agent_id == agent_id,
-                        AgentSkillBindingSnapshot.config_snapshot_id == snapshot_id,
-                    )
-                    .order_by(AgentSkillBindingSnapshot.priority)
-                )
-            )
-        else:
-            return []
-        return [
-            AgentPackageWorkspaceSkill(
-                name=skill.name,
-                display_name=skill.display_name,
-                description=skill.description,
-                priority=binding.priority,
-            )
-            for binding, skill in rows
-        ]
 
     def _restore_workspace_skill_bindings(
         self,
