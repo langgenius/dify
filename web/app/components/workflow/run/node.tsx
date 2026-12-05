@@ -21,6 +21,7 @@ import {
 } from '@remixicon/react'
 import { use, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import {
@@ -175,7 +176,7 @@ const NodePanel: FC<Props> = ({
                 className={cn(
                   'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
                   !hideProcessDetail &&
-                    'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   hideInfo ? 'py-2 ps-2' : 'py-1.5',
                   !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
                 )}
@@ -336,14 +337,9 @@ const NodePanel: FC<Props> = ({
                   {displayStatus === 'exception' && (
                     <StatusContainer status="stopped">
                       {localizedError}
-                      <a
-                        href={docLink('/use-dify/debug/error-type')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-text-accent"
-                      >
+                      <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
                         {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-                      </a>
+                      </TextLink>
                     </StatusContainer>
                   )}
                   {displayStatus === 'failed' && (

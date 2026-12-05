@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from models.agent import (
@@ -19,8 +19,8 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, Conversation
 from models.workflow import Workflow
-from repositories.workflow_agent_composer_queries import read_workflow_composer_state
-from services.agent.composer_service import AgentComposerService
+from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
+from services.agent.workflow_composer_store import WorkflowComposerTarget, WorkflowComposerTargetKind
 from services.entities.agent_entities import ComposerSavePayload
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 
@@ -64,48 +64,65 @@ def _create_composer_target(session: Session) -> tuple[Workflow, WorkflowAgentNo
     return workflow, binding
 
 
-def _save_job(session: Session, node_job: dict[str, object]) -> WorkflowNodeJobConfig:
-    state = AgentComposerService.save_workflow_composer(
-        session=session,
+def _save_job(repository: WorkflowComposerRepository, node_job: dict[str, object]) -> WorkflowNodeJobConfig:
+    """Commit the target's node job and return the persisted session policy."""
+    state = repository.save_node_job(
         tenant_id="tenant-1",
-        app_id="app-1",
+        target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, "app-1"),
         node_id="node-1",
         account_id="account-1",
         payload=ComposerSavePayload.model_validate(
             {"variant": "workflow", "save_strategy": "node_job_only", "node_job": node_job}
         ),
     )
-    return WorkflowNodeJobConfig.model_validate(state["node_job"])
+    return WorkflowNodeJobConfig.model_validate(state.node_job)
 
 
-def test_composer_mode_changes_are_persisted_and_never_restore_an_old_generation(sqlite_session: Session) -> None:
+def test_composer_mode_changes_are_persisted_and_never_restore_an_old_generation(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Only changes to the stored mode rotate the generation in both the binding and graph."""
     workflow, binding = _create_composer_target(sqlite_session)
+    repository = WorkflowComposerRepository(session_factory=sqlite_session_factory)
     original_graph = workflow.graph_dict
-    disabled = _save_job(sqlite_session, {"continue_agent_session": False})
+    disabled = _save_job(repository, {"continue_agent_session": False})
     disabled_generation = disabled.session_generation
+    sqlite_session.refresh(binding)
+    sqlite_session.refresh(workflow)
     assert str(UUID(disabled_generation)) == disabled_generation
     assert binding.node_job_config.continue_agent_session is False
     assert workflow.graph_dict["nodes"][0]["data"]["continue_agent_session"] is False
     assert workflow.graph_dict["nodes"][0]["data"]["agent_session_generation"] == disabled_generation
     assert "continue_agent_session" not in original_graph["nodes"][0]["data"]
 
-    omitted = _save_job(sqlite_session, {"workflow_prompt": "Research a different company"})
+    omitted = _save_job(repository, {"workflow_prompt": "Research a different company"})
     assert omitted.continue_agent_session is False
     assert omitted.session_generation == disabled_generation
 
-    enabled = _save_job(sqlite_session, {"continue_agent_session": True, "session_generation": disabled_generation})
+    enabled = _save_job(repository, {"continue_agent_session": True, "session_generation": disabled_generation})
     assert enabled.continue_agent_session is True
     assert enabled.session_generation not in {"", disabled_generation}
-    reloaded = read_workflow_composer_state(
-        session=sqlite_session, tenant_id="tenant-1", app_id="app-1", node_id="node-1"
+    reloaded = repository.get(
+        tenant_id="tenant-1",
+        target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, "app-1"),
+        node_id="node-1",
+        account_id="account-1",
+        snapshot_id=None,
     )
     assert WorkflowNodeJobConfig.model_validate(reloaded.node_job) == enabled
+    sqlite_session.refresh(workflow)
     assert workflow.graph_dict["nodes"][0]["data"]["agent_session_generation"] == enabled.session_generation
 
 
-def test_legacy_composer_save_preserves_existing_chat_session_identity(sqlite_session: Session) -> None:
+def test_composer_save_preserves_existing_chat_session_identity(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A job update with no mode change keeps the legacy default generation."""
     workflow, binding = _create_composer_target(sqlite_session)
-    state = _save_job(sqlite_session, {"workflow_prompt": "Updated task"})
+    repository = WorkflowComposerRepository(session_factory=sqlite_session_factory)
+    state = _save_job(repository, {"workflow_prompt": "Updated task"})
+    sqlite_session.refresh(binding)
+    sqlite_session.refresh(workflow)
     assert state.continue_agent_session is True
     assert state.session_generation == ""
     assert binding.node_job_config.session_generation == ""

@@ -3,10 +3,19 @@ import type { FC } from 'react'
 import type { SegmentListContextValue } from './segment-list-context'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { useDocumentContext } from '../context'
 import BatchAction from './common/batch-action'
 import { DrawerGroup } from './components/drawer-group'
@@ -212,25 +221,17 @@ const Completed: FC<ICompletedProps> = ({
         orientation="horizontal"
         className="mx-6 my-0 w-auto bg-divider-subtle"
       />
-      <Pagination
-        page={currentPage}
-        totalPages={totalPages}
-        onPageChange={handlePageChange}
-        labels={{
-          previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-          next: t(($) => $['pagination.next'], { ns: 'common' }),
-          editPageNumber: (page, totalPages) =>
-            t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-          pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-        }}
-        pageSize={{
-          value: limit,
-          options: [10, 25, 50],
-          onValueChange: setLimit,
-          label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-          ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-        }}
-      />
+      <Pagination page={currentPage} totalPages={totalPages} onPageChange={handlePageChange}>
+        <PaginationContent>
+          <PaginationNavigation>
+            <PaginationPrevious />
+            <PaginationPageJump />
+            <PaginationNext />
+          </PaginationNavigation>
+          <PaginationPageList />
+          <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+        </PaginationContent>
+      </Pagination>
 
       {/* Drawer Group - only render when docForm is available */}
       {docForm && (

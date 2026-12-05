@@ -202,7 +202,9 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Render content based on loading and data state
   const renderContent = () => {
-    if (isListLoading && !documentsRes) return <LoadingPlaceholder className="h-full" />
+    // An empty result kept from the previous filter says nothing about the next one.
+    if ((isListLoading && !documentsRes) || (isPlaceholderData && total === 0))
+      return <LoadingPlaceholder className="h-full" />
 
     if (total > 0) {
       return (

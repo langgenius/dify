@@ -231,7 +231,7 @@ function VoiceInput({
         {isRecording && (
           <button
             type="button"
-            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-state-accent-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             aria-label={t(($) => $['voiceInput.stop'], { ns: 'common' })}
             onClick={handleStopRecorder}
           >
@@ -241,7 +241,7 @@ function VoiceInput({
         {(isStarting || isConverting) && (
           <button
             type="button"
-            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="me-1 flex size-8 items-center justify-center rounded-lg outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             aria-label={t(($) => $['operation.cancel'], { ns: 'common' })}
             onClick={handleCancel}
           >

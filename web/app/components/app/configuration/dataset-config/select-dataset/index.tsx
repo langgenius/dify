@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import Badge from '@/app/components/base/badge'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -137,9 +138,9 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                 {t(($) => $['feature.dataSet.noDataSet'], { ns: 'appDebug' })}
               </span>
               {canCreateDataset && (
-                <Link href="/datasets/create" className="font-normal text-text-accent">
+                <TextLink render={<Link href="/datasets/create" />} className="font-normal">
                   {t(($) => $['feature.dataSet.toCreate'], { ns: 'appDebug' })}
-                </Link>
+                </TextLink>
               )}
             </div>
           )}
@@ -153,7 +154,7 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                     type="button"
                     disabled={!item.embedding_available}
                     className={cn(
-                      'flex h-10 w-full items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-2 text-start shadow-xs outline-hidden hover:border-components-panel-border hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                      'flex h-10 w-full items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-2 text-start shadow-xs outline-hidden hover:border-components-panel-border hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                       selectedIdsInModal.includes(item.id) &&
                         'border-[1.5px] border-components-option-card-option-selected-border bg-state-accent-hover shadow-xs hover:border-components-option-card-option-selected-border hover:bg-state-accent-hover hover:shadow-xs',
                       !item.embedding_available &&

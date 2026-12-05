@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
@@ -132,7 +133,7 @@ const FeaturedTriggers = ({
       open={!isCollapsed}
       onOpenChange={(open) => setIsCollapsed(!open)}
     >
-      <CollapsibleTrigger className="group/collapsible ms-2 flex min-h-0 w-fit touch-manipulation items-center justify-start gap-0 rounded-md px-2 py-1 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary">
+      <CollapsibleTrigger className="group/collapsible ms-2 flex min-h-0 w-fit touch-manipulation items-center justify-start gap-0 rounded-md px-2 py-1 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary focus-visible:-outline-offset-2 data-panel-open:text-text-primary">
         <span className="system-xs-medium text-text-primary">
           {t(($) => $['tabs.featuredTools'], { ns: 'workflow' })}
         </span>
@@ -151,14 +152,9 @@ const FeaturedTriggers = ({
 
         {showEmptyState && (
           <p className="px-4 py-2 system-xs-regular text-text-tertiary">
-            <Link
-              className="text-text-accent"
-              href={marketplace.category(PluginCategoryEnum.trigger)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <TextLink href={marketplace.category(PluginCategoryEnum.trigger)} target="_blank">
               {t(($) => $['tabs.noFeaturedTriggers'], { ns: 'workflow' })}
-            </Link>
+            </TextLink>
           </p>
         )}
 
@@ -195,7 +191,7 @@ const FeaturedTriggers = ({
           <Button
             variant="ghost"
             size="medium"
-            className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:ring-inset"
+            className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:-outline-offset-2"
             onClick={() => {
               setVisibleCount((count) => {
                 if (count >= maxAvailable) return INITIAL_VISIBLE_COUNT
@@ -282,7 +278,7 @@ function FeaturedTriggerUninstalledItem({
 
   const detailsLink = (
     <Link
-      className="flex h-full w-full min-w-0 items-center rounded-lg px-3 group-hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex h-full w-full min-w-0 items-center rounded-lg px-3 group-hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       href={marketplace.plugin(plugin)}
       target="_blank"
       rel="noopener noreferrer"

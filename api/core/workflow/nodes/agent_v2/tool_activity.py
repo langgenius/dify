@@ -305,8 +305,9 @@ class WorkflowAgentToolActivityProjector:
     ) -> list[WorkflowAgentToolActivity]:
         """Complete an active call, or emit one completed snapshot when unmatched.
 
-        ``retry-prompt`` becomes ``failed``. Valid runtime quota metadata marks
-        rejected calls ``not_executed`` and retains their unchanged usage.
+        Retried tool returns and legacy retry prompts report feedback as an error.
+        Valid runtime quota metadata marks rejected calls ``not_executed``
+        and retains their unchanged usage.
         Other returns fail on native failure outcomes or an explicit handled
         transport-failure annotation; remaining returns succeed. An unmatched
         result with a tool name yields one terminal snapshot. Duplicate terminal
@@ -314,7 +315,7 @@ class WorkflowAgentToolActivityProjector:
         """
         if not part.tool_call_id:
             return []
-        is_retry = part.part_kind == "retry-prompt"
+        is_retry = part.part_kind == "retry-prompt" or (part.part_kind == "tool-return" and part.outcome == "retried")
         is_return = part.part_kind in {"tool-return", "builtin-tool-return"}
         if not is_retry and not is_return:
             return []

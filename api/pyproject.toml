@@ -132,6 +132,8 @@ override-dependencies = [
     "pyarrow>=23.0.1,<24.0.0",
     "cryptography>=50.0.0,<51.0.0",
     "setuptools>=84.0.0,<85",
+    # Remediate GHSA-x9r9-c232-4q39 (CVE-2026-80047), fixed in transformers 5.17.0.
+    "transformers>=5.17.0,<6.0.0",
     # `tos` hard-pins `wrapt==1.16.0` without importing it, which blocks
     # `unstructured>=0.24.0` (requires `wrapt>=2.1.1`).
     "wrapt>=2.1.1,<3.0.0",

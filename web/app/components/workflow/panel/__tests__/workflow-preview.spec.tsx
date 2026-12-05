@@ -31,6 +31,11 @@ const getChildExecutions = vi.hoisted(() =>
     typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get
   >(),
 )
+const getTraceRun = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.apps.byAppId.traceRuns.bySourceKind.bySourceId.get
+  >(),
+)
 const preflight = vi.hoisted(() =>
   vi.fn<
     typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.testCredentials.preflight.post
@@ -48,6 +53,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': getTraceRun,
       'apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get':
         getChildExecutions,
       'apps.byAppId.workflows.draft.testCredentials.preflight.post': preflight,
@@ -82,6 +88,12 @@ vi.mock('react-i18next', async () => {
 const renderPreview = (options: Parameters<typeof renderWorkflowEditor>[1] = {}) =>
   renderWorkflowEditor(<WorkflowPreview />, options)
 const mockSubmitHumanInputForm = vi.mocked(submitHumanInputForm)
+
+// Preload the real renderer so output assertions wait for preview state changes.
+beforeAll(async () => {
+  await import('@/app/components/base/markdown/streamdown-wrapper')
+})
+
 type PreviewRun = NonNullable<Shape['workflowRunningData']>
 const createPreviewRunningData = (overrides: Partial<PreviewRun> = {}): PreviewRun => ({
   ...createWorkflowRunningData(),
@@ -214,6 +226,11 @@ const renderConnectionPreview = ({
 }
 
 beforeEach(() => {
+  getTraceRun.mockImplementation(async ({ params }) => ({
+    status: 'not_collected',
+    source_kind: params.source_kind,
+    source_id: params.source_id,
+  }))
   getChildExecutions.mockReset()
   getPauseDetails.mockReset()
   mockSubmitHumanInputForm.mockReset().mockResolvedValue({ result: 'success' })
@@ -564,7 +581,9 @@ it('loads the approval URL for the live run after it pauses and details are open
   })
   await user.click(screen.getByText('runLog.detail'))
 
-  const approval = await screen.findByRole('link', { name: '/human-input/live-approval-token' })
+  const approval = await screen.findByRole('link', {
+    name: '/human-input/live-approval-token common.operation.opensInNewTab',
+  })
   expect(approval).toHaveAttribute('href', '/human-input/live-approval-token')
   expect(
     screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
@@ -662,9 +681,9 @@ it('opens the trace from the partial-success warning', async () => {
     },
   })
   await user.click(screen.getByText('runLog.detail'))
-  await user.click(screen.getByRole('link', { name: /TRACING/ }))
+  await user.click(screen.getByRole('button', { name: /TRACING/ }))
   expect(screen.getByText('Recoverable error')).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: /TRACING/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /TRACING/ })).not.toBeInTheDocument()
 })
 
 it('loads nested tool traces using the editor app identity and preview run ID', async () => {
@@ -693,8 +712,11 @@ it('loads nested tool traces using the editor app identity and preview run ID', 
     },
   })
 
-  const [, resultTracingButton] = await screen.findAllByRole('button', { name: 'runLog.tracing' })
-  await user.click(resultTracingButton!)
+  await user.click(
+    await screen.findByRole('button', {
+      name: (name, element) => name === 'runLog.tracing' && !element.hasAttribute('aria-pressed'),
+    }),
+  )
   expect(await screen.findByText('common.noData')).toBeInTheDocument()
   expect(getChildExecutions).toHaveBeenCalledWith({
     params: {
@@ -730,8 +752,9 @@ it('shows the test run destination from its execution identity', async () => {
       }),
     },
   })
-  expect(await screen.findByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveAttribute(
-    'href',
-    'https://traces.example.com/preview-run',
-  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', 'https://traces.example.com/preview-run')
 })

@@ -121,7 +121,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
   const layout = layoutClassNames[product]
   const rowClassName = cn('flex min-w-0 flex-col items-stretch gap-2', layout.row)
   const labelClassName = cn(
-    'mb-0 flex min-h-7 shrink-0 items-center py-0 pt-1 system-sm-semibold text-text-secondary',
+    'flex min-h-7 shrink-0 items-center py-0 pt-1 system-sm-semibold text-text-secondary',
     layout.label,
   )
 

@@ -177,7 +177,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
               <button
                 type="button"
                 aria-label={`${labelPrefix}-${String(position).padStart(2, '0')} ${t(($) => $['segment.chunkDetail'], { ns: 'datasetDocuments' })}`}
-                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
                   handleClickCard()

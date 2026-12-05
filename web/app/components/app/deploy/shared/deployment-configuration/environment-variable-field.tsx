@@ -11,6 +11,7 @@ import {
   EnvVarValueType,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { Field, FieldDescription, FieldError } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
@@ -140,8 +141,8 @@ export const EnvironmentVariableField = memo(
     }
 
     return (
-      <fieldset className="flex min-w-0 flex-col gap-1">
-        <legend className="sr-only">{slot.key}</legend>
+      <Fieldset className="flex flex-col gap-1">
+        <FieldsetLegend className="sr-only">{slot.key}</FieldsetLegend>
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex min-w-0 grow items-center gap-1">
             <span
@@ -206,7 +207,7 @@ export const EnvironmentVariableField = memo(
             aria-describedby={[slot.description && descriptionId, errorId]
               .filter(Boolean)
               .join(' ')}
-            className="flex w-full min-w-0 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex w-full min-w-0 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <LLMEnvironmentVariableValueField
               disabled={!editable}
@@ -244,7 +245,7 @@ export const EnvironmentVariableField = memo(
           )}
           <FieldError id={errorId} />
         </Field>
-      </fieldset>
+      </Fieldset>
     )
   },
 )

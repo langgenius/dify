@@ -1,8 +1,11 @@
+import logging
+from http import HTTPStatus
 from typing import Any
 
 from flask import make_response, redirect, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
@@ -23,18 +26,81 @@ from controllers.console.wraps import (
     with_current_user,
 )
 from core.entities.provider_entities import ProviderConfig
+from core.logging.context import get_request_id
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.common_entities import I18nObject
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from libs.exception import BaseHTTPException
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
 from models.enums import PermissionEnum
 from models.provider_ids import DatasourceProviderID
+from services.data_source.provider_service import (
+    DatasourceCredentialRateLimitedError,
+    DatasourceCredentialRejectedError,
+    DatasourceCredentialValidationError,
+)
 from services.plugin.oauth_service import OAuthProxyService
+
+logger = logging.getLogger(__name__)
+
+
+class DatasourceCredentialValidationDetails(BaseModel):
+    request_id: str | SkipJsonSchema[None] = None
+
+
+class DatasourceCredentialRejectionDetails(DatasourceCredentialValidationDetails):
+    provider_message: str | SkipJsonSchema[None] = None
+
+
+class _DatasourceCredentialValidationHTTPError(BaseHTTPException):
+    details_model: type[DatasourceCredentialValidationDetails] = DatasourceCredentialValidationDetails
+
+    def __init__(self, details: DatasourceCredentialValidationDetails) -> None:
+        """Attach available diagnostics to the fixed public response."""
+        super().__init__()
+        if body := details.model_dump(exclude_none=True):
+            assert self.data is not None
+            self.data["details"] = body
+
+
+class DatasourceCredentialRejectedHTTPError(_DatasourceCredentialValidationHTTPError):
+    code = HTTPStatus.BAD_REQUEST
+    error_code = "data_source_credential_validation_failed"
+    description = "Failed to validate credentials. Check the credentials and try again."
+    details_model = DatasourceCredentialRejectionDetails
+
+
+class DatasourceCredentialRateLimitedHTTPError(_DatasourceCredentialValidationHTTPError):
+    code = HTTPStatus.TOO_MANY_REQUESTS
+    error_code = "data_source_credential_validation_rate_limited"
+    description = "The provider rate limited credential validation. Try again later."
+
+
+class DatasourceCredentialValidationUnavailableHTTPError(_DatasourceCredentialValidationHTTPError):
+    code = HTTPStatus.BAD_GATEWAY
+    error_code = "data_source_credential_validation_unavailable"
+    description = "Credential validation is temporarily unavailable. Try again later."
+
+
+def _credential_validation_http_error(
+    error: DatasourceCredentialValidationError,
+) -> _DatasourceCredentialValidationHTTPError:
+    """Translate a credential validation outcome into a stable Console error."""
+    logger.warning("Datasource credential validation failed", exc_info=error)
+    request_id = get_request_id() or None
+    if isinstance(error, DatasourceCredentialRejectedError):
+        return DatasourceCredentialRejectedHTTPError(
+            DatasourceCredentialRejectionDetails(request_id=request_id, provider_message=error.provider_message)
+        )
+    details = DatasourceCredentialValidationDetails(request_id=request_id)
+    if isinstance(error, DatasourceCredentialRateLimitedError):
+        return DatasourceCredentialRateLimitedHTTPError(details)
+    return DatasourceCredentialValidationUnavailableHTTPError(details)
 
 
 class DatasourceCredentialPayload(BaseModel):
@@ -318,6 +384,11 @@ class DatasourceOAuthCallback(Resource):
 
 @console_ns.route("/auth/plugin/datasource/<path:provider_id>")
 class DatasourceAuth(Resource):
+    @error_responses(
+        DatasourceCredentialRejectedHTTPError,
+        DatasourceCredentialRateLimitedHTTPError,
+        DatasourceCredentialValidationUnavailableHTTPError,
+    )
     @console_ns.expect(console_ns.models[DatasourceCredentialPayload.__name__])
     @console_ns.response(
         200, "Datasource credential created successfully", console_ns.models[SimpleResultResponse.__name__]
@@ -340,8 +411,8 @@ class DatasourceAuth(Resource):
                 credentials=req_data.credentials,
                 name=req_data.name,
             )
-        except CredentialsValidateFailedError as ex:
-            raise ValueError(str(ex)) from ex
+        except DatasourceCredentialValidationError as error:
+            raise _credential_validation_http_error(error) from error
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
     @console_ns.response(
@@ -402,6 +473,11 @@ class DatasourceAuthDeleteApi(Resource):
 
 @console_ns.route("/auth/plugin/datasource/<path:provider_id>/update")
 class DatasourceAuthUpdateApi(Resource):
+    @error_responses(
+        DatasourceCredentialRejectedHTTPError,
+        DatasourceCredentialRateLimitedHTTPError,
+        DatasourceCredentialValidationUnavailableHTTPError,
+    )
     @console_ns.expect(console_ns.models[DatasourceCredentialUpdatePayload.__name__])
     @console_ns.response(
         201, "Datasource credential updated successfully", console_ns.models[SimpleResultResponse.__name__]
@@ -417,14 +493,17 @@ class DatasourceAuthUpdateApi(Resource):
         datasource_provider_id = DatasourceProviderID(provider_id)
 
         datasource_provider_service = application_services().data_sources.providers
-        datasource_provider_service.update_datasource_credentials(
-            tenant_id=current_tenant_id,
-            auth_id=req_data.credential_id,
-            provider=datasource_provider_id.provider_name,
-            plugin_id=datasource_provider_id.plugin_id,
-            credentials=req_data.credentials or {},
-            name=req_data.name,
-        )
+        try:
+            datasource_provider_service.update_datasource_credentials(
+                tenant_id=current_tenant_id,
+                auth_id=req_data.credential_id,
+                provider=datasource_provider_id.provider_name,
+                plugin_id=datasource_provider_id.plugin_id,
+                credentials=req_data.credentials or {},
+                name=req_data.name,
+            )
+        except DatasourceCredentialValidationError as error:
+            raise _credential_validation_http_error(error) from error
         return SimpleResultResponse(result="success").model_dump(mode="json"), 201
 
 

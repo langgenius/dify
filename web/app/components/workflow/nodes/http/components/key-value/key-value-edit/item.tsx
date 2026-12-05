@@ -110,7 +110,7 @@ const KeyValueItem: FC<Props> = ({
           />
         ) : (
           <input
-            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active! focus:ring-0"
+            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active!"
             value={payload.key}
             onChange={(e) => handleChange('key')(e.target.value)}
           />

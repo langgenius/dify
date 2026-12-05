@@ -1671,9 +1671,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('radio', { name: 'knowledgeSpace.onlineDrive' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Google Drive' })).toBeChecked()
     expect(
-      await screen.findByText(
-        'knowledgeSources.providerNotConfigured:{\"provider\":\"Google Drive\"}',
-      ),
+      await screen.findByText('knowledgeSources.providerNotConfigured:{"provider":"Google Drive"}'),
     ).toBeInTheDocument()
   })
 

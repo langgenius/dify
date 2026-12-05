@@ -34,7 +34,7 @@ const VariableItem = ({ item, onEdit, onDelete }: VariableItemProps) => {
           <button
             type="button"
             aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-            className="flex items-center justify-center rounded-lg border-none bg-transparent p-1 text-inherit hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex items-center justify-center rounded-lg border-none bg-transparent p-1 text-inherit hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => onEdit(item)}
           >
             <RiEditLine className="size-4" aria-hidden="true" />
@@ -42,7 +42,7 @@ const VariableItem = ({ item, onEdit, onDelete }: VariableItemProps) => {
           <button
             type="button"
             aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-            className="flex items-center justify-center rounded-lg border-none bg-transparent p-1 text-inherit hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
+            className="flex items-center justify-center rounded-lg border-none bg-transparent p-1 text-inherit hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-destructive-border focus-visible:outline-solid"
             onClick={() => onDelete(item)}
             onMouseOver={() => setDestructive(true)}
             onFocus={() => setDestructive(true)}

@@ -138,7 +138,7 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
               variant="ghost"
               size="md"
               aria-label={t(($) => $['tabs.clearSnippetSearch'], { ns: 'workflow' })}
-              className="shrink-0 focus-visible:ring-inset"
+              className="shrink-0 focus-visible:-outline-offset-2"
               onClick={() => onSearchTextChange?.('')}
             >
               <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />

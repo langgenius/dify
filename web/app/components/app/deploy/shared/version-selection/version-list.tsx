@@ -63,7 +63,7 @@ const VersionChoice = memo(
         type="button"
         disabled={current || disabled}
         onClick={() => onSelect(version)}
-        className="flex w-full flex-col items-start gap-0.5 rounded-lg p-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:hover:bg-transparent"
+        className="flex w-full flex-col items-start gap-0.5 rounded-lg p-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:hover:bg-transparent"
       >
         <span className="flex min-w-0 items-center gap-1">
           <span
@@ -159,7 +159,7 @@ export function VersionList({
   })
 
   return (
-    <ScrollArea className="relative min-h-0 flex-1 overflow-hidden">
+    <ScrollArea className="min-h-0 flex-1 overflow-hidden">
       <ScrollAreaViewport
         ref={rootRef}
         aria-label={label}
