@@ -15,11 +15,11 @@ import yaml
 from configs import dify_config
 from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_storage import storage
-from graphon.model_runtime.utils.encoders import jsonable_encoder
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
     AgentAppDsl,
-    AgentAppReference,
+    make_agent_app_dsl_from_data,
+    make_portable_agent_package_from_metadata,
 )
 from services.agent.errors import (
     AgentNotFoundError,
@@ -39,6 +39,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageExport,
     RosterAgentPackageManifest,
 )
+from services.entities.dsl_entities import serialize_app_dsl
 from services.entities.site_dsl import SiteDsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 
@@ -69,19 +70,24 @@ class RosterAgentPackageExporter:
         Missing sources and versions retain their public error contracts.
         """
         try:
-            app = self._store.load_yaml_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+            source = self._store.load_yaml_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
         except AgentPackageSourceMissingError as exc:
             raise AgentNotFoundError() from exc
         except AgentPackageVersionMissingError as exc:
             raise AgentVersionNotFoundError() from exc
 
-        dependency_ids = extract_agent_soul_dependencies(app.package.soul)
+        package_ref = "agent_1"
+        package = make_portable_agent_package_from_metadata(source.metadata, source.soul, source.workspace_skills)
+        app = make_agent_app_dsl_from_data(
+            source.app_data, package_ref=package_ref, packages={package_ref: package}, dependencies=[]
+        )
+        app.site = source.site
+        dependency_ids = extract_agent_soul_dependencies(package.soul)
         dependencies = self._dependency_provider(tenant_id, dependency_ids)
         export_data = app.model_dump(mode="json")
         if app.site is None:
             export_data.pop("site", None)
-        export_data["dependencies"] = [jsonable_encoder(item.model_dump()) for item in dependencies]
-        return yaml.dump(export_data, allow_unicode=True)
+        return serialize_app_dsl(export_data, dependencies)
 
     def collect(
         self, *, tenant_id: str, agent_id: str, version_id: UUID | None
@@ -101,11 +107,8 @@ class RosterAgentPackageExporter:
         resources = AgentPackageResourceExporter(storage_backend=self._storage)
         package_ref = "agent_1"
         package = resources.collect_package(source=source.agent, package_ref=package_ref)
-        app = AgentAppDsl(
-            **source.app_data,
-            agent=AgentAppReference(package_ref=package_ref),
-            agent_packages={package_ref: package},
-            dependencies=[],
+        app = make_agent_app_dsl_from_data(
+            source.app_data, package_ref=package_ref, packages={package_ref: package}, dependencies=[]
         )
         upload_files = source.agent.files.upload_files
         resources.collect_icon(metadata=app.app, upload_files=upload_files)

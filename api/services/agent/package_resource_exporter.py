@@ -20,7 +20,7 @@ from services.agent.dsl_entities import (
     make_portable_agent_package_from_metadata,
 )
 from services.agent.errors import RosterAgentPackageExportFailedError, RosterAgentPackageTooLargeError
-from services.agent.package_export_store import AgentPackageExportSource, AgentPackageFiles, PackageFile
+from services.agent.package_export_store import AgentPackageExportSource, AgentPackageFiles, PackageUploadFile
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,
@@ -92,7 +92,7 @@ class AgentPackageResourceExporter:
         )
         return package
 
-    def collect_icon(self, *, metadata: dict[str, Any], upload_files: Mapping[str, PackageFile]) -> None:
+    def collect_icon(self, *, metadata: dict[str, Any], upload_files: Mapping[str, PackageUploadFile]) -> None:
         """Rewrite uploaded image IDs from loaded metadata and deduplicate archive icons.
 
         Non-image metadata remains unchanged. An unavailable or unsupported
@@ -105,7 +105,7 @@ class AgentPackageResourceExporter:
             upload = upload_files.get(file_id)
             if upload is None:
                 raise RosterAgentPackageExportFailedError("App icon payload is unavailable")
-            extension = (upload.extension or "").lower()
+            extension = upload.extension.lower()
             if extension not in IMAGE_EXTENSIONS:
                 raise RosterAgentPackageExportFailedError("App icon must be an image")
             resource_id = f"i_{len(self.icon_sources) + 1:06d}"

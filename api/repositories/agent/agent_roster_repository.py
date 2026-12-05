@@ -31,7 +31,7 @@ from repositories.agent.agent_roster_queries import (
 from repositories.agent.agent_skill_bindings import read_package_workspace_skills
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot
 from repositories.tag_repository import TagRepository
-from services.agent.dsl_entities import AgentAppDsl, make_agent_app_dsl, make_portable_agent_package
+from services.agent.dsl_entities import agent_package_metadata
 from services.agent.invite_options_store import (
     AgentInviteOption,
     AgentInviteOptionsPage,
@@ -42,6 +42,7 @@ from services.agent.package_export_store import (
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     RosterAgentPackageSource,
+    RosterAgentYamlSource,
     package_icon_ids,
 )
 from services.entities.dsl_entities import make_app_dsl
@@ -308,7 +309,7 @@ class SQLAlchemyAgentRosterRepository:
             app_data = make_app_dsl(app)
             site = app.site_with_session(session=session)
             site_data = SiteDsl.from_site(site) if site is not None else None
-            metadata = [app_data["app"]]
+            metadata = [dict(app_data["app"])]
             if site_data is not None:
                 metadata.append(site_data.model_dump(mode="json"))
             agent_source = read_agent_package_source(
@@ -321,10 +322,10 @@ class SQLAlchemyAgentRosterRepository:
             )
             return RosterAgentPackageSource(app_data=app_data, site=site_data, agent=agent_source)
 
-    def load_yaml_source(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> AgentAppDsl:
+    def load_yaml_source(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> RosterAgentYamlSource:
         """Read a published roster version for YAML, omitting its file payloads.
 
-        Return portable App, Site, Soul and workspace Skill metadata from one
+        Return detached App, Site, Soul and workspace Skill metadata from one
         bounded session. Missing sources and invisible versions fail before
         plugin discovery, and no storage stream needs to be opened.
         """
@@ -337,14 +338,14 @@ class SQLAlchemyAgentRosterRepository:
             workspace_skills = read_package_workspace_skills(
                 session, tenant_id=tenant_id, agent_id=agent.id, snapshot_id=snapshot.id, include_draft=False
             )
-            package_ref = "agent_1"
-            package = make_portable_agent_package(
-                agent, AgentSoulConfig.model_validate(snapshot.config_snapshot_dict), workspace_skills=workspace_skills
+            site = app.site_with_session(session=session)
+            return RosterAgentYamlSource(
+                app_data=make_app_dsl(app),
+                site=SiteDsl.from_site(site) if site is not None else None,
+                metadata=agent_package_metadata(agent),
+                soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
+                workspace_skills=workspace_skills,
             )
-            app_dsl = make_agent_app_dsl(app, package_ref=package_ref, packages={package_ref: package}, dependencies=[])
-            if (site := app.site_with_session(session=session)) is not None:
-                app_dsl.site = SiteDsl.from_site(site)
-            return app_dsl
 
     @staticmethod
     def _require_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App]:

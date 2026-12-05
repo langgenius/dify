@@ -20,6 +20,7 @@ from models.agent import (
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
     AgentIconType,
+    AgentKind,
     AgentScope,
     AgentSource,
 )
@@ -31,6 +32,7 @@ from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepo
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.app_dsl_service import AppDslService
 
 
 @dataclass(frozen=True)
@@ -212,9 +214,27 @@ def test_archive_exports_selected_configuration_and_shared_icon_after_session_cl
     assert sorted(storage.reads) == ["config.pdf", "icon.png"]
 
 
+@pytest.mark.parametrize("has_site", [False, True])
 def test_yaml_exports_published_metadata_without_reading_file_payloads(
-    source: _Source, exporter: tuple[RosterAgentPackageExporter, _Storage]
+    sqlite_session_factory: sessionmaker[Session],
+    source: _Source,
+    exporter: tuple[RosterAgentPackageExporter, _Storage],
+    has_site: bool,
 ) -> None:
+    """Keep the standalone YAML contract identical to legacy App DSL export for a published snapshot."""
+    with sqlite_session_factory.begin() as session:
+        agent = session.get(Agent, source.agent_id)
+        assert agent is not None
+        assert agent.app_id is not None
+        app = session.get(App, agent.app_id)
+        assert app is not None
+        if not has_site:
+            site = session.scalars(select(Site).where(Site.app_id == app.id)).one()
+            session.delete(site)
+            session.flush()
+        legacy = AppDslService.load_export_data(app, session=session, version_id=source.published_id)
+    legacy_yaml = AppDslService.serialize_export_data(legacy)
+
     service, storage = exporter
     data = yaml.safe_load(
         service.export_yaml(tenant_id=source.tenant_id, agent_id=source.agent_id, version_id=source.published_id)
@@ -228,7 +248,38 @@ def test_yaml_exports_published_metadata_without_reading_file_payloads(
     assert package["workspace_skills"] == [
         {"name": "bound-skill", "display_name": "Bound Skill", "description": "Skill summary", "priority": 3}
     ]
-    assert data["site"]["title"] == "Roster Site"
+    if has_site:
+        assert data["site"]["title"] == "Roster Site"
+    else:
+        assert "site" not in data
+    assert storage.reads == []
+    assert data == yaml.safe_load(legacy_yaml)
+
+
+def test_yaml_rejects_non_native_agent_before_external_io(
+    sqlite_session_factory: sessionmaker[Session], source: _Source
+) -> None:
+    """Even a non-native Agent with otherwise eligible App and snapshot records cannot export YAML."""
+    with sqlite_session_factory.begin() as session:
+        agent = session.get(Agent, source.agent_id)
+        assert agent is not None
+        agent.agent_kind = AgentKind.EXTERNAL_A2A
+
+    dependency_calls: list[tuple[str, list[str]]] = []
+
+    def discover_dependencies(tenant_id: str, dependency_ids: list[str]) -> list[PluginDependency]:
+        dependency_calls.append((tenant_id, dependency_ids))
+        return []
+
+    storage = _Storage(sessions=[], reads=[])
+    exporter = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        storage_backend=storage,
+        dependency_provider=discover_dependencies,
+    )
+    with pytest.raises(AgentNotFoundError):
+        exporter.export_yaml(tenant_id=source.tenant_id, agent_id=source.agent_id, version_id=source.published_id)
+    assert dependency_calls == []
     assert storage.reads == []
 
 

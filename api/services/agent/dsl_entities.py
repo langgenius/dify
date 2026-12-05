@@ -11,7 +11,7 @@ from core.plugin.entities.plugin import PluginDependency
 from models.agent import Agent
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App
-from services.entities.dsl_entities import make_app_dsl
+from services.entities.dsl_entities import AppDslHeader, make_app_dsl
 from services.entities.site_dsl import SiteDsl
 
 AGENT_PACKAGE_SCHEMA_VERSION = 1
@@ -104,8 +104,27 @@ def make_agent_app_dsl(
     packages: dict[str, AgentPackage],
     dependencies: list[PluginDependency],
 ) -> AgentAppDsl:
+    """Build a standalone Agent DSL from a loaded App and portable package data."""
+    return make_agent_app_dsl_from_data(
+        make_app_dsl(app), package_ref=package_ref, packages=packages, dependencies=dependencies
+    )
+
+
+def make_agent_app_dsl_from_data(
+    app_data: AppDslHeader,
+    *,
+    package_ref: str,
+    packages: dict[str, AgentPackage],
+    dependencies: list[PluginDependency],
+) -> AgentAppDsl:
+    """Assemble a standalone Agent DSL from detached header and portable packages.
+
+    The source header remains unchanged if the export later rewrites its icons.
+    """
     return AgentAppDsl(
-        **make_app_dsl(app),
+        version=app_data["version"],
+        kind=app_data["kind"],
+        app=dict(app_data["app"]),
         agent=AgentAppReference(package_ref=package_ref),
         agent_packages=packages,
         dependencies=dependencies,

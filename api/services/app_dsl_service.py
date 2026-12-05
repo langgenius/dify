@@ -44,7 +44,6 @@ from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.ext_redis import redis_client
 from factories import variable_factory
 from graphon.enums import BuiltinNodeTypes
-from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import LLMNodeData, ModelConfig
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
@@ -83,6 +82,7 @@ from services.entities.dsl_entities import (
     ImportStatus,
     PendingImportOwner,
     make_app_dsl,
+    serialize_app_dsl,
 )
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
 from services.errors.app import AppQuotaCheckError, DraftChangedError, WorkflowNotFoundError
@@ -1119,7 +1119,7 @@ class AppDslService:
                 dependencies=[],
             ).model_dump(mode="json")
         else:
-            export_data = make_app_dsl(app_model)
+            export_data = dict(make_app_dsl(app_model))
             if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
                 dependencies = cls._append_workflow_export_data(
                     export_data=export_data,
@@ -1146,9 +1146,7 @@ class AppDslService:
         dependencies = DependenciesAnalysisService.generate_dependencies(
             tenant_id=prepared.tenant_id, dependencies=prepared.dependency_identifiers
         )
-        export_data = dict(prepared.data)
-        export_data["dependencies"] = [jsonable_encoder(item.model_dump()) for item in dependencies]
-        return yaml.dump(export_data, allow_unicode=True)
+        return serialize_app_dsl(prepared.data, dependencies)
 
     @staticmethod
     def _load_export_workflow(app_model: App, *, workflow_id: str | None, session: Session) -> Workflow:

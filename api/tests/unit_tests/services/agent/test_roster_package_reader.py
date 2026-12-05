@@ -44,7 +44,12 @@ from services.agent.errors import (
     RosterAgentPackageResourceUnavailableError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_export_store import AgentPackageExportSource, AgentPackageFiles, PackageFile
+from services.agent.package_export_store import (
+    AgentPackageExportSource,
+    AgentPackageFiles,
+    PackageFile,
+    PackageUploadFile,
+)
 from services.agent.package_resource_exporter import AgentPackageResourceExporter, _FileSource, _SkillSource
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
@@ -1469,7 +1474,6 @@ def test_export_preserves_file_metadata_in_dsl(
     expected_mime: str,
 ) -> None:
     exporter = AgentPackageResourceExporter(storage_backend=_MemoryStorage({}))
-    file = PackageFile(storage_key="payload", mime_type=stored_mime, extension="pdf")
     soul = AgentSoulConfig.model_validate(
         {
             "config_files": [
@@ -1485,8 +1489,12 @@ def test_export_preserves_file_metadata_in_dsl(
         metadata=AgentPackageMetadata(name="Agent"),
         soul=soul,
         files=AgentPackageFiles(
-            tool_files={"source-id": file} if file_kind == "tool_file" else {},
-            upload_files={"source-id": file} if file_kind == "upload_file" else {},
+            tool_files={"source-id": PackageFile(storage_key="payload", mime_type=stored_mime)}
+            if file_kind == "tool_file"
+            else {},
+            upload_files={"source-id": PackageUploadFile(storage_key="payload", mime_type=stored_mime, extension="pdf")}
+            if file_kind == "upload_file"
+            else {},
         ),
     )
 

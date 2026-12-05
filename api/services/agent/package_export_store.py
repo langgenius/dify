@@ -2,21 +2,28 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from models.agent_config_entities import AgentSoulConfig
-from services.agent.dsl_entities import AgentAppDsl, AgentPackageMetadata
+from services.agent.dsl_entities import AgentPackageMetadata, AgentPackageWorkspaceSkill
+from services.entities.dsl_entities import AppDslHeader
 from services.entities.site_dsl import SiteDsl
 
 
 @dataclass(frozen=True, slots=True)
 class PackageFile:
-    """Storage metadata for a tenant-owned file, with an extension for uploaded files."""
+    """Storage metadata for a tenant-owned file."""
 
     storage_key: str
     mime_type: str | None
-    extension: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PackageUploadFile(PackageFile):
+    """An uploaded file's storage metadata with its persisted extension."""
+
+    extension: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +31,7 @@ class AgentPackageFiles:
     """File metadata indexed by source IDs, omitting unavailable or foreign references."""
 
     tool_files: Mapping[str, PackageFile]
-    upload_files: Mapping[str, PackageFile]
+    upload_files: Mapping[str, PackageUploadFile]
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,9 +55,20 @@ class AgentPackageExportSource:
 class RosterAgentPackageSource:
     """A complete roster export source, including optional Site and all referenced icons."""
 
-    app_data: dict[str, Any]
+    app_data: AppDslHeader
     site: SiteDsl | None
     agent: AgentPackageExportSource
+
+
+@dataclass(frozen=True, slots=True)
+class RosterAgentYamlSource:
+    """Published Agent source for YAML; file payload metadata is not required."""
+
+    app_data: AppDslHeader
+    site: SiteDsl | None
+    metadata: AgentPackageMetadata
+    soul: AgentSoulConfig
+    workspace_skills: list[AgentPackageWorkspaceSkill]
 
 
 class AgentPackageSourceMissingError(Exception):
@@ -73,10 +91,10 @@ class RosterAgentPackageStore(Protocol):
         """
         ...
 
-    def load_yaml_source(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> AgentAppDsl:
-        """Load the tenant's visible published version with YAML's asset-omission semantics.
+    def load_yaml_source(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> RosterAgentYamlSource:
+        """Load the tenant's visible published version without file payload metadata.
 
-        Reject unavailable Agents and versions. Return a detached DSL after
+        Reject unavailable Agents and versions. Return detached source data after
         the read session closes, before plugin dependency resolution.
         """
         ...

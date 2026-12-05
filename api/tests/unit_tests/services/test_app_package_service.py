@@ -49,7 +49,7 @@ from services.agent.errors import (
     RosterAgentPackageExportFailedError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_export_store import PackageFile
+from services.agent.package_export_store import PackageUploadFile
 from services.agent.package_resource_exporter import AgentPackageResourceExporter, _FileSource, _SkillSource
 from services.agent.package_resource_importer import AgentPackageResourceImporter
 from services.app_dsl_service import AppDslService, Import
@@ -1342,7 +1342,7 @@ class TestPackageIconsCases:
         resources = AgentPackageResourceExporter(storage_backend=backend)
         resources.sources["agent_1"] = (list[_SkillSource](), list[_FileSource]())
         metadata = {"name": "Agent", "icon_type": "image", "icon": "source-id"}
-        upload_files = {"source-id": PackageFile(storage_key="icon.png", extension="png", mime_type="image/png")}
+        upload_files = {"source-id": PackageUploadFile(storage_key="icon.png", extension="png", mime_type="image/png")}
         resources.collect_icon(metadata=metadata, upload_files=upload_files)
         app = make_agent_app_dsl(
             App(name="Agent", mode=AppMode.AGENT),

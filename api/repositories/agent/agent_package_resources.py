@@ -14,14 +14,17 @@ from services.agent.package_export_store import (
     AgentPackageExportSource,
     AgentPackageFiles,
     PackageFile,
+    PackageUploadFile,
     package_icon_ids,
 )
 
 
-def read_package_upload_files(session: Session, *, tenant_id: str, file_ids: Sequence[str]) -> dict[str, PackageFile]:
+def read_package_upload_files(
+    session: Session, *, tenant_id: str, file_ids: Sequence[str]
+) -> dict[str, PackageUploadFile]:
     """Project requested tenant-owned uploads to detached metadata in the caller's session."""
     return {
-        file_id: PackageFile(storage_key=file.key, mime_type=file.mime_type, extension=file.extension)
+        file_id: PackageUploadFile(storage_key=file.key, mime_type=file.mime_type, extension=file.extension)
         for file_id, file in get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=file_ids).items()
     }
 
