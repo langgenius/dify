@@ -23,7 +23,6 @@ export default function EndUserLayout({ children }: { children: ReactNode }) {
       <Sidebar />
       <main
         id={MAIN_CONTENT_ID}
-        tabIndex={-1}
         className="min-h-0 min-w-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         {children}

@@ -97,7 +97,7 @@
   "firstEmpty.blankDescription": "ابدأ بلوحة فارغة عندما تعرف ما تريد بناءه.",
   "firstEmpty.builder.importDescription": "استورد ملف ‎.yml‎ مُصدَّرًا من تطبيق Dify آخر.",
   "firstEmpty.builder.templateDescription": "اختر تطبيقًا جاهزًا وعدّله.",
-  "firstEmpty.builder.title": "لا يوجد تطبيق بعد",
+  "firstEmpty.builder.title": "أنشئ تطبيقك الأول",
   "firstEmpty.chatflowDescription": "محادثة ذهابًا وإيابًا",
   "firstEmpty.importDescription": "استورد حزمة تطبيق أو ملف DSL لاستعادة تطبيق تمت مشاركته أو نسخه احتياطيًا.",
   "firstEmpty.importTitle": "استيراد ملف DSL",

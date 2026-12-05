@@ -10,9 +10,10 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import Badge from '@/app/components/base/badge'
 import { SearchInputClear } from '@/app/components/base/search-input'
 import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
@@ -43,7 +44,8 @@ export function WorkflowAgentSelectorContent({
   onStartFromScratch,
   onRequestClose,
 }: WorkflowAgentSelectorContentProps) {
-  const { t } = useTranslation(['agentRoster', 'workflow', 'common'])
+  const { t } = useTranslation(['agentRoster', 'workflow', 'common', 'navigation'])
+  const externalBetaId = useId()
   const appId = useAtomValue(editorAppIdAtom)
   const [selectedSource, setSelectedSource] = useState<AgentSource>('all')
   const [includeMatching, setIncludeMatching] = useState(true)
@@ -250,9 +252,20 @@ export function WorkflowAgentSelectorContent({
               <TabsTab
                 key={tab}
                 value={tab}
-                className="h-6 rounded-md border-0 px-2 py-1 system-xs-medium text-text-tertiary data-active:bg-state-base-hover-alt data-active:text-text-primary"
+                aria-describedby={tab === 'external' ? externalBetaId : undefined}
+                className="h-6 gap-1 rounded-md border-0 px-2 py-1 system-xs-medium text-text-tertiary data-active:bg-state-base-hover-alt data-active:text-text-primary"
               >
                 {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
+                {tab === 'external' && (
+                  <span id={externalBetaId} aria-hidden className="inline-flex shrink-0">
+                    <Badge
+                      as="span"
+                      size="xs"
+                      variant="dimm"
+                      text={t(($) => $['menus.status'], { ns: 'navigation' })}
+                    />
+                  </span>
+                )}
               </TabsTab>
             ))}
           </TabsList>

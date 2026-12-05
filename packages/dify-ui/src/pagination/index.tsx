@@ -285,6 +285,11 @@ type PaginationNavigationProps = useRender.ComponentProps<'div'>
 
 type PaginationContentProps = useRender.ComponentProps<'div'>
 
+/**
+ * Lays out the navigation, page list, and page size in three columns, wrapping them in narrow
+ * containers.
+ * Renders a `<div>` element.
+ */
 function PaginationContent({ render, className, ...props }: PaginationContentProps) {
   const defaultProps: useRender.ElementProps<'div'> = {
     className: cn(
@@ -300,6 +305,10 @@ function PaginationContent({ render, className, ...props }: PaginationContentPro
   })
 }
 
+/**
+ * Groups the previous, page jump, and next controls on a shared surface.
+ * Renders a `<div>` element.
+ */
 function PaginationNavigation({ render, className, ...props }: PaginationNavigationProps) {
   const defaultProps: useRender.ElementProps<'div'> = {
     className: cn(
@@ -334,6 +343,10 @@ const paginationArrowButtonClassName = cn(
   'size-7 shrink-0 touch-manipulation',
 )
 
+/**
+ * A button that goes to the previous page; disabled on the first page.
+ * Renders a `<button>` element.
+ */
 function PaginationPrevious({
   className,
   children,
@@ -361,7 +374,7 @@ function PaginationPrevious({
     >
       {children ?? (
         <span
-          className="i-ri-arrow-left-line size-4 [&:dir(rtl)]:-scale-x-100"
+          className="i-dify-ui-ri-arrow-left-line size-4 [&:dir(rtl)]:-scale-x-100"
           aria-hidden="true"
         />
       )}
@@ -369,6 +382,10 @@ function PaginationPrevious({
   )
 }
 
+/**
+ * A button that goes to the next page; disabled on the last page.
+ * Renders a `<button>` element.
+ */
 function PaginationNext({
   className,
   children,
@@ -396,7 +413,7 @@ function PaginationNext({
     >
       {children ?? (
         <span
-          className="i-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
+          className="i-dify-ui-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
           aria-hidden="true"
         />
       )}
@@ -421,6 +438,11 @@ type PaginationPageJumpProps = Omit<BaseButton.Props, 'children'> & {
   children?: React.ReactNode
 }
 
+/**
+ * A button showing the current and total pages that turns into a number input for jumping to a
+ * page. Enter or blur commits the page and Escape cancels.
+ * Renders a `<button>` element, or an `<input>` element while editing.
+ */
 function PaginationPageJump({
   className,
   ref,
@@ -587,6 +609,10 @@ function PaginationPageJump({
 
 type PaginationPageListProps = useRender.ComponentProps<'ol'>
 
+/**
+ * Lists a page button for each page in the computed range, with ellipses for skipped pages.
+ * Renders an `<ol>` element.
+ */
 function PaginationPageList({ render, className, ...props }: PaginationPageListProps) {
   const pagination = usePaginationContext('PaginationPageList')
 
@@ -622,6 +648,11 @@ type PaginationPageProps = Omit<BaseButton.Props, 'children'> & {
   children?: React.ReactNode
 }
 
+/**
+ * A button that goes to a specific page, marked with `aria-current="page"` when it is the
+ * current page.
+ * Renders a `<button>` element.
+ */
 function PaginationPage({
   page,
   className,
@@ -668,6 +699,10 @@ function PaginationPage({
 
 type PaginationEllipsisProps = useRender.ComponentProps<'span'>
 
+/**
+ * A decorative marker for skipped pages, hidden from assistive technology.
+ * Renders a `<span>` element.
+ */
 function PaginationEllipsis({ render, className, ...props }: PaginationEllipsisProps) {
   const defaultProps: useRender.ElementProps<'span'> = {
     'aria-hidden': true,
@@ -714,6 +749,11 @@ type PaginationPageSizeProps<Value extends number = number> = {
   className?: string
 }
 
+/**
+ * A segmented control for choosing how many items to show per page. Works inside or outside
+ * `Pagination`.
+ * Renders a `<div>` element.
+ */
 function PaginationPageSize<Value extends number = number>({
   value,
   options,
@@ -769,6 +809,10 @@ function PaginationPageSize<Value extends number = number>({
 
 type PaginationSkeletonProps = useRender.ComponentProps<'div'>
 
+/**
+ * A loading placeholder that matches the pagination layout, hidden from assistive technology.
+ * Renders a `<div>` element.
+ */
 function PaginationSkeleton({ render, className, ...props }: PaginationSkeletonProps) {
   const defaultProps: useRender.ElementProps<'div'> = {
     'aria-hidden': true,

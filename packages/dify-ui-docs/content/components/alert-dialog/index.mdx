@@ -1,0 +1,97 @@
+---
+title: Alert Dialog
+description: A modal confirmation that requires an explicit answer before the user continues.
+---
+
+import { AlertDialogHeroDemo } from './demos/hero'
+import { AlertDialogMenuCommandDemo } from './demos/menu-command'
+import { AlertDialogPendingDemo } from './demos/pending'
+import { AlertDialogTypeToConfirmDemo } from './demos/type-to-confirm'
+
+<Demo preview={<AlertDialogHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `AlertDialog` only for a destructive or must-confirm decision that needs an explicit answer. A task, a form or content to read uses `Dialog`.
+- Outside presses never dismiss an alert dialog. `Escape` and `AlertDialogCancelButton` still close it; when the answer must be explicit, cancel that close in `onOpenChange`.
+- Put the title and description in `AlertDialogHeader`. Anything the user fills in or reviews before answering goes in `AlertDialogBody`.
+- Every alert dialog has an `AlertDialogTitle` phrased as the question, which names the dialog. The description states the consequence.
+- `AlertDialogConfirmButton` defaults to a primary destructive button and does not close the dialog. Close it from the handler through `actionsRef`, a handle or controlled `open`. Set `tone="default"` for a confirmation that destroys nothing.
+- Use `AlertDialogTrigger` under the root for a dedicated button. A menu command opens a sibling alert dialog through a handle, and controlled `open` is for open state another owner must observe.
+- Keep the dialog open while its request is pending only when closing would lose the outcome or the way to retry. Close it on success and keep it open with the error on failure.
+
+## Anatomy
+
+```tsx
+import {
+  AlertDialog,
+  AlertDialogBody,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@langgenius/dify-ui/alert-dialog'
+```
+
+```tsx
+<AlertDialog>
+  <AlertDialogTrigger />
+  <AlertDialogContent>
+    <AlertDialogHeader>
+      <AlertDialogTitle />
+      <AlertDialogDescription />
+    </AlertDialogHeader>
+    <AlertDialogBody />
+    <AlertDialogFooter>
+      <AlertDialogCancelButton />
+      <AlertDialogConfirmButton />
+    </AlertDialogFooter>
+  </AlertDialogContent>
+</AlertDialog>
+```
+
+`AlertDialogContent` bundles the portal, backdrop and centered popup. `AlertDialogCancelButton` and `AlertDialogConfirmButton` render `Button` and take its props.
+
+## Examples
+
+### Typing to confirm
+
+For an irreversible action on a named resource, ask the user to type the name in `AlertDialogBody`. A `Form` with `className="contents"` keeps the body and footer in the surface layout, and the confirm button submits it once the name matches.
+
+<Demo preview={<AlertDialogTypeToConfirmDemo />}>
+  <include meta='title="type-to-confirm.tsx"'>./demos/type-to-confirm.tsx</include>
+</Demo>
+
+### Pending request
+
+Control `open` to close the dialog when the request succeeds. While it is pending, `onOpenChange` cancels the close so `Escape` cannot dismiss it, and the confirm button keeps focus with a stable `aria-labelledby` name. A failed request keeps the dialog open with the error in `AlertDialogBody` so the user can retry. In this example, the **Fail the next request** switch makes the next attempt fail and turns itself off, so the retry succeeds.
+
+<Demo preview={<AlertDialogPendingDemo />}>
+  <include meta='title="pending.tsx"'>./demos/pending.tsx</include>
+</Demo>
+
+### Opening from a menu command
+
+Keep the menu and the alert dialog as siblings. The menu item calls `open(null)` on the dialog's handle, and focus returns to the menu trigger when the dialog closes.
+
+<Demo preview={<AlertDialogMenuCommandDemo />}>
+  <include meta='title="menu-command.tsx"'>./demos/menu-command.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `Enter`, `Space`       | Opens the alert dialog from a focused trigger.                                              |
+| `Tab`, `Shift` + `Tab` | Moves focus between the dialog's controls. Focus stays inside the dialog while it is open.  |
+| `Escape`               | Closes the alert dialog and returns focus to the trigger, unless `onOpenChange` cancels it. |
+
+## API reference
+
+<ApiReference module="alert-dialog" />

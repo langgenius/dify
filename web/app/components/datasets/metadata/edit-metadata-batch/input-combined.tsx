@@ -36,7 +36,7 @@ const InputCombined: FC<Props> = ({
     return (
       <Datepicker
         label={label}
-        className={cn(className, 'min-w-0')}
+        className="min-w-0 grow"
         value={value}
         onChange={onChange}
         readOnly={readOnly}

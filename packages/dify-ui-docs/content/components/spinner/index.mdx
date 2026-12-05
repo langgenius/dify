@@ -1,0 +1,55 @@
+---
+title: Spinner
+description: An indeterminate loading indicator with a required accessible name.
+---
+
+import { SpinnerHeroDemo } from './demos/hero'
+import { SpinnerIconDemo } from './demos/icon'
+import { SpinnerSizesDemo } from './demos/sizes'
+
+<Demo preview={<SpinnerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Name every spinner**: `Spinner` is a progress bar with no value. Give it exactly one accessible name, through `aria-labelledby` when visible text describes the work, or `aria-label` otherwise. The caller passes localized text.
+- **Use Progress when the amount is known**: A spinner says that work is running, not how much is done. Use `Progress` for a task with measurable completion.
+- **Keep status announcements with the feature**: `Spinner` does not announce completion or set `aria-busy` on the region that is loading. The feature that owns the request owns those.
+- **Use SpinnerIcon inside a control that is already named**: `SpinnerIcon` is the same artwork, always hidden from assistive technology. A `Button` with `loading` draws its own spinner, so do not add a second one inside it.
+- **Keep layout outside**: Both parts occupy only their own size, 12, 16 or 20 pixels. Placeholders, centering, delays and page geometry belong to the caller.
+
+## Anatomy
+
+```tsx
+import { Spinner, SpinnerIcon } from '@langgenius/dify-ui/spinner'
+```
+
+```tsx
+<Spinner />
+<SpinnerIcon />
+```
+
+The artwork is four squares on a two-second opacity cycle, with a still frame when the user prefers reduced motion. It is blue in both themes; `className` can set another text color token.
+
+## Examples
+
+### Sizes
+
+`small`, `medium` (the default) and `large` render 12, 16 and 20 pixels.
+
+<Demo preview={<SpinnerSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### Icon inside a control
+
+`SpinnerIcon` replaces an icon while the control that owns the loading state stays named and marks itself `aria-busy`. Here the button stays focusable while it is disabled.
+
+<Demo preview={<SpinnerIconDemo />}>
+  <include meta='title="icon.tsx"'>./demos/icon.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="spinner" />

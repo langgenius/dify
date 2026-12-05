@@ -94,7 +94,7 @@
   "firstEmpty.blankDescription": "Empieza con un lienzo vacío cuando sepas qué quieres crear.",
   "firstEmpty.builder.importDescription": "Importa un archivo .yml exportado desde otra aplicación de Dify.",
   "firstEmpty.builder.templateDescription": "Elige una aplicación lista para usar y modifícala.",
-  "firstEmpty.builder.title": "Aún no hay aplicaciones",
+  "firstEmpty.builder.title": "Crea tu primera aplicación",
   "firstEmpty.chatflowDescription": "Mantiene una conversación",
   "firstEmpty.importDescription": "Importa un paquete de aplicación o archivo DSL para restaurar una aplicación compartida o respaldada.",
   "firstEmpty.importTitle": "Importar un archivo DSL",
