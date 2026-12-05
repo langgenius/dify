@@ -209,7 +209,10 @@ export function SkillDetailSidebarActions({
   )
   const exportMutation = useMutation({
     meta: { errorToast: false },
-    mutationFn: async () => { await onBeforeExport?.(); return fetchSkillArchiveBlob(detail.id) },
+    mutationFn: async () => {
+      await onBeforeExport?.()
+      return fetchSkillArchiveBlob(detail.id)
+    },
     onSuccess: (blob) => {
       downloadBlob({ data: blob, fileName: `${detail.name}.zip` })
     },
