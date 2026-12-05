@@ -2,15 +2,14 @@ import concurrent.futures
 import datetime
 import logging
 import time
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Mapping
 from typing import Any
 
 from flask import current_app
-from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory, sessionmaker_for
+from core.db.session_factory import session_factory
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
 from core.workflow.nodes.knowledge_index.exc import KnowledgeIndexNodeError
@@ -18,8 +17,6 @@ from core.workflow.nodes.knowledge_index.protocols import IndexingResultDict, Pr
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus, SegmentStatus
 from services.file_service import UploadFileCreator
-from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
-from services.knowledge.indexing.locks import KnowledgeIndexingLease
 from services.vector_space_admission_service import VectorSpaceAdmissionService
 
 from .processor.paragraph_index_processor import ParagraphIndexProcessor
@@ -52,18 +49,8 @@ class IndexProcessorFactory:
 
 
 class IndexProcessor:
-    def __init__(
-        self,
-        *,
-        replace_indexes: Callable[
-            [DocumentRef, sessionmaker[Session], KnowledgeIndexingLease | None], AbstractContextManager[None]
-        ],
-        files: UploadFileCreator | None = None,
-        lease: KnowledgeIndexingLease | None = None,
-    ) -> None:
-        self._replace_indexes = replace_indexes
+    def __init__(self, *, files: UploadFileCreator | None = None) -> None:
         self._files = files
-        self._lease = lease
 
     def format_preview(self, chunk_structure: str, chunks: Any) -> Preview:
         index_processor = IndexProcessorFactory(chunk_structure, files=self._files).init_index_processor()
@@ -128,8 +115,20 @@ class IndexProcessor:
         created_at_value = document.created_at
         if summary_index_setting is None:
             summary_index_setting = dataset.summary_index_setting
-        ref = DatasetRef(dataset.tenant_id, dataset_id)
+        index_node_ids = []
+
         index_processor = IndexProcessorFactory(dataset.chunk_structure, files=self._files).init_index_processor()
+        if original_document_id:
+            segments = session.scalars(
+                select(DocumentSegment).where(
+                    DocumentSegment.document_id == original_document_id,
+                    DocumentSegment.dataset_id == dataset.id,
+                    DocumentSegment.tenant_id == dataset.tenant_id,
+                )
+            ).all()
+            if segments:
+                index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
+
         indexing_start_at = time.perf_counter()
         # The metadata reads above must not keep a transaction open across vector I/O.
         session.commit()
@@ -144,27 +143,27 @@ class IndexProcessor:
                 include_summaries=bool(summary_index_setting and summary_index_setting.get("enable")),
                 session=session,
             )
-        replacement = (
-            self._replace_indexes(ref.document(original_document_id), sessionmaker_for(session), self._lease)
-            if original_document_id
-            else nullcontext()
-        )
-        with replacement:
-            if self._lease:
-                self._lease.assert_owned()
-            index_processor.index(dataset, document, chunks, session)
-            if self._lease:
-                self._lease.assert_owned()
+
+        if index_node_ids:
+            index_processor.clean(
+                dataset, index_node_ids, with_keywords=True, delete_child_chunks=True, session=session
+            )
             session.commit()
+            segment_delete_stmt = delete(DocumentSegment).where(
+                DocumentSegment.document_id == original_document_id,
+                DocumentSegment.dataset_id == dataset.id,
+                DocumentSegment.tenant_id == dataset.tenant_id,
+            )
+            session.execute(segment_delete_stmt)
+            session.commit()
+
+        index_processor.index(dataset, document, chunks, session)
+        session.commit()
         indexing_end_at = time.perf_counter()
 
         document.indexing_latency = indexing_end_at - indexing_start_at
-        # A leased pipeline only finishes once its remaining nodes and summary dispatch have returned.
-        if self._lease:
-            document.indexing_status = IndexingStatus.INDEXING
-        else:
-            document.indexing_status = IndexingStatus.COMPLETED
-            document.completed_at = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+        document.indexing_status = IndexingStatus.COMPLETED
+        document.completed_at = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
         document.word_count = (
             session.scalar(
                 select(func.sum(DocumentSegment.word_count)).where(

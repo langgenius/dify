@@ -458,10 +458,6 @@ def test_check_dependencies_reads_redis_for_persisted_pipeline(
     monkeypatch.setattr(module.redis_client, "get", Mock(return_value=pending.model_dump_json()))
     monkeypatch.setattr(module.DependenciesAnalysisService, "get_leaked_dependencies", Mock(return_value=[dependency]))
     assert service.check_dependencies(pipeline=pipeline).leaked_dependencies == [dependency]
-    pipeline.dsl_dependency_check = pending.model_copy(update={"expires_at": 0}).model_dump(mode="json")
-    assert service.check_dependencies(pipeline=pipeline).leaked_dependencies == []
-    pipeline.dsl_dependency_check = {}
-    assert service.check_dependencies(pipeline=pipeline).leaked_dependencies == []
 
 
 @pytest.mark.parametrize(

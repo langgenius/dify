@@ -45,7 +45,7 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
 from libs.datetime_utils import naive_utc_now
 from libs.flask_utils import preserve_flask_contexts
 from models import Account, EndUser, Workflow, WorkflowNodeExecutionTriggeredFrom
-from models.dataset import Document, DocumentPipelineExecutionLog, Pipeline, build_built_in_field_values
+from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline, build_built_in_field_values
 from models.enums import DataSourceType, DocumentCreatedFrom, WorkflowRunTriggeredFrom
 from models.model import AppMode
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
@@ -54,7 +54,6 @@ from services.knowledge.documents.creation import check_document_creation_limits
 from services.knowledge.documents.creation_adapters import load_document_creation_environment
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY
-from services.knowledge.indexing.locks import current_pipeline_lease
 from services.rag_pipeline.drive import get_files_in_folder
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVarLoader, WorkflowDraftVariableService
@@ -117,6 +116,7 @@ class PipelineGenerator(BaseAppGenerator):
         *,
         session: Session,
         pipeline: Pipeline,
+        dataset: Dataset,
         workflow: Workflow,
         user: Account | EndUser,
         args: Mapping[str, Any],
@@ -134,6 +134,7 @@ class PipelineGenerator(BaseAppGenerator):
         *,
         session: Session,
         pipeline: Pipeline,
+        dataset: Dataset,
         workflow: Workflow,
         user: Account | EndUser,
         args: Mapping[str, Any],
@@ -151,6 +152,7 @@ class PipelineGenerator(BaseAppGenerator):
         *,
         session: Session,
         pipeline: Pipeline,
+        dataset: Dataset,
         workflow: Workflow,
         user: Account | EndUser,
         args: Mapping[str, Any],
@@ -167,6 +169,7 @@ class PipelineGenerator(BaseAppGenerator):
         *,
         session: Session,
         pipeline: Pipeline,
+        dataset: Dataset,
         workflow: Workflow,
         user: Account | EndUser,
         args: Mapping[str, Any],
@@ -181,13 +184,8 @@ class PipelineGenerator(BaseAppGenerator):
 
         Input validation errors propagate before document or execution-log rows are
         added. Valid inputs are prepared once and shared by every datasource item.
-        Published document rows and their delivery instructions commit together before dispatch.
+        Published documents and their execution logs are committed before dispatch.
         """
-        # Add null check for dataset
-
-        dataset = self._documents.get_pipeline_dataset(pipeline, session=session)
-        if not dataset:
-            raise ValueError("Pipeline dataset is required")
         inputs: Mapping[str, Any] = args["inputs"]
         start_node_id: str = args["start_node_id"]
         datasource_type = DatasourceProviderType(args["datasource_type"])
@@ -221,7 +219,10 @@ class PipelineGenerator(BaseAppGenerator):
             creation_environment = load_document_creation_environment(pipeline.tenant_id)
             check_document_creation_limits(len(datasource_info_list), creation_environment.limits)
         if publishing:
-            self._documents.pin_pipeline_version(session, dataset, pipeline.id, workflow.id)
+            if original_id:
+                self._documents.prepare_pipeline_replacement(
+                    session, DatasetRef(pipeline.tenant_id, dataset.id).document(original_id)
+                )
             self._documents.lock_new_upload_file_references(
                 session, workspace_id=pipeline.tenant_id, datasource_type=datasource_type, payloads=datasource_info_list
             )
@@ -253,7 +254,6 @@ class PipelineGenerator(BaseAppGenerator):
         rag_pipeline_invoke_entities = []
         for i, datasource_info in enumerate(datasource_info_list):
             workflow_run_id = str(uuid.uuid4())
-            execution_log_id = None
             document_id = args.get("original_document_id") or None
             if publishing:
                 document_id = document_id or documents[i].id
@@ -264,19 +264,10 @@ class PipelineGenerator(BaseAppGenerator):
                     datasource_node_id=start_node_id,
                     input_data=dict(inputs),
                     pipeline_id=pipeline.id,
-                    workflow_id=workflow.id,
                     created_by=user.id,
                 )
-                self._documents.record_pipeline_execution(
-                    session,
-                    DatasetRef(pipeline.tenant_id, dataset.id).document(document_id),
-                    document_pipeline_execution_log,
-                    replacing=bool(original_id),
-                )
-                execution_log_id = document_pipeline_execution_log.id
+                session.add(document_pipeline_execution_log)
             application_generate_entity = RagPipelineGenerateEntity(
-                execution_log_id=args.get("execution_log_id") if is_retry else execution_log_id,
-                retry_started_at=args.get("retry_started_at") if is_retry else None,
                 use_account_credentials=isinstance(user, Account) and credential_actor_id == user.id,
                 user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
                 task_id=str(uuid.uuid4()),
@@ -317,7 +308,6 @@ class PipelineGenerator(BaseAppGenerator):
                 )
             else:
                 job = RagPipelineInvokeEntity(
-                    execution_log_id=execution_log_id,
                     pipeline_id=pipeline.id,
                     user_id=user.id,
                     tenant_id=pipeline.tenant_id,
@@ -332,20 +322,7 @@ class PipelineGenerator(BaseAppGenerator):
         if publishing:
             session.commit()
         if rag_pipeline_invoke_entities:
-            try:
-                self._dispatch(rag_pipeline_invoke_entities)
-            except Exception:
-                if invoke_from != InvokeFrom.PUBLISHED_PIPELINE:
-                    raise
-                self._documents.fail_unclaimed_pipeline_runs(
-                    DatasetRef(pipeline.tenant_id, dataset.id),
-                    {
-                        job.application_generate_entity["document_id"]: job.execution_log_id
-                        for job in rag_pipeline_invoke_entities
-                        if job.execution_log_id
-                    },
-                )
-                raise
+            self._dispatch(rag_pipeline_invoke_entities)
         # return batch, dataset, documents
         return {
             "batch": batch,
@@ -385,59 +362,38 @@ class PipelineGenerator(BaseAppGenerator):
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         workflow_thread_pool_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """Start the captured version. A synchronous failure settles only the document attempt that started it."""
-        entity = application_generate_entity
-        try:
-            runs = self._run_writer(
-                pipeline.tenant_id,
-                user,
-                pipeline.id,
-                WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING
-                if invoke_from == InvokeFrom.DEBUGGER
-                else WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
-            )
-            nodes = self._node_writer(
-                pipeline.tenant_id,
-                user,
-                pipeline.id,
-                WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
-                if entity.single_iteration_run or entity.single_loop_run
-                else WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN,
-            )
-            result = self._generate(
-                session=session,
-                flask_app=flask_app,
-                context=context,
-                pipeline=pipeline,
-                workflow_id=workflow_id,
-                user=user,
-                application_generate_entity=entity,
-                invoke_from=invoke_from,
-                workflow_execution_repository=runs,
-                workflow_node_execution_repository=nodes,
-                streaming=streaming,
-                variable_loader=variable_loader,
-                workflow_thread_pool_id=workflow_thread_pool_id,
-            )
-            if (lease := current_pipeline_lease.get()) and entity.document_id:
-                lease.assert_owned()
-                self._documents.finish_pipeline_execution(
-                    DatasetRef(pipeline.tenant_id, entity.dataset_id).document(entity.document_id),
-                    entity.execution_log_id,
-                    entity.retry_started_at,
-                )
-            return result
-        except Exception as exc:
-            if entity.document_id and invoke_from == InvokeFrom.PUBLISHED_PIPELINE:
-                self._documents.mark_failed(
-                    workspace_id=pipeline.tenant_id,
-                    dataset_id=entity.dataset_id,
-                    document_id=entity.document_id,
-                    error=str(exc),
-                    execution_log_id=entity.execution_log_id,
-                    retry_started_at=entity.retry_started_at,
-                )
-            raise
+        """Run the selected workflow with its execution and node writers."""
+        runs = self._run_writer(
+            pipeline.tenant_id,
+            user,
+            pipeline.id,
+            WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING
+            if invoke_from == InvokeFrom.DEBUGGER
+            else WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
+        )
+        nodes = self._node_writer(
+            pipeline.tenant_id,
+            user,
+            pipeline.id,
+            WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
+            if application_generate_entity.single_iteration_run or application_generate_entity.single_loop_run
+            else WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN,
+        )
+        return self._generate(
+            session=session,
+            flask_app=flask_app,
+            context=context,
+            pipeline=pipeline,
+            workflow_id=workflow_id,
+            user=user,
+            application_generate_entity=application_generate_entity,
+            invoke_from=invoke_from,
+            workflow_execution_repository=runs,
+            workflow_node_execution_repository=nodes,
+            streaming=streaming,
+            variable_loader=variable_loader,
+            workflow_thread_pool_id=workflow_thread_pool_id,
+        )
 
     def _generate(
         self,
@@ -505,14 +461,6 @@ class PipelineGenerator(BaseAppGenerator):
                 write_draft_variables=workflow.version == Workflow.VERSION_DRAFT,
             )
             worker_thread.start()
-            # A published document owns mutable index data until its producer has exited.
-            join = (
-                worker_thread.join
-                if not streaming
-                and invoke_from == InvokeFrom.PUBLISHED_PIPELINE
-                and application_generate_entity.document_id
-                else lambda: self._join_worker_thread(worker_thread)
-            )
             try:
                 response = self._handle_response(
                     application_generate_entity=application_generate_entity,
@@ -527,13 +475,13 @@ class PipelineGenerator(BaseAppGenerator):
                     invoke_from=invoke_from,
                 )
             except BaseException:
-                join()
+                self._join_worker_thread(worker_thread)
                 raise
 
             if isinstance(converted_response, Generator):
                 return self._wrap_stream_with_worker_thread_join(converted_response, worker_thread)
 
-            join()
+            self._join_worker_thread(worker_thread)
             return converted_response
 
     def single_iteration_generate(
@@ -845,6 +793,13 @@ class PipelineGenerator(BaseAppGenerator):
         )
         if rejection is None:
             return
+        if application_generate_entity.document_id and application_generate_entity.invoke_from != InvokeFrom.DEBUGGER:
+            self._documents.mark_failed(
+                workspace_id=pipeline.tenant_id,
+                dataset_id=application_generate_entity.dataset_id,
+                document_id=application_generate_entity.document_id,
+                error=rejection,
+            )
         raise PipelineFileRejectedError(rejection)
 
     def _build_document(

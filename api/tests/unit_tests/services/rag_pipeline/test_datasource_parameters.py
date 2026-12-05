@@ -1,6 +1,6 @@
 import pytest
 
-from domain.rag_pipeline.datasource_parameters import datasource_variable_names, resolve_datasource_parameters
+from services.rag_pipeline.datasource_parameters import datasource_variable_names, resolve_datasource_parameters
 
 
 @pytest.mark.parametrize(

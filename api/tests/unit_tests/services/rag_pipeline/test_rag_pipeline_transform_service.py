@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
@@ -190,7 +191,9 @@ def test_conversion_is_atomic_and_retryable(conversion, sqlite_session_factory, 
             log = session.scalars(select(DocumentPipelineExecutionLog)).one()
             assert json.loads(log.datasource_info)["real_file_id"] == "file-1"
             assert log.pipeline_id == first["pipeline_id"]
-            assert session.get_one(Document, "doc").pipeline_upload_cleanup_ids == {"segments": ["old-attachment"]}
+            assert session.get_one(Document, "doc").data_source_info_dict["_pending_upload_cleanup_ids"] == [
+                "old-attachment"
+            ]
 
 
 def test_conversion_rechecks_prepared_settings(sqlite_session_factory):
@@ -255,7 +258,9 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversi
         assert json.loads(log.datasource_info)["content"] == "stored page content"
         assert json.loads(log.datasource_info)["source_url"] == "https://example.com/page"
         assert "_pending_upload_cleanup_ids" not in json.loads(log.datasource_info)
-        assert session.get_one(Document, "page").pipeline_upload_cleanup_ids == {"segments": ["detached-file"]}
+        assert session.get_one(Document, "page").data_source_info_dict["_pending_upload_cleanup_ids"] == [
+            "detached-file"
+        ]
         settings = next(n["data"] for n in workflow.graph_dict["nodes"] if n["data"]["type"] == "knowledge-index")
         assert settings["keyword_number"] == 17
         retrieval = session.get_one(Dataset, "dataset-1").retrieval_model
@@ -270,3 +275,60 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversi
         )
         assert prepared["delimiter"] == "---"
         assert prepared["max_chunk_length"] == 343
+
+
+def test_concurrent_empty_conversion_reuses_the_first_binding(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(make_dataset(provider="vendor"))
+    ref = DatasetRef("tenant-1", "dataset-1")
+    store = DatasetPipelineConversionRepository(sqlite_session_factory)
+    first = store.source(ref)
+    competing = store.source(ref)
+    winner = store.bind(ref, "user", first, None, None, {})
+    assert store.bind(ref, "another-user", competing, None, None, {}) == winner
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, ref.dataset_id).pipeline_id == winner
+        assert session.scalars(select(Pipeline)).one().created_by == "user"
+
+
+def test_conversion_keeps_notion_page_binding_and_parent_child_chunk_rules(
+    conversion: RagPipelineTransformService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        dataset = make_dataset(
+            provider="vendor",
+            data_source_type=DataSourceType.NOTION_IMPORT,
+            chunk_structure="hierarchical_model",
+            indexing_technique="high_quality",
+        )
+        rule = DatasetProcessRule(
+            dataset_id=dataset.id,
+            mode=ProcessRuleMode.CUSTOM,
+            created_by="user",
+            rules=json.dumps(
+                {"parent_mode": "full-doc", "subchunk_segmentation": {"separator": "|", "max_tokens": 128}}
+            ),
+        )
+        info = {
+            "credential_id": "notion-credential",
+            "notion_page_id": "page",
+            "notion_workspace_id": "workspace",
+            "type": "page",
+            "notion_page_icon": "book",
+        }
+        document = make_document(data_source_type=DataSourceType.NOTION_IMPORT, data_source_info=json.dumps(info))
+        document.dataset_process_rule_id = rule.id
+        session.add_all([dataset, rule, document])
+    conversion.transform_dataset(RequestContext("request", None, "user", "tenant-1"), "dataset-1")
+    with sqlite_session_factory() as session:
+        log = session.scalars(select(DocumentPipelineExecutionLog)).one()
+        source = json.loads(log.datasource_info)
+        assert source["credential_id"] == info["credential_id"]
+        assert source["workspace_id"] == "workspace"
+        assert source["page"]["page_id"] == "page"
+        assert log.datasource_type == DataSourceType.ONLINE_DOCUMENT
+        assert (
+            log.input_data["parent_mode"],
+            log.input_data["child_delimiter"],
+            log.input_data["child_max_chunk_length"],
+        ) == ("full_doc", "|", 128)

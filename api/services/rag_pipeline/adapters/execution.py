@@ -14,7 +14,6 @@ from core.datasource.entities.datasource_entities import (
     GetOnlineDocumentPageContentRequest,
 )
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
-from domain.rag_pipeline.datasource_parameters import resolve_datasource_parameters
 from enums.creator import CreatorUserRole
 from fields.workflow_run_fields import WorkflowRunNodeExecutionResponse, node_execution_response_source
 from models.model import AppMode
@@ -22,11 +21,13 @@ from repositories.knowledge.pipeline_query_repository import (
     get_pipeline_workflow,
     require_pipeline,
     require_pipeline_actor,
+    require_pipeline_dataset,
 )
 from services.app_task_service import AppTaskControlService
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.errors.app import WorkflowNotFoundError
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
+from services.rag_pipeline.datasource_parameters import resolve_datasource_parameters
 from services.rag_pipeline.entity.workflow import PipelineScope
 from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
 from services.rag_pipeline.rag_pipeline import stream_datasource_node
@@ -47,17 +48,27 @@ class PipelineExecutionGateway:
         self._credentials = credentials
         self._tasks = tasks
 
-    def generate(self, scope: PipelineScope, args: dict[str, Any], *, published: bool, preview: bool, streaming: bool):
+    def generate(
+        self,
+        scope: PipelineScope,
+        args: dict[str, Any],
+        *,
+        published: bool,
+        preview: bool,
+        streaming: bool,
+        credential_actor_id: str | None,
+    ):
         """Hand scoped engine inputs to generation and commit pending document writes before returning."""
         with self._sessions() as session:
-            pipeline = require_pipeline(session, scope)
+            dataset, pipeline = require_pipeline_dataset(session, scope)
             return PipelineGenerateService.generate(
+                dataset=dataset,
                 pipeline=pipeline,
                 user=require_pipeline_actor(session, scope.context),
                 args=args,
                 invoke_from=InvokeFrom.DEBUGGER if preview else InvokeFrom.PUBLISHED_PIPELINE,
                 published=published,
-                credential_actor_id=scope.context.account_id,
+                credential_actor_id=credential_actor_id,
                 streaming=streaming,
                 session=session,
                 generator=self._generator,
@@ -90,8 +101,9 @@ class PipelineExecutionGateway:
         credential_id: str | None,
         *,
         published: bool,
+        credential_actor_id: str | None,
     ):
-        """Select the workflow before opening an event stream. Resolve grants for the requesting actor."""
+        """Resolve the workflow before streaming; an absent credential actor selects only workspace-visible grants."""
         workflow = self._workflow(scope, published=published)
 
         def credentials(provider: str, plugin_id: str, saved_id: str | None) -> dict[str, object]:
@@ -100,7 +112,7 @@ class PipelineExecutionGateway:
                 provider,
                 plugin_id,
                 credential_id or saved_id,
-                actor_id=scope.context.account_id,
+                actor_id=credential_actor_id,
             )
 
         return PipelineGenerator.convert_to_event_stream(

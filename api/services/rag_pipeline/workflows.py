@@ -5,7 +5,6 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Protocol
 
-from domain.rag_pipeline.datasource_parameters import datasource_variable_names
 from fields.workflow_version_fields import WorkflowResponse
 from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
@@ -22,6 +21,7 @@ from services.knowledge.datasets.contracts import (
     RagPipelineDatasetSettings,
 )
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.rag_pipeline.datasource_parameters import datasource_variable_names
 from services.rag_pipeline.entity.workflow import (
     DraftChanges,
     DraftRevision,
@@ -36,8 +36,11 @@ class PipelineDatasets(Protocol):
     def get_update_snapshot(self, ref: DatasetRef, /) -> DatasetUpdateSnapshot | None: ...
 
 
-class WorkflowVersions(Protocol):
-    def step_inputs(self, scope: PipelineScope, *, draft: bool) -> StepInputs: ...
+class WorkflowStepInputs(Protocol):
+    def step_inputs(self, scope: PipelineScope, *, draft: bool) -> StepInputs | None: ...
+
+
+class WorkflowVersions(WorkflowStepInputs, Protocol):
     def read(self, scope: PipelineScope, *, draft: bool) -> WorkflowResponse | None: ...
     def list_versions(
         self, scope: PipelineScope, page: int, limit: int, user_id: str | None, named_only: bool
@@ -156,6 +159,8 @@ class PipelineWorkflows:
     ) -> list[dict[str, Any]]:
         """Select node/shared variables in declaration order, separating datasource and processing inputs."""
         inputs = self._versions.step_inputs(scope, draft=draft)
+        if inputs is None:
+            raise ValueError("Workflow not initialized")
         node = next((n.get("data") for n in inputs.nodes if n.get("id") == node_id), None)
         if node is None:
             raise ValueError("Datasource node data not found")

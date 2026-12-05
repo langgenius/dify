@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -43,16 +44,9 @@ from repositories.knowledge.segment_query_repository import (
     retrieved_segment_statement,
     segment_content_file_ids,
 )
-from repositories.knowledge.upload_file_repository import (
-    CleanupOwner,
-    acknowledge_document_cleanup_ids,
-    document_cleanup_ids,
-    store_document_cleanup_ids,
-)
 from services.entities.file_access import FileAccessScopeView
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_reference_parser import extract_upload_file_ids_from_markdown, trusted_upload_file_ids
-from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, SegmentRef
 from services.knowledge.entities.segments import (
     ChildChunkRecord,
@@ -67,7 +61,11 @@ from services.knowledge.hit_testing.entities import (
     RetrievalSegmentRecord,
     RetrievalSnapshot,
 )
-from services.knowledge.indexing.contracts import IndexingDocument
+from services.knowledge.indexing.contracts import (
+    PENDING_UPLOAD_CLEANUP_IDS_KEY,
+    IndexingDocument,
+    pending_upload_cleanup_ids,
+)
 from services.knowledge.segments.contracts import (
     ChildChunkListFilter,
     ChildChunkPage,
@@ -245,7 +243,8 @@ class SQLAlchemySegmentRepository:
                 tenant_id=ref.dataset.tenant_id,
                 upload_file_ids=_index_document_upload_file_ids(chunks),
             )
-            pending_file_ids = self.replace_indexing_rows(session, row)
+            candidate_file_ids = self._replace_indexing_rows(session, document)
+            pending_file_ids = self._merge_pending_upload_cleanup_ids(row, candidate_file_ids)
             DatasetDocumentStore(dataset=dataset, user_id=row.created_by, document_id=row.id).add_documents(
                 session=session,
                 docs=chunks,
@@ -270,7 +269,7 @@ class SQLAlchemySegmentRepository:
     def get_pending_upload_cleanup_ids(self, document: IndexingDocument) -> tuple[str, ...]:
         with self._session_factory() as session:
             row = require_indexing_document(session, document.ref)
-            return document_cleanup_ids(row, owner=CleanupOwner.REPLACEMENT)
+            return self._pending_upload_cleanup_ids(row)
 
     def acknowledge_upload_cleanup(self, document: IndexingDocument, processed_file_ids: Sequence[str]) -> None:
         processed = frozenset(processed_file_ids)
@@ -278,24 +277,42 @@ class SQLAlchemySegmentRepository:
             return
         with self._session_factory.begin() as session:
             row = require_indexing_document(session, document.ref, lock=True)
-            acknowledge_document_cleanup_ids(row, processed_file_ids, owner=CleanupOwner.REPLACEMENT)
+            source_info = dict(row.data_source_info_dict)
+            remaining = [file_id for file_id in self._pending_upload_cleanup_ids(row) if file_id not in processed]
+            if remaining:
+                source_info[PENDING_UPLOAD_CLEANUP_IDS_KEY] = remaining
+            else:
+                source_info.pop(PENDING_UPLOAD_CLEANUP_IDS_KEY, None)
+            row.data_source_info = json.dumps(source_info, ensure_ascii=False)
 
     @staticmethod
-    def replace_indexing_rows(
-        session: Session, document: Document, *, indexes_cleared: bool = False
+    def _pending_upload_cleanup_ids(document: Document) -> tuple[str, ...]:
+        return pending_upload_cleanup_ids(document.data_source_info_dict)
+
+    @classmethod
+    def _merge_pending_upload_cleanup_ids(
+        cls, document: Document, candidate_file_ids: Sequence[str]
     ) -> tuple[str, ...]:
+        pending = tuple(dict.fromkeys((*cls._pending_upload_cleanup_ids(document), *candidate_file_ids)))
+        source_info = dict(document.data_source_info_dict)
+        if pending:
+            source_info[PENDING_UPLOAD_CLEANUP_IDS_KEY] = list(pending)
+        else:
+            source_info.pop(PENDING_UPLOAD_CLEANUP_IDS_KEY, None)
+        document.data_source_info = json.dumps(source_info, ensure_ascii=False)
+        return pending
+
+    @staticmethod
+    def _replace_indexing_rows(session: Session, document: IndexingDocument) -> tuple[str, ...]:
         """Replace old indexing rows while retaining durable file-cleanup evidence."""
 
-        ref = DatasetRef(document.tenant_id, document.dataset_id).document(document.id)
+        ref = document.ref
         segments = session.scalars(
-            select(DocumentSegment)
-            .where(
+            select(DocumentSegment).where(
                 DocumentSegment.tenant_id == ref.dataset.tenant_id,
                 DocumentSegment.dataset_id == ref.dataset.dataset_id,
                 DocumentSegment.document_id == ref.document_id,
             )
-            .order_by(DocumentSegment.id)
-            .with_for_update(of=DocumentSegment)
         ).all()
         segment_ids = tuple(segment.id for segment in segments)
         candidate_file_ids = [
@@ -314,37 +331,25 @@ class SQLAlchemySegmentRepository:
         candidate_file_ids.extend(
             file_id for child in child_chunks for file_id in extract_upload_file_ids_from_markdown(child.content)
         )
-        candidate_file_ids.extend(
-            session.scalars(
-                select(SegmentAttachmentBinding.attachment_id).where(
+        if segment_ids:
+            candidate_file_ids.extend(
+                session.scalars(
+                    select(SegmentAttachmentBinding.attachment_id).where(
+                        SegmentAttachmentBinding.tenant_id == ref.dataset.tenant_id,
+                        SegmentAttachmentBinding.dataset_id == ref.dataset.dataset_id,
+                        SegmentAttachmentBinding.document_id == ref.document_id,
+                        SegmentAttachmentBinding.segment_id.in_(segment_ids),
+                    )
+                ).all()
+            )
+            session.execute(
+                delete(SegmentAttachmentBinding).where(
                     SegmentAttachmentBinding.tenant_id == ref.dataset.tenant_id,
                     SegmentAttachmentBinding.dataset_id == ref.dataset.dataset_id,
                     SegmentAttachmentBinding.document_id == ref.document_id,
+                    SegmentAttachmentBinding.segment_id.in_(segment_ids),
                 )
-            ).all()
-        )
-        session.execute(
-            delete(SegmentAttachmentBinding).where(
-                SegmentAttachmentBinding.tenant_id == ref.dataset.tenant_id,
-                SegmentAttachmentBinding.dataset_id == ref.dataset.dataset_id,
-                SegmentAttachmentBinding.document_id == ref.document_id,
             )
-        )
-        if segment_ids:
-            if indexes_cleared and session.scalar(
-                select(DocumentSegmentSummary.id)
-                .where(
-                    DocumentSegmentSummary.dataset_id == ref.dataset.dataset_id,
-                    DocumentSegmentSummary.document_id == ref.document_id,
-                    DocumentSegmentSummary.chunk_id.in_(segment_ids),
-                    DocumentSegmentSummary.summary_index_node_id.is_not(None),
-                )
-                .limit(1)
-                .with_for_update()
-            ):
-                raise DatasetConcurrentUpdateError(
-                    "A new summary was published during replacement. Retry the document."
-                )
             session.execute(
                 delete(DocumentSegmentSummary).where(
                     DocumentSegmentSummary.dataset_id == ref.dataset.dataset_id,
@@ -366,11 +371,7 @@ class SQLAlchemySegmentRepository:
                 DocumentSegment.document_id == ref.document_id,
             )
         )
-        pending = tuple(
-            dict.fromkeys((*document_cleanup_ids(document, owner=CleanupOwner.REPLACEMENT), *candidate_file_ids))
-        )
-        store_document_cleanup_ids(document, pending, owner=CleanupOwner.REPLACEMENT)
-        return pending
+        return tuple(dict.fromkeys(candidate_file_ids))
 
     def resume_indexing(self, document: IndexingDocument) -> tuple[list[IndexDocument], int]:
         ref = document.ref

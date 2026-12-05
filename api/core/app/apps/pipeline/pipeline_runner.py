@@ -1,7 +1,6 @@
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, cast, override
 
 from sqlalchemy import select
@@ -29,12 +28,11 @@ from graphon.graph import Graph
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import VariableLoader
 from graphon.variables.variables import RAGPipelineVariable, RAGPipelineVariableInput
-from models.dataset import Dataset, DocumentPipelineExecutionLog, Pipeline
+from models.dataset import Dataset, Pipeline
 from models.model import EndUser
 from models.workflow import Workflow
 from services.file_service import UploadFileCreator
-from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
-from services.knowledge.indexing.locks import PIPELINE_INDEX_LEASE, current_pipeline_lease
+from services.knowledge.entities.resource_scope import DocumentRef
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -45,16 +43,11 @@ logger = logging.getLogger(__name__)
 class PipelineDocumentStore(Protocol):
     """Knowledge state required by a pipeline run, with explicit session ownership."""
 
-    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session) -> Dataset | None: ...
+    def get_pipeline_dataset(
+        self, pipeline: Pipeline, *, session: Session, dataset_id: str | None = None
+    ) -> Dataset | None: ...
 
-    def pin_pipeline_version(self, session: Session, dataset: Dataset, pipeline_id: str, workflow_id: str) -> None: ...
-
-    def record_pipeline_execution(
-        self, session: Session, ref: DocumentRef, log: DocumentPipelineExecutionLog, *, replacing: bool
-    ) -> None: ...
-
-    def finish_pipeline_execution(self, ref: DocumentRef, log_id: str | None, retry_at: datetime | None) -> None: ...
-    def fail_unclaimed_pipeline_runs(self, ref: DatasetRef, attempts: Mapping[str, str]) -> None: ...
+    def prepare_pipeline_replacement(self, session: Session, ref: DocumentRef) -> None: ...
 
     def next_document_position(
         self,
@@ -75,16 +68,7 @@ class PipelineDocumentStore(Protocol):
 
     def exists(self, *, workspace_id: str, dataset_id: str, document_id: str) -> bool: ...
 
-    def mark_failed(
-        self,
-        *,
-        workspace_id: str,
-        dataset_id: str,
-        document_id: str,
-        error: str,
-        execution_log_id: str | None,
-        retry_started_at: datetime | None,
-    ) -> None: ...
+    def mark_failed(self, *, workspace_id: str, dataset_id: str, document_id: str, error: str) -> None: ...
 
 
 class PipelineRunner(WorkflowBasedAppRunner):
@@ -165,12 +149,10 @@ class PipelineRunner(WorkflowBasedAppRunner):
             if not pipeline or pipeline.tenant_id != app_config.tenant_id:
                 raise ValueError("Pipeline not found")
 
-            dataset = self._documents.get_pipeline_dataset(pipeline, session=session)
-            if (
-                not dataset
-                or dataset.tenant_id != pipeline.tenant_id
-                or dataset.id != self.application_generate_entity.dataset_id
-            ):
+            dataset = self._documents.get_pipeline_dataset(
+                pipeline, session=session, dataset_id=self.application_generate_entity.dataset_id
+            )
+            if dataset is None:
                 raise ValueError("Pipeline dataset not found")
 
             document_id = self.application_generate_entity.document_id
@@ -306,8 +288,6 @@ class PipelineRunner(WorkflowBasedAppRunner):
             dataset_id=self._dataset_id,
             document_id=document_id,
             error=error,
-            execution_log_id=self.application_generate_entity.execution_log_id,
-            retry_started_at=self.application_generate_entity.retry_started_at,
         )
 
     def get_workflow(self, session: Session, pipeline: Pipeline, workflow_id: str) -> Workflow | None:
@@ -345,8 +325,6 @@ class PipelineRunner(WorkflowBasedAppRunner):
         if not isinstance(graph_config.get("edges"), list):
             raise ValueError("edges in workflow graph must be a list")
         extra_context: dict[str, object] = {SUMMARY_INDEX_SERVICE_CONTEXT_KEY: self._summary_index_service}
-        if lease := current_pipeline_lease.get():
-            extra_context[PIPELINE_INDEX_LEASE] = lease
         run_context = build_dify_run_context(
             tenant_id=workflow.tenant_id,
             app_id=self._app_id,
@@ -396,6 +374,4 @@ class PipelineRunner(WorkflowBasedAppRunner):
             dataset_id=dataset_id,
             document_id=document_id,
             error=event.error or "Unknown error",
-            execution_log_id=self.application_generate_entity.execution_log_id,
-            retry_started_at=self.application_generate_entity.retry_started_at,
         )

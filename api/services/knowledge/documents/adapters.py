@@ -646,13 +646,31 @@ class DocumentUploadAdapter:
 
     def upload_file(self, context: RequestContext, *, filename: str, content: bytes, mimetype: str) -> str:
         with _translate_upload_errors():
-            upload = self._files.upload_file(
-                actor=FileUploadActor(id=context.account_id, creator_role=CreatorUserRole.ACCOUNT),
-                tenant_id=context.active_workspace_id,
+            upload = self.upload_knowledge_file(
+                context,
                 filename=filename,
                 content=content,
                 mimetype=mimetype,
                 allowed_extensions=frozenset(DOCUMENT_EXTENSIONS),
-                default_file_size_limit=FeatureService.get_knowledge_file_size_limit(context.active_workspace_id),
             )
         return upload.id
+
+    def upload_knowledge_file(
+        self,
+        context: RequestContext,
+        *,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        allowed_extensions: frozenset[str] | None = None,
+    ) -> UploadFileRecord:
+        """Store an account-owned upload under the workspace knowledge file size limit and caller's extension policy."""
+        return self._files.upload_file(
+            actor=FileUploadActor(id=context.account_id, creator_role=CreatorUserRole.ACCOUNT),
+            tenant_id=context.active_workspace_id,
+            filename=filename,
+            content=content,
+            mimetype=mimetype,
+            allowed_extensions=allowed_extensions,
+            default_file_size_limit=FeatureService.get_knowledge_file_size_limit(context.active_workspace_id),
+        )

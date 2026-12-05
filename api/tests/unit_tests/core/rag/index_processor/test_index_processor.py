@@ -1,8 +1,7 @@
-import json
 import uuid
 from contextlib import nullcontext
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, create_autospec, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from flask import Flask
@@ -11,30 +10,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor import index_processor as index_processor_module
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.index_processor.index_processor import IndexProcessorFactory
+from core.rag.index_processor.index_processor import IndexProcessor, IndexProcessorFactory
 from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
 from core.rag.models.document import AttachmentDocument
 from core.workflow.nodes.knowledge_index.protocols import Preview, PreviewItem
-from extensions.application_services.datasets import build_pipeline_index_processor
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.dataset import (
-    ChildChunk,
-    Dataset,
-    Document,
-    DocumentSegment,
-    DocumentSegmentSummary,
-    SegmentAttachmentBinding,
-)
-from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
-from models.model import UploadFile
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.locks import KnowledgeIndexingLease
-from tests.helpers.unit.model_factories import make_upload_file
+from models.dataset import Dataset, Document, DocumentSegment
+from models.enums import DataSourceType, DocumentCreatedFrom, SegmentStatus
 
 
 class TestIndexingAccountLookup:
@@ -70,7 +56,7 @@ class TestIndexingAccountLookup:
                 return_value=[1],
             ),
         ):
-            result = build_pipeline_index_processor().index_and_clean(
+            result = IndexProcessor().index_and_clean(
                 dataset_id=dataset.id,
                 document_id=document.id,
                 original_document_id=document.id,
@@ -121,7 +107,7 @@ def _persist_dataset_and_document(
 
 class TestIndexProcessor:
     def test_format_preview_supports_qa_preview_shape(self) -> None:
-        preview = build_pipeline_index_processor().format_preview(
+        preview = IndexProcessor().format_preview(
             "qa_model",
             {"qa_chunks": [{"question": "Q1", "answer": "A1"}]},
         )
@@ -132,18 +118,14 @@ class TestIndexProcessor:
         assert preview.qa_preview[0].question == "Q1"
         assert preview.qa_preview[0].answer == "A1"
 
-    @pytest.mark.parametrize("leased", [False, True])
-    def test_index_and_clean_ends_transactions_around_index_io(
-        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], leased: bool
-    ) -> None:
+    def test_index_and_clean_ends_transactions_around_index_io(self, sqlite_session: Session) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session)
         phase_events: list[str] = []
         event.listen(sqlite_session, "after_commit", lambda _session: phase_events.append("commit"))
 
         index_processor = MagicMock()
         index_processor.index.side_effect = lambda *args: phase_events.append("index")
-        lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True) if leased else None
-        processor = build_pipeline_index_processor(lease=lease)
+        processor = IndexProcessor()
         admission_service = MagicMock()
         chunks = {"general_chunks": ["content"]}
 
@@ -165,16 +147,6 @@ class TestIndexProcessor:
             )
 
         assert phase_events == ["commit", "index", "commit"]
-        sqlite_session.commit()
-        if leased:
-            assert document.indexing_status == IndexingStatus.INDEXING
-            assert document.completed_at is None
-            repo = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
-            ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id)
-            repo.finish_pipeline_execution(ref, document.pipeline_execution_log_id, document.processing_started_at)
-            sqlite_session.refresh(document)
-        assert document.indexing_status == IndexingStatus.COMPLETED
-        assert document.completed_at is not None
         admission_service.ensure_pipeline_can_be_indexed.assert_called_once_with(
             dataset=dataset,
             document_id=document.id,
@@ -189,7 +161,7 @@ class TestIndexProcessor:
     ) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session)
         index_processor = MagicMock()
-        processor = build_pipeline_index_processor()
+        processor = IndexProcessor()
         chunks = {"general_chunks": ["content"]}
 
         with (
@@ -208,12 +180,8 @@ class TestIndexProcessor:
 
         admission_service_class.assert_not_called()
 
-    @pytest.mark.parametrize("doc_form", [IndexStructureType.PARAGRAPH_INDEX, IndexStructureType.PARENT_CHILD_INDEX])
-    def test_index_and_clean_scopes_replacement_queries_to_dataset_owner(
-        self, sqlite_session: Session, doc_form: IndexStructureType
-    ) -> None:
+    def test_index_and_clean_scopes_replacement_queries_to_dataset_owner(self, sqlite_session: Session) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session)
-        dataset.index_struct = '{"type":"pgvector"}'
         original_document = Document(
             id=str(uuid.uuid4()),
             tenant_id=dataset.tenant_id,
@@ -222,8 +190,7 @@ class TestIndexProcessor:
             data_source_type=DataSourceType.UPLOAD_FILE,
             batch="batch-1",
             name="Original document",
-            doc_form=doc_form,
-            created_from=DocumentCreatedFrom.RAG_PIPELINE,
+            created_from=DocumentCreatedFrom.WEB,
             created_by=dataset.created_by,
         )
         segment = DocumentSegment(
@@ -235,7 +202,7 @@ class TestIndexProcessor:
             word_count=3,
             tokens=3,
             created_by=dataset.created_by,
-            index_node_id=None,
+            index_node_id="node-1",
             status=SegmentStatus.COMPLETED,
         )
         control_segment = DocumentSegment(
@@ -250,47 +217,11 @@ class TestIndexProcessor:
             index_node_id="other-node",
             status=SegmentStatus.COMPLETED,
         )
-        upload = make_upload_file(tenant_id=dataset.tenant_id, key="old-attachment")
-        unrelated = make_upload_file(tenant_id=dataset.tenant_id, key="keep")
-        unrelated_id = unrelated.id
-        original_document.data_source_info = json.dumps({"_pending_upload_cleanup_ids": [unrelated_id]})
-        attachment_id = upload.id
-        attachment = SegmentAttachmentBinding(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id=original_document.id,
-            segment_id=str(uuid.uuid4()),  # The old segment has already been removed.
-            attachment_id=attachment_id,
-        )
-        summary = DocumentSegmentSummary(
-            dataset_id=dataset.id,
-            document_id=original_document.id,
-            chunk_id=segment.id,
-            summary_content="previous summary",
-            summary_index_node_id="summary-node",
-        )
-        child = ChildChunk(
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            document_id=original_document.id,
-            segment_id=segment.id,
-            position=1,
-            content="child",
-            created_by=dataset.created_by,
-            word_count=1,
-            index_node_id="child-node",
-            index_node_hash="hash",
-        )
-        old_segment_id, summary_id, attachment_binding_id, child_id = segment.id, summary.id, attachment.id, child.id
-        sqlite_session.add_all(
-            [original_document, segment, control_segment, summary, attachment, child, upload, unrelated]
-        )
+        sqlite_session.add_all([original_document, segment, control_segment])
         sqlite_session.flush()
 
-        processor = build_pipeline_index_processor()
+        processor = IndexProcessor()
         with (
-            patch("services.file_adapters.storage.delete") as delete_blob,
-            patch("services.knowledge.indexing.adapters.cleanup.delete_index_entries") as delete_entries,
             patch("core.rag.index_processor.index_processor.VectorSpaceAdmissionService") as admission_service_class,
             patch("core.rag.index_processor.index_processor.IndexProcessorFactory") as index_processor_factory,
         ):
@@ -304,28 +235,24 @@ class TestIndexProcessor:
                 session=sqlite_session,
             )
 
-        sqlite_session.expire_all()
-        assert sqlite_session.get(DocumentSegment, old_segment_id) is None
+        assert sqlite_session.get(DocumentSegment, segment.id) is None
         assert sqlite_session.get(DocumentSegment, control_segment.id) is control_segment
         stored_document = sqlite_session.get(Document, document.id)
         assert stored_document is not None
         assert stored_document.indexing_status == "completed"
-        assert sqlite_session.get(ChildChunk, child_id) is None
-        assert sqlite_session.get(DocumentSegmentSummary, summary_id) is None
-        assert sqlite_session.get(SegmentAttachmentBinding, attachment_binding_id) is None
-        assert original_document.pipeline_upload_cleanup_ids is None
-        assert sqlite_session.get(UploadFile, attachment_id) is None
-        assert sqlite_session.get(UploadFile, unrelated_id) is not None
-        delete_blob.assert_called_once_with("old-attachment")
-        assert delete_entries.call_args.kwargs["vector_node_ids"] == (
-            ["summary-node", "child-node"] if doc_form == IndexStructureType.PARENT_CHILD_INDEX else ["summary-node"]
+        index_backend.clean.assert_called_once_with(
+            dataset,
+            ["node-1"],
+            with_keywords=True,
+            delete_child_chunks=True,
+            session=sqlite_session,
         )
         index_backend.index.assert_called_once_with(dataset, document, {}, sqlite_session)
         admission_service_class.assert_not_called()
 
     def test_get_preview_output_scopes_document_to_dataset_owner(self, sqlite_session: Session) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session, indexing_technique=IndexTechniqueType.ECONOMY)
-        processor = build_pipeline_index_processor()
+        processor = IndexProcessor()
         expected_preview = MagicMock()
 
         with patch.object(processor, "format_preview", return_value=expected_preview):
@@ -356,7 +283,7 @@ class TestIndexProcessor:
             preview=[PreviewItem(content="chunk-1"), PreviewItem(content="chunk-2")],
         )
         flask_app = SimpleNamespace(app_context=lambda: nullcontext())
-        processor = build_pipeline_index_processor()
+        processor = IndexProcessor()
 
         def generate_summary(*_args: object, **kwargs: object) -> tuple[str, None]:
             phase_events.append("worker")

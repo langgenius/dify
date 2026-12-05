@@ -1,51 +1,33 @@
 from __future__ import annotations
 
 import json
-from inspect import unwrap
+from collections.abc import Callable
 from typing import Never
-from unittest.mock import PropertyMock, patch
 
+import httpx
 import pytest
 import yaml
-from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import Engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.console import console_ns
-from controllers.console.datasets.rag_pipeline import rag_pipeline as module
+from configs import dify_config
 from controllers.console.datasets.rag_pipeline.rag_pipeline import (
-    CustomizedPipelineTemplateApi,
-    CustomizedPipelineTemplatePayload,
-    PipelineTemplateListApi,
-    PipelineTemplateListQuery,
     PublishCustomizedPipelineTemplateApi,
 )
-from core.helper import encrypter
+from core.helper import encrypter, marketplace
 from core.plugin.impl.exc import PluginNotFoundError
 from core.plugin.impl.tool import PluginToolManager
 from core.rbac import RBACPermission
-from models.account import Account
-from models.dataset import Dataset, PipelineCustomizedTemplate
+from core.tools.tool_manager import ToolManager
+from models.dataset import Dataset, PipelineCustomizedTemplate, PipelineRecommendedPlugin
 from services.entities.feature_entities import FeatureModel
-from services.entities.knowledge_entities.rag_pipeline_entities import PipelineTemplateInfoEntity
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
-from tests.helpers.unit.model_factories import make_account
 
 from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT, dsl_payload
-
-
-def _template_item() -> dict[str, object]:
-    return {
-        "id": "template-1",
-        "name": "Template",
-        "icon": {"icon": "book", "icon_type": "emoji", "icon_background": "#fff"},
-        "description": "Description",
-        "position": 1,
-        "chunk_structure": "general",
-    }
 
 
 def _payload() -> dict[str, object]:
@@ -56,186 +38,87 @@ def _payload() -> dict[str, object]:
     }
 
 
-def _account() -> Account:
-    return make_account(name="Test User", email="test@example.com")
+def test_workspace_template_metadata_and_mutations_are_tenant_scoped(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    def template(workspace: str, name: str) -> PipelineCustomizedTemplate:
+        return PipelineCustomizedTemplate(
+            tenant_id=workspace,
+            name=name,
+            description="desc",
+            icon={"icon": "📘"},
+            position=1,
+            chunk_structure="general",
+            yaml_content="{}",
+            install_count=0,
+            language="ja-JP",
+            created_by=ACTOR,
+        )
+
+    with sqlite_session_factory.begin() as session:
+        own, other = template(TENANT, "Own"), template(DATASET, "Foreign")
+        session.add_all([own, other])
+        own_id, other_id = own.id, other.id
+
+    base = "/console/api/rag/pipeline"
+    listing = client.get(f"{base}/templates", query_string={"type": "customized", "language": "ja-JP"})
+    assert listing.status_code == 200
+    assert listing.get_json() == {
+        "pipeline_templates": [
+            {
+                "id": own_id,
+                "name": "Own",
+                "description": "desc",
+                "icon": {"icon": "📘"},
+                "position": 1,
+                "chunk_structure": "general",
+                "copyright": None,
+                "privacy_policy": None,
+            }
+        ]
+    }
+    path = f"{base}/customized/templates"
+    assert client.patch(f"{path}/{other_id}", json={"name": "Own"}).status_code == 404
+    assert client.delete(f"{path}/{other_id}").status_code == 404
+    assert client.patch(f"{path}/{own_id}", json={"name": ""}).status_code == 422
+    assert client.patch(f"{path}/{own_id}", json={"name": "Renamed"}).status_code == 204
+    with sqlite_session_factory() as session:
+        row = session.get_one(PipelineCustomizedTemplate, own_id)
+        assert (row.name, row.updated_by, row.icon) == ("Renamed", ACTOR, IconInfo(icon="").model_dump())
+        assert session.get_one(PipelineCustomizedTemplate, other_id).name == "Foreign"
+
+    response = client.delete(f"{path}/{own_id}")
+    assert (response.status_code, response.data) == (204, b"")
+    assert client.delete(f"{path}/{own_id}").status_code == 404
 
 
-class TestPipelineTemplateListApi:
-    def test_get_uses_query_defaults_and_serializes_nullable_fields(self, app: Flask, sqlite_engine: Engine) -> None:
-        api = PipelineTemplateListApi()
-        method = unwrap(api.get)
-        tenant_id = "tenant-1"
-        service_calls: list[tuple[str, str, str]] = []
+def test_public_templates_fall_back_to_bundled_english_without_falling_back_for_workspace_templates(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def empty_catalog(url: str, *, params: dict[str, str], **_options: object) -> httpx.Response:
+        return httpx.Response(200, request=httpx.Request("GET", url, params=params), json={"pipeline_templates": []})
 
-        def get_pipeline_templates(
-            *, type: str, language: str, current_tenant_id: str, session: Session
-        ) -> dict[str, object]:
-            del session
-            service_calls.append((type, language, current_tenant_id))
-            return {"pipeline_templates": [_template_item()]}
-
-        with (
-            Session(sqlite_engine) as session,
-            app.test_request_context("/rag/pipeline/templates"),
-            patch.object(module.RagPipelineService, "get_pipeline_templates", side_effect=get_pipeline_templates),
-        ):
-            response, status = method(api, PipelineTemplateListQuery(), session, tenant_id)
-
-        assert status == 200
-        assert service_calls == [("built-in", "en-US", tenant_id)]
-        assert response == {
-            "pipeline_templates": [
-                {
-                    **_template_item(),
-                    "copyright": None,
-                    "privacy_policy": None,
-                }
-            ]
-        }
-
-    def test_get_passes_explicit_query_to_service(self, app: Flask, sqlite_engine: Engine) -> None:
-        api = PipelineTemplateListApi()
-        method = unwrap(api.get)
-        tenant_id = "tenant-1"
-        service_calls: list[tuple[str, str, str]] = []
-
-        def get_pipeline_templates(
-            *, type: str, language: str, current_tenant_id: str, session: Session
-        ) -> dict[str, object]:
-            del session
-            service_calls.append((type, language, current_tenant_id))
-            return {"pipeline_templates": []}
-
-        with (
-            Session(sqlite_engine) as session,
-            app.test_request_context("/rag/pipeline/templates?type=customized&language=ja-JP"),
-            patch.object(module.RagPipelineService, "get_pipeline_templates", side_effect=get_pipeline_templates),
-        ):
-            response, status = method(
-                api, PipelineTemplateListQuery(type="customized", language="ja-JP"), session, tenant_id
-            )
-
-        assert status == 200
-        assert response == {"pipeline_templates": []}
-        assert service_calls == [("customized", "ja-JP", tenant_id)]
+    monkeypatch.setattr(httpx, "get", empty_catalog)
+    path = "/console/api/rag/pipeline/templates"
+    assert client.get(path).get_json() == {"pipeline_templates": []}
+    assert client.get(path, query_string={"language": "unknown"}).get_json()["pipeline_templates"]
+    assert client.get(path, query_string={"type": "customized", "language": "unknown"}).get_json() == {
+        "pipeline_templates": []
+    }
 
 
-class TestCustomizedPipelineTemplateApi:
-    def test_patch_validates_payload_and_returns_empty_204(self, app: Flask, unbound_session: Session) -> None:
-        api = CustomizedPipelineTemplateApi()
-        method = unwrap(api.patch)
-        payload = _payload()
-        account = _account()
-        tenant_id = "tenant-1"
-        service_calls: list[tuple[str, PipelineTemplateInfoEntity, Account, str]] = []
+def test_public_catalog_mode_only_affects_public_templates(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = "/console/api/rag/pipeline/templates"
+    monkeypatch.setattr(dify_config, "HOSTED_FETCH_PIPELINE_TEMPLATES_MODE", "builtin")
+    items = client.get(path).get_json()["pipeline_templates"]
+    assert items
+    assert client.get(f"{path}/{items[0]['id']}").get_json()["name"] == items[0]["name"]
 
-        def update_template(
-            template_id: str,
-            template_info: PipelineTemplateInfoEntity,
-            current_user: Account,
-            current_tenant_id: str,
-            *,
-            session: Session,
-        ) -> None:
-            assert session is unbound_session
-            service_calls.append((template_id, template_info, current_user, current_tenant_id))
-
-        with (
-            app.test_request_context("/rag/pipeline/customized/templates/template-1", method="PATCH", json=payload),
-            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
-            patch.object(module.RagPipelineService, "update_customized_pipeline_template", side_effect=update_template),
-        ):
-            response, status = method(
-                api,
-                CustomizedPipelineTemplatePayload.model_validate(payload),
-                unbound_session,
-                tenant_id,
-                account,
-                "template-1",
-            )
-
-        assert (response, status) == ("", 204)
-        assert len(service_calls) == 1
-        template_id, template_info, current_user, current_tenant_id = service_calls[0]
-        assert template_id == "template-1"
-        assert current_user is account
-        assert current_tenant_id == tenant_id
-        assert template_info.name == "Updated template"
-        assert template_info.description == "Updated description"
-        assert template_info.icon_info.model_dump() == {
-            "icon": "book",
-            "icon_background": "#fff",
-            "icon_type": "emoji",
-            "icon_url": None,
-        }
-
-    def test_patch_defaults_missing_icon_info_before_service_call(self, app: Flask, unbound_session: Session) -> None:
-        api = CustomizedPipelineTemplateApi()
-        method = unwrap(api.patch)
-        payload: dict[str, object] = {
-            "name": "Updated template",
-            "description": "Updated description",
-        }
-        account = _account()
-        tenant_id = "tenant-1"
-        service_calls: list[tuple[str, PipelineTemplateInfoEntity, Account, str]] = []
-
-        def update_template(
-            template_id: str,
-            template_info: PipelineTemplateInfoEntity,
-            current_user: Account,
-            current_tenant_id: str,
-            *,
-            session: Session,
-        ) -> None:
-            assert session is unbound_session
-            service_calls.append((template_id, template_info, current_user, current_tenant_id))
-
-        with (
-            app.test_request_context("/rag/pipeline/customized/templates/template-1", method="PATCH", json=payload),
-            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
-            patch.object(module.RagPipelineService, "update_customized_pipeline_template", side_effect=update_template),
-        ):
-            response, status = method(
-                api,
-                CustomizedPipelineTemplatePayload.model_validate(payload),
-                unbound_session,
-                tenant_id,
-                account,
-                "template-1",
-            )
-
-        assert (response, status) == ("", 204)
-        assert len(service_calls) == 1
-        template_id, template_info, current_user, current_tenant_id = service_calls[0]
-        assert template_id == "template-1"
-        assert current_user is account
-        assert current_tenant_id == tenant_id
-        assert template_info.icon_info.model_dump() == {
-            "icon": "",
-            "icon_background": None,
-            "icon_type": None,
-            "icon_url": None,
-        }
-
-    def test_delete_returns_empty_204(self, app: Flask, unbound_session: Session) -> None:
-        api = CustomizedPipelineTemplateApi()
-        method = unwrap(api.delete)
-        tenant_id = "tenant-1"
-        deleted_templates: list[tuple[str, str]] = []
-
-        def delete_template(template_id: str, current_tenant_id: str, *, session: Session) -> None:
-            assert session is unbound_session
-            deleted_templates.append((template_id, current_tenant_id))
-
-        with (
-            app.test_request_context("/rag/pipeline/customized/templates/template-1", method="DELETE"),
-            patch.object(module.RagPipelineService, "delete_customized_pipeline_template", side_effect=delete_template),
-        ):
-            response, status = method(api, unbound_session, tenant_id, "template-1")
-
-        assert (response, status) == ("", 204)
-        assert deleted_templates == [("template-1", tenant_id)]
+    monkeypatch.setattr(dify_config, "HOSTED_FETCH_PIPELINE_TEMPLATES_MODE", "unknown")
+    assert client.get(path, query_string={"type": "customized"}).status_code == 200
+    assert client.get(path).status_code == 400
 
 
 def test_published_template_uses_published_graph_metadata_and_masks_secrets(
@@ -479,3 +362,44 @@ def test_template_publication_rejects_a_replaced_snapshot(
     assert response.get_json()["code"] == "dataset_concurrent_update"
     with sqlite_session_factory() as session:
         assert session.scalar(select(PipelineCustomizedTemplate.id)) is None
+
+
+def test_recommendations_filter_inactive_plugins_and_preserve_configured_order(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(MARKETPLACE_ENABLED=True)
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                PipelineRecommendedPlugin(plugin_id=name, provider_name=name, type=category, active=active, position=i)
+                for i, (name, category, active) in enumerate(
+                    [
+                        ("first", "tool", True),
+                        ("retired", "tool", False),
+                        ("unavailable", "tool", True),
+                        ("second", "tool", True),
+                        ("other", "datasource", True),
+                    ]
+                )
+            ]
+        )
+    monkeypatch.setattr(ToolManager, "list_builtin_providers", lambda _tenant: [])
+    monkeypatch.setattr(ToolManager, "list_default_builtin_providers", lambda _tenant: [])
+
+    def fetch(ids: list[str]) -> list[dict[str, str]]:
+        assert ids == ["first", "unavailable", "second"]
+        return [{"plugin_id": "second"}, {"plugin_id": "first"}]
+
+    monkeypatch.setattr(marketplace, "batch_fetch_plugin_by_ids", fetch)
+    url = "/console/api/rag/pipelines/recommended-plugins"
+    assert client.get(url, query_string={"type": "tool"}).get_json() == {
+        "installed_recommended_plugins": [],
+        "uninstalled_recommended_plugins": [{"plugin_id": "first"}, {"plugin_id": "second"}],
+    }
+    assert client.get(url, query_string={"type": "unconfigured"}).get_json() == {
+        "installed_recommended_plugins": [],
+        "uninstalled_recommended_plugins": [],
+    }

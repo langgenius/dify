@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
-from extensions.application_services.rag_pipeline import ConsolePipelineServices, build_console_pipeline_services
+from extensions.application_services.rag_pipeline import KnowledgePipelineServices, build_knowledge_pipeline_services
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import generate_text_hash
 from repositories.app.console_repository import ConsoleAppRepository
@@ -24,6 +24,7 @@ from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUpl
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.api_token_service import ApiTokenCache, get_effective_token_last_used_at
+from services.credentials.query import CredentialQuery
 from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
     TrustedStoredDatasourceCredentialGateway,
@@ -74,7 +75,6 @@ from services.knowledge.indexing.adapters.sources import (
     WebsiteSourceAdapter,
 )
 from services.knowledge.indexing.estimate import IndexingEstimateApplicationService
-from services.knowledge.indexing.locks import KnowledgeIndexingLock
 from services.knowledge.metadata.application import MetadataService
 from services.knowledge.retrieval.adapters import (
     DataPostProcessorReranker,
@@ -121,9 +121,8 @@ class KnowledgeServices:
     document_sync: DocumentSyncApplicationService
     indexing_estimates: IndexingEstimateApplicationService
     segments: DatasetSegmentApplicationService
-    indexing_locks: KnowledgeIndexingLock
     pipeline_generator: PipelineGenerator
-    pipeline: ConsolePipelineServices
+    pipeline: KnowledgePipelineServices
     upgrades: KnowledgeUpgradeApplicationService
 
 
@@ -148,6 +147,7 @@ def build_knowledge_services(
     documents: SQLAlchemyDocumentRepository,
     actor_credentials: ActorAwareDatasourceCredentialGateway,
     stored_credentials: TrustedStoredDatasourceCredentialGateway,
+    credential_queries: CredentialQuery,
     providers: DatasourceProviderService,
     redis: RedisClientWrapper,
     tags: TagTargetQuery,
@@ -157,6 +157,7 @@ def build_knowledge_services(
 ) -> KnowledgeServices:
     """Build the dataset-controller knowledge use cases."""
 
+    document_uploads = DocumentUploadAdapter(files=files)
     uploads = SQLAlchemyKnowledgeUploadRepository(session_factory=database_client)
     indexing_locks = RedisKnowledgeIndexingLock(redis=redis)
     model_configuration = KnowledgeModelConfigurationGateway()
@@ -293,7 +294,7 @@ def build_knowledge_services(
                 documents=documents,
                 files=files,
             ),
-            uploads=DocumentUploadAdapter(files=files),
+            uploads=document_uploads,
             source_authorization=DocumentSourceAuthorizationAdapter(
                 actor_credentials=actor_credentials, website_jobs=website_jobs
             ),
@@ -305,9 +306,8 @@ def build_knowledge_services(
             tasks=document_tasks,
             presenter=DocumentResponsePresentationAdapter(),
         ),
-        indexing_locks=indexing_locks,
         pipeline_generator=pipeline_generator,
-        pipeline=build_console_pipeline_services(
+        pipeline=build_knowledge_pipeline_services(
             database_client,
             datasets,
             dataset_access,
@@ -320,6 +320,8 @@ def build_knowledge_services(
             partial(website_sources.read_page, website_service=website_jobs),
             dataset_application.finish_created_dataset,
             rbac_members.dataset_permission_keys,
+            credential_queries,
+            document_uploads.upload_knowledge_file,
         ),
         upgrades=KnowledgeUpgradeApplicationService(
             session_factory=database_client,

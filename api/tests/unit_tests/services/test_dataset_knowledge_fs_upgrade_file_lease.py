@@ -3,12 +3,11 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest.mock import patch
 
-import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
-from models.dataset import Document, SegmentAttachmentBinding
+from models.dataset import Document
 from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.knowledge_fs import (
     KnowledgeFSUpgradeFileLease,
@@ -174,10 +173,8 @@ def test_last_lease_release_deletes_deferred_orphan_file(
         assert persisted_lease.status is KnowledgeFSUpgradeFileLeaseStatus.RELEASED
 
 
-@pytest.mark.parametrize("bound_to_segment", [False, True])
-def test_lease_release_keeps_file_referenced_by_another_document(
+def test_lease_release_keeps_file_referenced_by_another_legacy_document(
     sqlite_session_factory: sessionmaker[Session],
-    bound_to_segment: bool,
 ) -> None:
     now = naive_utc_now()
     job = KnowledgeFSUpgradeJob(
@@ -228,17 +225,6 @@ def test_lease_release_keeps_file_referenced_by_another_document(
             expires_at=now + timedelta(minutes=1),
             cleanup_requested_at=now,
         )
-        if bound_to_segment:
-            document.data_source_info = "{}"
-            session.add(
-                SegmentAttachmentBinding(
-                    tenant_id=_TENANT_ID,
-                    dataset_id=document.dataset_id,
-                    document_id=document.id,
-                    segment_id="other-segment",
-                    attachment_id=upload_file.id,
-                )
-            )
         session.add_all([document, lease])
 
     with patch("services.dataset_knowledge_fs_upgrade_file_lease.storage") as storage:

@@ -12,12 +12,18 @@ from services.errors.app import WorkflowNotFoundError
 from services.rag_pipeline.entity.workflow import PipelineScope
 
 
-class WorkflowRunEngine(Protocol):
+class PipelineExecution(Protocol):
     def generate(
-        self, scope: PipelineScope, args: dict[str, Any], *, published: bool, preview: bool, streaming: bool
+        self,
+        scope: PipelineScope,
+        args: dict[str, Any],
+        *,
+        published: bool,
+        preview: bool,
+        streaming: bool,
+        credential_actor_id: str | None,
     ) -> Any: ...
 
-    def container(self, scope: PipelineScope, node_id: str, args: dict[str, Any], *, loop: bool) -> Any: ...
     def datasource(
         self,
         scope: PipelineScope,
@@ -27,7 +33,12 @@ class WorkflowRunEngine(Protocol):
         credential_id: str | None,
         *,
         published: bool,
+        credential_actor_id: str | None,
     ) -> Any: ...
+
+
+class WorkflowRunEngine(PipelineExecution, Protocol):
+    def container(self, scope: PipelineScope, node_id: str, args: dict[str, Any], *, loop: bool) -> Any: ...
     def preview(
         self,
         scope: PipelineScope,
@@ -54,17 +65,44 @@ class PipelineRuns:
     def __init__(self, engine: WorkflowRunEngine, history: RunHistory) -> None:
         self._engine = engine
         self._history = history
-        self.datasource = engine.datasource
         self.preview = engine.preview
         self.inspect_variables = engine.inspect_variables
         self.list_runs = history.list_runs
 
     def run_draft(self, scope: PipelineScope, args: dict[str, Any]):
-        return self._engine.generate(scope, args, published=False, preview=True, streaming=True)
+        return self._engine.generate(
+            scope, args, published=False, preview=True, streaming=True, credential_actor_id=scope.context.account_id
+        )
 
     def run_published(self, scope: PipelineScope, args: dict[str, Any]):
         return self._engine.generate(
-            scope, args, published=True, preview=args["is_preview"], streaming=args["response_mode"] == "streaming"
+            scope,
+            args,
+            published=True,
+            preview=args["is_preview"],
+            streaming=args["response_mode"] == "streaming",
+            credential_actor_id=scope.context.account_id,
+        )
+
+    def datasource(
+        self,
+        scope: PipelineScope,
+        node_id: str,
+        inputs: dict[str, Any],
+        datasource_type: str,
+        credential_id: str | None,
+        *,
+        published: bool,
+    ):
+        """Run the selected console node with the admitted member's credential grants."""
+        return self._engine.datasource(
+            scope,
+            node_id,
+            inputs,
+            datasource_type,
+            credential_id,
+            published=published,
+            credential_actor_id=scope.context.account_id,
         )
 
     def run_iteration(self, scope: PipelineScope, node_id: str, args: dict[str, Any]):

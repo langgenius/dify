@@ -1,6 +1,6 @@
 from contextlib import nullcontext
 from datetime import datetime
-from unittest.mock import ANY, create_autospec, patch
+from unittest.mock import ANY, MagicMock, create_autospec, patch
 from uuid import uuid4
 
 import pytest
@@ -26,21 +26,18 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
-from tasks.retry_document_indexing_task import _active_retry_generations, retry_document_indexing_task
+from tasks.retry_document_indexing_task import retry_document_indexing_task
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_account, make_document, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
 @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
 @pytest.mark.parametrize("runtime_mode", [DatasetRuntimeMode.GENERAL, DatasetRuntimeMode.RAG_PIPELINE])
-@pytest.mark.parametrize(
-    ("recovery_status", "node_id"), [(IndexingStatus.SPLITTING, None), (IndexingStatus.INDEXING, "old-node")]
-)
+@pytest.mark.parametrize("recovery_status", [IndexingStatus.SPLITTING, IndexingStatus.INDEXING])
 def test_retry_uses_dataset_runtime(
     sqlite_session: Session,
     runtime_mode: DatasetRuntimeMode,
     recovery_status: IndexingStatus,
-    node_id: str | None,
     app: Flask,
     account_application_services: ApplicationServices,
     monkeypatch: pytest.MonkeyPatch,
@@ -116,36 +113,22 @@ def test_retry_uses_dataset_runtime(
         word_count=1,
         tokens=1,
         created_by=user.id,
-        index_node_id=node_id,
+        index_node_id="old-node",
     )
-    neighbor = make_document(
-        document_id=None, tenant_id=tenant.id, dataset_id=dataset.id, created_by=user.id, position=2
-    )
-    neighbor_segment = DocumentSegment(
-        tenant_id=tenant.id,
-        dataset_id=dataset.id,
-        document_id=neighbor.id,
-        position=1,
-        content="keep",
-        word_count=1,
-        tokens=1,
-        created_by=user.id,
-        index_node_id="neighbor-node",
-    )
-    sqlite_session.add_all(
-        [tenant, user, membership, dataset, document, old_image, new_image, old_segment, neighbor, neighbor_segment]
-    )
+    sqlite_session.add_all([tenant, user, membership, dataset, document, old_image, new_image, old_segment])
     sqlite_session.commit()
     old_image_id = old_image.id
     new_image_id = new_image.id
     document_id = document.id
+    features = MagicMock()
     lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
     lease.token = "worker-token"
     indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
     indexing_locks.hold_handoffs.return_value = nullcontext({document_index_lock_name(document.id): lease})
 
     with (
-        patch("services.knowledge.indexing.adapters.cleanup.delete_index_entries") as delete_entries,
+        patch("tasks.retry_document_indexing_task.FeatureService.get_features", return_value=features),
+        patch("tasks.retry_document_indexing_task.IndexProcessorFactory"),
         patch("tasks.retry_document_indexing_task.build_document_indexing_service") as indexing_runner,
         patch("tasks.retry_document_indexing_task.build_rag_pipeline_service") as pipeline_service,
         patch(
@@ -158,17 +141,12 @@ def test_retry_uses_dataset_runtime(
         retry_document_indexing_task.run(dataset.id, [document.id], user.id)
 
         # Late-ack redelivery after worker loss may observe a later in-progress
-        # phase. A pipeline can already have executed external nodes.
+        # phase. The unchanged DB generation is still safe to restart.
         sqlite_session.expire_all()
         interrupted_document = sqlite_session.get_one(Document, document.id)
         interrupted_document.indexing_status = recovery_status
         sqlite_session.commit()
         retry_document_indexing_task.run(dataset.id, [document.id], user.id)
-
-        if runtime_mode == DatasetRuntimeMode.RAG_PIPELINE:
-            sqlite_session.refresh(interrupted_document)
-            assert interrupted_document.indexing_status == IndexingStatus.ERROR
-            assert pipeline_service.return_value.retry_error_document.call_count == 1
 
         # The unchanged message is intentionally a wake-up. If a same-actor
         # producer admitted a newer generation before claim, this delivery may
@@ -187,10 +165,6 @@ def test_retry_uses_dataset_runtime(
         sqlite_session.commit()
         retry_document_indexing_task.run(dataset.id, [document.id], user.id)
 
-    if runtime_mode == DatasetRuntimeMode.RAG_PIPELINE or node_id is None:
-        delete_entries.assert_not_called()
-    else:
-        assert [call.kwargs["keyword_node_ids"] for call in delete_entries.call_args_list] == [[node_id]] * 3
     assert indexing_locks.hold_handoffs.call_count == 3
     indexing_locks.hold_handoffs.assert_called_with(
         (document_index_lock_name(document.id),),
@@ -219,10 +193,10 @@ def test_retry_uses_dataset_runtime(
         assert indexing_runner.return_value.run.call_args.kwargs["owned_leases"] == {document.id: lease}
     else:
         indexing_runner.assert_not_called()
-        assert pipeline_service.call_count == 2
+        assert pipeline_service.call_count == 3
         pipeline_service.assert_called_with(session=ANY)
         retry = pipeline_service.return_value.retry_error_document
-        assert retry.call_count == 2
+        assert retry.call_count == 3
         retry_dataset, retry_document, retry_user = retry.call_args.args
         assert retry_dataset.id == dataset.id
         assert retry.call_args.kwargs["generator"] is account_application_services.knowledge.pipeline_generator
@@ -312,7 +286,7 @@ def test_retry_redelivery_recovers_after_lease_loss_with_parsing_committed(
 
     with (
         app.app_context(),
-        patch("tasks.retry_document_indexing_task.clean_document_indexes"),
+        patch("tasks.retry_document_indexing_task.IndexProcessorFactory"),
         patch("tasks.retry_document_indexing_task.build_document_indexing_service") as indexing_runner,
         patch(
             "tasks.retry_document_indexing_task.RedisKnowledgeIndexingLock",
@@ -531,7 +505,7 @@ def test_quota_lookup_failure_only_fails_the_claimed_generation(
     with (
         patch("tasks.retry_document_indexing_task._claim_retry_leases", return_value=nullcontext({document.id: lease})),
         patch("tasks.retry_document_indexing_task.FeatureService.get_features", side_effect=unavailable) as lookup,
-        patch("tasks.retry_document_indexing_task.clean_document_indexes") as index,
+        patch("tasks.retry_document_indexing_task.IndexProcessorFactory") as index,
     ):
         retry_document_indexing_task.run(document.dataset_id, [document.id], user.id)
 
@@ -547,51 +521,3 @@ def test_quota_lookup_failure_only_fails_the_claimed_generation(
         assert document.processing_started_at == generation
         assert document.error == "billing unavailable"
         assert document.stopped_at is not None
-
-
-def test_pipeline_delivery_is_not_owned_by_an_old_retry_message(sqlite_session: Session) -> None:
-    generation = datetime(2026, 12, 2, 0, 0)
-    doc = _persist_waiting_retry(sqlite_session, generation=generation)
-    doc.pipeline_execution_log_id = str(uuid4())
-    doc.processing_started_at = None
-    sqlite_session.commit()
-    assert _active_retry_generations(doc.dataset_id, [doc.id]) == {}
-    doc.processing_started_at = generation
-    sqlite_session.commit()
-    assert _active_retry_generations(doc.dataset_id, [doc.id]) == {doc.id: generation}
-
-
-@pytest.mark.parametrize(
-    ("runtime", "status", "account_exists", "error"),
-    [
-        (DatasetRuntimeMode.RAG_PIPELINE, IndexingStatus.WAITING, True, "no longer belongs"),
-        (DatasetRuntimeMode.RAG_PIPELINE, IndexingStatus.PARSING, True, "no longer belongs"),
-        (DatasetRuntimeMode.GENERAL, IndexingStatus.INDEXING, False, "no longer exists"),
-    ],
-)
-def test_missing_retry_actor_fails_current_generation(
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    runtime: DatasetRuntimeMode,
-    status: IndexingStatus,
-    account_exists: bool,
-    error: str,
-) -> None:
-    doc = _persist_waiting_retry(sqlite_session, generation=datetime(2026, 12, 2, 0, 0))
-    dataset = sqlite_session.get_one(Dataset, doc.dataset_id)
-    dataset.runtime_mode = runtime
-    doc.indexing_status = status
-    sqlite_session.add(make_tenant(tenant_id=doc.tenant_id))
-    if account_exists:
-        sqlite_session.add(make_account(account_id=doc.created_by))
-    sqlite_session.commit()
-    lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
-    monkeypatch.setattr(
-        RedisKnowledgeIndexingLock, "hold_handoffs", lambda _self, names, **_kwargs: nullcontext({names[0]: lease})
-    )
-    with pytest.raises(ValueError, match=error):
-        retry_document_indexing_task.run(dataset.id, [doc.id], doc.created_by)
-    sqlite_session.refresh(doc)
-    assert doc.indexing_status == IndexingStatus.ERROR
-    assert doc.error
-    assert error in doc.error

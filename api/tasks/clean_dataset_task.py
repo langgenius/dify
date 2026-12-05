@@ -2,7 +2,7 @@
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import click
 from celery import shared_task
@@ -36,10 +36,12 @@ from models.enums import TagType
 from models.file_scan import FileScanPolicy
 from models.model import Tag, TagBinding
 from models.workflow import Workflow
-from repositories.knowledge.upload_file_repository import document_cleanup_file_ids
-from services.dataset_knowledge_fs_upgrade_file_lease import delete_unreferenced_uploads_in_session
+from repositories.file.upload_file_repository import UploadFileRepository
+from services.dataset_knowledge_fs_upgrade_file_lease import reserve_upgrade_file_cleanup
 from services.dataset_storage_cleanup_service import cleanup_dataset_crawl_cache
+from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import trusted_upload_file_ids
+from services.knowledge.indexing.contracts import pending_upload_cleanup_ids
 from tasks.refresh_billing_vector_space_task import schedule_billing_vector_space_refresh
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,26 @@ logger = logging.getLogger(__name__)
 _DELETE_BATCH_SIZE = 1000
 _MAX_RETRIES = 3
 _RETRY_DELAY_SECONDS = 30
+
+
+def _delete_unreferenced_files_in_session(
+    session: Session,
+    *,
+    tenant_id: str,
+    file_ids: Sequence[str],
+) -> None:
+    """Stage file removal under its lock; blobs are deleted after SQL commit."""
+
+    leased_file_ids = reserve_upgrade_file_cleanup(session, file_ids)
+    session_maker = session_factory.get_session_maker()
+    files = UploadFileRepository(session_factory=session_maker)
+    reclaimer = build_upload_file_reclaimer(session_factory=session_maker, files=files)
+    reclaimer.delete_unreferenced_files_in_session(
+        session,
+        tenant_id=tenant_id,
+        file_ids=[file_id for file_id in file_ids if file_id not in leased_file_ids],
+        delete_blob=storage.delete,
+    )
 
 
 def _clean_index(session: Session, dataset: Dataset, doc_form: str) -> None:
@@ -82,9 +104,7 @@ def _delete_child_chunks(*, tenant_id: str, dataset_id: str) -> None:
                 )
             )
             session.flush()
-            delete_unreferenced_uploads_in_session(
-                session, tenant_id=tenant_id, file_ids=file_ids, delete_blob=storage.delete
-            )
+            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=file_ids)
 
 
 def _delete_segments(*, tenant_id: str, dataset_id: str) -> None:
@@ -140,9 +160,7 @@ def _delete_segments(*, tenant_id: str, dataset_id: str) -> None:
                 )
             )
             session.flush()
-            delete_unreferenced_uploads_in_session(
-                session, tenant_id=tenant_id, file_ids=file_ids, delete_blob=storage.delete
-            )
+            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=file_ids)
 
 
 def _delete_documents(*, tenant_id: str, dataset_id: str) -> None:
@@ -162,7 +180,11 @@ def _delete_documents(*, tenant_id: str, dataset_id: str) -> None:
             document_ids = tuple(document.id for document in documents)
             file_ids: list[str] = []
             for document in documents:
-                file_ids.extend(document_cleanup_file_ids(document))
+                source_info = document.data_source_info_dict
+                file_ids.extend(pending_upload_cleanup_ids(source_info))
+                file_id = source_info.get("upload_file_id")
+                if isinstance(file_id, str):
+                    file_ids.append(file_id)
 
             session.execute(
                 delete(DatasetMetadataBinding).where(
@@ -189,9 +211,7 @@ def _delete_documents(*, tenant_id: str, dataset_id: str) -> None:
                 )
             )
             session.flush()
-            delete_unreferenced_uploads_in_session(
-                session, tenant_id=tenant_id, file_ids=file_ids, delete_blob=storage.delete
-            )
+            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=file_ids)
 
 
 def _delete_remaining_attachments(*, tenant_id: str, dataset_id: str) -> None:
@@ -214,9 +234,7 @@ def _delete_remaining_attachments(*, tenant_id: str, dataset_id: str) -> None:
             attachment_ids = tuple(binding.attachment_id for binding in bindings)
             session.execute(delete(SegmentAttachmentBinding).where(SegmentAttachmentBinding.id.in_(binding_ids)))
             session.flush()
-            delete_unreferenced_uploads_in_session(
-                session, tenant_id=tenant_id, file_ids=attachment_ids, delete_blob=storage.delete
-            )
+            _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=attachment_ids)
 
 
 def _delete_dataset_scoped_rows(*, tenant_id: str, dataset_id: str, pipeline_id: str | None) -> None:

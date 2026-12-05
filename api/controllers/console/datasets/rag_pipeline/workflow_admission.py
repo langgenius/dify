@@ -121,7 +121,7 @@ _EDITING_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccou
 pipeline_export = _pipeline_admission(RBACPermission.DATASET_IMPORT_EXPORT_DSL, _EDITING_ROLES)
 _DATASET_EDITING_ROLES = frozenset(filter(TenantAccountRole.is_dataset_edit_role, TenantAccountRole))
 pipeline_edit = _pipeline_admission(RBACPermission.DATASET_EDIT, _DATASET_EDITING_ROLES)
-template_read = console_account_admission(require_valid_enterprise_license=True)
+workspace_template_access = console_account_admission(require_valid_enterprise_license=True)
 pipeline_template_release = _pipeline_admission(RBACPermission.DATASET_PIPELINE_RELEASE, _DATASET_EDITING_ROLES)
 pipeline_dependencies = _pipeline_admission(RBACPermission.DATASET_READONLY, _DATASET_EDITING_ROLES)
 dsl_import = console_account_admission(allowed_roles=_DATASET_EDITING_ROLES)

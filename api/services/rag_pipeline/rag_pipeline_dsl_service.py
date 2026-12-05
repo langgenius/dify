@@ -2,7 +2,6 @@ import base64
 import hashlib
 import json
 import logging
-import time
 import uuid
 from collections.abc import Callable, Mapping
 from contextlib import suppress
@@ -83,7 +82,6 @@ class RagPipelinePendingData(PendingImportOwner):
 
 
 class CheckDependenciesPendingData(BaseModel):
-    expires_at: int | None = None
     dependencies: list[PluginDependency]
     pipeline_id: str | None
 
@@ -351,15 +349,14 @@ class RagPipelineDslService:
                     self._session.add(dataset)
                     self._session.flush()
             assert dataset is not None
-            pipeline.dsl_dependency_check = (
-                CheckDependenciesPendingData(
-                    pipeline_id=pipeline.id,
-                    dependencies=check_dependencies_pending_data,
-                    expires_at=int(time.time()) + IMPORT_INFO_REDIS_EXPIRY,
-                ).model_dump(mode="json")
-                if check_dependencies_pending_data
-                else {}
-            )
+            if check_dependencies_pending_data:
+                self._redis.setex(
+                    f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{pipeline.id}",
+                    IMPORT_INFO_REDIS_EXPIRY,
+                    CheckDependenciesPendingData(
+                        pipeline_id=pipeline.id, dependencies=check_dependencies_pending_data
+                    ).model_dump_json(),
+                )
 
             return RagPipelineImportInfo(
                 id=import_id,
@@ -466,19 +463,11 @@ class RagPipelineDslService:
         redis: RedisClientWrapper | None = None,
     ) -> CheckDependenciesResult:
         """Check dependencies"""
-        if pipeline.dsl_dependency_check is None:
-            # A previous release may still have an unexpired confirmation hint in Redis.
-            key = f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{pipeline.id}"
-            cached = (redis if redis is not None else redis_client).get(key)
-            if not cached:
-                return CheckDependenciesResult()
-            dependencies = CheckDependenciesPendingData.model_validate_json(cached)
-        elif pipeline.dsl_dependency_check:
-            dependencies = CheckDependenciesPendingData.model_validate(pipeline.dsl_dependency_check)
-        else:
+        key = f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{pipeline.id}"
+        cached = (redis if redis is not None else redis_client).get(key)
+        if not cached:
             return CheckDependenciesResult()
-        if dependencies.expires_at is not None and dependencies.expires_at <= time.time():
-            return CheckDependenciesResult()
+        dependencies = CheckDependenciesPendingData.model_validate_json(cached)
 
         # Get leaked dependencies
         leaked_dependencies = DependenciesAnalysisService.get_leaked_dependencies(

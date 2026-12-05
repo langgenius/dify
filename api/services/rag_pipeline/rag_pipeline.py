@@ -8,7 +8,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from configs import dify_config
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.datasource.datasource_manager import DatasourceManager
@@ -23,29 +22,19 @@ from core.datasource.online_document.online_document_plugin import OnlineDocumen
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
 from core.rag.entities import DatasourceCompletedEvent, DatasourceErrorEvent, DatasourceProcessingEvent
-from domain.rag_pipeline.datasource_parameters import datasource_variable_names, resolve_datasource_parameters
-from libs.login import resolve_account_fallback, resolve_tenant_id_fallback
 from models import Account
 from models.dataset import (  # type: ignore
     Dataset,
     Document,
     Pipeline,
-    PipelineCustomizedTemplate,
 )
 from models.model import EndUser
 from models.workflow import (
     Workflow,
 )
-from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.knowledge.document_repository import latest_document_execution_log
-from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow, require_available_template_name
-from services.credentials.query import CredentialQuery
-from services.data_source.provider_service import DatasourceProviderService
-from services.entities.knowledge_entities.rag_pipeline_entities import (
-    PipelineTemplateInfoEntity,
-)
-from services.file_reference_parser import added_trusted_upload_file_ids
-from services.rag_pipeline.pipeline_template.pipeline_template_factory import PipelineTemplateRetrievalFactory
+from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
+from services.rag_pipeline.datasource_parameters import resolve_datasource_parameters
 
 logger = logging.getLogger(__name__)
 
@@ -62,169 +51,11 @@ class RagPipelineService:
             select(Pipeline).where(Pipeline.id == pipeline_id, Pipeline.tenant_id == tenant_id).limit(1)
         )
 
-    @classmethod
-    def get_pipeline_templates(
-        cls,
-        type: str = "built-in",
-        language: str = "en-US",
-        current_tenant_id: str | None = None,
-        *,
-        session: Session,
-    ) -> dict[str, Any]:
-        if type == "built-in":
-            mode = dify_config.HOSTED_FETCH_PIPELINE_TEMPLATES_MODE
-            retrieval_instance = PipelineTemplateRetrievalFactory.get_pipeline_template_factory(mode)()
-            result = retrieval_instance.get_pipeline_templates(language, current_tenant_id, session=session)
-            if not result.get("pipeline_templates") and language != "en-US":
-                template_retrieval = PipelineTemplateRetrievalFactory.get_built_in_pipeline_template_retrieval()
-                result = template_retrieval.fetch_pipeline_templates_from_builtin("en-US")
-            return result
-        else:
-            mode = "customized"
-            retrieval_instance = PipelineTemplateRetrievalFactory.get_pipeline_template_factory(mode)()
-            result = retrieval_instance.get_pipeline_templates(language, current_tenant_id, session=session)
-            return result
-
-    @classmethod
-    def get_pipeline_template_detail(
-        cls,
-        template_id: str,
-        current_tenant_id: str,
-        type: str = "built-in",
-        *,
-        session: Session,
-    ) -> dict[str, Any] | None:
-        """
-        Get pipeline template detail.
-
-        :param template_id: template id
-        :param type: template type, "built-in" or "customized"
-        :return: template detail dict, or None if not found
-        """
-        if type == "built-in":
-            mode = dify_config.HOSTED_FETCH_PIPELINE_TEMPLATES_MODE
-            retrieval_instance = PipelineTemplateRetrievalFactory.get_pipeline_template_factory(mode)()
-            built_in_result: dict[str, Any] | None = retrieval_instance.get_pipeline_template_detail(
-                template_id, current_tenant_id, session=session
-            )
-            if built_in_result is None:
-                logger.warning(
-                    "pipeline template retrieval returned empty result, template_id: %s, mode: %s",
-                    template_id,
-                    mode,
-                )
-            return built_in_result
-        else:
-            mode = "customized"
-            retrieval_instance = PipelineTemplateRetrievalFactory.get_pipeline_template_factory(mode)()
-            customized_result: dict[str, Any] | None = retrieval_instance.get_pipeline_template_detail(
-                template_id, current_tenant_id, session=session
-            )
-            return customized_result
-
-    @classmethod
-    def update_customized_pipeline_template(
-        cls,
-        template_id: str,
-        template_info: PipelineTemplateInfoEntity,
-        current_user: Account | None = None,
-        current_tenant_id: str | None = None,
-        *,
-        session: Session,
-    ):
-        """
-        Update pipeline template.
-        :param template_id: template id
-        :param template_info: template info
-        """
-        current_user, current_tenant_id = resolve_account_fallback(current_user, current_tenant_id)
-        if template_info.name:
-            require_available_template_name(session, current_tenant_id, template_info.name, excluding=template_id)
-        customized_template: PipelineCustomizedTemplate | None = session.scalar(
-            select(PipelineCustomizedTemplate)
-            .where(
-                PipelineCustomizedTemplate.id == template_id,
-                PipelineCustomizedTemplate.tenant_id == current_tenant_id,
-            )
-            .with_for_update()
-            .limit(1)
-        )
-        if not customized_template:
-            raise ValueError("Customized pipeline template not found.")
-        icon_info = template_info.icon_info.model_dump()
-        lock_and_validate_owned_upload_files_in_session(
-            session,
-            tenant_id=current_tenant_id,
-            upload_file_ids=tuple(
-                sorted(added_trusted_upload_file_ids(previous=customized_template.icon, current=icon_info))
-            ),
-        )
-        customized_template.name = template_info.name
-        customized_template.description = template_info.description
-        customized_template.icon = icon_info
-        customized_template.updated_by = current_user.id
-        session.commit()
-        return customized_template
-
-    @classmethod
-    def delete_customized_pipeline_template(
-        cls, template_id: str, current_tenant_id: str | None = None, *, session: Session
-    ):
-        """
-        Delete customized pipeline template.
-        """
-        current_tenant_id = resolve_tenant_id_fallback(current_tenant_id)
-        customized_template: PipelineCustomizedTemplate | None = session.scalar(
-            select(PipelineCustomizedTemplate)
-            .where(
-                PipelineCustomizedTemplate.id == template_id,
-                PipelineCustomizedTemplate.tenant_id == current_tenant_id,
-            )
-            .limit(1)
-        )
-        if not customized_template:
-            raise ValueError("Customized pipeline template not found.")
-        session.delete(customized_template)
-        session.commit()
-
     def get_draft_workflow(self, pipeline: Pipeline) -> Workflow | None:
         return get_pipeline_workflow(pipeline, self._session, published=False)
 
     def get_published_workflow(self, pipeline: Pipeline) -> Workflow | None:
         return get_pipeline_workflow(pipeline, self._session, published=True)
-
-    def run_datasource_workflow_node(
-        self,
-        pipeline: Pipeline,
-        node_id: str,
-        user_inputs: dict[str, Any],
-        account: Account,
-        datasource_type: str,
-        is_published: bool,
-        credential_id: str | None = None,
-        *,
-        resolve_credentials: Callable[[str, str, str, str | None], Mapping[str, Any]],
-    ) -> Generator[Mapping[str, Any]]:
-        """
-        Run the selected datasource with its bound user inputs.
-
-        The selected draft or published workflow must contain the node. Resolve
-        configured bindings, preserving literal and missing-input values, then
-        stream the datasource result without changing the stored configuration.
-        Configuration and provider failures produce a datasource error event.
-        """
-        workflow = self.get_published_workflow(pipeline) if is_published else self.get_draft_workflow(pipeline)
-        return stream_datasource_node(
-            workflow=workflow,
-            tenant_id=pipeline.tenant_id,
-            actor_id=account.id,
-            node_id=node_id,
-            user_inputs=user_inputs,
-            datasource_type=datasource_type,
-            credentials=lambda provider, plugin_id, saved_id: resolve_credentials(
-                pipeline.tenant_id, provider, plugin_id, credential_id or saved_id
-            ),
-        )
 
     def is_workflow_exist(self, pipeline: Pipeline) -> bool:
         return (
@@ -249,7 +80,7 @@ class RagPipelineService:
         """
         Retry error document
         """
-        document_pipeline_execution_log = latest_document_execution_log(self._session, document)
+        document_pipeline_execution_log = latest_document_execution_log(self._session, document.id)
         if not document_pipeline_execution_log or document_pipeline_execution_log.pipeline_id != dataset.pipeline_id:
             raise ValueError("Document pipeline execution log not found")
         pipeline = self._session.get(Pipeline, document_pipeline_execution_log.pipeline_id)
@@ -265,6 +96,7 @@ class RagPipelineService:
         if not workflow:
             raise ValueError("Workflow not found")
         generator.generate(
+            dataset=dataset,
             session=self._session,
             pipeline=pipeline,
             workflow=workflow,
@@ -275,8 +107,6 @@ class RagPipelineService:
                 "datasource_type": document_pipeline_execution_log.datasource_type,
                 "datasource_info_list": [json.loads(document_pipeline_execution_log.datasource_info)],
                 "original_document_id": document.id,
-                "execution_log_id": document.pipeline_execution_log_id,
-                "retry_started_at": document.processing_started_at,
             },
             invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
             streaming=False,
@@ -287,123 +117,6 @@ class RagPipelineService:
             if isinstance(user, Account) and user.current_tenant_id == dataset.tenant_id
             else None,
         )
-
-    def get_datasource_plugins(
-        self,
-        tenant_id: str,
-        dataset_id: str,
-        is_published: bool,
-        *,
-        credential_query: CredentialQuery,
-        datasource_providers: DatasourceProviderService,
-    ) -> list[dict]:
-        """
-        Return datasource plugins, their bound input fields, and credential summaries.
-
-        Require the tenant's dataset, pipeline and selected workflow, raising
-        ValueError if any is missing. Preserve stored variables and their order.
-        """
-        dataset: Dataset | None = self._session.scalar(
-            select(Dataset)
-            .where(
-                Dataset.id == dataset_id,
-                Dataset.tenant_id == tenant_id,
-            )
-            .limit(1)
-        )
-        if not dataset:
-            raise ValueError("Dataset not found")
-        pipeline: Pipeline | None = self._session.scalar(
-            select(Pipeline)
-            .where(
-                Pipeline.id == dataset.pipeline_id,
-                Pipeline.tenant_id == tenant_id,
-            )
-            .limit(1)
-        )
-        if not pipeline:
-            raise ValueError("Pipeline not found")
-
-        workflow: Workflow | None = None
-        if is_published:
-            workflow = self.get_published_workflow(pipeline=pipeline)
-        else:
-            workflow = self.get_draft_workflow(pipeline=pipeline)
-        if not pipeline or not workflow:
-            raise ValueError("Pipeline or workflow not found")
-
-        datasource_nodes = workflow.graph_dict.get("nodes", [])
-        datasource_plugins = []
-        for datasource_node in datasource_nodes:
-            if datasource_node.get("data", {}).get("type") == "datasource":
-                datasource_node_data = datasource_node["data"]
-                if not datasource_node_data:
-                    continue
-
-                variables = workflow.rag_pipeline_variables
-                variables_map = {item["variable"]: item for item in variables} if variables else {}
-
-                datasource_parameters = datasource_node_data.get("datasource_parameters", {})
-                referenced = datasource_variable_names(datasource_parameters)
-                user_input_variables = [value for key, value in variables_map.items() if key in referenced]
-
-                # get credentials
-                credentials: list[dict[Any, Any]] = datasource_providers.list_datasource_credentials(
-                    tenant_id=tenant_id,
-                    provider=datasource_node_data.get("provider_name"),
-                    plugin_id=datasource_node_data.get("plugin_id"),
-                    credential_query=credential_query,
-                )
-                credential_info_list: list[Any] = []
-                for credential in credentials:
-                    credential_info_list.append(
-                        {
-                            "id": credential.get("id"),
-                            "name": credential.get("name"),
-                            "type": credential.get("type"),
-                            "is_default": credential.get("is_default"),
-                        }
-                    )
-
-                datasource_plugins.append(
-                    {
-                        "node_id": datasource_node.get("id"),
-                        "plugin_id": datasource_node_data.get("plugin_id"),
-                        "provider_name": datasource_node_data.get("provider_name"),
-                        "datasource_type": datasource_node_data.get("provider_type"),
-                        "title": datasource_node_data.get("title"),
-                        "user_input_variables": user_input_variables,
-                        "credentials": credential_info_list,
-                    }
-                )
-
-        return datasource_plugins
-
-    def get_pipeline(self, tenant_id: str, dataset_id: str) -> Pipeline:
-        """
-        Get pipeline
-        """
-        dataset: Dataset | None = self._session.scalar(
-            select(Dataset)
-            .where(
-                Dataset.id == dataset_id,
-                Dataset.tenant_id == tenant_id,
-            )
-            .limit(1)
-        )
-        if not dataset:
-            raise ValueError("Dataset not found")
-        pipeline: Pipeline | None = self._session.scalar(
-            select(Pipeline)
-            .where(
-                Pipeline.id == dataset.pipeline_id,
-                Pipeline.tenant_id == tenant_id,
-            )
-            .limit(1)
-        )
-        if not pipeline:
-            raise ValueError("Pipeline not found")
-        return pipeline
 
 
 def stream_datasource_node(
@@ -437,19 +150,20 @@ def stream_datasource_node(
             datasource_node_data.get("datasource_parameters", {}), user_inputs
         )
 
-        datasource_runtime = DatasourceManager.get_datasource_runtime(
-            provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
-            datasource_name=datasource_node_data.get("datasource_name"),
-            tenant_id=tenant_id,
-            datasource_type=DatasourceProviderType(datasource_type),
-        )
-        datasource_runtime.runtime.credentials = dict(
+        resolved_credentials = dict(
             credentials(
                 datasource_node_data["provider_name"],
                 datasource_node_data["plugin_id"],
                 datasource_node_data.get("credential_id"),
             )
         )
+        datasource_runtime = DatasourceManager.get_datasource_runtime(
+            provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
+            datasource_name=datasource_node_data.get("datasource_name"),
+            tenant_id=tenant_id,
+            datasource_type=DatasourceProviderType(datasource_type),
+        )
+        datasource_runtime.runtime.credentials = resolved_credentials
         match datasource_type:
             case DatasourceProviderType.ONLINE_DOCUMENT:
                 datasource_runtime = cast(OnlineDocumentDatasourcePlugin, datasource_runtime)
@@ -537,5 +251,5 @@ def stream_datasource_node(
         logger.exception("Failed to load datasource configuration")
         yield DatasourceErrorEvent(error="Failed to load datasource configuration").model_dump()
     except Exception as e:
-        logger.exception("Error in run_datasource_workflow_node.")
+        logger.exception("Datasource node execution failed")
         yield DatasourceErrorEvent(error=str(e)).model_dump()

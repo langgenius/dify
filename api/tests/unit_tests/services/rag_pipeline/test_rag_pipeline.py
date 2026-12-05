@@ -1,6 +1,6 @@
 import json
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -40,25 +40,18 @@ from models.dataset import (
     Document,
     DocumentPipelineExecutionLog,
     Pipeline,
-    PipelineCustomizedTemplate,
 )
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.workflow import Workflow, WorkflowNodeExecutionModel
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
-from services.credentials.query import CredentialQuery
-from services.data_source.credential_gateway import DatasourceProviderCredentialStore
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
-from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_service import FileService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
-from services.rag_pipeline.rag_pipeline import RagPipelineService
+from services.rag_pipeline.rag_pipeline import RagPipelineService, stream_datasource_node
 from services.workflow.persistence import WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVariableSaver
-from tests.helpers.unit.credential_refresh import build_datasource_provider_service
-from tests.helpers.unit.model_factories import make_tenant
 
 
 @dataclass
@@ -224,21 +217,6 @@ def _make_failed_published_node_run() -> tuple[StartNode, NodeRunFailedEvent]:
     return node_instance, event
 
 
-def _make_customized_template() -> PipelineCustomizedTemplate:
-    return PipelineCustomizedTemplate(
-        tenant_id="t1",
-        name="old",
-        description="old",
-        chunk_structure="paragraph",
-        icon={},
-        position=1,
-        yaml_content="",
-        install_count=0,
-        language="en-US",
-        created_by="u1",
-    )
-
-
 class TestRagPipelineServiceCases:
     @staticmethod
     @pytest.fixture
@@ -258,74 +236,6 @@ class TestRagPipelineServiceCases:
             session=sqlite_session,
             session_maker=sqlite_session_factory,
         )
-
-    @staticmethod
-    def test_get_pipeline_templates_fallbacks_to_builtin_for_non_english_empty_result(
-        mocker: MockerFixture, sqlite_session: Session, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(HOSTED_FETCH_PIPELINE_TEMPLATES_MODE="remote")
-        session = sqlite_session
-
-        remote_retrieval = mocker.Mock()
-        empty_catalog: dict[str, list[object]] = {"pipeline_templates": []}
-        remote_retrieval.get_pipeline_templates.return_value = empty_catalog
-
-        factory_mock = mocker.patch("services.rag_pipeline.rag_pipeline.PipelineTemplateRetrievalFactory")
-        factory_mock.get_pipeline_template_factory.return_value.return_value = remote_retrieval
-
-        builtin_retrieval = mocker.Mock()
-        builtin_retrieval.fetch_pipeline_templates_from_builtin.return_value = {
-            "pipeline_templates": [{"id": "builtin-1"}]
-        }
-        factory_mock.get_built_in_pipeline_template_retrieval.return_value = builtin_retrieval
-
-        result = RagPipelineService.get_pipeline_templates(type="built-in", language="ja-JP", session=session)
-
-        assert result == {"pipeline_templates": [{"id": "builtin-1"}]}
-        remote_retrieval.get_pipeline_templates.assert_called_once_with("ja-JP", None, session=session)
-        builtin_retrieval.fetch_pipeline_templates_from_builtin.assert_called_once_with("en-US")
-
-    @staticmethod
-    def test_get_pipeline_templates_customized_mode_uses_customized_factory(
-        mocker: MockerFixture, sqlite_session: Session
-    ) -> None:
-        session = sqlite_session
-        retrieval = mocker.Mock()
-        retrieval.get_pipeline_templates.return_value = {"pipeline_templates": [{"id": "custom-1"}]}
-
-        factory_mock = mocker.patch("services.rag_pipeline.rag_pipeline.PipelineTemplateRetrievalFactory")
-        factory_mock.get_pipeline_template_factory.return_value.return_value = retrieval
-
-        result = RagPipelineService.get_pipeline_templates(type="customized", language="en-US", session=session)
-
-        assert result == {"pipeline_templates": [{"id": "custom-1"}]}
-        factory_mock.get_pipeline_template_factory.assert_called_with("customized")
-        retrieval.get_pipeline_templates.assert_called_once_with("en-US", None, session=session)
-
-    @staticmethod
-    @pytest.mark.parametrize("template_type", ["built-in", "customized"])
-    def test_get_pipeline_template_detail_uses_expected_mode(
-        mocker: MockerFixture,
-        template_type: str,
-        sqlite_session: Session,
-        config_overrides: Callable[..., None],
-    ) -> None:
-        config_overrides(HOSTED_FETCH_PIPELINE_TEMPLATES_MODE="remote")
-        session = sqlite_session
-        retrieval = mocker.Mock()
-        retrieval.get_pipeline_template_detail.return_value = {"id": "tpl-1"}
-
-        factory_mock = mocker.patch("services.rag_pipeline.rag_pipeline.PipelineTemplateRetrievalFactory")
-        factory_mock.get_pipeline_template_factory.return_value.return_value = retrieval
-
-        result = RagPipelineService.get_pipeline_template_detail(
-            "tpl-1", "tenant-1", type=template_type, session=session
-        )
-
-        assert result == {"id": "tpl-1"}
-        expected_mode = "remote" if template_type == "built-in" else "customized"
-        factory_mock.get_pipeline_template_factory.assert_called_with(expected_mode)
-        retrieval.get_pipeline_template_detail.assert_called_once_with("tpl-1", "tenant-1", session=session)
 
     @staticmethod
     def test_get_published_workflow_returns_none_when_pipeline_has_no_workflow_id(
@@ -355,13 +265,10 @@ class TestRagPipelineServiceCases:
 
     @staticmethod
     @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
-    def test_run_datasource_workflow_node_website_crawl(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
-    ) -> None:
+    def test_stream_datasource_node_website_crawl(mocker: MockerFixture, source_node_id: str) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
         # 1. Setup workflow and node
-        pipeline = _make_pipeline()
 
         workflow = _make_workflow(
             graph={
@@ -379,7 +286,6 @@ class TestRagPipelineServiceCases:
                 ]
             }
         )
-        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
         # 2. Mock DatasourceManager and Runtime
         mock_runtime = mocker.Mock()
@@ -396,24 +302,18 @@ class TestRagPipelineServiceCases:
             return_value=mock_runtime,
         )
 
-        # 3. Mock DatasourceProviderService
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
-            return_value={"api_key": "sk-123"},
-        )
-
         # 4. Mock Enums to avoid import issues or for consistency
         mocker.patch("services.rag_pipeline.rag_pipeline.DatasourceProviderType", DatasourceProviderType)
 
         # 5. Run test
-        gen = rag_pipeline_service.service.run_datasource_workflow_node(
-            pipeline=pipeline,
+        gen = stream_datasource_node(
+            workflow=workflow,
+            tenant_id="t1",
             node_id="node-1",
             user_inputs={"url": "https://example.com"},
-            account=_make_account(),
+            actor_id="account-1",
             datasource_type="website_crawl",
-            is_published=True,
-            resolve_credentials=lambda *_: {},
+            credentials=lambda *_: {},
         )
 
         events = list(gen)
@@ -471,56 +371,6 @@ class TestRagPipelineServiceCases:
         assert result.inputs == {"q": "hi"}
         assert result.outputs == {"ans": "hello"}
         assert result.metadata == {WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 10}
-
-    @staticmethod
-    def test_get_datasource_plugins_success(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
-        # 1. Setup mocks
-        dataset = _make_dataset()
-
-        pipeline = _make_pipeline(workflow_id="wf-1", is_published=True)
-
-        workflow = _make_workflow(
-            version="published",
-            workflow_id="wf-1",
-            graph={
-                "nodes": [
-                    {
-                        "id": "node-1",
-                        "data": {
-                            "type": "datasource",
-                            "plugin_id": "p-1",
-                            "provider_name": "notion",
-                            "provider_type": "online_document",
-                            "title": "Notion",
-                        },
-                    }
-                ]
-            },
-        )
-        _persist(rag_pipeline_service.session, dataset, pipeline, workflow)
-
-        # Mock DatasourceProviderService
-        mock_provider_service = mocker.Mock()
-        mock_provider_service.list_datasource_credentials.return_value = [
-            {"id": "c1", "name": "Cred 1", "type": "token", "is_default": True}
-        ]
-        mocker.patch("services.rag_pipeline.rag_pipeline.DatasourceProviderService", return_value=mock_provider_service)
-
-        # 2. Run test
-        result = rag_pipeline_service.service.get_datasource_plugins(
-            "t1",
-            "d1",
-            True,
-            credential_query=mock.create_autospec(CredentialQuery, instance=True),
-            datasource_providers=mock_provider_service,
-        )
-
-        # 3. Assertions
-        assert len(result) == 1
-        assert result[0]["node_id"] == "node-1"
-        assert result[0]["credentials"][0]["id"] == "c1"
 
     @staticmethod
     def test_retry_error_document_success(
@@ -749,33 +599,26 @@ class TestRagPipelineServiceCases:
         saver.save.assert_called_once()
 
     @staticmethod
-    def test_run_datasource_workflow_node_returns_error_when_workflow_missing(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
-        pipeline = _make_pipeline()
-        mocker.patch.object(rag_pipeline_service.service, "get_draft_workflow", return_value=None)
+    def test_stream_datasource_node_returns_error_when_workflow_missing() -> None:
 
         events = list(
-            rag_pipeline_service.service.run_datasource_workflow_node(
-                pipeline=pipeline,
+            stream_datasource_node(
+                workflow=None,
+                tenant_id="t1",
                 node_id="node-1",
                 user_inputs={},
-                account=_make_account(),
+                actor_id="account-1",
                 datasource_type="online_document",
-                is_published=False,
-                resolve_credentials=lambda *_: {},
+                credentials=lambda *_: {},
             )
         )
 
         assert events[0]["event"] == "datasource_error"
 
     @staticmethod
-    def test_run_datasource_workflow_node_online_document_success(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
+    def test_stream_datasource_node_online_document_success(mocker: MockerFixture) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
-        pipeline = _make_pipeline()
         workflow = _make_workflow(
             graph={
                 "nodes": [
@@ -792,7 +635,6 @@ class TestRagPipelineServiceCases:
                 ]
             }
         )
-        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
         runtime = mocker.Mock()
         runtime.runtime = SimpleNamespace(credentials=None)
@@ -801,20 +643,16 @@ class TestRagPipelineServiceCases:
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", return_value=runtime
         )
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
-            return_value={"token": "x"},
-        )
 
         events = list(
-            rag_pipeline_service.service.run_datasource_workflow_node(
-                pipeline=pipeline,
+            stream_datasource_node(
+                workflow=workflow,
+                tenant_id="t1",
                 node_id="node-1",
                 user_inputs={},
-                account=_make_account(),
+                actor_id="account-1",
                 datasource_type=DatasourceProviderType.ONLINE_DOCUMENT,
-                is_published=True,
-                resolve_credentials=lambda *_: {},
+                credentials=lambda *_: {},
             )
         )
 
@@ -822,12 +660,9 @@ class TestRagPipelineServiceCases:
         assert events[1]["event"] == "datasource_completed"
 
     @staticmethod
-    def test_run_datasource_workflow_node_online_drive_success(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
+    def test_stream_datasource_node_online_drive_success(mocker: MockerFixture) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
-        pipeline = _make_pipeline()
         workflow = _make_workflow(
             graph={
                 "nodes": [
@@ -849,7 +684,6 @@ class TestRagPipelineServiceCases:
                 ]
             }
         )
-        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
         runtime = mocker.Mock()
         runtime.runtime = SimpleNamespace(credentials=None)
@@ -858,28 +692,24 @@ class TestRagPipelineServiceCases:
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", return_value=runtime
         )
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
-            return_value={},
-        )
 
-        def credentials(tenant: str, provider: str, plugin: str, saved: str | None) -> dict[str, str]:
-            assert (tenant, provider, plugin, saved) == (pipeline.tenant_id, "drive", "pid", "saved-choice")
+        def credentials(provider: str, plugin: str, saved: str | None) -> dict[str, str]:
+            assert (provider, plugin, saved) == ("drive", "pid", "saved-choice")
             return {"key": "bound"}
 
         events = list(
-            rag_pipeline_service.service.run_datasource_workflow_node(
-                pipeline=pipeline,
+            stream_datasource_node(
+                workflow=workflow,
+                tenant_id="t1",
                 node_id="node-1",
                 user_inputs={
                     "selected_bucket": "bucket-1",
                     "prefix": "root/folder",
                     "next_page_parameters": {"cursor": "next"},
                 },
-                account=_make_account(),
+                actor_id="account-1",
                 datasource_type=DatasourceProviderType.ONLINE_DRIVE,
-                is_published=True,
-                resolve_credentials=credentials,
+                credentials=credentials,
             )
         )
 
@@ -948,22 +778,18 @@ class TestRagPipelineServiceCases:
             node_engine.service.set_datasource_variables(pipeline, {"start_node_id": ""}, _make_account())
 
     @staticmethod
-    def test_run_datasource_workflow_node_returns_error_when_node_missing(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
-        pipeline = _make_pipeline()
+    def test_stream_datasource_node_returns_error_when_node_missing() -> None:
         workflow = _make_workflow(graph={"nodes": []})
-        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
         events = list(
-            rag_pipeline_service.service.run_datasource_workflow_node(
-                pipeline=pipeline,
+            stream_datasource_node(
+                workflow=workflow,
+                tenant_id="t1",
                 node_id="missing-node",
                 user_inputs={},
-                account=_make_account(),
+                actor_id="account-1",
                 datasource_type="online_document",
-                is_published=True,
-                resolve_credentials=lambda *_: {},
+                credentials=lambda *_: {},
             )
         )
 
@@ -971,10 +797,7 @@ class TestRagPipelineServiceCases:
         assert "Datasource node data not found" in events[0]["error"]
 
     @staticmethod
-    def test_run_datasource_workflow_node_online_document_exception(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
-        pipeline = _make_pipeline()
+    def test_stream_datasource_node_online_document_exception(mocker: MockerFixture) -> None:
         workflow = _make_workflow(
             graph={
                 "nodes": [
@@ -990,7 +813,6 @@ class TestRagPipelineServiceCases:
                 ]
             }
         )
-        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
         runtime = mocker.Mock()
 
@@ -1007,20 +829,16 @@ class TestRagPipelineServiceCases:
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", return_value=runtime
         )
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
-            return_value={},
-        )
 
         events = list(
-            rag_pipeline_service.service.run_datasource_workflow_node(
-                pipeline=pipeline,
+            stream_datasource_node(
+                workflow=workflow,
+                tenant_id="t1",
                 node_id="node-1",
                 user_inputs={},
-                account=_make_account(),
+                actor_id="account-1",
                 datasource_type="online_document",
-                is_published=True,
-                resolve_credentials=lambda *_: {},
+                credentials=lambda *_: {},
             )
         )
 
@@ -1036,25 +854,6 @@ class TestRagPipelineServiceCases:
         with pytest.raises(ValueError, match="Document pipeline execution log not found"):
             rag_pipeline_service.service.retry_error_document(
                 _make_dataset(), _make_document(), _make_account(), generator=pipeline_generator
-            )
-
-    @staticmethod
-    def test_get_datasource_plugins_raises_when_workflow_not_found(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        dataset = _make_dataset()
-        pipeline = _make_pipeline(workflow_id="wf-1")
-        _persist(rag_pipeline_service.session, dataset, pipeline)
-
-        with pytest.raises(ValueError, match="Pipeline or workflow not found"):
-            rag_pipeline_service.service.get_datasource_plugins(
-                "t1",
-                "d1",
-                True,
-                credential_query=mock.create_autospec(CredentialQuery, instance=True),
-                datasource_providers=build_datasource_provider_service(
-                    credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-                ),
             )
 
     @staticmethod
@@ -1116,60 +915,7 @@ class TestRagPipelineServiceCases:
         assert node_engine.session.query(Document).count() == 0
 
     @staticmethod
-    def test_get_pipeline_raises_when_dataset_missing(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        with pytest.raises(ValueError, match="Dataset not found"):
-            rag_pipeline_service.service.get_pipeline("t1", "d1")
-
-    @staticmethod
-    def test_get_pipeline_raises_when_pipeline_missing(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        _persist(rag_pipeline_service.session, _make_dataset())
-
-        with pytest.raises(ValueError, match="Pipeline not found"):
-            rag_pipeline_service.service.get_pipeline("t1", "d1")
-
-    @staticmethod
-    def test_get_pipeline_templates_builtin_en_us_no_fallback(
-        mocker: MockerFixture, sqlite_session: Session, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(HOSTED_FETCH_PIPELINE_TEMPLATES_MODE="remote")
-        session = sqlite_session
-        retrieval = mocker.Mock()
-        empty_catalog: dict[str, list[object]] = {"pipeline_templates": []}
-        retrieval.get_pipeline_templates.return_value = empty_catalog
-        factory = mocker.patch("services.rag_pipeline.rag_pipeline.PipelineTemplateRetrievalFactory")
-        factory.get_pipeline_template_factory.return_value.return_value = retrieval
-        builtin = factory.get_built_in_pipeline_template_retrieval.return_value
-        result = RagPipelineService.get_pipeline_templates(type="built-in", language="en-US", session=session)
-
-        assert result == {"pipeline_templates": []}
-        retrieval.get_pipeline_templates.assert_called_once_with("en-US", None, session=session)
-        builtin.fetch_pipeline_templates_from_builtin.assert_not_called()
-
-    @staticmethod
-    def test_update_customized_pipeline_template_commits_when_name_empty(sqlite_session: Session) -> None:
-        template = _make_customized_template()
-        template.id = "tpl-1"
-        _persist(sqlite_session, template)
-
-        info = PipelineTemplateInfoEntity(name="", description="updated", icon_info=IconInfo(icon="i"))
-        result = RagPipelineService.update_customized_pipeline_template(
-            "tpl-1", info, _make_account(), "t1", session=sqlite_session
-        )
-
-        assert result.description == "updated"
-        sqlite_session.expire_all()
-        updated_template = sqlite_session.get(PipelineCustomizedTemplate, "tpl-1")
-        assert updated_template is not None
-        assert updated_template.description == "updated"
-
-    @staticmethod
-    def test_run_datasource_workflow_node_handles_variable_parameter_types(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
+    def test_stream_datasource_node_handles_variable_parameter_types(mocker: MockerFixture) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
         workflow = _make_workflow(
@@ -1191,7 +937,6 @@ class TestRagPipelineServiceCases:
                 ]
             }
         )
-        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
         runtime = mocker.Mock()
 
         runtime.get_website_crawl.return_value = [
@@ -1201,20 +946,16 @@ class TestRagPipelineServiceCases:
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", return_value=runtime
         )
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
-            return_value={},
-        )
 
         events = list(
-            rag_pipeline_service.service.run_datasource_workflow_node(
-                pipeline=_make_pipeline(),
+            stream_datasource_node(
+                workflow=workflow,
+                tenant_id="t1",
                 node_id="node-1",
                 user_inputs={"k": "mapped"},
-                account=_make_account(),
+                actor_id="account-1",
                 datasource_type="website_crawl",
-                is_published=True,
-                resolve_credentials=lambda *_: {},
+                credentials=lambda *_: {},
             )
         )
 
@@ -1222,9 +963,7 @@ class TestRagPipelineServiceCases:
         assert events[0]["data"] == []
 
     @staticmethod
-    def test_run_datasource_workflow_node_online_drive_branch(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
+    def test_stream_datasource_node_online_drive_branch(mocker: MockerFixture) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
         workflow = _make_workflow(
@@ -1242,7 +981,6 @@ class TestRagPipelineServiceCases:
                 ]
             }
         )
-        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
         runtime = mocker.Mock()
 
         bucket = OnlineDriveFileBucket(bucket="docs", files=[])
@@ -1251,20 +989,16 @@ class TestRagPipelineServiceCases:
         mocker.patch(
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", return_value=runtime
         )
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
-            return_value={},
-        )
 
         events = list(
-            rag_pipeline_service.service.run_datasource_workflow_node(
-                pipeline=_make_pipeline(),
+            stream_datasource_node(
+                workflow=workflow,
+                tenant_id="t1",
                 node_id="node-1",
                 user_inputs={},
-                account=_make_account(),
+                actor_id="account-1",
                 datasource_type="online_drive",
-                is_published=True,
-                resolve_credentials=lambda *_: {},
+                credentials=lambda *_: {},
             )
         )
 
@@ -1325,28 +1059,6 @@ class TestRagPipelineServiceCases:
             )
 
     @staticmethod
-    def test_get_datasource_plugins_returns_empty_for_non_datasource_nodes(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        dataset = _make_dataset()
-        pipeline = _make_pipeline(workflow_id="wf-1", is_published=True)
-        workflow = _make_workflow(version="published", graph={"nodes": [{"id": "n1", "data": {"type": "start"}}]})
-        _persist(rag_pipeline_service.session, dataset, pipeline, workflow)
-
-        assert (
-            rag_pipeline_service.service.get_datasource_plugins(
-                "t1",
-                "d1",
-                True,
-                credential_query=mock.create_autospec(CredentialQuery, instance=True),
-                datasource_providers=build_datasource_provider_service(
-                    credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-                ),
-            )
-            == []
-        )
-
-    @staticmethod
     def test_set_datasource_variables_raises_when_workflow_missing(
         mocker: MockerFixture, node_engine: NodeEngineContext
     ) -> None:
@@ -1360,102 +1072,6 @@ class TestRagPipelineServiceCases:
             )
 
     @staticmethod
-    def test_get_datasource_plugins_handles_empty_datasource_data_and_non_published(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
-    ) -> None:
-        dataset = _make_dataset()
-        pipeline = _make_pipeline()
-        workflow = _make_workflow(
-            graph={"nodes": [{"id": "n1", "data": {"type": "datasource", "datasource_parameters": {}}}]},
-        )
-        workflow.rag_pipeline_variables = [
-            {"variable": "v1", "belong_to_node_id": "shared", "type": "text-input", "label": "V1"}
-        ]
-        _persist(rag_pipeline_service.session, dataset, pipeline, workflow)
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.list_datasource_credentials",
-            return_value=[],
-        )
-
-        result = rag_pipeline_service.service.get_datasource_plugins(
-            "t1",
-            "d1",
-            False,
-            credential_query=mock.create_autospec(CredentialQuery, instance=True),
-            datasource_providers=build_datasource_provider_service(
-                credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-            ),
-        )
-
-        assert len(result) == 1
-
-    @staticmethod
-    @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
-    def test_get_datasource_plugins_extracts_user_inputs_and_credentials(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
-    ) -> None:
-        dataset = _make_dataset()
-        pipeline = _make_pipeline(workflow_id="wf-1", is_published=True)
-        workflow = _make_workflow(
-            version="published",
-            graph={
-                "nodes": [
-                    {
-                        "id": "n1",
-                        "data": {
-                            "type": "datasource",
-                            "plugin_id": "plugin-1",
-                            "provider_name": "provider",
-                            "provider_type": "online_document",
-                            "title": "Datasource",
-                            "datasource_parameters": {
-                                "a": {"value": f"{{{{#{source_node_id}.v1#}}}}"},
-                                "b": {"value": ["x", "v2"]},
-                                "label": {"value": "v3"},
-                            },
-                        },
-                    }
-                ]
-            },
-        )
-        workflow.rag_pipeline_variables = [
-            {"variable": "v1", "belong_to_node_id": "shared", "type": "text-input", "label": "V1"},
-            {"variable": "v2", "belong_to_node_id": "shared", "type": "text-input", "label": "V2"},
-            {"variable": "v3", "belong_to_node_id": "shared", "type": "text-input", "label": "V3"},
-        ]
-        _persist(rag_pipeline_service.session, dataset, pipeline, workflow)
-        mocker.patch(
-            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.list_datasource_credentials",
-            return_value=[{"id": "c1", "name": "Cred", "type": "api", "is_default": True}],
-        )
-
-        result = rag_pipeline_service.service.get_datasource_plugins(
-            "t1",
-            "d1",
-            True,
-            credential_query=mock.create_autospec(CredentialQuery, instance=True),
-            datasource_providers=build_datasource_provider_service(
-                credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-            ),
-        )
-
-        assert len(result) == 1
-        assert [field["variable"] for field in result[0]["user_input_variables"]] == ["v1", "v2"]
-        assert result[0]["credentials"][0]["id"] == "c1"
-
-    @staticmethod
-    def test_get_pipeline_returns_pipeline_when_found(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        dataset = _make_dataset()
-        pipeline = _make_pipeline()
-        _persist(rag_pipeline_service.session, dataset, pipeline)
-
-        result = rag_pipeline_service.service.get_pipeline("t1", "d1")
-
-        assert result is pipeline
-
-    @staticmethod
     def test_get_pipeline_by_id_uses_provided_session(sqlite_session: Session) -> None:
         pipeline = _make_pipeline()
         sqlite_session.add(pipeline)
@@ -1465,27 +1081,6 @@ class TestRagPipelineServiceCases:
 
         assert result is pipeline
         assert RagPipelineService.get_pipeline_by_id("p1", "other-tenant", session=sqlite_session) is None
-
-
-def test_update_customized_pipeline_template_revalidates_image_icon_upload(sqlite_session: Session) -> None:
-    template = _make_customized_template()
-    template.id = "tpl-1"
-    _persist(sqlite_session, make_tenant(tenant_id="t1"), template)
-    info = PipelineTemplateInfoEntity(
-        name="updated",
-        description="updated",
-        icon_info=IconInfo(icon="removed-upload", icon_type="image"),
-    )
-
-    with pytest.raises(UploadFileReferenceNotFoundError):
-        RagPipelineService.update_customized_pipeline_template(
-            "tpl-1", info, _make_account(), "t1", session=sqlite_session
-        )
-    sqlite_session.rollback()
-
-    template = sqlite_session.get_one(PipelineCustomizedTemplate, "tpl-1")
-    assert template.name == "old"
-    assert template.icon == {}
 
 
 def test_get_pipeline_by_id_uses_provided_session(sqlite_session: Session) -> None:

@@ -6,6 +6,7 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.plugin.impl.agent import PluginAgentClient
 from core.plugin.impl.datasource import PluginDatasourceManager
@@ -18,13 +19,15 @@ from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.pipeline_query_repository import recommended_plugin_ids, store_pipeline_template
+from repositories.knowledge.pipeline_query_repository import recommended_plugin_ids
 from repositories.knowledge.pipeline_run_queries import PipelineRunQueries
+from repositories.knowledge.pipeline_template_repository import BuiltInTemplateRepository, WorkspaceTemplateRepository
 from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
 from repositories.knowledge.rag_pipeline_repository import DatasetPipelineConversionRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app_task_service import AppTaskControlService
+from services.credentials.query import CredentialQuery
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.file_service import FileService
 from services.knowledge.dataset_access import DatasetAccess
@@ -40,9 +43,13 @@ from services.rag_pipeline.adapters.marketplace import (
     provision_pipeline_plugins,
 )
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
-from services.rag_pipeline.adapters.templates import PluginParameterDeclarations, prepare_template, read_template
+from services.rag_pipeline.adapters.templates import PluginParameterDeclarations, prepare_template
+from services.rag_pipeline.dataset_api import DatasetPipelineApiService, PipelineFileUpload
 from services.rag_pipeline.datasets import PipelineDatasetCreation
-from services.rag_pipeline.pipeline_template.application import PipelineTemplates
+from services.rag_pipeline.pipeline_template.application import PipelineTemplateCatalog, PipelineTemplates
+from services.rag_pipeline.pipeline_template.built_in.built_in_retrieval import BuiltInPipelineTemplateRetrieval
+from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
+from services.rag_pipeline.pipeline_template.remote.remote_retrieval import RemotePipelineTemplateRetrieval
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
@@ -71,17 +78,18 @@ def build_pipeline_node_engine(
 
 
 @dataclass(frozen=True, slots=True)
-class ConsolePipelineServices:
+class KnowledgePipelineServices:
     templates: PipelineTemplates
     datasets: PipelineDatasetCreation
     dsl: ConsolePipelineDsl
     workflows: PipelineWorkflows
     runs: PipelineRuns
+    dataset_api: DatasetPipelineApiService
     catalog: RagPipelineManageService
     transform: RagPipelineTransformService
 
 
-def build_console_pipeline_services(
+def build_knowledge_pipeline_services(
     sessions: sessionmaker[Session],
     datasets: SQLAlchemyDatasetRepository,
     access: DatasetAccess,
@@ -94,8 +102,10 @@ def build_console_pipeline_services(
     read_page: Callable[[StoredSource], str],
     finish_created_dataset: Callable[[RequestContext, str], DatasetDetailRecord],
     permission_keys: Callable[[RequestContext, str], list[str]],
-) -> ConsolePipelineServices:
-    """Construct the console slice once, sharing workflow storage and dataset policies."""
+    credential_queries: CredentialQuery,
+    upload_file: PipelineFileUpload,
+) -> KnowledgePipelineServices:
+    """Share workflow storage and execution across console and dataset API use cases."""
     credentials = SQLAlchemyDatasourceCredentialRepository(session_factory=sessions)
     nodes = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sessions)
     engine = PipelineExecutionGateway(
@@ -112,16 +122,41 @@ def build_console_pipeline_services(
         PluginAgentClient().fetch_agent_strategy_provider,
     )
     dsl = ConsolePipelineDsl(sessions, redis, finish_created_dataset, parameters.for_workspace)
-    return ConsolePipelineServices(
+    workspace_templates = WorkspaceTemplateRepository(sessions)
+    bundled_templates = BuiltInPipelineTemplateRetrieval()
+    database_catalog = BuiltInTemplateRepository(sessions)
+    catalogs: dict[PipelineTemplateType, PipelineTemplateCatalog] = {
+        PipelineTemplateType.BUILTIN: bundled_templates,
+        PipelineTemplateType.DATABASE: database_catalog,
+        PipelineTemplateType.CUSTOMIZED: workspace_templates,
+        PipelineTemplateType.REMOTE: RemotePipelineTemplateRetrieval(
+            dify_config.HOSTED_FETCH_PIPELINE_TEMPLATES_REMOTE_DOMAIN, database_catalog
+        ),
+    }
+
+    def public_catalog() -> PipelineTemplateCatalog:
+        return catalogs[PipelineTemplateType(dify_config.HOSTED_FETCH_PIPELINE_TEMPLATES_MODE)]
+
+    versions = PipelineWorkflowVersionRepository(sessions, datasets)
+    return KnowledgePipelineServices(
+        dataset_api=DatasetPipelineApiService(
+            binding=datasets.require_dataset_pipeline_id,
+            versions=versions,
+            execution=engine,
+            credentials=credential_queries,
+            upload_file=upload_file,
+        ),
         datasets=PipelineDatasetCreation(datasets, dsl, finish_created_dataset, permission_keys),
         templates=PipelineTemplates(
-            partial(read_template, sessions=sessions, parameters=parameters),
-            partial(prepare_template, sessions=sessions, parameters=parameters),
-            partial(store_pipeline_template, sessions=sessions),
+            workspace=workspace_templates,
+            public_catalog=public_catalog,
+            bundled=bundled_templates,
+            prepare=partial(prepare_template, sessions=sessions, parameters=parameters),
+            parameters=parameters.for_workspace,
         ),
         dsl=dsl,
         workflows=PipelineWorkflows(
-            PipelineWorkflowVersionRepository(sessions, datasets),
+            versions,
             datasets,
             access,
             models,

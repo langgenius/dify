@@ -158,6 +158,5 @@ class ConsolePipelineDsl:
         """Resolve dependencies for the admitted pipeline."""
         with self._sessions() as session:
             pipeline = require_pipeline(session, scope)
-            session.refresh(pipeline, ["dsl_dependency_check"])
             session.expunge(pipeline)
         return RagPipelineDslService.check_dependencies(pipeline=pipeline, redis=self._redis)

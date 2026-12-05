@@ -3,7 +3,6 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cache
-from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,13 +13,11 @@ from core.plugin.entities.plugin_daemon import (
     PluginToolProviderEntity,
 )
 from core.plugin.impl.exc import PluginDaemonError
-from machinery.context import RequestContext
 from repositories.knowledge.pipeline_query_repository import read_pipeline_export
 from services.entities.knowledge_entities.rag_pipeline_entities import PublishedTemplateContent
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.rag_pipeline.entity.workflow import PipelineScope
-from services.rag_pipeline.pipeline_template.shared_dsl import ParameterTypes, shared_template_content
-from services.rag_pipeline.rag_pipeline import RagPipelineService
+from services.rag_pipeline.pipeline_template.shared_dsl import ParameterTypes
 from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
 
 
@@ -53,25 +50,6 @@ class PluginParameterDeclarations:
             return types.get(name, {}) if not version or version == installed_version else {}
 
         return resolve
-
-
-def read_template(
-    context: RequestContext,
-    template_id: str,
-    kind: str,
-    *,
-    sessions: sessionmaker[Session],
-    parameters: PluginParameterDeclarations,
-) -> dict[str, Any] | None:
-    with sessions() as session:
-        detail = RagPipelineService.get_pipeline_template_detail(
-            template_id, context.active_workspace_id, type=kind, session=session
-        )
-    if detail is not None and "yaml_content" in detail:
-        detail["export_data"], detail["graph"] = shared_template_content(
-            detail.pop("yaml_content"), parameters.for_workspace(context.active_workspace_id)
-        )
-    return detail
 
 
 def prepare_template(

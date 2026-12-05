@@ -202,23 +202,8 @@ def _dummy_preserve[**P](*args: P.args, **kwargs: P.kwargs):
     return contextlib.nullcontext()
 
 
-def test_generate_dataset_missing(generator, sqlite_session: Session):
-    pipeline = _build_pipeline()
-
-    with pytest.raises(ValueError, match="Pipeline dataset is required"):
-        generator.generate(
-            session=sqlite_session,
-            pipeline=pipeline,
-            workflow=_build_workflow(),
-            user=_build_user(),
-            args=_build_args(),
-            invoke_from=InvokeFrom.WEB_APP,
-            streaming=False,
-        )
-
-
 def test_generate_debugger_calls_generate(generator, mocker: MockerFixture, sqlite_session: Session):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     mocker.patch.object(
         generator,
@@ -235,6 +220,7 @@ def test_generate_debugger_calls_generate(generator, mocker: MockerFixture, sqli
     mocker.patch.object(generator, "_generate", return_value={"result": "ok"})
 
     result = generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,
@@ -250,7 +236,7 @@ def test_generate_debugger_calls_generate(generator, mocker: MockerFixture, sqli
 def test_generate_published_pipeline_creates_documents_and_delay(
     generator, mocker: MockerFixture, sqlite_session: Session, queued_batches: list[Sequence[RagPipelineInvokeEntity]]
 ):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
     sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
     sqlite_session.add_all(make_upload_file(file_id=item["name"], tenant_id=TENANT_ID) for item in sources)
 
@@ -284,6 +270,7 @@ def test_generate_published_pipeline_creates_documents_and_delay(
     check_limits = mocker.patch.object(module, "check_document_creation_limits")
 
     result = generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,
@@ -304,8 +291,6 @@ def test_generate_published_pipeline_creates_documents_and_delay(
         select(DocumentPipelineExecutionLog).where(DocumentPipelineExecutionLog.pipeline_id == PIPELINE_ID)
     ).all()
     assert {log.document_id for log in persisted_logs} == {document.id for document in persisted_documents}
-    assert {d.pipeline_execution_log_id for d in persisted_documents} == {log.id for log in persisted_logs}
-    assert {log.workflow_id for log in persisted_logs} == {workflow.id}
     assert len(queued_batches) == 1
     load_environment.assert_called_once_with(TENANT_ID)
 
@@ -313,7 +298,7 @@ def test_generate_published_pipeline_creates_documents_and_delay(
 def test_generate_published_pipeline_rejects_when_document_creation_limits_exceeded(
     generator, mocker: MockerFixture, sqlite_session: Session
 ):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     datasource_info_list = [{"name": "file1"}, {"name": "file2"}]
     mocker.patch.object(
@@ -351,6 +336,7 @@ def test_generate_published_pipeline_rejects_when_document_creation_limits_excee
 
     with pytest.raises(ValueError, match="document limit exceeded"):
         generator.generate(
+            dataset=dataset,
             session=sqlite_session,
             pipeline=pipeline,
             workflow=workflow,
@@ -367,7 +353,7 @@ def test_generate_published_pipeline_rejects_when_document_creation_limits_excee
 def test_generate_published_pipeline_revalidates_local_file_before_persisting_document(
     generator, mocker: MockerFixture, sqlite_session: Session
 ) -> None:
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
     datasource_info_list = [
         {
             "name": "removed.txt",
@@ -406,6 +392,7 @@ def test_generate_published_pipeline_revalidates_local_file_before_persisting_do
 
     with pytest.raises(UploadFileReferenceNotFoundError):
         generator.generate(
+            dataset=dataset,
             session=sqlite_session,
             pipeline=pipeline,
             workflow=workflow,
@@ -422,7 +409,7 @@ def test_generate_published_pipeline_revalidates_local_file_before_persisting_do
 def test_generate_retry_preserves_original_document_for_index_replacement(
     generator, mocker: MockerFixture, sqlite_session: Session
 ):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     mocker.patch.object(
         generator,
@@ -442,6 +429,7 @@ def test_generate_retry_preserves_original_document_for_index_replacement(
     args["original_document_id"] = "document-1"
 
     result = generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,
@@ -572,7 +560,7 @@ def test_generate_raises_when_workflow_not_found(generator, mocker: MockerFixtur
 
 @pytest.mark.parametrize("version", [Workflow.VERSION_DRAFT, "published"])
 @pytest.mark.parametrize("document_run", [False, True])
-def test_generate_waits_for_the_document_producer(
+def test_generate_uses_draft_variables_only_for_a_draft_workflow(
     generator, mocker: MockerFixture, sqlite_session: Session, version, document_run
 ):
     invocation = InvokeFrom.PUBLISHED_PIPELINE if document_run else InvokeFrom.DEBUGGER
@@ -626,7 +614,7 @@ def test_generate_waits_for_the_document_producer(
 
     assert saver.call_args.kwargs["write_draft_variables"] == (version == Workflow.VERSION_DRAFT)
     assert result == "converted"
-    worker_thread.join.assert_called_once_with(**({} if document_run else {"timeout": 300}))
+    worker_thread.join.assert_called_once_with(timeout=300)
 
 
 def test_single_iteration_generate_validates_inputs(generator, sqlite_session: Session):
@@ -1218,8 +1206,7 @@ class _ScanEntity:
         self.dataset_id = DATASET_ID
         self.single_iteration_run = self.single_loop_run = None
         self.document_id = DOCUMENT_ID
-        self.execution_log_id = None
-        self.retry_started_at = None
+        self.invoke_from = InvokeFrom.PUBLISHED_PIPELINE
 
 
 @pytest.mark.parametrize(
@@ -1298,7 +1285,7 @@ def test_generate_published_pipeline_validates_inputs_before_creating_documents(
     generator, mocker: MockerFixture, sqlite_session: Session
 ):
     """Given a persisted pipeline, rejected inputs leave no pending document rows."""
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     mocker.patch.object(generator, "_format_datasource_info_list", return_value=[{"name": "file1"}])
     mocker.patch.object(
@@ -1311,6 +1298,7 @@ def test_generate_published_pipeline_validates_inputs_before_creating_documents(
 
     with pytest.raises(ValueError, match="source_files is required in input form"):
         generator.generate(
+            dataset=dataset,
             session=sqlite_session,
             pipeline=pipeline,
             workflow=workflow,
@@ -1329,7 +1317,7 @@ def test_generate_published_pipeline_prepares_inputs_once(
     generator, mocker: MockerFixture, sqlite_session: Session, queued_batches: list[Sequence[RagPipelineInvokeEntity]]
 ):
     """Given two datasource items, prepare inputs once and pass the result to both runs."""
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
     sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
     sqlite_session.add_all(make_upload_file(file_id=item["name"], tenant_id=TENANT_ID) for item in sources)
 
@@ -1350,6 +1338,7 @@ def test_generate_published_pipeline_prepares_inputs_once(
     mocker.patch.object(module, "RagPipelineGenerateEntity", RagPipelineGenerateEntity)
 
     generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,

@@ -398,11 +398,6 @@ class Document(TypeBase):
         DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )
 
-    pipeline_execution_log_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
-    pipeline_upload_cleanup_ids: Mapped[dict[str, list[str]] | None] = mapped_column(
-        sa.JSON(none_as_null=True), default=None
-    )
-
     # start processing
     processing_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
@@ -1091,10 +1086,6 @@ class Pipeline(TypeBase):
     name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     description: Mapped[str] = mapped_column(LongText, nullable=False, default=sa.text("''"))
     workflow_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
-    # Null permits reads of dependency hints issued by a pre-migration importer during their original TTL.
-    dsl_dependency_check: Mapped[dict[str, Any] | None] = mapped_column(
-        sa.JSON(none_as_null=True), default=None, deferred=True
-    )
     is_public: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=False)
     is_published: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=False)
     created_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
@@ -1131,7 +1122,6 @@ class DocumentPipelineExecutionLog(TypeBase):
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )
-    workflow_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
 
 
 class PipelineRecommendedPlugin(TypeBase):

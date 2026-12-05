@@ -1003,6 +1003,7 @@ export type DeleteRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type DeleteRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 
@@ -1026,6 +1027,7 @@ export type PatchRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type PatchRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 

@@ -52,12 +52,6 @@ def default_pipeline_dataset_icon() -> IconInfo:
     return IconInfo(icon="📙", icon_background="#FFF4ED", icon_type="emoji")
 
 
-class PipelineTemplateInfoEntity(BaseModel):
-    name: str
-    description: str
-    icon_info: IconInfo
-
-
 class RetrievalSetting(BaseModel):
     """
     Retrieval Setting.

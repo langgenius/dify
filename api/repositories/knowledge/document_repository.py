@@ -6,16 +6,16 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
 from sqlalchemy import exists, select, update
-from sqlalchemy.orm import Session, aliased, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
+from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.workflow.file_reference import resolve_local_file_record_id
 from libs.datetime_utils import naive_utc_now
@@ -62,11 +62,9 @@ from repositories.knowledge.metadata_repository import (
     lock_metadata_document,
     lock_metadata_document_bindings,
 )
-from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset, lock_pipeline_for_write
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from repositories.knowledge.summary_repository import get_documents_summary_index_status
-from repositories.knowledge.upload_file_repository import document_cleanup_file_ids, document_cleanup_ids
 from services.file_reference_parser import trusted_upload_file_ids
-from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.knowledge.document_sync import SyncDocumentRecord
 from services.knowledge.documents.contracts import (
     DocumentBatchCleanupJob,
@@ -103,10 +101,10 @@ from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.hit_testing.entities import RetrievalDocumentRecord
 from services.knowledge.indexing.contracts import (
-    PENDING_UPLOAD_CLEANUP_IDS_KEY,
     EstimateDocumentRecord,
     IndexingDocument,
     StoredSource,
+    pending_upload_cleanup_ids,
 )
 from services.knowledge.indexing.errors import (
     DocumentIsDeletedPausedError,
@@ -115,7 +113,6 @@ from services.knowledge.indexing.errors import (
 
 logger = logging.getLogger(__name__)
 
-_PIPELINE_ACTIVE = (IndexingStatus.PARSING, IndexingStatus.CLEANING, IndexingStatus.SPLITTING, IndexingStatus.INDEXING)
 _MAPPING_ADAPTER = TypeAdapter(dict[str, object])
 _PENDING_NOTION_SOURCE_VERSION_KEY = "pending_last_edited_time"
 _NOTION_SYNC_RECOVERABLE_INDEX_KEY = "_notion_sync_recoverable_index"
@@ -197,6 +194,26 @@ def _get_document(session: Session, document_ref: DocumentRef) -> Document | Non
     )
 
 
+def latest_document_execution_log(session: Session, document_id: str) -> DocumentPipelineExecutionLog | None:
+    """Read the latest logged inputs for a scoped document, or return None if it has never run."""
+    return session.scalar(
+        select(DocumentPipelineExecutionLog)
+        .where(DocumentPipelineExecutionLog.document_id == document_id)
+        .order_by(DocumentPipelineExecutionLog.created_at.desc())
+        .limit(1)
+    )
+
+
+def _document_cleanup_file_ids(document: Document) -> tuple[str, ...]:
+    source_info = document.data_source_info_dict
+    file_ids = list(pending_upload_cleanup_ids(source_info))
+    if str(document.data_source_type) == "upload_file":
+        file_id = source_info.get("upload_file_id")
+        if isinstance(file_id, str) and file_id:
+            file_ids.append(file_id)
+    return tuple(dict.fromkeys(file_ids))
+
+
 def _lock_document(session: Session, ref: DocumentRef) -> Document | None:
     if lock_dataset_for_child_write(session, ref.dataset) is None:
         return None
@@ -211,197 +228,6 @@ def _lock_document(session: Session, ref: DocumentRef) -> Document | None:
         .with_for_update(of=Document)
         .execution_options(populate_existing=True)
     )
-
-
-def mark_document_indexing_error(document: Document, error: str) -> None:
-    """Move a locked document to the user-retryable ``error`` state."""
-
-    document.indexing_status = IndexingStatus.ERROR
-    document.error = error
-    document.stopped_at = naive_utc_now()
-
-
-def latest_document_execution_log(session: Session, document: Document) -> DocumentPipelineExecutionLog | None:
-    if document.pipeline_execution_log_id:
-        return session.scalar(
-            select(DocumentPipelineExecutionLog).where(
-                DocumentPipelineExecutionLog.id == document.pipeline_execution_log_id,
-                DocumentPipelineExecutionLog.document_id == document.id,
-            )
-        )
-    # Historical documents have no explicit current attempt.
-    return session.scalar(
-        select(DocumentPipelineExecutionLog)
-        .where(DocumentPipelineExecutionLog.document_id == document.id)
-        .order_by(DocumentPipelineExecutionLog.created_at.desc(), DocumentPipelineExecutionLog.id.desc())
-        .limit(1)
-    )
-
-
-def adopt_pipeline_delivery(
-    session: Session,
-    ref: DocumentRef,
-    pipeline_id: str,
-    actor_id: str,
-    batch: str,
-    *,
-    replacement: bool,
-    source: Mapping[str, object],
-    datasource_type: str,
-    node_id: str | None,
-    matches_inputs: Callable[[Mapping[str, Any]], bool | None],
-) -> str | None:
-    """Bind pre-marker messages to their latest persisted source before touching the broker or Redis."""
-    doc = _lock_document(session, ref)
-    if doc is None or doc.pipeline_execution_log_id is not None:
-        return None
-    log = latest_document_execution_log(session, doc)
-    if log is None or log.pipeline_id != pipeline_id or log.created_by != actor_id:
-        return None
-    if doc.indexing_status != IndexingStatus.WAITING:
-        if not (
-            replacement
-            and doc.indexing_status == IndexingStatus.COMPLETED
-            and doc.completed_at
-            and log.created_at >= doc.completed_at
-        ):
-            return None
-    tied_completion = doc.indexing_status == IndexingStatus.COMPLETED and log.created_at == doc.completed_at
-    if doc.processing_started_at and doc.processing_started_at >= log.created_at and not tied_completion:
-        return None
-    if replacement:
-        # The broker carries prepared values, while historical logs store the raw inputs.
-        # A unique source identifies its log even when defaults or file conversion changed the inputs.
-        if (
-            log.datasource_type != datasource_type
-            or log.datasource_node_id != node_id
-            or _mapping(log.datasource_info) != source
-        ):
-            return None  # An older delivery cannot change the latest attempt.
-        previous = select(DocumentPipelineExecutionLog.datasource_info, DocumentPipelineExecutionLog.input_data).where(
-            DocumentPipelineExecutionLog.document_id == doc.id,
-            DocumentPipelineExecutionLog.pipeline_id == pipeline_id,
-            DocumentPipelineExecutionLog.created_by == actor_id,
-            DocumentPipelineExecutionLog.datasource_node_id == node_id,
-            DocumentPipelineExecutionLog.datasource_type == datasource_type,
-            DocumentPipelineExecutionLog.id != log.id,
-        )
-        older_inputs = [data for info, data in session.execute(previous) if _mapping(info) == source]
-        matches = True
-        if older_inputs:
-            if all(raw == log.input_data for raw in older_inputs):
-                matches = False  # Multiple historical versions have identical source and raw inputs.
-            else:
-                latest_match = matches_inputs(log.input_data)
-                if latest_match is False:
-                    return None  # A provably stale message cannot fail a different, newer attempt.
-                matches = latest_match is True and all(matches_inputs(raw) is False for raw in older_inputs)
-        if tied_completion:
-            # A second-resolution timestamp cannot prove that this delivery follows the last completion.
-            matches = False
-    else:
-        if (
-            doc.batch != batch
-            or doc.processing_started_at is not None
-            or session.scalar(
-                select(
-                    exists().where(
-                        DocumentPipelineExecutionLog.document_id == doc.id, DocumentPipelineExecutionLog.id != log.id
-                    )
-                )
-            )
-        ):
-            return None  # Initial ingestion was superseded. Its replacement owns the next transition.
-        matches = True
-    if not matches:
-        mark_document_indexing_error(doc, "The queued pipeline version is ambiguous. Retry the document.")
-        return None
-    if replacement:
-        try:
-            SQLAlchemyDocumentRepository.lock_new_upload_file_references(
-                session, workspace_id=doc.tenant_id, datasource_type=log.datasource_type, payloads=(source,)
-            )
-        except ValueError as exc:
-            mark_document_indexing_error(doc, str(exc))
-            return None
-        set_pipeline_document_source(doc, datasource_type=log.datasource_type, source=source)
-    doc.indexing_status = IndexingStatus.WAITING
-    doc.processing_started_at = doc.stopped_at = None
-    doc.error = None
-    doc.pipeline_execution_log_id = log.id
-    return log.id
-
-
-def has_pending_pipeline_version(session: Session, tenant_id: str, pipeline_id: str, workflow_id: str) -> bool:
-    """Under the pipeline lock, keep versions needed by unfinished documents in this tenant.
-
-    Older logs have no workflow ID, so an outstanding attempt can still need any previous version.
-    """
-    log = DocumentPipelineExecutionLog
-    earlier = aliased(log)
-    previous_attempt = select(earlier.id).where(earlier.document_id == Document.id, earlier.id != log.id).exists()
-    pending = (
-        select(log.id)
-        .join(Document, Document.id == log.document_id)
-        .where(
-            Document.tenant_id == tenant_id,
-            log.pipeline_id == pipeline_id,
-            sa.or_(log.workflow_id == workflow_id, log.workflow_id.is_(None)),
-            sa.or_(Document.pipeline_execution_log_id == log.id, Document.pipeline_execution_log_id.is_(None)),
-            sa.or_(
-                sa.and_(
-                    Document.indexing_status.in_((IndexingStatus.WAITING, *_PIPELINE_ACTIVE)),
-                    Document.processing_started_at.is_(None),
-                ),
-                sa.and_(
-                    Document.pipeline_execution_log_id.is_(None),
-                    Document.indexing_status == IndexingStatus.COMPLETED,
-                    log.created_at >= Document.completed_at,
-                    sa.or_(Document.created_from == DocumentCreatedFrom.RAG_PIPELINE, previous_attempt),
-                ),
-            ),
-        )
-    )
-    return session.scalar(pending.limit(1)) is not None
-
-
-def set_pipeline_document_source(doc: Document, *, datasource_type: str, source: Mapping[str, object]) -> str:
-    """Stage a validated source on a locked document and return its public JSON for an execution log.
-
-    Preserve pending file cleanup from the previous owner before replacing the source or its execution marker.
-    """
-    if doc.doc_metadata and BuiltInField.source in doc.doc_metadata:
-        doc.doc_metadata = {**doc.doc_metadata, BuiltInField.source: MetadataDataSource[datasource_type]}
-    doc.data_source_type = DataSourceType(datasource_type)
-    # Preserve owned candidates when a general document first becomes a pipeline document.
-    if doc.pipeline_upload_cleanup_ids is None and (previous := document_cleanup_ids(doc)):
-        doc.pipeline_upload_cleanup_ids = {"segments": list(previous)}
-    public_source = {key: value for key, value in source.items() if key != PENDING_UPLOAD_CLEANUP_IDS_KEY}
-    serialized = json.dumps(public_source, ensure_ascii=False)
-    doc.data_source_info = serialized
-    return serialized
-
-
-def pending_pipeline_document(
-    session: Session, ref: DocumentRef, log_id: str, pipeline_id: str, actor_id: str, workflow_id: str
-) -> Document | None:
-    """Lock the waiting document only if the message still owns its actor, attempt and published workflow."""
-    doc = _lock_document(session, ref)
-    if (
-        doc is not None
-        and doc.pipeline_execution_log_id == log_id
-        and doc.indexing_status == IndexingStatus.WAITING
-        and doc.processing_started_at is None
-    ):
-        log = latest_document_execution_log(session, doc)
-        if (
-            log
-            and log.pipeline_id == pipeline_id
-            and log.created_by == actor_id
-            and log.workflow_id in (None, workflow_id)
-        ):
-            return doc
-    return None
 
 
 def _lock_documents(session: Session, ref: DatasetRef, document_ids: Sequence[str]) -> list[Document]:
@@ -482,7 +308,7 @@ def prepare_document_batch_cleanup(
     deleted_document_ids = [document.id for document in documents]
     if not deleted_document_ids:
         return None
-    file_ids = [file_id for document in documents for file_id in document_cleanup_file_ids(document)]
+    file_ids = [file_id for document in documents for file_id in _document_cleanup_file_ids(document)]
     cleanup_doc_form = doc_form or (str(documents[0].doc_form) if documents else None)
     for document in documents:
         session.delete(document)
@@ -1167,8 +993,8 @@ class SQLAlchemyDocumentRepository:
             document = _lock_document(session, ref)
             if document is None:
                 return None
-            file_ids = document_cleanup_file_ids(document)
-            if document_cleanup_ids(document) or len(file_ids) > 1:
+            file_ids = _document_cleanup_file_ids(document)
+            if pending_upload_cleanup_ids(document.data_source_info_dict) or len(file_ids) > 1:
                 cleanup = prepare_document_batch_cleanup(
                     ref.dataset,
                     (document,),
@@ -1661,66 +1487,18 @@ class SQLAlchemyDocumentRepository:
                 enabled=bool(dataset.summary_index_setting and dataset.summary_index_setting.get("enable")),
             )
 
-    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session) -> Dataset | None:
+    def get_pipeline_dataset(
+        self, pipeline: Pipeline, *, session: Session, dataset_id: str | None = None
+    ) -> Dataset | None:
         """Read within the pipeline caller's transaction, including uncommitted changes."""
-        return get_pipeline_dataset(pipeline, session=session)
+        return get_pipeline_dataset(pipeline, session=session, dataset_id=dataset_id)
 
-    @staticmethod
-    def pin_pipeline_version(session: Session, dataset: Dataset, pipeline_id: str, workflow_id: str) -> None:
-        """After external preparation, hold the same dataset and pipeline locks as deletion until delivery commits."""
-        pipeline = lock_pipeline_for_write(session, dataset.tenant_id, pipeline_id, dataset.id)
-        if pipeline.workflow_id != workflow_id:
-            raise DatasetConcurrentUpdateError("The published workflow changed before dispatch. Retry the run.")
-
-    def record_pipeline_execution(
-        self, session: Session, ref: DocumentRef, log: DocumentPipelineExecutionLog, *, replacing: bool
-    ) -> None:
-        """Stage a log and its ownership token together after input validation, under the replacement lock."""
-        document = _lock_document(session, ref) if replacing else session.get(Document, log.document_id)
-        if (
-            document is None
-            or document.id != ref.document_id
-            or document.id != log.document_id
-            or document.dataset_id != ref.dataset.dataset_id
-            or document.tenant_id != ref.dataset.tenant_id
-        ):
+    def prepare_pipeline_replacement(self, session: Session, ref: DocumentRef) -> None:
+        """Mark the document waiting in the caller's transaction if it belongs to the admitted dataset."""
+        document = _get_document(session, ref)
+        if document is None:
             raise ValueError("Pipeline document not found")
-        if replacing:
-            if document.indexing_status in _PIPELINE_ACTIVE or (
-                document.indexing_status == IndexingStatus.WAITING and document.processing_started_at is not None
-            ):
-                raise DatasetConcurrentUpdateError("A document indexing attempt is already active")
-            set_pipeline_document_source(
-                document, datasource_type=log.datasource_type, source=_mapping(log.datasource_info) or {}
-            )
-            document.indexing_status = IndexingStatus.WAITING
-            document.processing_started_at = document.stopped_at = None
-            document.error = None
-        document.pipeline_execution_log_id = log.id
-        session.add(log)
-
-    def fail_unclaimed_pipeline_runs(self, ref: DatasetRef, attempts: Mapping[str, str]) -> None:
-        """Mark a failed enqueue retryable only while its document still awaits this attempt."""
-        with self._session_factory.begin() as session:
-            for doc in _lock_documents(session, ref, tuple(attempts)):
-                if (
-                    doc.pipeline_execution_log_id == attempts[doc.id]
-                    and doc.indexing_status == IndexingStatus.WAITING
-                    and doc.processing_started_at is None
-                ):
-                    mark_document_indexing_error(doc, "Pipeline task could not be queued. Retry the document.")
-
-    def finish_pipeline_execution(
-        self, ref: DocumentRef, log_id: str | None, retry_at: datetime.datetime | None
-    ) -> None:
-        with self._session_factory.begin() as session:
-            doc = _lock_document(session, ref)
-            if doc is not None and doc.pipeline_execution_log_id == log_id and doc.processing_started_at == retry_at:
-                if doc.indexing_status == IndexingStatus.INDEXING:
-                    doc.indexing_status = IndexingStatus.COMPLETED
-                    doc.completed_at = naive_utc_now()
-                elif doc.indexing_status == IndexingStatus.PARSING:
-                    mark_document_indexing_error(doc, "Pipeline finished without indexing the document.")
+        document.indexing_status = IndexingStatus.WAITING
 
     def next_document_position(self, session: Session, *, workspace_id: str, dataset_id: str) -> int:
         return get_documents_position(session, tenant_id=workspace_id, dataset_id=dataset_id)
@@ -1874,10 +1652,9 @@ class SQLAlchemyDocumentRepository:
 
     def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]:
         with self._session_factory() as session:
-            document = _get_document(session, ref)
-            if document is None:
+            if _get_document(session, ref) is None:
                 raise DocumentPersistenceNotFoundError("Document not found.")
-            log = latest_document_execution_log(session, document)
+            log = latest_document_execution_log(session, ref.document_id)
             if log is None:
                 return {}
             return {
@@ -2041,16 +1818,7 @@ class SQLAlchemyDocumentRepository:
                 )
             )
 
-    def mark_failed(
-        self,
-        *,
-        workspace_id: str,
-        dataset_id: str,
-        document_id: str,
-        error: str,
-        execution_log_id: str | None,
-        retry_started_at: datetime.datetime | None,
-    ) -> None:
+    def mark_failed(self, *, workspace_id: str, dataset_id: str, document_id: str, error: str) -> None:
         with self._session_factory.begin() as session:
             session.execute(
                 update(Document)
@@ -2058,11 +1826,8 @@ class SQLAlchemyDocumentRepository:
                     Document.tenant_id == workspace_id,
                     Document.dataset_id == dataset_id,
                     Document.id == document_id,
-                    Document.pipeline_execution_log_id == execution_log_id,
-                    Document.processing_started_at == retry_started_at,
-                    Document.indexing_status != IndexingStatus.ERROR,
                 )
-                .values(indexing_status=IndexingStatus.ERROR, error=error, stopped_at=naive_utc_now())
+                .values(indexing_status=IndexingStatus.ERROR, error=error)
             )
 
     def get_estimate_document(self, document_ref: DocumentRef) -> EstimateDocumentRecord | None:

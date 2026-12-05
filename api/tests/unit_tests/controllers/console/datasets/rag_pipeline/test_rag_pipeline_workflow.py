@@ -25,6 +25,7 @@ from core.datasource.entities.datasource_entities import (
     WebSiteInfo,
 )
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
+from core.helper import encrypter
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
@@ -33,12 +34,10 @@ from models.enums import IndexingStatus, PermissionEnum
 from models.oauth import DatasourceProvider
 from models.workflow import Workflow
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
 from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
-from services.knowledge.entities.resource_scope import DatasetRef
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
 from tests.helpers.unit.core.datasource.factories import datasource_entity
@@ -491,74 +490,7 @@ def test_replacement_rejects_incompatible_start_before_enqueuing(
         assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
 
 
-def test_queued_document_protects_only_its_published_version(
-    reprocess: Callable[..., ClientResponse],
-    client: FlaskClient,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
-    publish = BASE + "/workflows/publish"
-    old = BASE + "/workflows/" + client.get(publish).get_json()["id"]
-    assert reprocess([{"url": "page"}]).status_code == 200
-    assert client.post(publish).status_code == 200
-    unrelated = BASE + "/workflows/" + client.get(publish).get_json()["id"]
-    assert client.post(publish).status_code == 200
-    assert client.delete(unrelated).status_code == 204
-    assert client.delete(old).status_code == 400
-    with sqlite_session_factory.begin() as session:
-        doc = session.get_one(Document, "doc")
-        doc.indexing_status = IndexingStatus.COMPLETED
-    assert client.delete(old).status_code == 204
-
-
-@pytest.mark.usefixtures("reprocess")
-@pytest.mark.parametrize("tagged", [True, False])
-def test_unversioned_queue_protects_history_until_the_attempt_finishes(
-    tagged: bool,
-    client: FlaskClient,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    publish = BASE + "/workflows/publish"
-    old = BASE + "/workflows/" + client.get(publish).get_json()["id"]
-    assert client.post(publish).status_code == 200
-    with sqlite_session_factory.begin() as session:
-        doc = session.get_one(Document, "doc")
-        doc.indexing_status = IndexingStatus.WAITING
-        log = DocumentPipelineExecutionLog(
-            document_id=doc.id,
-            pipeline_id=PIPELINE,
-            datasource_type="website_crawl",
-            datasource_info='{"url":"page"}',
-            datasource_node_id="node",
-            input_data={},
-            created_by=ACTOR,
-        )
-        session.add(log)
-        if tagged:
-            doc.pipeline_execution_log_id = log.id
-    assert client.delete(old).status_code == 400
-    with sqlite_session_factory.begin() as session:
-        session.get_one(Document, "doc").indexing_status = IndexingStatus.ERROR
-    assert client.delete(old).status_code == 204
-
-
-def test_failed_dispatch_marks_unclaimed_document_for_retry(
-    reprocess: Callable[..., ClientResponse],
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-
-    def unavailable(_proxy: RagPipelineTaskProxy) -> Never:
-        raise OSError("Broker unavailable")
-
-    monkeypatch.setattr(RagPipelineTaskProxy, "delay", unavailable)
-    assert reprocess([{"url": "page"}]).status_code == 500
-    with sqlite_session_factory() as session:
-        assert session.get_one(Document, "doc").indexing_status == "error"
-
-
-def test_replace_local_file_validates_owner_and_updates_download(
+def test_replacement_requires_a_local_file_in_the_admitted_workspace(
     reprocess: Callable[..., ClientResponse],
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -566,38 +498,93 @@ def test_replace_local_file_validates_owner_and_updates_download(
     monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
     with sqlite_session_factory.begin() as session:
         session.add_all([make_upload_file(file_id="owned", tenant_id=TENANT), make_upload_file(file_id="foreign")])
-    scope = DatasetRef(TENANT, DATASET)
-    documents = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
-    assert reprocess([{"real_file_id": "owned"}], source_type="local_file").status_code == 200
-    assert documents.get_upload_file_ids(scope, ["doc"]) == {"doc": "owned"}
-    with sqlite_session_factory() as session:
-        marker = session.get_one(Document, "doc").pipeline_execution_log_id
     for invalid in ({"name": "missing"}, {"real_file_id": "foreign"}):
         assert reprocess([invalid], source_type="local_file").status_code == 400
     with sqlite_session_factory() as session:
-        assert session.get_one(Document, "doc").pipeline_execution_log_id == marker
-    assert documents.get_upload_file_ids(scope, ["doc"]) == {"doc": "owned"}
+        assert session.get_one(Document, "doc").indexing_status == IndexingStatus.COMPLETED
+        assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
+    assert reprocess([{"real_file_id": "owned"}], source_type="local_file").status_code == 200
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == IndexingStatus.WAITING
+        assert session.scalars(select(DocumentPipelineExecutionLog)).one().document_id == "doc"
 
 
-def test_superseded_runtime_failure_preserves_new_document(
-    reprocess: Callable[..., ClientResponse],
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
+def test_invalid_beacon_save_keeps_the_previous_draft(client: FlaskClient) -> None:
+    draft = BASE + "/workflows/draft"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    original = client.post(draft, json={"graph": graph}).get_json()
+    invalid = client.post(draft, data='{"graph":', content_type="text/plain")
+    assert invalid.status_code == 400
+    assert client.get(draft).get_json()["hash"] == original["hash"]
+
+
+def test_default_block_lookup_matches_catalog_and_rejects_malformed_filters(client: FlaskClient) -> None:
+    defaults = BASE + "/workflows/default-workflow-block-configs"
+    configs = client.get(defaults).get_json()
+    http = client.get(defaults + "/http-request", query_string={"q": "{}"}).get_json()
+    assert http["type"] == "http-request"
+    assert http in configs
+    assert client.get(defaults + "/http-request", query_string={"q": "{"}).status_code == 400
+
+
+def test_restore_recreates_a_missing_draft_without_switching_the_published_version(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
-    assert reprocess([{"url": "old"}]).status_code == 200
-    with sqlite_session_factory() as session:
-        previous = session.get_one(Document, "doc").pipeline_execution_log_id
-    assert reprocess([{"url": "new"}]).status_code == 200
+    draft_url = BASE + "/workflows/draft"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    assert client.post(draft_url, json={"graph": graph}).status_code == 200
+    draft_id = client.get(draft_url).get_json()["id"]
+    assert client.post(f"{BASE}/workflows/{draft_id}/restore").status_code == 400
+    published_url = BASE + "/workflows/publish"
+    assert client.post(published_url).status_code == 200
+    published = client.get(published_url).get_json()
     with sqlite_session_factory.begin() as session:
-        session.get_one(Document, "doc").indexing_status = IndexingStatus.COMPLETED
-    SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory).mark_failed(
-        workspace_id=TENANT,
-        dataset_id=DATASET,
-        document_id="doc",
-        error="old worker",
-        execution_log_id=previous,
-        retry_started_at=None,
-    )
-    with sqlite_session_factory() as session:
-        assert session.get_one(Document, "doc").indexing_status == "completed"
+        session.delete(session.get_one(Workflow, draft_id))
+    restored = client.post(f"{BASE}/workflows/{published['id']}/restore")
+    assert restored.status_code == 200, restored.get_json()
+    saved = client.get(draft_url).get_json()
+    assert saved["graph"] == graph
+    assert saved["id"] not in (draft_id, published["id"])
+    assert client.get(published_url).get_json()["id"] == published["id"]
+
+
+def test_preview_requires_a_published_online_document_node(client: FlaskClient) -> None:
+    preview = BASE + "/workflows/published/datasource/nodes"
+    payload: dict[str, str | dict[str, object]] = {"datasource_type": "online_document", "inputs": {}}
+    assert client.post(preview + "/files/preview", json=payload).status_code == 404
+    node = {"id": "files", "data": {"type": "datasource", "provider_type": "local_file"}}
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [node], "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    for node_id in ("missing", "files"):
+        assert client.post(f"{preview}/{node_id}/preview", json=payload).status_code == 400
+
+
+def test_draft_and_history_mask_secrets_and_preserve_llm_variable_types(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def encrypt(tenant_id: str, token: str) -> str:
+        assert (tenant_id, token) == (TENANT, "private-token")
+        return "ciphertext"
+
+    def decrypt(tenant_id: str, token: str) -> str:
+        assert (tenant_id, token) == (TENANT, "ciphertext")
+        return "private-token"
+
+    monkeypatch.setattr(encrypter, "encrypt_token", encrypt)
+    monkeypatch.setattr(encrypter, "decrypt_token", decrypt)
+    selection = {"provider": "langgenius/openai/openai", "name": "sample-model", "mode": "chat"}
+    variables = [
+        {"id": ACTOR, "name": "token", "value_type": "secret", "value": "private-token", "description": "API token"},
+        {"id": DATASET, "name": "region", "value_type": "string", "value": "west", "description": ""},
+        {"id": PIPELINE, "name": "model", "value_type": "llm", "value": selection, "description": ""},
+    ]
+    draft = BASE + "/workflows/draft"
+    response = client.post(draft, json={"graph": {"nodes": []}, "environment_variables": variables})
+    assert response.status_code == 200, response.get_json()
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    for view in (client.get(draft).get_json(), client.get(BASE + "/workflows").get_json()["items"][0]):
+        secret, region, model = view["environment_variables"]
+        assert secret["value"] == encrypter.full_mask_token()
+        assert region == variables[1]
+        assert model["value_type"] == "llm"
+        assert model["value"] == selection

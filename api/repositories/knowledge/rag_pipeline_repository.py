@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.entities.processing_entities import Rule, Segmentation
+from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
 from enums.knowledge import ProcessRuleMode
 from factories import variable_factory
 from libs.datetime_utils import naive_utc_now
@@ -19,14 +20,17 @@ from models.workflow import Workflow, WorkflowType
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.knowledge.dataset_read_repository import get_dataset_doc_form, get_dataset_for_tenant
 from repositories.knowledge.dataset_repository import lock_dataset_for_child_write
-from repositories.knowledge.document_repository import set_pipeline_document_source
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.contracts import StoredSource
+from services.knowledge.indexing.contracts import (
+    PENDING_UPLOAD_CLEANUP_IDS_KEY,
+    StoredSource,
+    pending_upload_cleanup_ids,
+)
 from services.rag_pipeline.entity.workflow import WEBSITE_NODES, ConvertedWebsite, TransformSource
 
 
@@ -376,7 +380,16 @@ def _convert_documents(
             raise ValueError(f"Unsupported datasource type for document {document.id}")
         if node is None or node not in starts:
             raise ValueError(f"Document {document.id} has no datasource in the conversion template")
-        serialized = set_pipeline_document_source(document, datasource_type=datasource_type, source=source)
+        source.pop(PENDING_UPLOAD_CLEANUP_IDS_KEY, None)
+        serialized = json.dumps(source, ensure_ascii=False)
+        document.data_source_type = datasource_type
+        document.data_source_info = serialized
+        if pending := pending_upload_cleanup_ids(info):
+            document.data_source_info = json.dumps(
+                {**source, PENDING_UPLOAD_CLEANUP_IDS_KEY: pending}, ensure_ascii=False
+            )
+        if document.doc_metadata and BuiltInField.source in document.doc_metadata:
+            document.doc_metadata = {**document.doc_metadata, BuiltInField.source: MetadataDataSource[datasource_type]}
         log = DocumentPipelineExecutionLog(
             document_id=document.id,
             pipeline_id=dataset.pipeline_id,
@@ -387,7 +400,6 @@ def _convert_documents(
             datasource_node_id=node,
         )
         log.created_at = document.created_at
-        document.pipeline_execution_log_id = log.id
         session.add(log)
 
 

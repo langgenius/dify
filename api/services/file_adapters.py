@@ -1,13 +1,11 @@
 """Storage and extraction adapters composing the file application service."""
 
-from collections.abc import Callable, Sequence
 from contextlib import suppress
 from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import sessionmaker_for
 from extensions.ext_storage import storage
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
@@ -90,30 +88,6 @@ def build_upload_file_reclaimer(
         session_factory=session_factory,
         files=files,
         reference_queries=upload_file_reference_queries(scan_full_chat_history=scan_full_chat_history),
-    )
-
-
-def reclaim_uploads_in_session(
-    session: Session,
-    *,
-    tenant_id: str,
-    file_ids: Sequence[str],
-    delete_blob: Callable[[str], None],
-    scan_full_chat_history: bool,
-) -> tuple[str, ...]:
-    if not file_ids:
-        return ()
-    sessions = sessionmaker_for(session)
-    reclaimer = build_upload_file_reclaimer(
-        session_factory=sessions,
-        files=UploadFileRepository(session_factory=sessions),
-        scan_full_chat_history=scan_full_chat_history,
-    )
-    return reclaimer.delete_unreferenced_files_in_session(
-        session,
-        tenant_id=tenant_id,
-        file_ids=file_ids,
-        delete_blob=delete_blob,
     )
 
 

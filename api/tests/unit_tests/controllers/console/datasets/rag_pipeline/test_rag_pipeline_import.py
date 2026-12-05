@@ -166,41 +166,24 @@ def test_confirmation_blocks_a_second_request_until_the_first_commits(
         )
 
 
-def test_declared_dependencies_change_only_after_committing_the_import(
-    client: FlaskClient,
-    monkeypatch: pytest.MonkeyPatch,
-    pending_cache: dict[str, str],
-    sqlite_session_factory: sessionmaker[Session],
+def test_confirmed_import_caches_declared_plugin_dependencies(
+    client: FlaskClient, pending_cache: dict[str, str]
 ) -> None:
-    dependencies: list[object] = []
-    previous = {"pipeline_id": PIPELINE, "dependencies": dependencies, "expires_at": 0}
-    with sqlite_session_factory.begin() as session:
-        session.get_one(Pipeline, PIPELINE).dsl_dependency_check = previous
     payload = dsl_payload("1.0.0")
     data = json.loads(payload["yaml_content"])
-    data["dependencies"] = [{"type": "marketplace", "value": {"marketplace_plugin_unique_identifier": "org/tool:1"}}]
+    dependency = {"type": "marketplace", "value": {"marketplace_plugin_unique_identifier": "org/tool:1"}}
+    data["dependencies"] = [dependency]
     payload["yaml_content"] = json.dumps(data)
     pending = client.post(IMPORTS, json={**payload, "pipeline_id": PIPELINE})
     assert pending.status_code == 202
-    assert pending_cache
-    target = IMPORTS + "/" + pending.get_json()["id"] + "/confirm"
-
-    def fail(_session: Session) -> None:
-        raise RuntimeError("rolled back")
-
-    with monkeypatch.context() as failed:
-        failed.setattr(Session, "commit", fail)
-        assert client.post(target).status_code == 500
-    with sqlite_session_factory() as session:
-        assert session.get_one(Pipeline, PIPELINE).dsl_dependency_check == previous
-    assert client.post(target).status_code == 200
-    with sqlite_session_factory() as session:
-        saved = session.get_one(Pipeline, PIPELINE).dsl_dependency_check
-        assert saved is not None
-        assert saved["dependencies"][0]["value"]["marketplace_plugin_unique_identifier"] == "org/tool:1"
-    assert client.post(IMPORTS, json={**dsl_payload(), "pipeline_id": PIPELINE}).status_code == 200
-    with sqlite_session_factory() as session:
-        assert session.get_one(Pipeline, PIPELINE).dsl_dependency_check == {}
+    key = f"app_check_dependencies:{PIPELINE}"
+    assert key not in pending_cache
+    assert client.post(IMPORTS + "/" + pending.get_json()["id"] + "/confirm").status_code == 200
+    cached = json.loads(pending_cache[key])
+    assert cached["pipeline_id"] == PIPELINE
+    (cached_dependency,) = cached["dependencies"]
+    assert cached_dependency["type"] == "marketplace"
+    assert cached_dependency["value"]["marketplace_plugin_unique_identifier"] == "org/tool:1"
 
 
 @pytest.mark.parametrize("missing_draft", [False, True])

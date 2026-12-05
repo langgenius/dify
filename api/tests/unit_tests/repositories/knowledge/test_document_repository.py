@@ -623,8 +623,6 @@ def test_document_store_owns_sessions_and_scopes_writes(
         dataset_id="dataset-1",
         document_id="document-1",
         error="foreign",
-        execution_log_id=None,
-        retry_started_at=None,
     )
     with sqlite_session_factory() as session:
         document = session.get(Document, "document-1")

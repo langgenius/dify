@@ -35,6 +35,7 @@ from repositories.knowledge.dataset_read_repository import (
 )
 from repositories.knowledge.pipeline_query_repository import pipeline_dataset_query
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
+from services.errors.rag_pipeline import PipelineNotFoundError
 from services.file_reference_parser import added_trusted_upload_file_ids, trusted_upload_file_ids
 from services.knowledge.dataset_access import DatasetAccessRecord, DatasetAccessSnapshot, DatasetNotFoundError
 from services.knowledge.datasets.contracts import (
@@ -421,6 +422,18 @@ class SQLAlchemyDatasetRepository:
                 doc_form=get_dataset_doc_form(dataset, session=session),
                 indexing_technique=str(dataset.indexing_technique) if dataset.indexing_technique else None,
             )
+
+    def require_dataset_pipeline_id(self, ref: DatasetRef) -> str:
+        """Resolve an admitted dataset's binding, distinguishing a missing dataset from an unconfigured pipeline."""
+        with self._session_factory() as session:
+            row = session.execute(
+                select(Dataset.pipeline_id).where(Dataset.tenant_id == ref.tenant_id, Dataset.id == ref.dataset_id)
+            ).one_or_none()
+        if row is None:
+            raise DatasetNotFoundError()
+        if row.pipeline_id is None:
+            raise PipelineNotFoundError("Pipeline not found")
+        return row.pipeline_id
 
     def get_dataset_id_by_pipeline(self, workspace_id: str, pipeline_id: str) -> str | None:
         with self._session_factory() as session:

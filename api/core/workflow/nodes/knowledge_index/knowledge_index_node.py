@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.db.session_factory import session_factory
 from core.model_context import use_credit_usage_metadata
+from core.rag.index_processor.index_processor import IndexProcessor
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_segment, get_system_text
@@ -14,7 +15,7 @@ from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.template import Template
-from services.knowledge.indexing.locks import pipeline_lease_from_context
+from services.file_service import UploadFileCreator
 
 from .entities import KnowledgeIndexNodeData
 from .exc import (
@@ -45,10 +46,11 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         *,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
-        index_processor: IndexProcessorProtocol,
+        files: UploadFileCreator | None = None,
+        index_processor: IndexProcessorProtocol | None = None,
         summary_index_service: SummaryIndexServiceProtocol | None = None,
     ) -> None:
-        """Use the supplied processor for this workflow run.
+        """Use the supplied processor or build one with the run's file creator.
 
         An explicit summary service takes precedence over the run context. An invalid
         context service raises TypeError during construction. Preview needs no summary service.
@@ -59,8 +61,9 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             init_params=init_params,
             runtime_state=runtime_state,
         )
-        self._lease = pipeline_lease_from_context(init_params.run_context)
-        self.index_processor = index_processor
+        self.index_processor: IndexProcessorProtocol = (
+            index_processor if index_processor is not None else IndexProcessor(files=files)
+        )
         summary_service = (
             summary_index_service
             if summary_index_service is not None
@@ -182,8 +185,6 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             summary_index_service = self.summary_index_service
             if summary_index_service is None:
                 raise KnowledgeIndexNodeError("Summary index service is required.")
-            if self._lease:
-                self._lease.assert_owned()
             summary_index_service.generate_and_vectorize_summary(
                 dataset_id,
                 document_id,

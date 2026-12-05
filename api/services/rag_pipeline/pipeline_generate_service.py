@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
-from models.dataset import Pipeline
+from models.dataset import Dataset, Pipeline
 from models.model import Account, EndUser
 from models.workflow import Workflow
 from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
@@ -21,6 +21,7 @@ class PipelineGenerateService:
         invoke_from: InvokeFrom,
         streaming: bool = True,
         *,
+        dataset: Dataset,
         session: Session,
         generator: PipelineGenerator,
         published: bool | None = None,
@@ -42,6 +43,7 @@ class PipelineGenerateService:
             generator.generate(
                 session=session,
                 pipeline=pipeline,
+                dataset=dataset,
                 workflow=workflow,
                 user=user,
                 args=args,

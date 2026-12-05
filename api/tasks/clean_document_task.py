@@ -22,14 +22,16 @@ from models.dataset import (
     SegmentAttachmentBinding,
 )
 from models.model import UploadFile
-from repositories.knowledge.upload_file_repository import document_cleanup_file_ids
-from services.dataset_knowledge_fs_upgrade_file_lease import delete_unreferenced_uploads_in_session
+from repositories.file.upload_file_repository import UploadFileRepository
+from services.dataset_knowledge_fs_upgrade_file_lease import reserve_upgrade_file_cleanup
+from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.indexing.adapters.cleanup import (
     clean_document_indexes,
     document_cleanup_batches,
     hold_document_cleanup_locks,
 )
+from services.knowledge.indexing.contracts import pending_upload_cleanup_ids
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
     KnowledgeIndexingLeaseLostError,
@@ -50,6 +52,24 @@ def document_cleanup_retries_exhausted(error: Exception, *, dataset_id: str) -> 
 
     return TaskRetriesExhaustedError(
         f"Document cleanup failed after {DOCUMENT_CLEANUP_MAX_RETRIES} retries, dataset_id={dataset_id}: {error}"
+    )
+
+
+def _delete_unreferenced_files_in_session(
+    session: Session,
+    *,
+    tenant_id: str,
+    file_ids: Sequence[str],
+) -> None:
+    leased_file_ids = reserve_upgrade_file_cleanup(session, file_ids)
+    session_maker = session_factory.get_session_maker()
+    files = UploadFileRepository(session_factory=session_maker)
+    reclaimer = build_upload_file_reclaimer(session_factory=session_maker, files=files)
+    reclaimer.delete_unreferenced_files_in_session(
+        session,
+        tenant_id=tenant_id,
+        file_ids=[file_id for file_id in file_ids if file_id not in leased_file_ids],
+        delete_blob=storage.delete,
     )
 
 
@@ -127,7 +147,11 @@ def _collect_candidate_file_ids(
         )
     ).all()
     for document in documents:
-        candidates.extend(document_cleanup_file_ids(document))
+        source_info = document.data_source_info_dict
+        candidates.extend(pending_upload_cleanup_ids(source_info))
+        file_id = source_info.get("upload_file_id")
+        if isinstance(file_id, str):
+            candidates.append(file_id)
 
     segments = session.scalars(
         select(DocumentSegment).where(
@@ -238,9 +262,8 @@ def _delete_document_rows_and_unreferenced_files(
         )
         session.flush()
 
-        delete_unreferenced_uploads_in_session(
+        _delete_unreferenced_files_in_session(
             session,
-            delete_blob=storage.delete,
             tenant_id=tenant_id,
             file_ids=candidate_file_ids,
         )

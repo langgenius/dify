@@ -3,9 +3,9 @@ import json
 from typing import Any
 
 from core.app.app_config.entities import RagPipelineVariableEntity
-from domain.rag_pipeline.datasource_parameters import datasource_variable_names
 from graphon.variables.input_entities import VariableEntity
 from models.workflow import Workflow
+from services.rag_pipeline.datasource_parameters import datasource_variable_names
 
 
 class WorkflowVariablesConfigManager:

@@ -15,7 +15,6 @@ from libs.datetime_utils import naive_utc_now
 from models.dataset import Pipeline
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
-from repositories.knowledge.document_repository import has_pending_pipeline_version
 from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow, require_pipeline
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
@@ -217,8 +216,6 @@ class PipelineWorkflowVersionRepository:
         """Delete an inactive version and return retirement candidates after commit."""
         with self._sessions.begin() as session:
             pipeline = require_pipeline(session, scope, lock=True)
-            if has_pending_pipeline_version(session, pipeline.tenant_id, pipeline.id, workflow_id):
-                raise WorkflowInUseError("Cannot delete a workflow version with pending pipeline runs")
             try:
                 return delete_workflow(
                     session=session,
@@ -230,10 +227,10 @@ class PipelineWorkflowVersionRepository:
             except ValueError as exc:
                 raise WorkflowNotFoundError(str(exc)) from exc
 
-    def step_inputs(self, scope: PipelineScope, *, draft: bool) -> StepInputs:
+    def step_inputs(self, scope: PipelineScope, *, draft: bool) -> StepInputs | None:
         """Read graph inputs without loading accounts or decrypting environment secrets."""
         with self._sessions() as session:
             workflow = get_pipeline_workflow(require_pipeline(session, scope), session, published=not draft)
             if workflow is None:
-                raise ValueError("Workflow not initialized")
+                return None
             return StepInputs(workflow.graph_dict.get("nodes", []), workflow.rag_pipeline_variables)
