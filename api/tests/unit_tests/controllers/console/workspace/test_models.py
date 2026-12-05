@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 from inspect import unwrap
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -38,7 +39,7 @@ from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.login import AccountWithTenant
 from models import Account
 from models.account import TenantAccountRole
-from models.provider import TenantDefaultModel
+from models.provider import LoadBalancingModelConfig, TenantDefaultModel
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account
 
@@ -214,7 +215,7 @@ class TestModelProviderModelApi:
 
         assert "data" in result
 
-    def test_post_models_success(self, app: Flask) -> None:
+    def test_post_models_success(self, app: Flask, sqlite_session: Session) -> None:
         api = ModelProviderModelApi()
         method = unwrap(api.post)
 
@@ -230,11 +231,20 @@ class TestModelProviderModelApi:
         with (
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.ModelProviderService"),
-            patch("controllers.console.workspace.models.ModelLoadBalancingService"),
+            patch("controllers.console.workspace.models.ModelLoadBalancingService") as lb_service,
         ):
-            result, status = method(api, ParserPostModels.model_validate(payload), "tenant1", "openai")
+            result, status = method(api, sqlite_session, ParserPostModels.model_validate(payload), "tenant1", "openai")
 
         assert status == 200
+        lb_service.return_value.update_load_balancing_configs.assert_called_once_with(
+            tenant_id="tenant1",
+            provider="openai",
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            configs=[{"weight": 1}],
+            config_from="",
+            session=sqlite_session,
+        )
 
     def test_delete_model_success(self, app: Flask) -> None:
         api = ModelProviderModelApi()
@@ -286,7 +296,7 @@ class TestModelProviderModelApi:
 
 
 class TestModelProviderModelCredentialApi:
-    def test_get_credentials_success(self, app: Flask) -> None:
+    def test_get_credentials_success(self, app: Flask, sqlite_session: Session) -> None:
         api = ModelProviderModelCredentialApi()
         method = unwrap(api.get)
 
@@ -313,6 +323,7 @@ class TestModelProviderModelCredentialApi:
 
             result = method(
                 api,
+                sqlite_session,
                 ParserGetCredentials(model="gpt-4", model_type=ModelType.LLM),
                 "tenant1",
                 _account(),
@@ -320,6 +331,14 @@ class TestModelProviderModelCredentialApi:
             )
 
         assert "credentials" in result
+        lb_service.return_value.get_load_balancing_configs.assert_called_once_with(
+            tenant_id="tenant1",
+            provider="openai",
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            session=sqlite_session,
+            config_from="",
+        )
 
     def test_create_credential_success(self, app: Flask) -> None:
         api = ModelProviderModelCredentialApi()
@@ -339,7 +358,7 @@ class TestModelProviderModelCredentialApi:
 
         assert status == 201
 
-    def test_get_empty_credentials(self, app: Flask) -> None:
+    def test_get_empty_credentials(self, app: Flask, sqlite_session: Session) -> None:
         api = ModelProviderModelCredentialApi()
         method = unwrap(api.get)
 
@@ -354,6 +373,7 @@ class TestModelProviderModelCredentialApi:
 
             result = method(
                 api,
+                sqlite_session,
                 ParserGetCredentials(model="gpt", model_type=ModelType.LLM),
                 "t1",
                 _account(),
@@ -361,6 +381,14 @@ class TestModelProviderModelCredentialApi:
             )
 
         assert result["credentials"] == {}
+        lb.return_value.get_load_balancing_configs.assert_called_once_with(
+            tenant_id="t1",
+            provider="openai",
+            model="gpt",
+            model_type=ModelType.LLM,
+            session=sqlite_session,
+            config_from="",
+        )
 
     def test_delete_success(self, app: Flask) -> None:
         api = ModelProviderModelCredentialApi()
@@ -659,3 +687,253 @@ class TestParameterAndAvailableModels:
             result = method(api, "t1", ModelType.LLM)
 
         assert result["data"] == []
+
+
+@dataclass(frozen=True)
+class _CurrentUserProxy:
+    account: Account
+
+    def _get_current_object(self) -> Account:
+        return self.account
+
+
+class TestModelLoadBalancingSessionBoundary:
+    def test_post_commits_injected_session_on_success(
+        self, app: Flask, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        tenant_id = "11111111-1111-4111-8111-111111111111"
+        account = make_account(role=TenantAccountRole.OWNER)
+        identity = AccountWithTenant(account, tenant_id)
+        payload = {
+            "model": "gpt-4o",
+            "model_type": ModelType.LLM,
+            "load_balancing": {
+                "configs": [{"name": "primary", "enabled": True}],
+                "enabled": True,
+            },
+        }
+        seen_sessions: list[Session] = []
+
+        def _fake_update_configs(
+            *,
+            tenant_id: str,
+            provider: str,
+            model: str,
+            model_type: ModelType,
+            configs: list[dict[str, object]],
+            config_from: str,
+            session: Session,
+        ) -> None:
+            assert configs == [{"name": "primary", "enabled": True}]
+            assert config_from == ""
+            seen_sessions.append(session)
+            session.add(
+                LoadBalancingModelConfig(
+                    tenant_id=tenant_id,
+                    provider_name=provider,
+                    model_name=model,
+                    model_type=model_type,
+                    name="primary",
+                )
+            )
+
+        with (
+            app.test_request_context("/", method="POST", json=payload),
+            config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=False),
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
+            patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
+            patch("libs.login.current_user", _CurrentUserProxy(account)),
+            patch("controllers.console.workspace.models.ModelLoadBalancingService") as lb_service,
+        ):
+            g._login_user = account
+            lb_service.return_value.update_load_balancing_configs.side_effect = _fake_update_configs
+
+            result, status = ModelProviderModelApi().post(provider="openai")
+
+        assert status == 200
+        assert result == {"result": "success"}
+        assert len(seen_sessions) == 1
+        assert isinstance(seen_sessions[0], Session)
+        with sqlite_session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(
+                    LoadBalancingModelConfig.tenant_id == tenant_id,
+                    LoadBalancingModelConfig.provider_name == "openai",
+                    LoadBalancingModelConfig.model_name == "gpt-4o",
+                )
+            )
+            assert row is not None
+            assert row.name == "primary"
+
+    def test_post_rolls_back_injected_session_on_error(
+        self, app: Flask, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        tenant_id = "22222222-2222-4222-8222-222222222222"
+        account = make_account(role=TenantAccountRole.OWNER)
+        identity = AccountWithTenant(account, tenant_id)
+        payload = {
+            "model": "gpt-4o",
+            "model_type": ModelType.LLM,
+            "load_balancing": {
+                "configs": [{"name": "primary", "enabled": True}],
+                "enabled": True,
+            },
+        }
+
+        def _failing_update_configs(
+            *,
+            tenant_id: str,
+            provider: str,
+            model: str,
+            model_type: ModelType,
+            configs: list[dict[str, object]],
+            config_from: str,
+            session: Session,
+        ) -> None:
+            assert configs == [{"name": "primary", "enabled": True}]
+            assert config_from == ""
+            session.add(
+                LoadBalancingModelConfig(
+                    tenant_id=tenant_id,
+                    provider_name=provider,
+                    model_name=model,
+                    model_type=model_type,
+                    name="uncommitted",
+                )
+            )
+            session.flush()
+            raise ValueError("update failed")
+
+        with (
+            app.test_request_context("/", method="POST", json=payload),
+            config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=False),
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
+            patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
+            patch("libs.login.current_user", _CurrentUserProxy(account)),
+            patch("controllers.console.workspace.models.ModelLoadBalancingService") as lb_service,
+        ):
+            g._login_user = account
+            lb_service.return_value.update_load_balancing_configs.side_effect = _failing_update_configs
+
+            with pytest.raises(ValueError, match="update failed"):
+                ModelProviderModelApi().post(provider="openai")
+
+        with sqlite_session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == tenant_id)
+            )
+            assert row is None
+
+    def test_get_credentials_commits_lazy_inherit_config_through_with_session(
+        self, app: Flask, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        tenant_id = "33333333-3333-4333-8333-333333333333"
+        account = make_account(role=TenantAccountRole.OWNER)
+        identity = AccountWithTenant(account, tenant_id)
+        seen_sessions: list[Session] = []
+
+        def _fake_get_configs(
+            *,
+            tenant_id: str,
+            provider: str,
+            model: str,
+            model_type: ModelType,
+            session: Session,
+            config_from: str,
+        ) -> tuple[bool, list[object]]:
+            assert config_from == ""
+            seen_sessions.append(session)
+            session.add(
+                LoadBalancingModelConfig(
+                    tenant_id=tenant_id,
+                    provider_name=provider,
+                    model_name=model,
+                    model_type=model_type,
+                    name="__inherit__",
+                )
+            )
+            return False, []
+
+        with (
+            app.test_request_context("/", query_string={"model": "gpt-4o", "model_type": ModelType.LLM}),
+            config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=False),
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
+            patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
+            patch("libs.login.current_user", _CurrentUserProxy(account)),
+            patch("controllers.console.workspace.models.ModelProviderService") as provider_service,
+            patch("controllers.console.workspace.models.ModelLoadBalancingService") as lb_service,
+        ):
+            g._login_user = account
+            provider_service.return_value.get_model_credential.return_value = None
+            provider_service.return_value.get_provider_model_available_credentials.return_value = []
+            lb_service.return_value.get_load_balancing_configs.side_effect = _fake_get_configs
+
+            result = ModelProviderModelCredentialApi().get(provider="openai")
+
+        assert result["credentials"] == {}
+        assert result["load_balancing"] == {"enabled": False, "configs": []}
+        assert len(seen_sessions) == 1
+        assert isinstance(seen_sessions[0], Session)
+        with sqlite_session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(
+                    LoadBalancingModelConfig.tenant_id == tenant_id,
+                    LoadBalancingModelConfig.name == "__inherit__",
+                )
+            )
+            assert row is not None
+
+    def test_get_credentials_rolls_back_injected_session_on_error(
+        self, app: Flask, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        tenant_id = "44444444-4444-4444-8444-444444444444"
+        account = make_account(role=TenantAccountRole.OWNER)
+        identity = AccountWithTenant(account, tenant_id)
+
+        def _failing_get_configs(
+            *,
+            tenant_id: str,
+            provider: str,
+            model: str,
+            model_type: ModelType,
+            session: Session,
+            config_from: str,
+        ) -> tuple[bool, list[object]]:
+            assert config_from == ""
+            session.add(
+                LoadBalancingModelConfig(
+                    tenant_id=tenant_id,
+                    provider_name=provider,
+                    model_name=model,
+                    model_type=model_type,
+                    name="__inherit__",
+                )
+            )
+            session.flush()
+            raise ValueError("lookup failed")
+
+        with (
+            app.test_request_context("/", query_string={"model": "gpt-4o", "model_type": ModelType.LLM}),
+            config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=False),
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
+            patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
+            patch("libs.login.current_user", _CurrentUserProxy(account)),
+            patch("controllers.console.workspace.models.ModelProviderService") as provider_service,
+            patch("controllers.console.workspace.models.ModelLoadBalancingService") as lb_service,
+        ):
+            g._login_user = account
+            provider_service.return_value.get_model_credential.return_value = None
+            lb_service.return_value.get_load_balancing_configs.side_effect = _failing_get_configs
+
+            with pytest.raises(ValueError, match="lookup failed"):
+                ModelProviderModelCredentialApi().get(provider="openai")
+
+        with sqlite_session_factory() as verify_session:
+            row = verify_session.scalar(
+                select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == tenant_id)
+            )
+            assert row is None
