@@ -2204,6 +2204,47 @@ ignore_imports =
     repositories.agent.agent_config_repository -> services.agent.agent_config_contracts
     repositories.agent.agent_config_repository -> services.agent.config_assets_store
 
+[importlinter:contract:agent-knowledge-service-boundary]
+name = Agent Knowledge authorization and execution use injected persistence
+type = forbidden
+source_modules =
+    services.agent.knowledge_spaces
+    services.agent.knowledge_store
+    services.agent.knowledge_gateway
+    services.agent.build_config_gateway
+forbidden_modules =
+    controllers
+    core.db.session_factory
+    extensions
+    flask
+    models.agent
+    models.account
+    models.model
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:agent-knowledge-repository-boundary]
+name = Agent Knowledge persistence depends on its query contracts rather than service implementations
+type = forbidden
+source_modules =
+    repositories.agent.agent_knowledge_repository
+forbidden_modules =
+    services.agent
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_knowledge_repository -> services.agent.knowledge_store
+
+[importlinter:contract:agent-knowledge-controller-boundary]
+name = Agent Knowledge transport delegates to application services
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.knowledge
+forbidden_modules =
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:agent-sandbox-repository-boundary]
 name = Agent Sandbox persistence does not call legacy roster or workspace services
 type = forbidden
