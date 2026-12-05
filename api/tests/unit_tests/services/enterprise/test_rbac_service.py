@@ -1458,3 +1458,29 @@ class TestCreatorAppAccess:
         assert mock_send.call_args.kwargs["json"] == {
             "data": [{"app_id": "app-1", "account_ids": ["creator-1"], "policy_id": "creator-policy"}]
         }
+
+
+class TestResourceAccessWhitelistFacade:
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("facade", "client"),
+        [
+            (svc.RBACService.AppAccess, svc._APP_ACCESS),
+            (svc.RBACService.DatasetAccess, svc._DATASET_ACCESS),
+            (svc.RBACService.AgentAccess, svc._AGENT_ACCESS),
+        ],
+    )
+    def test_whitelist_delegates_to_resource_client(
+        facade: type, client: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        expected = rbac_contracts.ResourceWhitelist(account_ids=["member-1"])
+        calls: list[tuple[str, str | None, str]] = []
+
+        def whitelist(tenant_id: str, account_id: str | None, resource_id: str) -> rbac_contracts.ResourceWhitelist:
+            calls.append((tenant_id, account_id, resource_id))
+            return expected
+
+        monkeypatch.setattr(client, "whitelist", whitelist)
+
+        assert facade.whitelist(TENANT, ACTOR, "res-1") is expected
+        assert calls == [(TENANT, ACTOR, "res-1")]
