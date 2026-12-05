@@ -642,10 +642,15 @@ func (s *Service) DeleteJob(jobID string, force bool, graceSeconds float64) (*De
 	}
 
 	s.tmux.CleanupSession(jobID)
+	// Remove the job directory before the row: once the row is gone nothing
+	// reconciles the directory, so a failed removal keeps the job for a retry.
+	if err := os.RemoveAll(filepath.Join(s.config.JobsDir(), jobID)); err != nil {
+		return nil, NewServerError(500, "job_cleanup_failed",
+			fmt.Sprintf("Failed to remove the directory of job %s: %v", jobID, err))
+	}
 	if err := s.db.DeleteJob(jobID); err != nil {
 		return nil, err
 	}
-	_ = os.RemoveAll(filepath.Join(s.config.JobsDir(), jobID))
 	return &DeleteJobResponse{JobID: jobID, Deleted: true}, nil
 }
 
@@ -696,8 +701,12 @@ func (s *Service) GCOnce() error {
 			continue
 		}
 		s.tmux.CleanupSession(row.JobID)
+		if err := os.RemoveAll(filepath.Join(s.config.JobsDir(), row.JobID)); err != nil {
+			// Keep the row so the next pass retries the directory.
+			log.Printf("GC [%s]: removing job directory failed: %v", row.JobID, err)
+			continue
+		}
 		_ = s.db.DeleteJob(row.JobID)
-		_ = os.RemoveAll(filepath.Join(s.config.JobsDir(), row.JobID))
 	}
 	return nil
 }
