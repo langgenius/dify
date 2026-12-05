@@ -5,6 +5,7 @@ import click
 import pytest
 from click.testing import CliRunner
 from pydantic import JsonValue
+from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from commands import rbac
@@ -190,7 +191,12 @@ class TestRbacMemberMigrationCases:
 
 
 def _policy_page(
-    policies: dict[str, list[str]], *, total_pages: int | None = 1, total_count: int | None = None
+    policies: dict[str, list[str]],
+    *,
+    total_pages: int | None = 1,
+    total_count: int | None = None,
+    current_page: int | None = None,
+    per_page: int | None = None,
 ) -> dict[str, JsonValue]:
     """Build one RBAC policy page, omitting pagination fields whose values are absent."""
     pagination: dict[str, JsonValue] = {}
@@ -198,6 +204,10 @@ def _policy_page(
         pagination["total_pages"] = total_pages
     if total_count is not None:
         pagination["total_count"] = total_count
+    if current_page is not None:
+        pagination["current_page"] = current_page
+    if per_page is not None:
+        pagination["per_page"] = per_page
     return {
         "data": [
             {
@@ -245,13 +255,15 @@ def _policy_binding(request: RecordedRequest) -> tuple[object, object]:
     return request.params["account_id"], request.json["access_policy_ids"]
 
 
-def _whitelist_request(resource_type: str, resource_id: str, automatic_include: bool | None) -> RecordedRequest:
-    """Describe the expected whitelist read or replacement by the creator in workspace t1."""
+def _whitelist_request(
+    resource_type: str, resource_id: str, automatic_include: bool | None, *, operator: str = "creator"
+) -> RecordedRequest:
+    """Describe the expected whitelist read or replacement by the given operator in workspace t1."""
     return RecordedRequest(
         method="GET" if automatic_include is None else "PUT",
         endpoint=f"/rbac/{resource_type}s/whitelist",
         tenant_id="t1",
-        account_id="creator",
+        account_id=operator,
         json=None if automatic_include is None else {"automatic_include_workspace_members": automatic_include},
         params={f"{resource_type}_id": resource_id},
         timeout=dify_config.ENTERPRISE_RBAC_REQUEST_TIMEOUT,
@@ -350,6 +362,57 @@ class TestRbacAutomaticIncludeCases:
         assert not _resource_requests(transport, "app", "user-access-policies", method="GET")
 
     @staticmethod
+    def test_scope_migration_skips_missing_scope_and_empty_binding_write(
+        transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """An absent scope skips the app, and an empty specific scope writes only the whitelist."""
+        with sqlite_session_factory.begin() as session:
+            for app_id in ("a-missing-scope", "b-no-members"):
+                session.add(make_app(app_id=app_id, tenant_id="t1", maintainer="creator"))
+        transport.request_handlers["GET", "/rbac/apps/whitelist"] = _responses_in_order(
+            {"automatic_include_workspace_members": False}, {"rbac_whitelist_scope": "specific"}
+        )
+
+        result = CliRunner().invoke(
+            rbac.migrate_resource_whitelist_scopes_to_automatic_include, ["--resource-type", "app", "--apply"]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert transport.requests == [
+            _whitelist_request("app", "a-missing-scope", None),
+            _whitelist_request("app", "b-no-members", None),
+            _whitelist_request("app", "b-no-members", False),
+        ]
+        skipped, change = _events(result.output)
+        assert (skipped["event"], skipped["resource_id"], skipped["reason"]) == (
+            "resource_whitelist_scope_migration_skipped",
+            "a-missing-scope",
+            "missing_legacy_scope",
+        )
+        no_accounts: list[str] = []
+        assert change["resource_id"] == "b-no-members"
+        assert _at(change, "after", "default_policy_account_ids") == no_accounts
+        assert "Scanned 2 resources, migrated 1, wrote 0 default-policy batches." in result.output
+
+    @staticmethod
+    def test_only_me_migration_skips_other_scopes(
+        transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """With the keep-off flag absent, applying the only-me migration leaves specific scope untouched."""
+        with sqlite_session_factory.begin() as session:
+            session.add(make_app(app_id="app", tenant_id="t1", maintainer="creator"))
+        transport.responses["/rbac/apps/whitelist"] = {"rbac_whitelist_scope": "specific", "account_ids": ["member"]}
+
+        result = CliRunner().invoke(
+            rbac.migrate_only_me_resource_whitelist_scopes_to_automatic_include, ["--resource-type", "app", "--apply"]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert transport.requests == [_whitelist_request("app", "app", None)]
+        assert not _events(result.output)
+        assert "Scanned 1 resources, migrated 0, wrote 0 default-policy batches." in result.output
+
+    @staticmethod
     @pytest.mark.parametrize(
         "command",
         [
@@ -395,6 +458,36 @@ class TestRbacAutomaticIncludeCases:
                 _whitelist_request("app", "app", False),
                 *[_policy_request("app", account_id, ids) for account_id, ids in expected.items()],
             ]
+
+    @staticmethod
+    def test_keep_off_scope_migration_adds_default_only_for_explicit_members_without_maintainer(
+        transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """The workspace owner operates on an app without a maintainer and existing policies are preserved."""
+        with sqlite_session_factory.begin() as session:
+            session.add(make_app(app_id="app", tenant_id="t1"))
+            session.add(TenantAccountJoin(tenant_id="t1", account_id="owner", role=TenantAccountRole.OWNER))
+        transport.responses["/rbac/apps/whitelist"] = {
+            "automatic_include_workspace_members": False,
+            "rbac_whitelist_scope": "specific",
+            "account_ids": ["explicit"],
+        }
+        transport.responses["/rbac/apps/user-access-policies"] = _policy_page({"existing": ["edit"]})
+
+        result = CliRunner().invoke(
+            rbac.migrate_resource_whitelist_scopes_to_automatic_include,
+            ["--keep-automatic-include-off", "--resource-type", "app", "--apply"],
+        )
+
+        assert result.exit_code == 0, result.output
+        (change,) = _events(result.output)
+        assert change["operator_account_id"] == "owner"
+        assert _at(change, "after", "default_policy_account_ids") == ["explicit"]
+        assert [request for request in transport.requests if request.method == "PUT"] == [
+            _whitelist_request("app", "app", False, operator="owner"),
+            _policy_request("app", "existing", ["edit"], operator="owner"),
+            _policy_request("app", "explicit", ["default"], operator="owner"),
+        ]
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -500,6 +593,45 @@ class TestRbacAutomaticIncludeCases:
         assert dict(map(_policy_binding, writes)) == expected
 
     @staticmethod
+    def test_repair_reuses_workspace_owner_for_apps_without_maintainers(
+        transport: RBACTransport, sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """Two apps without maintainers share one DB owner lookup and need no creator sync."""
+        app_ids = ("a-first", "b-second")
+        with sqlite_session_factory.begin() as session:
+            session.add_all(make_app(app_id=app_id, tenant_id="t1") for app_id in app_ids)
+            session.add(TenantAccountJoin(tenant_id="t1", account_id="owner", role=TenantAccountRole.OWNER))
+        transport.responses["/rbac/apps/whitelist"] = {
+            "automatic_include_workspace_members": True,
+            "rbac_whitelist_scope": "all",
+        }
+        transport.responses["/rbac/apps/user-access-policies"] = _policy_page({"member": ["default"]})
+        owner_queries = 0
+
+        def count_owner_query(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+            """Count SELECTs against workspace memberships during the command."""
+            nonlocal owner_queries
+            if "FROM tenant_account_joins" in statement:
+                owner_queries += 1
+
+        event.listen(sqlite_engine, "before_cursor_execute", count_owner_query)
+        try:
+            result = CliRunner().invoke(rbac.turn_off_automatic_include, ["--resource-type", "app", "--apply"])
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", count_owner_query)
+
+        assert result.exit_code == 0, result.output
+        assert owner_queries == 1
+        first, second, summary = _events(result.output)
+        for change, app_id in zip((first, second), app_ids, strict=True):
+            assert (change["resource_id"], change["operator_account_id"]) == (app_id, "owner")
+            assert _at(change, "after", "creator_account_id_to_sync") is None
+        assert (summary["target_count"], summary["changed_count"], summary["failed_count"]) == (2, 2, 0)
+        assert [request for request in transport.requests if request.method == "PUT"] == [
+            _whitelist_request("app", app_id, False, operator="owner") for app_id in app_ids
+        ]
+
+    @staticmethod
     def test_repair_recovers_failed_binding_write_and_processes_next_resource(
         transport: RBACTransport, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
@@ -591,15 +723,23 @@ class TestRbacAutomaticIncludeCases:
         assert failure["error"] == "write failed"
 
     @staticmethod
+    @pytest.mark.parametrize(
+        "restore_error",
+        [
+            pytest.param(None, id="restored"),
+            pytest.param(TimeoutError("whitelist restore failed"), id="restore-failed"),
+        ],
+    )
     def test_repair_restores_saved_policies_after_initial_whitelist_timeout(
-        transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
+        restore_error: TimeoutError | None, transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
+        """After an initial timeout, replay saved bindings even if restoring the whitelist also fails."""
         with sqlite_session_factory.begin() as session:
             session.add(make_app(app_id="app", tenant_id="t1", maintainer="creator"))
         transport.responses["/rbac/apps/whitelist"] = {"automatic_include_workspace_members": True}
         transport.responses["/rbac/apps/user-access-policies"] = _policy_page({"member": ["default"]})
         transport.request_handlers["PUT", "/rbac/apps/whitelist"] = _responses_in_order(
-            TimeoutError("response timed out"), None
+            TimeoutError("response timed out"), restore_error
         )
 
         result = CliRunner().invoke(rbac.turn_off_automatic_include, ["--resource-type", "app", "--apply"])
@@ -610,7 +750,22 @@ class TestRbacAutomaticIncludeCases:
             _whitelist_request("app", "app", True),
             _policy_request("app", "member", ["default"]),
         ]
-        assert _events(result.output)[0]["error"] == "response timed out"
+        events = _events(result.output)
+        if restore_error is not None:
+            restore_failure = events.pop(0)
+            assert restore_failure == {
+                "event": "resource_whitelist_restore_failed",
+                "tenant_id": "t1",
+                "operator_account_id": "creator",
+                "resource_type": "app",
+                "resource_id": "app",
+                "automatic_include_workspace_members": True,
+                "error": "whitelist restore failed",
+            }
+        failure, summary = events
+        assert failure["event"] == "resource_automatic_include_turn_off_failed"
+        assert failure["error"] == "response timed out"
+        assert summary["failed_count"] == 1
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -729,6 +884,64 @@ class TestRbacAutomaticIncludeCases:
             assert failure["resource_id"] == "app"
             assert summary["failed_count"] == 1
             assert not _resource_requests(transport, "app", method="PUT")
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "pages",
+        [
+            pytest.param(({"pagination": None},), id="missing-pagination"),
+            pytest.param((_policy_page({"first": ["edit"]}, total_pages=-1),), id="negative-total-pages"),
+            pytest.param((_policy_page({"first": ["edit"]}, total_pages=0),), id="zero-pages-without-count"),
+            pytest.param((_policy_page({"first": ["edit"]}, current_page=2),), id="wrong-current-page"),
+            pytest.param(
+                (
+                    _policy_page({"first": ["edit"]}, total_pages=2),
+                    _policy_page({"second": ["read"]}, total_pages=3),
+                ),
+                id="changed-total-pages",
+            ),
+            pytest.param(
+                (
+                    _policy_page({"first": ["edit"]}, total_pages=2, total_count=3),
+                    _policy_page({"second": ["read"]}, total_pages=2, total_count=2),
+                ),
+                id="changed-total-count",
+            ),
+            pytest.param((_policy_page({"first": ["edit"]}, total_pages=2, per_page=2),), id="short-intermediate-page"),
+            pytest.param(
+                (_policy_page({"first": ["edit"]}, total_pages=2), {"pagination": None}), id="empty-second-page"
+            ),
+            pytest.param(
+                (
+                    _policy_page({"first": ["edit"]}, total_pages=2),
+                    _policy_page({"first": ["read"]}, total_pages=2),
+                ),
+                id="duplicate-account",
+            ),
+        ],
+    )
+    def test_repair_rejects_malformed_policy_pages_without_writing(
+        pages: tuple[dict[str, JsonValue], ...], transport: RBACTransport, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """An inconsistent policy snapshot makes apply report failure before any RBAC write."""
+        with sqlite_session_factory.begin() as session:
+            session.add(make_app(app_id="app", tenant_id="t1", maintainer="creator"))
+        transport.responses["/rbac/apps/whitelist"] = {"automatic_include_workspace_members": True}
+        transport.request_handlers["GET", "/rbac/apps/user-access-policies"] = _responses_in_order(*pages)
+
+        result = CliRunner().invoke(rbac.turn_off_automatic_include, ["--resource-type", "app", "--apply"])
+
+        assert result.exit_code == 1, result.output
+        reads = _resource_requests(transport, "app", "user-access-policies", method="GET")
+        assert len(reads) == len(pages)
+        for page_number, request in enumerate(reads, start=1):
+            assert request.params is not None
+            assert request.params["page_number"] == page_number
+        assert all(request.method == "GET" for request in transport.requests)
+        failure, summary = _events(result.output)
+        assert failure["event"] == "resource_automatic_include_turn_off_failed"
+        assert failure["error"] == "Could not read all user access policies for app app"
+        assert (summary["target_count"], summary["changed_count"], summary["failed_count"]) == (1, 0, 1)
 
     @staticmethod
     @pytest.mark.parametrize(
