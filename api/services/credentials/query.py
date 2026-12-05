@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from core.plugin.entities.plugin_daemon import CredentialType
+from enums.credentials import CredentialType
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +23,7 @@ class DatasourceCredentialListItem:
     encrypted_credentials: Mapping[str, object]
     avatar_url: str | None
     is_default: bool
+    can_set_default: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +73,7 @@ class TriggerSubscriptionRecord:
 class CredentialQuery(Protocol):
     """Return loaded values; implementations own SQL and short read sessions.
 
-    An absent actor is reserved for trusted internal callers. Account-scoped
+    Datasource queries without an account return only team-shared credentials. Account-scoped
     callers must supply their actor ID; administrator roles do not bypass it.
     Metadata discovery is narrower: without an actor it sees only team-shared
     credentials, never personal or partially shared credentials.

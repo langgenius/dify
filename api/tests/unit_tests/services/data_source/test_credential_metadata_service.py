@@ -13,6 +13,7 @@ def _credential(*, credential_id: str, name: str, is_default: bool) -> Datasourc
         encrypted_credentials={"access_token": "must-not-be-returned"},
         avatar_url=None,
         is_default=is_default,
+        can_set_default=True,
     )
 
 

@@ -21,6 +21,7 @@ def test_resolves_default_datasource_credential_metadata(monkeypatch: pytest.Mon
                 encrypted_credentials={"access_token": "must-not-be-returned"},
                 avatar_url=None,
                 is_default=True,
+                can_set_default=True,
             )
         ]
     )

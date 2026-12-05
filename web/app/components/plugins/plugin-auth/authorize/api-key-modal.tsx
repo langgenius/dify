@@ -27,7 +27,7 @@ import {
   useGetPluginCredentialSchemaHook,
   useUpdatePluginCredentialHook,
 } from '../hooks/use-credential'
-import { CredentialTypeEnum } from '../types'
+import { AuthCategory, CredentialTypeEnum } from '../types'
 import PermissionSelector from './permission-selector'
 
 export type ApiKeyModalDataSource = {
@@ -77,7 +77,7 @@ const ApiKeyModalContent = ({
   pluginPayload?: PluginPayload
   dataSource: ApiKeyModalDataSource
 }) => {
-  const { t } = useTranslation(['common', 'plugin'])
+  const { t } = useTranslation(['common', 'datasetSettings', 'plugin'])
   const [doingAction, setDoingAction] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const doingActionRef = useRef(doingAction)
@@ -86,6 +86,7 @@ const ApiKeyModalContent = ({
     setDoingAction(value)
   }, [])
   const { schemas: mergedData, isLoading } = dataSource
+  const teamOnly = pluginPayload?.category === AuthCategory.datasource
   const [permission, setPermission] = useState<CredentialPermission>(() => {
     if (editValues)
       return editValues.__visibility__ === PermissionLevel.onlyMe
@@ -137,7 +138,7 @@ const ApiKeyModalContent = ({
         credentials: restValues,
         credentialId: __credential_id__,
         name: __name__ || '',
-        visibility: permission,
+        visibility: teamOnly ? PermissionLevel.allTeamMembers : permission,
       })
 
       if (!editValues && !__credential_id__ && result?.credentialId)
@@ -159,6 +160,7 @@ const ApiKeyModalContent = ({
     onUpdate,
     handleSetDoingAction,
     permission,
+    teamOnly,
   ])
 
   const isDisabled = disabled || isLoading || doingAction
@@ -206,12 +208,18 @@ const ApiKeyModalContent = ({
               <div className="mb-1 system-sm-semibold text-text-secondary">
                 {t(($) => $['auth.whoCanUse'], { ns: 'plugin' })}
               </div>
-              <PermissionSelector
-                disabled={disabled}
-                permission={permission}
-                onChange={setPermission}
-                profile={dataSource.permissionProfile}
-              />
+              {teamOnly ? (
+                <p className="system-sm-regular text-text-secondary">
+                  {t(($) => $['form.permissionsAllMember'], { ns: 'datasetSettings' })}
+                </p>
+              ) : (
+                <PermissionSelector
+                  disabled={disabled}
+                  permission={permission}
+                  onChange={setPermission}
+                  profile={dataSource.permissionProfile}
+                />
+              )}
             </div>
           )}
           {saveFailed && (

@@ -51,6 +51,7 @@ const credentials: DatasourceCredentialResponse[] = [
     avatar_url: '',
     type: 'oauth2',
     is_default: false,
+    can_set_default: true,
     credential: {},
   },
   {
@@ -59,6 +60,7 @@ const credentials: DatasourceCredentialResponse[] = [
     avatar_url: '',
     type: 'oauth2',
     is_default: false,
+    can_set_default: true,
     credential: {},
   },
 ]

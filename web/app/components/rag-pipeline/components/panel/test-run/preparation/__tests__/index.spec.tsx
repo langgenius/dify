@@ -222,6 +222,7 @@ const setup = async () => {
           name: index ? 'Second credential' : 'First credential',
           type: 'oauth2',
           is_default: index === 0,
+          can_set_default: true,
           avatar_url: '',
           credential: {},
         })),

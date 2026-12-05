@@ -1,7 +1,7 @@
 """Application ports and policies for datasource credential resolution."""
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -10,7 +10,7 @@ from services.credentials.refresh import (
     CredentialRefreshUnavailableError,
     credential_needs_refresh,
 )
-from services.data_source.entities.credential import DatasourceCredentialRecord, DatasourceOAuthClientConfigRecord
+from services.data_source.entities.credential import DatasourceCredentialRecord
 
 
 class NotionCredentialUnavailableError(ValueError):
@@ -59,14 +59,6 @@ class DatasourceProviderCredentialStore(Protocol):
         self, *, workspace_id: str, provider: str, plugin_id: str, credential_id: str | None
     ) -> DatasourceCredentialRecord | None: ...
 
-    def list_provider_credentials(
-        self, *, workspace_id: str, provider: str, plugin_id: str
-    ) -> Sequence[DatasourceCredentialRecord]: ...
-
-    def get_oauth_client_config(
-        self, *, workspace_id: str, provider: str, plugin_id: str
-    ) -> DatasourceOAuthClientConfigRecord: ...
-
     def update_if_unchanged(
         self, *, record: DatasourceCredentialRecord, encrypted_credentials: Mapping[str, object], expires_at: int
     ) -> bool:
@@ -79,7 +71,7 @@ class DatasourceCredentialStore(Protocol):
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,
@@ -153,6 +145,7 @@ class ActorDatasourceCredentialResolver(Protocol):
         credential_id: str,
         provider: str,
         plugin_id: str,
+        shared_only: bool = False,
     ) -> dict[str, object]: ...
 
 
@@ -214,11 +207,12 @@ class ActorAwareDatasourceCredentialGateway:
         credential_id: str,
         provider: str,
         plugin_id: str,
+        shared_only: bool = False,
     ) -> dict[str, object]:
         def load_record() -> DatasourceCredentialRecord:
             record = self._credentials.get_visible(
                 workspace_id=workspace_id,
-                actor_id=actor_id,
+                actor_id=None if shared_only else actor_id,
                 credential_id=credential_id,
                 provider=provider,
                 plugin_id=plugin_id,
@@ -334,6 +328,8 @@ def resolve_credential_snapshot(
         refreshed = refresher.refresh(
             workspace_id=record.workspace_id, actor_id=refresh_actor, record=record, credentials=decrypted
         )
+        if not refreshed.credentials:
+            raise DatasourceCredentialRefreshError(record.id)
         encrypted = codec.encrypt(record, refreshed.credentials)
         lease.ensure_owned()
         if update(record=record, encrypted_credentials=encrypted, expires_at=refreshed.expires_at):

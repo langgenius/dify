@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
+from werkzeug.exceptions import UnprocessableEntity
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.service_api.dataset import metadata as metadata_module
@@ -17,10 +18,10 @@ from controllers.service_api.dataset.metadata import (
     DocumentMetadataEditServiceApi,
 )
 from machinery.context import RequestContext
-from services.errors.metadata import MetadataResourceNotFoundError
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.knowledge_entities import MetadataArgs, MetadataOperationData
-from services.knowledge.metadata.application import MetadataInvalidActionError, MetadataService
+from services.knowledge.metadata.application import MetadataService
 
 CONTEXT = RequestContext(
     request_id="request-1",
@@ -101,6 +102,20 @@ def test_rename_metadata_parses_payload(metadata_service: Mock, app: Flask) -> N
         str(metadata_id),
         name="writer",
     )
+
+
+def test_invalid_field_name_is_rejected_before_create_and_rename(metadata_service: Mock, app: Flask) -> None:
+    with (
+        app.test_request_context(json={"name": "customer-tier", "type": "string"}, method="POST"),
+        pytest.raises(UnprocessableEntity, match="string_pattern_mismatch"),
+    ):
+        DatasetMetadataCreateServiceApi().post(CONTEXT, uuid4())
+    with (
+        app.test_request_context(json={"name": "customer-tier"}, method="PATCH"),
+        pytest.raises(UnprocessableEntity, match="string_pattern_mismatch"),
+    ):
+        DatasetMetadataServiceApi().patch(CONTEXT, uuid4(), uuid4())
+    assert metadata_service.mock_calls == []
 
 
 def test_delete_metadata_returns_no_content(metadata_service: Mock) -> None:

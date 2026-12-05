@@ -51,6 +51,23 @@ it('validates the API key and submits the entered name, secret and selected visi
   expect(onCreated).not.toHaveBeenCalled()
 })
 
+it('shows the fixed team scope before saving a datasource API key', async () => {
+  const user = userEvent.setup()
+  render(<ApiKeyModal pluginPayload={{ ...payload, category: AuthCategory.datasource }} />)
+  expect(screen.getByText('datasetSettings.form.permissionsAllMember')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /auth.whoCanUse/ })).not.toBeInTheDocument()
+  await user.type(screen.getByLabelText(/API Key/), 'team-key')
+  await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+  await waitFor(() =>
+    expect(commands.add).toHaveBeenCalledExactlyOnceWith({
+      credentials: { api_key: 'team-key' },
+      name: '',
+      type: 'api-key',
+      visibility: 'all_team_members',
+    }),
+  )
+})
+
 it('uses the existing credential identity and preserves an unchanged secret on edit', async () => {
   const user = userEvent.setup()
   render(

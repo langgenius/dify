@@ -18,6 +18,7 @@ from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from enums.knowledge import ProcessRuleMode
 from libs.uuid_utils import UUIDStr
 from services.knowledge.entities.metadata import MetadataFilteringCondition
+from services.knowledge.metadata.contracts import MetadataFieldName
 
 DocForm = Annotated[
     str,
@@ -286,7 +287,7 @@ class MetadataArgs(BaseModel):
     type: Literal["string", "number", "time"] = Field(
         description="`string` for text values, `number` for numeric values, `time` for date/time values."
     )
-    name: str = Field(description="Metadata field name.")
+    name: MetadataFieldName
 
 
 class MetadataUpdateArgs(BaseModel):

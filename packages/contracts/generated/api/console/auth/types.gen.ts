@@ -27,6 +27,7 @@ export type DatasourceCredentialPayload = {
     [key: string]: unknown
   }
   name?: string | null
+  visibility?: 'all_team_members'
 }
 
 export type SimpleResultResponse = {
@@ -95,6 +96,7 @@ export type DatasourceProviderAuthResponse = {
 
 export type DatasourceCredentialResponse = {
   avatar_url: string | null
+  can_set_default: boolean
   credential: {
     [key: string]: unknown
   }

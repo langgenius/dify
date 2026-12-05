@@ -8,12 +8,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from inspect import unwrap as unwrap_all
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from flask import Flask
 from sqlalchemy import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.console.datasets.rag_pipeline import rag_pipeline_workflow as module
@@ -27,11 +27,14 @@ from controllers.console.datasets.rag_pipeline.rag_pipeline_workflow import (
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from core.datasource.datasource_manager import DatasourceManager
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models.account import Account, TenantAccountRole
 from models.dataset import Dataset, Pipeline
 from models.engine import db
 from models.enums import PermissionEnum
+from models.oauth import DatasourceProvider
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
 from services.errors.llm import InvokeRateLimitError
@@ -169,6 +172,49 @@ def test_draft_rag_pipeline_workflow_get_serializes_response_model() -> None:
     assert response["updated_by"] is None
     assert response["created_at"] == int(datetime(2024, 1, 1, 12, 0, 0).timestamp())
     assert response["updated_at"] == int(datetime(2024, 1, 1, 12, 1, 0).timestamp())
+
+
+def test_node_run_routes_enforce_member_visibility_on_their_workflow_versions(
+    database_app: Flask,
+    application_service_graph: ApplicationServices,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(
+        DatasourceManager, "get_datasource_runtime", lambda **_: pytest.fail("Hidden credential reached the plugin")
+    )
+    pipeline = _pipeline()
+    pipeline.workflow_id = DEFAULT_WORKFLOW_ID
+    with sqlite_session_factory.begin() as session:
+        credential = DatasourceProvider(
+            tenant_id=pipeline.tenant_id,
+            plugin_id="org/plugin",
+            provider="source",
+            name="personal",
+            auth_type="oauth2",
+            visibility=PermissionEnum.ONLY_ME,
+            user_id="other",
+            encrypted_credentials={"key": "test"},
+        )
+        session.add(credential)
+        session.flush()
+        payload = module.DatasourceNodeRunPayload(
+            inputs={}, datasource_type="website_crawl", credential_id=credential.id
+        )
+
+    for version, workflow_id in (("draft", str(uuid4())), ("v1", DEFAULT_WORKFLOW_ID)):
+        graph = {"nodes": [{"id": version, "data": {"plugin_id": "org/plugin", "provider_name": "source"}}]}
+        _persist_workflow(_make_workflow(id=workflow_id, version=version, graph=json.dumps(graph)))
+
+    with database_app.test_request_context(method="POST"):
+        for resource, node_id in (
+            (module.RagPipelineDraftDatasourceNodeRunApi(), "draft"),
+            (module.RagPipelinePublishedDatasourceNodeRunApi(), "v1"),
+        ):
+            response = unwrap_all(resource.post)(resource, payload, _account(), pipeline, node_id)
+            event = json.loads(response.get_data(as_text=True).removeprefix("data: "))
+            assert event == {"event": "datasource_error", "error": "Credential not found"}
 
 
 def test_published_rag_pipeline_workflows_serialize_items_before_session_closes(

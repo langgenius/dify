@@ -6,6 +6,7 @@ from flask_restx import (  # type: ignore
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from controllers.common.errors import NotFoundError
 from controllers.common.schema import register_schema_models
 from controllers.common.session import with_session
 from controllers.console import console_ns
@@ -16,6 +17,7 @@ from extensions.ext_application_services import application_services
 from libs.login import login_required
 from models import Account
 from models.dataset import Pipeline
+from services.data_source.credential_gateway import DatasourceCredentialNotFoundError
 
 
 class DatasourceContentPreviewPayload(BaseModel):
@@ -53,14 +55,17 @@ class DataSourceContentPreviewApi(Resource):
         inputs = req_data.inputs
         datasource_type = req_data.datasource_type
         rag_pipeline_service = build_rag_pipeline_service(session=session)
-        preview_content = rag_pipeline_service.run_datasource_node_preview(
-            pipeline=pipeline,
-            node_id=node_id,
-            user_inputs=inputs,
-            account=current_user,
-            datasource_type=datasource_type,
-            is_published=True,
-            credential_id=req_data.credential_id,
-            datasource_providers=application_services().data_sources.providers,
-        )
+        try:
+            preview_content = rag_pipeline_service.run_datasource_node_preview(
+                pipeline=pipeline,
+                node_id=node_id,
+                user_inputs=inputs,
+                account=current_user,
+                datasource_type=datasource_type,
+                is_published=True,
+                credential_id=req_data.credential_id,
+                datasource_providers=application_services().data_sources.providers,
+            )
+        except DatasourceCredentialNotFoundError as error:
+            raise NotFoundError(str(error)) from error
         return preview_content, 200

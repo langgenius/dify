@@ -536,12 +536,16 @@ export const knowledgeFsUpgradeJobs = {
   get: get7,
 }
 
+/**
+ * Return the built-in field catalog for an admitted Console account
+ */
 export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getDatasetsMetadataBuiltIn',
     path: '/datasets/metadata/built-in',
+    summary: 'Return the built-in field catalog for an admitted Console account',
     tags: ['console'],
   })
   .output(zGetDatasetsMetadataBuiltInResponse)
@@ -771,6 +775,9 @@ export const generateSummary = {
   post: post9,
 }
 
+/**
+ * Apply the validated metadata batch in the admitted dataset
+ */
 export const post10 = oc
   .route({
     inputStructure: 'detailed',
@@ -778,6 +785,7 @@ export const post10 = oc
     operationId: 'postDatasetsByDatasetIdDocumentsMetadata',
     path: '/datasets/{dataset_id}/documents/metadata',
     successStatus: 204,
+    summary: 'Apply the validated metadata batch in the admitted dataset',
     tags: ['console'],
   })
   .input(
@@ -1876,6 +1884,9 @@ export const knowledgeFsUpgrades = {
   byJobId: byJobId2,
 }
 
+/**
+ * Apply the requested built-in field action to the accessible dataset
+ */
 export const post24 = oc
   .route({
     inputStructure: 'detailed',
@@ -1883,6 +1894,7 @@ export const post24 = oc
     operationId: 'postDatasetsByDatasetIdMetadataBuiltInByAction',
     path: '/datasets/{dataset_id}/metadata/built-in/{action}',
     successStatus: 204,
+    summary: 'Apply the requested built-in field action to the accessible dataset',
     tags: ['console'],
   })
   .input(z.object({ params: zPostDatasetsByDatasetIdMetadataBuiltInByActionPath }))
@@ -1896,6 +1908,9 @@ export const builtIn2 = {
   byAction: byAction3,
 }
 
+/**
+ * Delete the scoped field and return an empty response
+ */
 export const delete8 = oc
   .route({
     inputStructure: 'detailed',
@@ -1903,17 +1918,22 @@ export const delete8 = oc
     operationId: 'deleteDatasetsByDatasetIdMetadataByMetadataId',
     path: '/datasets/{dataset_id}/metadata/{metadata_id}',
     successStatus: 204,
+    summary: 'Delete the scoped field and return an empty response',
     tags: ['console'],
   })
   .input(z.object({ params: zDeleteDatasetsByDatasetIdMetadataByMetadataIdPath }))
   .output(zDeleteDatasetsByDatasetIdMetadataByMetadataIdResponse)
 
+/**
+ * Rename the scoped field and return the updated representation
+ */
 export const patch9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
     operationId: 'patchDatasetsByDatasetIdMetadataByMetadataId',
     path: '/datasets/{dataset_id}/metadata/{metadata_id}',
+    summary: 'Rename the scoped field and return the updated representation',
     tags: ['console'],
   })
   .input(
@@ -1929,17 +1949,24 @@ export const byMetadataId = {
   patch: patch9,
 }
 
+/**
+ * List fields and document counts for the accessible dataset
+ */
 export const get36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getDatasetsByDatasetIdMetadata',
     path: '/datasets/{dataset_id}/metadata',
+    summary: 'List fields and document counts for the accessible dataset',
     tags: ['console'],
   })
   .input(z.object({ params: zGetDatasetsByDatasetIdMetadataPath }))
   .output(zGetDatasetsByDatasetIdMetadataResponse)
 
+/**
+ * Create a field in the admitted dataset and return its public representation
+ */
 export const post25 = oc
   .route({
     inputStructure: 'detailed',
@@ -1947,6 +1974,7 @@ export const post25 = oc
     operationId: 'postDatasetsByDatasetIdMetadata',
     path: '/datasets/{dataset_id}/metadata',
     successStatus: 201,
+    summary: 'Create a field in the admitted dataset and return its public representation',
     tags: ['console'],
   })
   .input(

@@ -4,9 +4,25 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, TypedDict
+from typing import Annotated, Protocol, TypedDict
+
+from pydantic import Field
 
 from services.errors.metadata import InvalidMetadataValueError
+
+METADATA_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
+METADATA_NAME_MAX_LENGTH = 255
+MetadataFieldName = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=METADATA_NAME_MAX_LENGTH,
+        pattern=METADATA_NAME_PATTERN,
+        description=(
+            "Field name starting with a lowercase letter, followed by lowercase letters, digits or underscores."
+        ),
+    ),
+]
 
 
 def validate_metadata_value(*, field_name: str, field_type: str, value: object) -> None:
@@ -45,6 +61,18 @@ class MetadataOperation(Protocol):
 
     @property
     def partial_update(self) -> bool: ...
+
+
+class MetadataInput(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def type(self) -> str: ...
+
+
+class MetadataOperationsInput(Protocol):
+    @property
+    def operation_data(self) -> Sequence[MetadataOperation]: ...
 
 
 @dataclass(frozen=True)

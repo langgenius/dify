@@ -79,6 +79,7 @@ from repositories.knowledge.pipeline_query_repository import get_pipeline_datase
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.credentials.query import CredentialQuery
+from services.data_source.credential_gateway import DatasourceCredentialNotFoundError
 from services.data_source.provider_service import DatasourceProviderService
 from services.entities.knowledge_entities.rag_pipeline_entities import (
     KnowledgeConfiguration,
@@ -780,9 +781,10 @@ class RagPipelineService:
         credential_id: str | None = None,
         *,
         datasource_providers: DatasourceProviderService,
+        shared_credentials_only: bool = False,
     ) -> Generator[Mapping[str, Any]]:
         """
-        Run the selected datasource with its bound user inputs.
+        Run the selected datasource with bound user inputs and credentials visible to the caller.
 
         The selected draft or published workflow must contain the node. Resolve
         configured bindings, preserving literal and missing-input values, then
@@ -798,7 +800,6 @@ class RagPipelineService:
             if not workflow:
                 raise ValueError("Workflow not initialized")
 
-            # run draft workflow node
             datasource_node_data = None
             datasource_nodes = workflow.graph_dict.get("nodes", [])
             for datasource_node in datasource_nodes:
@@ -817,17 +818,19 @@ class RagPipelineService:
                 input_name = get_input_variable_name(param_value)
                 variables_map[key] = user_inputs.get(input_name, param_value) if input_name is not None else param_value
 
-            datasource_runtime = DatasourceManager.get_datasource_runtime(
-                provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
-                datasource_name=datasource_node_data.get("datasource_name"),
-                tenant_id=pipeline.tenant_id,
-                datasource_type=DatasourceProviderType(datasource_type),
-            )
             credentials = datasource_providers.get_datasource_credentials(
                 tenant_id=pipeline.tenant_id,
                 provider=datasource_node_data.get("provider_name"),
                 plugin_id=datasource_node_data.get("plugin_id"),
                 credential_id=credential_id,
+                current_user=account,
+                shared_only=shared_credentials_only,
+            )
+            datasource_runtime = DatasourceManager.get_datasource_runtime(
+                provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
+                datasource_name=datasource_node_data.get("datasource_name"),
+                tenant_id=pipeline.tenant_id,
+                datasource_type=DatasourceProviderType(datasource_type),
             )
             if credentials:
                 datasource_runtime.runtime.credentials = credentials
@@ -959,17 +962,18 @@ class RagPipelineService:
                 if not user_inputs.get(key):
                     user_inputs[key] = value["value"]
 
-            datasource_runtime = DatasourceManager.get_datasource_runtime(
-                provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
-                datasource_name=datasource_node_data.get("datasource_name"),
-                tenant_id=pipeline.tenant_id,
-                datasource_type=DatasourceProviderType(datasource_type),
-            )
             credentials = datasource_providers.get_datasource_credentials(
                 tenant_id=pipeline.tenant_id,
                 provider=datasource_node_data.get("provider_name"),
                 plugin_id=datasource_node_data.get("plugin_id"),
                 credential_id=credential_id,
+                current_user=account,
+            )
+            datasource_runtime = DatasourceManager.get_datasource_runtime(
+                provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
+                datasource_name=datasource_node_data.get("datasource_name"),
+                tenant_id=pipeline.tenant_id,
+                datasource_type=DatasourceProviderType(datasource_type),
             )
             if credentials:
                 datasource_runtime.runtime.credentials = credentials
@@ -1009,6 +1013,8 @@ class RagPipelineService:
                 # TODO Online Drive
                 case _:
                     raise ValueError(f"Unsupported datasource provider: {datasource_runtime.datasource_provider_type}")
+        except DatasourceCredentialNotFoundError:
+            raise
         except Exception as e:
             logger.exception("Error in run_datasource_node_preview.")
             raise RuntimeError(str(e)) from e

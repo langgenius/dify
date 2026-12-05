@@ -24,7 +24,7 @@ def test_provider_reads_return_scoped_snapshots_and_preserve_default_selection(
 ) -> None:
     repository = SQLAlchemyDatasourceCredentialRepository(session_factory=sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
-        selected = _provider(is_default=True)
+        selected = _provider(is_default=True, visibility=PermissionEnum.ALL_TEAM)
         other = _provider()
         other.name = "Other credential"
         foreign = _provider(workspace_id="workspace-2", is_default=True)
@@ -34,12 +34,6 @@ def test_provider_reads_return_scoped_snapshots_and_preserve_default_selection(
         selected_id, other_id = selected.id, other.id
         forbidden_ids = [row.id for row in (foreign, wrong_provider, wrong_plugin)]
 
-    records = repository.list_provider_credentials(
-        workspace_id="workspace-1", provider="notion_datasource", plugin_id="langgenius/notion_datasource"
-    )
-    assert [record.id for record in records] == [selected_id, other_id]
-    assert all(isinstance(record, DatasourceCredentialRecord) for record in records)
-    assert records[0].encrypted_credentials == {"integration_secret": "encrypted"}
     for credential_id in (None, ""):
         default = repository.get_provider_credential(
             workspace_id="workspace-1",

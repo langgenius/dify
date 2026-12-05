@@ -346,6 +346,19 @@ use `envs/core-services/api-worker.env`. Root `.env` retains precedence, includi
 for settings documented in a provider template. Other service override paths remain
 supported; keep local files and edit them in place.
 
+### Roll out state-bound datasource OAuth callbacks
+
+When upgrading from the shared `context_id` cookie, route knowledge datasource
+OAuth callbacks to the upgraded API pool before sending new
+authorization requests there. Each new attempt requires the state-bound cookie
+and Redis entry created by the upgraded API. A browser returning with only
+the old cookie gets a link to its integration settings to start again.
+
+To let outstanding authorizations complete before cutover, pause new datasource
+authorizations and keep callbacks on the previous pool for the five-minute
+context lifetime. Then switch both routes to the upgraded pool and resume
+authorizations.
+
 ### Migrate the retired shared.env file
 
 `envs/core-services/shared.env` is no longer loaded by any service. Deployments
