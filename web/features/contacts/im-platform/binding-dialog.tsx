@@ -27,6 +27,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { ContactImCallbackSetup } from './callback-setup'
 import { canRetainCredential } from './credential-draft'
@@ -438,15 +439,9 @@ export function ContactImBindingContent({
           </DialogBody>
           <DialogFooter>
             <div className="flex w-full flex-wrap items-center justify-between gap-3">
-              <a
-                className="inline-flex items-center gap-1 rounded-sm system-xs-regular text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                href={setupGuideUrl}
-                rel="noreferrer"
-                target="_blank"
-              >
+              <TextLink className="system-xs-regular" href={setupGuideUrl} target="_blank">
                 {t(($) => $['imPlatform.bindingDialog.openSetupGuide'])}
-                <span aria-hidden className="i-ri-external-link-line size-3" />
-              </a>
+              </TextLink>
               <div className="ms-auto flex gap-2">
                 <Button className="min-w-18" disabled={isPending} onClick={closeDialog}>
                   {tCommon(($) => $['operation.cancel'])}

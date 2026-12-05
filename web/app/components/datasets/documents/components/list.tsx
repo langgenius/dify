@@ -5,12 +5,22 @@ import type { DocumentToRename } from './rename-document-form'
 import type { SortType } from '@/service/datasets'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import EditMetadataBatchModal from '@/app/components/datasets/metadata/edit-metadata-batch/modal'
 import useBatchEditDocumentMetadata from '@/app/components/datasets/metadata/hooks/use-batch-edit-document-metadata'
 import { useDatasetDetailContextWithSelector as useDatasetDetailContext } from '@/context/dataset-detail'
@@ -20,8 +30,11 @@ import { ChunkingMode, DocumentActionType } from '@/models/datasets'
 import { documentRenameFilter } from '@/service/datasets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import BatchAction from '../detail/completed/common/batch-action'
-import { DocumentTableRow, SortHeader } from './document-list/components'
-import { useDocumentActions, useDocumentSelection, useDocumentSort } from './document-list/hooks'
+import DocumentTableRow from './document-list/components/document-table-row'
+import SortHeader from './document-list/components/sort-header'
+import { useDocumentActions } from './document-list/hooks/use-document-actions'
+import { useDocumentSelection } from './document-list/hooks/use-document-selection'
+import { useDocumentSort } from './document-list/hooks/use-document-sort'
 import { RenameDocumentForm } from './rename-document-form'
 
 type LocalDoc = DocumentWithSegmentsResponse & { percent?: number }
@@ -41,9 +54,10 @@ type DocumentListProps = {
   selectedIds: string[]
   onSelectedIdChange: (selectedIds: string[]) => void
   datasetId: string
+  isPlaceholderData?: boolean
   pagination: PaginationProps
   onDelete: (id: string, row: HTMLTableRowElement | null) => void
-  onUpdate: () => void
+  onUpdate: (operationName?: string) => void
   onManageMetadata: () => void
   remoteSortValue: string
   onSortChange: (value: SortType) => void
@@ -58,6 +72,7 @@ const DocumentList = ({
   selectedIds,
   onSelectedIdChange,
   datasetId,
+  isPlaceholderData,
   pagination,
   onUpdate,
   onDelete,
@@ -144,7 +159,7 @@ const DocumentList = ({
       >
         <table className="w-full max-w-full min-w-175 border-collapse border-0 text-sm">
           <thead className="h-8 border-b border-divider-subtle text-xs/8 font-medium text-text-tertiary uppercase">
-            <tr className="[&>th]:box-border [&>th]:max-w-50 [&>th]:py-0 [&>th]:ps-3 [&>th]:pe-2.5 [&>th]:text-start [&>th]:font-[weight:inherit]">
+            <tr className="[&>th]:box-border [&>th]:max-w-50 [&>th]:py-0 [&>th]:ps-3 [&>th]:pe-2.5">
               <th className="w-12">
                 <div className="flex items-center gap-2">
                   {embeddingAvailable && (
@@ -208,7 +223,13 @@ const DocumentList = ({
               </th>
             </tr>
           </thead>
-          <tbody className="text-text-secondary [&>tr>td]:box-border [&>tr>td]:max-w-50 [&>tr>td]:py-1.25 [&>tr>td]:ps-3 [&>tr>td]:pe-2.5">
+          <tbody
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              'text-text-secondary [&>tr>td]:box-border [&>tr>td]:max-w-50 [&>tr>td]:py-1.25 [&>tr>td]:ps-3 [&>tr>td]:pe-2.5',
+              isPlaceholderData && 'opacity-60 transition-opacity',
+            )}
+          >
             {documents.map((doc, index) => (
               <DocumentTableRow
                 key={doc.id}
@@ -269,25 +290,23 @@ const DocumentList = ({
           page={pagination.current + 1}
           totalPages={totalPages}
           onPageChange={(page) => pagination.onChange(page - 1)}
-          labels={{
-            previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-            next: t(($) => $['pagination.next'], { ns: 'common' }),
-            editPageNumber: (page, totalPages) =>
-              t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-            pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-          }}
-          pageSize={
-            pagination.onLimitChange
-              ? {
-                  value: pageSize,
-                  options: [10, 25, 50],
-                  onValueChange: pagination.onLimitChange,
-                  label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-                  ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-                }
-              : undefined
-          }
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+            {pagination.onLimitChange ? (
+              <PaginationPageSize
+                value={pageSize}
+                options={[10, 25, 50]}
+                onValueChange={pagination.onLimitChange}
+              />
+            ) : null}
+          </PaginationContent>
+        </Pagination>
       )}
 
       <Dialog
@@ -316,19 +335,18 @@ const DocumentList = ({
         )}
       </Dialog>
 
-      {isShowEditModal && (
-        <EditMetadataBatchModal
-          datasetId={datasetId}
-          documentNum={selectedIds.length}
-          list={originalList}
-          onSave={handleSave}
-          onHide={hideEditModal}
-          onShowManage={() => {
-            hideEditModal()
-            onManageMetadata()
-          }}
-        />
-      )}
+      <EditMetadataBatchModal
+        open={isShowEditModal}
+        datasetId={datasetId}
+        documentNum={selectedIds.length}
+        list={originalList}
+        onSave={handleSave}
+        onHide={hideEditModal}
+        onShowManage={() => {
+          hideEditModal()
+          onManageMetadata()
+        }}
+      />
     </div>
   )
 }

@@ -36,7 +36,19 @@ async function downloadWebBuild({
       maxBuffer: 32 * 1024 * 1024,
     })
   const list = async (endpoint) => {
-    const { stdout } = await run('gh', ['api', endpoint, '--paginate', '--slurp'])
+    const args = ['api', endpoint, '--paginate', '--slurp']
+    const { stdout } = await run('gh', args).catch(async (error) => {
+      const stderr = error.stderr?.trim() ?? ''
+      const serverError = stderr.match(/^gh: .+ \(HTTP 50[0234]\)$/m)?.[0]
+      if (error.code !== 1 || (!serverError && stderr !== 'unexpected end of JSON input')) {
+        throw error
+      }
+      console.warn(
+        `Retrying GitHub Actions metadata request: ${endpoint} (${serverError ?? stderr})`,
+      )
+      if (serverError) await sleep(5_000)
+      return run('gh', args)
+    })
     return JSON.parse(stdout)
   }
   const prefix = `repos/${repository}/actions`

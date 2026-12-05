@@ -1,13 +1,13 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { RiCloseLine, RiDatabase2Line, RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import { useWorkflowStartRun } from '@/app/components/workflow/hooks/use-workflow-start-run'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -18,6 +18,7 @@ type RunModeProps = {
 }
 
 export function RunMode({ text }: RunModeProps) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['common', 'pipeline', 'workflowDebug'])
   const { handleWorkflowStartRunInWorkflow } = useWorkflowStartRun()
   const { handleStopRun } = useWorkflowRun()
@@ -112,7 +113,7 @@ export function RunMode({ text }: RunModeProps) {
         <button
           type="button"
           className={cn(
-            'flex size-7 items-center justify-center rounded-e-md bg-state-accent-active focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'flex size-7 items-center justify-center rounded-e-md bg-state-accent-active focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
           aria-label={t(($) => $['debug.variableInspect.trigger.stop'], { ns: 'workflowDebug' })}
           onClick={handleStop}
@@ -127,7 +128,7 @@ export function RunMode({ text }: RunModeProps) {
         <button
           type="button"
           className={cn(
-            'flex size-7 items-center justify-center rounded-e-md bg-state-accent-active focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'flex size-7 items-center justify-center rounded-e-md bg-state-accent-active focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
           aria-label={t(($) => $['operation.cancel'], { ns: 'common' })}
           onClick={handleCancelPreparingDataSource}

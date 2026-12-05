@@ -222,12 +222,36 @@ export const zWorkflowDraftVariablePatchPayload = z.object({
 })
 
 /**
+ * SecretVariableResetUnsupportedError
+ *
+ * This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
+ */
+export const zSecretVariableResetUnsupportedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('secret_variable_reset_unsupported'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * RagPipelineWorkflowPublishResponse
  */
 export const zRagPipelineWorkflowPublishResponse = z.object({
   created_at: z.int(),
   result: z.string(),
 })
+
+/**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * DatasourceContentPreviewPayload

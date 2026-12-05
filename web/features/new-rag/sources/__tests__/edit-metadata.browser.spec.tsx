@@ -25,105 +25,103 @@ afterEach(() => {
 })
 
 describe('Sources: edit-metadata', () => {
-  const editsSourceMetadata = async (type: 'upload' | 'web') => {
-    pluginResponses.data = [firecrawlDatasourcePlugin]
-    const manualPolicy: SourceSyncPolicy = {
-      createdAt: '2026-07-20T10:00:00Z',
-      enabled: false,
-      expectedSourceVersion: 3,
-      id: 'policy-1',
-      knowledgeSpaceId: 'space-1',
-      mode: 'manual',
-      revision: 1,
-      sourceId: 'source-1',
-      updatedAt: '2026-07-20T10:00:00Z',
-    }
-    const dailyPolicy: SourceSyncPolicy = {
-      ...manualPolicy,
-      enabled: true,
-      expectedSourceVersion: 4,
-      mode: 'interval',
-      revision: 2,
-      updatedAt: '2026-07-20T10:01:00Z',
-    }
-    sourceResponses.data = {
-      pages: [
-        {
-          items: [
-            source({
-              ...(type === 'web'
-                ? {
-                    connectionId: 'connection-1',
-                    metadata: {
-                      datasourceParameterMode: 'exact',
-                      parameters: { url: 'https://docs.example.com/' },
-                      providerName: 'Firecrawl',
-                    },
-                  }
-                : {}),
-              syncPolicy: manualPolicy,
-              type,
-              uri: type === 'web' ? 'https://docs.example.com/' : 'upload://1',
-            }),
-          ],
-        },
-      ],
-    }
-    fake.console.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch.mockResolvedValue(
-      sourceResponse(
-        source({
-          name: 'Renamed documentation',
-          syncPolicy: dailyPolicy,
-          type,
-          version: 4,
-        }),
-      ),
-    )
-
-    await render(<SourcesPage knowledgeSpaceId="space-1" />)
-    await page
-      .getByRole('button', {
-        name: 'knowledgeSources.sourceActions:{"name":"Product documentation"}',
-      })
-      .click()
-    await page.getByRole('menuitem', { name: 'common.operation.edit' }).click()
-
-    const nameInput = page.getByRole('textbox', {
-      name: 'knowledgeSources.sourceName',
-    })
-    await nameInput.fill('Renamed documentation')
-    await page.getByRole('combobox', { name: 'knowledgeSources.syncPolicy' }).click()
-    await page.getByRole('option', { name: 'knowledgeSources.syncPolicyDaily' }).click()
-    await page.getByRole('button', { name: 'common.operation.save' }).click()
-
-    await vi.waitFor(async () =>
-      expect(
-        fake.console.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch,
-      ).toHaveBeenCalledWith({
-        body: {
-          expectedVersion: 3,
-          name: 'Renamed documentation',
-          syncPolicy: { enabled: true, mode: 'interval' },
-        },
-        params: { control_space_id: 'space-1', source_id: 'source-1' },
-      }),
-    )
-    expect(fake.console.knowledgeFs.sourceProviderPreview.jobs.post).not.toHaveBeenCalled()
-    await expect
-      .element(page.getByRole('row', { name: /Renamed documentation/ }))
-      .toBeInTheDocument()
-    await expect
-      .element(
-        page
-          .getByRole('row', { name: /Renamed documentation/ })
-          .getByText('knowledgeSources.syncPolicyDaily'),
-      )
-      .toBeInTheDocument()
-  }
-
   it.each(['upload', 'web'] as const)(
     'edits a %s source name and sync policy without previewing',
-    editsSourceMetadata,
+    async (type) => {
+      pluginResponses.data = [firecrawlDatasourcePlugin]
+      const manualPolicy: SourceSyncPolicy = {
+        createdAt: '2026-07-20T10:00:00Z',
+        enabled: false,
+        expectedSourceVersion: 3,
+        id: 'policy-1',
+        knowledgeSpaceId: 'space-1',
+        mode: 'manual',
+        revision: 1,
+        sourceId: 'source-1',
+        updatedAt: '2026-07-20T10:00:00Z',
+      }
+      const dailyPolicy: SourceSyncPolicy = {
+        ...manualPolicy,
+        enabled: true,
+        expectedSourceVersion: 4,
+        mode: 'interval',
+        revision: 2,
+        updatedAt: '2026-07-20T10:01:00Z',
+      }
+      sourceResponses.data = {
+        pages: [
+          {
+            items: [
+              source({
+                ...(type === 'web'
+                  ? {
+                      connectionId: 'connection-1',
+                      metadata: {
+                        datasourceParameterMode: 'exact',
+                        parameters: { url: 'https://docs.example.com/' },
+                        providerName: 'Firecrawl',
+                      },
+                    }
+                  : {}),
+                syncPolicy: manualPolicy,
+                type,
+                uri: type === 'web' ? 'https://docs.example.com/' : 'upload://1',
+              }),
+            ],
+          },
+        ],
+      }
+      fake.console.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch.mockResolvedValue(
+        sourceResponse(
+          source({
+            name: 'Renamed documentation',
+            syncPolicy: dailyPolicy,
+            type,
+            version: 4,
+          }),
+        ),
+      )
+
+      await render(<SourcesPage knowledgeSpaceId="space-1" />)
+      await page
+        .getByRole('button', {
+          name: 'knowledgeSources.sourceActions:{"name":"Product documentation"}',
+        })
+        .click()
+      await page.getByRole('menuitem', { name: 'common.operation.edit' }).click()
+
+      const nameInput = page.getByRole('textbox', {
+        name: 'knowledgeSources.sourceName',
+      })
+      await nameInput.fill('Renamed documentation')
+      await page.getByRole('combobox', { name: 'knowledgeSources.syncPolicy' }).click()
+      await page.getByRole('option', { name: 'knowledgeSources.syncPolicyDaily' }).click()
+      await page.getByRole('button', { name: 'common.operation.save' }).click()
+
+      await vi.waitFor(async () =>
+        expect(
+          fake.console.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch,
+        ).toHaveBeenCalledWith({
+          body: {
+            expectedVersion: 3,
+            name: 'Renamed documentation',
+            syncPolicy: { enabled: true, mode: 'interval' },
+          },
+          params: { control_space_id: 'space-1', source_id: 'source-1' },
+        }),
+      )
+      expect(fake.console.knowledgeFs.sourceProviderPreview.jobs.post).not.toHaveBeenCalled()
+      await expect
+        .element(page.getByRole('row', { name: /Renamed documentation/ }))
+        .toBeInTheDocument()
+      await expect
+        .element(
+          page
+            .getByRole('row', { name: /Renamed documentation/ })
+            .getByText('knowledgeSources.syncPolicyDaily'),
+        )
+        .toBeInTheDocument()
+    },
   )
 
   it('keeps typing in the web source name while the provider declaration loads', async () => {
@@ -435,7 +433,9 @@ describe('Sources: edit-metadata', () => {
       await page.getByRole('button', { name: /knowledgeSources.sourceActions/ }).click()
       await page.getByRole('menuitem', { name: 'common.operation.edit' }).click()
       const dialog = page.getByRole('dialog')
-      await expect.element(dialog.getByText('knowledgeSpace.providerLoadFailed')).toBeVisible()
+      await expect
+        .element(dialog.getByRole('alert').filter({ hasText: 'knowledgeSpace.providerLoadFailed' }))
+        .toBeVisible()
       connectionResponses.nextPageError = false
       await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
       await expect
@@ -444,7 +444,7 @@ describe('Sources: edit-metadata', () => {
         )
         .toBeVisible()
       await expect
-        .element(dialog.getByText('knowledgeSpace.providerLoadFailed'))
+        .element(dialog.getByRole('alert').filter({ hasText: 'knowledgeSpace.providerLoadFailed' }))
         .not.toBeInTheDocument()
     },
   )

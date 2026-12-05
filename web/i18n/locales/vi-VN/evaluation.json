@@ -75,6 +75,7 @@
   "entry.checkFailed": "Không thể kiểm tra phiên bản đã xuất bản. Vui lòng thử lại.",
   "entry.duplicateNodeNames": "Phiên bản đã xuất bản có các nút trùng tên ({{names}}). Bạn vẫn có thể tiếp tục đánh giá, nhưng đổi tên các nút và xuất bản phiên bản mới sẽ giúp phân biệt kết quả dễ dàng hơn.",
   "entry.duplicateNodeNamesTitle": "Tên nút bị trùng",
+  "entry.triggerUnsupported": "Không thể đánh giá quy trình bắt đầu bằng trình kích hoạt. Hãy xuất bản quy trình có nút bắt đầu Nhập liệu người dùng.",
   "history.actions.cancel": "Hủy lượt chạy",
   "history.actions.downloadFailed": "Không thể tải tệp đánh giá.",
   "history.actions.downloadResultFile": "Tải kết quả",
@@ -169,6 +170,6 @@
   "results.title": "Chi tiết kiểm thử",
   "title": "Đánh giá",
   "unavailableUntilPublished": "Hãy xuất bản trước để thiết lập đánh giá.",
-  "upgradePreview.description": "Nâng cấp lên gói Professional hoặc Team để cấu hình chỉ số và chạy kiểm thử hàng loạt trên dữ liệu của bạn.",
-  "upgradePreview.title": "Bạn đang xem trước tính năng Đánh giá với dữ liệu mẫu"
+  "upgradePreview.description": "Chạy kiểm thử hàng loạt với nhiều chỉ số để đánh giá và cải thiện hiệu suất.",
+  "upgradePreview.title": "Nâng cấp để đánh giá ứng dụng, cơ sở kiến thức và tác nhân của bạn"
 }

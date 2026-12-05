@@ -117,9 +117,7 @@ describe('List', () => {
 
     await user.click(screen.getByRole('button', { name: 'appDebug.feature.annotation.remove' }))
 
-    expect(
-      await screen.findByText('appDebug.feature.annotation.removeConfirm'),
-    )!.toBeInTheDocument()
+    expect(await screen.findByText('appDebug.feature.annotation.removeConfirm')).toBeInTheDocument()
     const confirmButton = await screen.findByRole('button', { name: 'common.operation.confirm' })
     expect(mockedRequest).not.toHaveBeenCalled()
     await user.click(confirmButton)
@@ -130,7 +128,7 @@ describe('List', () => {
     expect(url).toMatch(/\/apps\/app-1\/annotations\/to-delete$/)
     expect(options.request.method).toBe('DELETE')
 
-    expect(screen.getByText('appAnnotation.batchAction.selected'))!.toBeInTheDocument()
+    expect(screen.getByText('appAnnotation.batchAction.selected')).toBeInTheDocument()
   })
 
   it('should keep the remove confirmation open until the removal settles', async () => {

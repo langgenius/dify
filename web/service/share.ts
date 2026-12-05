@@ -24,10 +24,7 @@ import type {
   StreamSender,
 } from './event-stream'
 import type { OnUploadProgress } from './xhr-fetch'
-import type { ChatConfig } from '@/app/components/base/chat/types'
-import type { LegacyHumanInputFormData as HumanInputFormData } from '@/features/human-input/form/types'
-import type { AccessMode } from '@/models/access-control'
-import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
+import type { AppConversationData, ConversationItem } from '@/models/share'
 import type { HumanInputFormData as WorkflowHumanInputFormData } from '@/types/workflow'
 import { zWebAppHumanInputV2SubmitPayload } from '@dify/contracts/api/web/zod.gen'
 import { WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
@@ -38,12 +35,10 @@ import {
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
 import { consoleClient } from '@/service/console'
-import { selectAppParameters } from '@/service/console/app-parameters-select'
-import { request } from './base'
 import { streamEvents } from './event-stream'
+import { webAppClient } from './webapp'
 import { resolveWebAppAddress } from './webapp-address'
 import { getOrCreateWebAppSessionId, getWebAppAccessToken } from './webapp-auth'
-import { webAppClient } from './webapp-client'
 
 export const AppSourceType = {
   webApp: 'webApp',
@@ -69,26 +64,16 @@ export const stopChatMessageResponding = async (
   taskId: string,
   appSourceType: AppSourceType,
   installedAppId = '',
-  options?: Pick<StreamCallbacks, 'silent'>,
 ) => {
   if (appSourceType === AppSourceType.installedApp)
-    return consoleClient.installedApps.byInstalledAppId.chatMessages.byTaskId.stop.post(
-      {
-        params: { installed_app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
+    return consoleClient.installedApps.byInstalledAppId.chatMessages.byTaskId.stop.post({
+      params: { installed_app_id: installedAppId, task_id: taskId },
+    })
   if (appSourceType === AppSourceType.tryApp)
-    return consoleClient.trialApps.byAppId.chatMessages.byTaskId.stop.post(
-      {
-        params: { app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
-  return webAppClient.chatMessages.byTaskId.stop.post(
-    { params: { task_id: taskId } },
-    { context: options },
-  )
+    return consoleClient.trialApps.byAppId.chatMessages.byTaskId.stop.post({
+      params: { app_id: installedAppId, task_id: taskId },
+    })
+  return webAppClient.chatMessages.byTaskId.stop.post({ params: { task_id: taskId } })
 }
 
 // The app's input form builds these bodies, so they are passed through as the contract bodies.
@@ -207,31 +192,17 @@ export const stopWorkflowMessage = async (
   taskId: string,
   appSourceType: AppSourceType,
   installedAppId = '',
-  options?: Pick<StreamCallbacks, 'silent'>,
 ) => {
   if (!taskId) return
   if (appSourceType === AppSourceType.installedApp)
-    return consoleClient.installedApps.byInstalledAppId.workflows.tasks.byTaskId.stop.post(
-      {
-        params: { installed_app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
+    return consoleClient.installedApps.byInstalledAppId.workflows.tasks.byTaskId.stop.post({
+      params: { installed_app_id: installedAppId, task_id: taskId },
+    })
   if (appSourceType === AppSourceType.tryApp)
-    return consoleClient.trialApps.byAppId.workflows.tasks.byTaskId.stop.post(
-      {
-        params: { app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
-  return webAppClient.workflows.tasks.byTaskId.stop.post(
-    { params: { task_id: taskId } },
-    { context: options },
-  )
-}
-
-export const fetchAppInfo = async () => {
-  return webAppClient.site.get() as Promise<AppData>
+    return consoleClient.trialApps.byAppId.workflows.tasks.byTaskId.stop.post({
+      params: { app_id: installedAppId, task_id: taskId },
+    })
+  return webAppClient.workflows.tasks.byTaskId.stop.post({ params: { task_id: taskId } })
 }
 
 const selectConversation = (conversation: SimpleConversation): ConversationItem => ({
@@ -369,20 +340,6 @@ export const fetchChatList = async (
 //   return get(`variables`)
 // }
 
-// init value. wait for server update
-export const fetchAppParams = async (appSourceType: AppSourceType, appId = '') => {
-  if (appSourceType !== AppSourceType.webApp) {
-    const parameters =
-      appSourceType === AppSourceType.installedApp
-        ? await consoleClient.installedApps.byInstalledAppId.parameters.get({
-            params: { installed_app_id: appId },
-          })
-        : await consoleClient.trialApps.byAppId.parameters.get({ params: { app_id: appId } })
-    return selectAppParameters(parameters)
-  }
-  return webAppClient.parameters.get() as Promise<ChatConfig>
-}
-
 export const fetchWebSAMLSSOUrl = async (appCode: string, redirectUrl: string) => {
   return webAppClient.enterprise.sso.samlLogin({
     query: { app_code: appCode, redirect_url: redirectUrl },
@@ -417,17 +374,6 @@ export const fetchMembersOAuth2SSOUrl = async (appCode: string, redirectUrl: str
   return webAppClient.enterprise.sso.members.oAuth2Login({
     query: { app_code: appCode, redirect_url: redirectUrl },
   })
-}
-
-export const fetchAppMeta = async (appSourceType: AppSourceType, installedAppId = '') => {
-  if (appSourceType === AppSourceType.installedApp) {
-    const response = await consoleClient.installedApps.byInstalledAppId.meta.get({
-      params: { installed_app_id: installedAppId },
-    })
-    return { tool_icons: response.tool_icons ?? {} }
-  }
-  if (appSourceType === AppSourceType.webApp) return webAppClient.meta.get() as Promise<AppMeta>
-  return unsupportedTrialAppRequest<AppMeta>()
 }
 
 export const updateFeedback = async (
@@ -483,14 +429,10 @@ export const saveMessage = (
 
 export const fetchSavedMessage = async (appSourceType: AppSourceType, installedAppId = '') => {
   if (appSourceType === AppSourceType.installedApp)
-    return consoleClient.installedApps.byInstalledAppId.savedMessages.get(
-      {
-        params: { installed_app_id: installedAppId },
-      },
-      { context: { silent: true } },
-    )
-  if (appSourceType === AppSourceType.webApp)
-    return webAppClient.savedMessages.get(undefined, { context: { silent: true } })
+    return consoleClient.installedApps.byInstalledAppId.savedMessages.get({
+      params: { installed_app_id: installedAppId },
+    })
+  if (appSourceType === AppSourceType.webApp) return webAppClient.savedMessages.get()
   return unsupportedTrialAppRequest()
 }
 
@@ -548,6 +490,17 @@ export const audioToText = (
   )
 }
 
+const captureRawResponse = async (
+  invoke: (onRawResponse: (response: Response) => void) => Promise<unknown>,
+): Promise<Response> => {
+  let rawResponse: Response | undefined
+  await invoke((response) => {
+    rawResponse = response
+  })
+  if (!rawResponse) throw new Error('Expected a raw audio response.')
+  return rawResponse
+}
+
 export const textToAudioStream = (
   url: string,
   appSourceType: AppSourceType,
@@ -558,8 +511,12 @@ export const textToAudioStream = (
     text?: string | null | undefined
   },
 ): Promise<Response> => {
-  const agentId =
-    appSourceType !== AppSourceType.webApp && /^\/agent\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (appSourceType === AppSourceType.webApp) {
+    return captureRawResponse((onRawResponse) =>
+      webAppClient.textToAudio.post({ body }, { context: { onRawResponse } }),
+    )
+  }
+  const agentId = /^\/agent\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
   if (agentId) {
     return (
       consoleClient.agent.byAgentId.textToAudio
@@ -571,13 +528,34 @@ export const textToAudioStream = (
         .then((audio) => new Response(audio))
     )
   }
-  // Generated clients read binary responses to the end; the player plays the audio as it streams.
-  // oxlint-disable-next-line typescript/no-deprecated -- Streamed audio needs the raw Response, which generated clients do not return.
-  return request<Response>(
-    url,
-    { body, method: 'POST' },
-    { isPublicAPI: getIsPublicAPI(appSourceType), needAllResponseContent: true },
-  )
+  const installedAppId = /^\/installed-apps\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (installedAppId) {
+    return captureRawResponse((onRawResponse) =>
+      consoleClient.installedApps.byInstalledAppId.textToAudio.post(
+        { params: { installed_app_id: installedAppId }, body },
+        { context: { onRawResponse } },
+      ),
+    )
+  }
+  const appId = /^\/apps\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (appId) {
+    return captureRawResponse((onRawResponse) =>
+      consoleClient.apps.byAppId.textToAudio.post(
+        { params: { app_id: appId }, body: { ...body, text: body.text ?? '' } },
+        { context: { onRawResponse } },
+      ),
+    )
+  }
+  const trialAppId = /^\/trial-apps\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (trialAppId) {
+    return captureRawResponse((onRawResponse) =>
+      consoleClient.trialApps.byAppId.textToAudio.post(
+        { params: { app_id: trialAppId }, body },
+        { context: { onRawResponse } },
+      ),
+    )
+  }
+  return Promise.reject(new Error(`Unsupported text-to-audio endpoint: ${url}`))
 }
 
 type AccessTokenResponse = { access_token: string }
@@ -629,18 +607,6 @@ export const getUserCanAccess = async (appId: string, isInstalledApp: boolean) =
     })
 
   return webAppClient.webapp.permission.get({ query: { appId } })
-}
-
-export const getAppAccessModeByAppCode = (appCode: string) => {
-  return webAppClient.webapp.accessMode.get({ query: { appCode } }) as Promise<{
-    accessMode: AccessMode
-  }>
-}
-
-export const getHumanInputForm = (token: string) => {
-  return webAppClient.form.humanInput.byFormToken.get({
-    params: { form_token: token },
-  }) as Promise<HumanInputFormData>
 }
 
 type HumanInputFormUploadTokenResponse = {
@@ -722,7 +688,6 @@ const uploadHumanInputFormFile = async (
     { body },
     {
       context: {
-        silent: true,
         headers: { Authorization: `bearer ${uploadToken}` },
         onUploadProgress,
         // The legacy XHR upload had no time limit; remote URLs finish only after the server fetches the file.

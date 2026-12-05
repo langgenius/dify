@@ -55,7 +55,7 @@ const SubVariablePicker: FC<Props> = ({ value, onChange, className, disabled }) 
         >
           <div className="group/sub-variable-picker flex h-8 items-center rounded-lg bg-components-input-bg-normal ps-1 hover:bg-state-base-hover-alt">
             {selectedOption ? (
-              <div className="flex cursor-pointer justify-start">
+              <div className="flex justify-start">
                 <div className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
                   <span
                     aria-hidden

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from dify_agent.protocol import (
     RunSucceededEventData,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import JsonValue
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
@@ -43,6 +45,7 @@ from clients.agent_backend import (
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
+from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
@@ -97,7 +100,7 @@ from models.agent_config_entities import (
     DeclaredOutputType,
     WorkflowNodeJobConfig,
 )
-from services.agent.workspace_service import AgentWorkspaceNotFoundError
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture(autouse=True)
@@ -411,6 +414,10 @@ class ToolActivityBackendClient(FakeAgentBackendRunClient):
 
 
 class ToolCallThenCancelledBackendClient(FakeAgentBackendRunClient):
+    def __init__(self, *, call_limits: dict[str, ToolCallLimitSnapshot] | None = None) -> None:
+        super().__init__()
+        self._call_limits = call_limits or {}
+
     @override
     def _events(self, run_id: str):
         created_at = datetime(2026, 1, 1, tzinfo=UTC)
@@ -433,6 +440,7 @@ class ToolCallThenCancelledBackendClient(FakeAgentBackendRunClient):
                 run_id=run_id,
                 created_at=created_at,
                 data=RunCancelledEventData(reason="user_stop"),
+                tool_call_limits=self._call_limits,
             ),
         )
 
@@ -1698,6 +1706,36 @@ def test_agent_node_cancelled_run_closes_unfinished_tool_calls(stream_text: bool
 
 
 @pytest.mark.parametrize("stream_text", [True, False])
+def test_agent_node_retains_terminal_reservations_and_marks_missing_results_unconfirmed(stream_text: bool) -> None:
+    summary = ToolCallLimitSnapshot(
+        tool_identity="operation",
+        limit=3,
+        used=1,
+        call_ids={hashlib.sha256(b"call-1").hexdigest(): 1},
+    )
+    node = _node(agent_backend_client=ToolCallThenCancelledBackendClient(call_limits={"digest": summary}))
+    metadata = {"agent_backend": {}}
+    events = list(
+        node._consume_event_stream(
+            "run-1",
+            inputs={},
+            process_data={},
+            metadata=metadata,
+            stream_text=stream_text,
+        )
+    )
+    logs = [event for event in events if isinstance(event, AgentLogEvent)]
+    if stream_text:
+        assert logs[-1].status == "cancelled"
+        assert logs[-1].data["call_limit"]["execution_status"] == "unconfirmed"
+        assert logs[-1].data["call_limit"]["used"] == 1
+        assert logs[-1].data["call_limit"]["limit"] == 3
+    else:
+        assert logs == []
+    assert metadata["agent_backend"]["tool_call_limits"]["digest"]["used"] == 1
+
+
+@pytest.mark.parametrize("stream_text", [True, False])
 def test_agent_node_stream_end_without_terminal_fails_unfinished_tool_calls(stream_text: bool):
     events, (terminal, failure) = _collect_event_stream(
         _node(agent_backend_client=ToolCallThenUncancellableStreamEndBackendClient()),
@@ -1766,10 +1804,16 @@ def test_agent_routes_initialize_through_workflow_node_factory(
     enabled, error_strategy, expected_execution_type, config_overrides
 ):
     from core.workflow.node_factory import DifyNodeFactory
+    from core.workflow.node_runtime import build_knowledge_index_files
 
     config_overrides(AGENT_BACKEND_USE_FAKE=True)
     template = _node()
-    factory = DifyNodeFactory(template.init_params, template.runtime_state)
+    factory = DifyNodeFactory(
+        template.init_params,
+        template.runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
+    )
     node_data = template.node_data.model_dump(mode="python", by_alias=True)
     node_data.update(
         agent_output_routes={

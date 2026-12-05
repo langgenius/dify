@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { IndexingType } from '../../../create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
@@ -9,8 +9,15 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useDocumentContext } from '../context'
-import { ProgressBar, RuleDetail, SegmentProgress, StatusHeader } from './components'
-import { useEmbeddingStatus, usePauseIndexing, useResumeIndexing } from './hooks'
+import ProgressBar from './components/progress-bar'
+import RuleDetail from './components/rule-detail'
+import SegmentProgress from './components/segment-progress'
+import StatusHeader from './components/status-header'
+import {
+  useEmbeddingStatus,
+  usePauseIndexing,
+  useResumeIndexing,
+} from './hooks/use-embedding-status'
 import EmbeddingSkeleton from './skeleton'
 
 type EmbeddingDetailProps = {
@@ -40,7 +47,7 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     isError,
     percent,
     resetStatus,
-    refetch,
+    invalidate,
   } = useEmbeddingStatus({
     datasetId,
     documentId,
@@ -64,7 +71,7 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     [t],
   )
   const pauseMutation = usePauseIndexing({
-    context: { silent: true },
+    meta: { errorToast: false },
     datasetId,
     documentId,
     onSuccess: () => {
@@ -74,12 +81,12 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     onError: handleError,
   })
   const resumeMutation = useResumeIndexing({
-    context: { silent: true },
+    meta: { errorToast: false },
     datasetId,
     documentId,
     onSuccess: () => {
       handleSuccess()
-      refetch()
+      invalidate()
       detailUpdate()
     },
     onError: handleError,

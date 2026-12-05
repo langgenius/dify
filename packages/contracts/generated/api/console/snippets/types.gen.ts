@@ -208,6 +208,11 @@ export type AgentNameConflictError = ErrorResponse & {
   status: 409
 }
 
+export type AgentVersionConflictError = ErrorResponse & {
+  code: 'agent_version_conflict_error'
+  status: 409
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -220,11 +225,6 @@ export type WorkflowComposerCopyFromRosterPayload = {
   idempotency_key?: string | null
   source_agent_id: string
   source_snapshot_id?: string | null
-}
-
-export type AgentVersionConflictError = ErrorResponse & {
-  code: 'agent_version_conflict_error'
-  status: 409
 }
 
 export type AgentComposerImpactResponse = {
@@ -307,6 +307,11 @@ export type WorkflowDraftVariableResponse = {
 export type WorkflowDraftVariableUpdatePayload = {
   name?: string | null
   value?: unknown | null
+}
+
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
 }
 
 export type SnippetPublishWorkflowPayload = {
@@ -994,6 +999,8 @@ export type AgentSoulDifyToolConfig = {
   credential_type?: 'api-key' | 'oauth2' | 'unauthorized'
   description?: string | null
   enabled?: boolean
+  last_max_calls_per_run?: number | null
+  max_calls_per_run?: number | null
   name?: string | null
   plugin_id?: string | null
   provider?: string | null
@@ -1639,7 +1646,7 @@ export type PutSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerErrors
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1746,7 +1753,7 @@ export type PostSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveT
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
-  409: AgentNameConflictError | ErrorResponse
+  409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2071,6 +2078,7 @@ export type PutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetData =
 
 export type PutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 

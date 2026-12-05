@@ -1,21 +1,25 @@
+// oxlint-disable-next-line no-restricted-imports -- Internal transport delegates low-level HTTP execution to ./fetch.
+import type { IOtherOptions } from './fetch'
 import type { RequestGuard } from './request-guard'
-import type { OnUploadProgress } from './xhr-fetch'
 import { ORPCError } from '@orpc/client'
 import { discardRegistrationSessionState } from '@/app/components/base/amplitude/registration-session-state'
-import { toast } from '@/app/notifications'
 import { asyncRunSafe } from '@/utils'
 import { isClient } from '@/utils/client'
 import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
 import { basePath } from '@/utils/var'
+// oxlint-disable-next-line no-restricted-imports -- Internal transport delegates low-level HTTP execution to ./fetch.
 import { base } from './fetch'
-import { isTransientHttpError } from './http-error'
+import { markErrorHandled } from './handled-error'
+import { getBootstrapRedirectPath, isTransientHttpError } from './http-error'
 import { refreshAccessTokenOrReLogin } from './refresh-token'
 import { captureRequestGuard } from './request-guard'
 import { resolveWebAppAddress } from './webapp-address'
 import {
   beginWebAppAuthorizationRecovery,
+  captureWebAppAuthSession,
   clearWebAppPassport,
   completeWebAppAuthorizationRecovery,
+  getWebAppLoginMode,
 } from './webapp-auth'
 
 const TIME_OUT = 100000
@@ -26,21 +30,25 @@ const canRecoverWebAppAuthorization = (guard: RequestGuard | undefined) =>
 const isWebAppAuthorizationEndpoint = (url: string) =>
   /\/(?:login(?:\/|\?|$)|passport(?:\?|$))/.test(url)
 
-const recoverEnvironmentWebAppAuthorization = (
+const recoverWebAppAuthorization = (
   error: { code?: string | number; message?: string; reason?: unknown },
   url?: string,
 ) => {
   const address = resolveWebAppAddress()
   if (
-    address?.kind !== 'environment' ||
+    !address ||
+    (address.kind !== 'environment' && getWebAppLoginMode(address) !== 'end_user') ||
     (error.reason !== 'APPDEPLOY_UNAUTHORIZED' && error.code !== 'unauthorized') ||
     (url && isWebAppAuthorizationEndpoint(url))
   )
     return false
 
   if (!beginWebAppAuthorizationRecovery(address)) {
-    requiredWebSSOLogin(error.message, 403)
-    return true
+    if (address.kind === 'environment') {
+      requiredWebSSOLogin(error.message, 403)
+      return true
+    }
+    return false
   }
 
   clearWebAppPassport(address)
@@ -59,36 +67,11 @@ const handleWebAppAuthorizationError = (
     requiredWebSSOLogin(error.message, 403)
     return true
   }
-  return recoverEnvironmentWebAppAuthorization(error, url)
+  return recoverWebAppAuthorization(error, url)
 }
 
-export type IOtherOptions = {
-  isPublicAPI?: boolean
-  isMarketplaceAPI?: boolean
-  bodyStringify?: boolean
-  needAllResponseContent?: boolean
-  deleteContentType?: boolean
-  silent?: boolean
-
-  /** If true, behaves like standard fetch: no URL prefix, returns raw Response */
-  fetchCompat?: boolean
-  request?: Request
-  /** Sends the request over XHR to report request-body upload progress. */
-  onUploadProgress?: OnUploadProgress
-  /**
-   * `false` lifts the time limit on the response headers. Event streams send their headers with
-   * the first frame, which can take longer than the limit; abort them through their signal.
-   */
-  timeout?: false
-
-  getAbortController?: (abortController: AbortController) => void
-}
-
-const discardRegistrationStateForConsoleAuthBoundary = ({
-  isMarketplaceAPI,
-  isPublicAPI,
-}: IOtherOptions) => {
-  if (isMarketplaceAPI || isPublicAPI) return
+const discardRegistrationStateForConsoleAuthBoundary = ({ isPublicAPI }: IOtherOptions) => {
+  if (isPublicAPI) return
   discardRegistrationSessionState()
 }
 
@@ -164,24 +147,31 @@ function requiredWebSSOLogin(message?: string, code?: number) {
 
 const baseFetch = base
 
-// base request
-/** @deprecated Use generated contract clients for new APIs. Special transports require a scoped lint exception. */
+/**
+ * Internal browser HTTP transport used by the generated Console and WebApp adapters.
+ * Business modules must call `consoleClient`/`consoleQuery` or `webAppClient`/`webAppQuery`
+ * instead of importing this file directly.
+ */
 export const request = async <T>(url: string, options = {}, otherOptions?: IOtherOptions) => {
   try {
     const otherOptionsForBaseFetch = otherOptions || {}
-    const { isPublicAPI = false, silent } = otherOptionsForBaseFetch
+    const { isPublicAPI = false } = otherOptionsForBaseFetch
     const requestGuard = captureRequestGuard(
       url,
       isPublicAPI,
       otherOptions?.request?.method || (options as RequestInit).method,
     )
+    const isAuthSessionCurrent = isPublicAPI ? captureWebAppAuthSession() : () => true
     const [err, resp] = await asyncRunSafe<T>(baseFetch(url, options, otherOptionsForBaseFetch))
+    if (!isAuthSessionCurrent())
+      return Promise.reject(new DOMException('The Web App account changed.', 'AbortError'))
     if (err === null) {
       const address = resolveWebAppAddress()
       if (
         isPublicAPI &&
         canRecoverWebAppAuthorization(requestGuard) &&
-        address?.kind === 'environment' &&
+        address &&
+        (address.kind === 'environment' || getWebAppLoginMode(address) === 'end_user') &&
         !isWebAppAuthorizationEndpoint(url)
       )
         completeWebAppAuthorizationRecovery(address)
@@ -190,22 +180,36 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
     if (err instanceof ORPCError && requestGuard?.handleError(err.status, err.data, err))
       return Promise.reject(err)
     if (requestGuard?.isActive() === false) return Promise.reject(err)
+    if (
+      err instanceof ORPCError &&
+      err.status === 401 &&
+      err.code !== 'unauthorized_and_force_logout' &&
+      otherOptionsForBaseFetch.handleUnauthorizedLocally
+    )
+      return Promise.reject(err)
     if (err instanceof ORPCError && (err.status === 401 || (err.status === 403 && isPublicAPI))) {
       if (!isClient) return Promise.reject(err)
+      if (otherOptionsForBaseFetch.isWebAppAccountAPI) return Promise.reject(err)
 
       const errRespData = { code: err.code, message: err.message, reason: err.data?.reason }
       if (!err.data) {
-        if (err.status === 401) {
+        if (err.status === 401 && !isPublicAPI) {
           discardRegistrationStateForConsoleAuthBoundary(otherOptionsForBaseFetch)
           window.location.href = buildSigninUrlWithRedirect()
         }
         return Promise.reject(err)
       }
       if (/\/login/.test(url)) return Promise.reject(err)
-      if (handleWebAppAuthorizationError(errRespData, url)) return Promise.reject(err)
+      if (isPublicAPI && err.code === 'end_user_login_required') return Promise.reject(err)
+      // A WebApp sign-in redirect is the feedback for these errors.
+      if (handleWebAppAuthorizationError(errRespData, url)) {
+        markErrorHandled(err)
+        return Promise.reject(err)
+      }
       // special code
-      const { code, message } = errRespData
+      const { code } = errRespData
       if (code === 'web_sso_auth_required') {
+        markErrorHandled(err)
         requiredWebSSOLogin()
         return Promise.reject(err)
       }
@@ -217,21 +221,23 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
         return Promise.reject(err)
       }
       if (isPublicAPI && code === 'unauthorized') {
-        requiredWebSSOLogin()
+        if (getWebAppLoginMode(resolveWebAppAddress()) !== 'end_user') {
+          markErrorHandled(err)
+          requiredWebSSOLogin()
+        }
         return Promise.reject(err)
       }
-      if (code === 'init_validate_failed') {
-        if (!silent) toast.error(message, { timeout: 4000 })
+      // The init page shows a wrong password at its field.
+      if (code === 'init_validate_failed') return Promise.reject(err)
+      const bootstrapRedirectPath = code ? getBootstrapRedirectPath(code) : undefined
+      if (bootstrapRedirectPath) {
+        jumpTo(`${window.location.origin}${basePath}${bootstrapRedirectPath}`)
         return Promise.reject(err)
       }
-      if (code === 'not_init_validated') {
-        jumpTo(`${window.location.origin}${basePath}/init`)
-        return Promise.reject(err)
-      }
-      if (code === 'not_setup') {
-        jumpTo(`${window.location.origin}${basePath}/install`)
-        return Promise.reject(err)
-      }
+
+      // Web account proofs have no Console refresh-token flow. The Webapp owner
+      // checks end_user login status and prepares a new App Passport when needed.
+      if (isPublicAPI) return Promise.reject(err)
 
       // refresh token
       const [refreshErr] = await asyncRunSafe(refreshAccessTokenOrReLogin(TIME_OUT))
@@ -243,21 +249,14 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
       // the post-login flow lands on /apps instead of returning here.
       if (window.location.pathname === `${basePath}/device`) return Promise.reject(err)
       discardRegistrationStateForConsoleAuthBoundary(otherOptionsForBaseFetch)
-      if (window.location.pathname !== `${basePath}/signin`) {
-        jumpTo(buildSigninUrlWithRedirect())
-        return Promise.reject(err)
-      }
-      if (!silent) {
-        toast.error(message)
-        return Promise.reject(err)
-      }
-      jumpTo(buildSigninUrlWithRedirect())
+      // On the sign-in page itself the sign-in forms own the failure, so there is nowhere to go.
+      if (window.location.pathname !== `${basePath}/signin`) jumpTo(buildSigninUrlWithRedirect())
       return Promise.reject(err)
     } else {
       return Promise.reject(err)
     }
   } catch (error) {
     console.error(error)
-    return Promise.reject(error)
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)))
   }
 }

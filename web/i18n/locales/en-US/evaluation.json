@@ -75,6 +75,7 @@
   "entry.checkFailed": "The published version could not be checked. Please try again.",
   "entry.duplicateNodeNames": "The published version has nodes with the same name ({{names}}). You can continue evaluating, but renaming them and publishing a new version will make results easier to distinguish.",
   "entry.duplicateNodeNamesTitle": "Duplicate node names",
+  "entry.triggerUnsupported": "Trigger-started workflows cannot be evaluated. Publish a workflow with a User Input start node.",
   "history.actions.cancel": "Cancel run",
   "history.actions.downloadFailed": "Failed to download the evaluation file.",
   "history.actions.downloadResultFile": "Download result",
@@ -169,6 +170,6 @@
   "results.title": "Test Details",
   "title": "Evaluation",
   "unavailableUntilPublished": "Publish first to set up evaluation.",
-  "upgradePreview.description": "Upgrade to a Professional or Team plan to configure metrics and run batch tests on your own data.",
-  "upgradePreview.title": "You're previewing Evaluation with sample data"
+  "upgradePreview.description": "Run batch tests with multiple metrics to assess and improve performance.",
+  "upgradePreview.title": "Upgrade to evaluate your apps, knowledge bases, and agents"
 }

@@ -15,6 +15,7 @@ import { markAppDeletionFailed, markAppDeletionStarted } from '../app-deletion'
 // oxlint-disable-next-line no-restricted-imports -- This integration spec exercises public WebApp transport error handling.
 import { request } from '../base'
 import { consoleClient } from '../console'
+import { isErrorHandled } from '../handled-error'
 import * as webAppAuth from '../webapp-auth'
 
 const refreshAccessTokenOrReLogin = vi.hoisted(() => vi.fn())
@@ -208,7 +209,9 @@ describe('WebApp IP access denial transport', () => {
       expect(isAppAccessError(error)).toBe(false)
       expect(appAccessStore.get(appAccessErrorAtom)).toBeNull()
       expect((error as ORPCError<string, unknown>).data).toEqual(data)
-      expect(toast.error).toHaveBeenCalledWith(data.message)
+      // The transport leaves ordinary errors for the query cache to report.
+      expect(isErrorHandled(error)).toBe(false)
+      expect(toast.error).not.toHaveBeenCalled()
       expect(refreshAccessTokenOrReLogin).not.toHaveBeenCalled()
     },
   )
@@ -237,6 +240,8 @@ describe('application not-found transport', () => {
       { isPublicAPI: true },
     ).catch((error) => error)
     expect(isAppAccessError(error)).toBe(true)
+    // The app-access dialog owns this failure, so the query cache must not report it.
+    expect(isErrorHandled(error)).toBe(true)
     expect((error as ORPCError<string, unknown>).data).toEqual(body)
     expect(appAccessStore.get(appAccessErrorAtom)).toMatchObject({
       reason: 'app_not_found',
@@ -354,37 +359,35 @@ it('ignores a console authorization failure after the missing-resource layout na
   vi.restoreAllMocks()
 })
 
-it.each(['agent', 'installed'] as const)(
-  'preserves the generated %s detail error owner',
-  async (kind) => {
-    vi.clearAllMocks()
-    window.history.replaceState({}, '', '/')
-    captureAppAccessScope()
-    window.history.replaceState(
-      {},
-      '',
-      kind === 'agent' ? '/agents/missing/access' : '/installed/missing',
-    )
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(createResponse({ code: 'not_found' }, 404))
-    try {
-      const promise =
-        kind === 'agent'
-          ? consoleClient.agent.byAgentId.get({ params: { agent_id: 'missing' } })
-          : consoleClient.installedApps.byInstalledAppId.get({
-              params: { installed_app_id: 'missing' },
-            })
-      await promise.catch(() => undefined)
-      if (kind === 'installed') {
-        expect(appAccessStore.get(appAccessErrorAtom)).toMatchObject({ reason: 'app_not_found' })
-        expect(toast.error).not.toHaveBeenCalled()
-      } else {
-        expect(appAccessStore.get(appAccessErrorAtom)).toBeNull()
-      }
-    } finally {
-      vi.restoreAllMocks()
-    }
-  },
-)
+async function withGeneratedDetailNotFound(pathname: string, runAndAssert: () => Promise<void>) {
+  vi.clearAllMocks()
+  window.history.replaceState({}, '', '/')
+  captureAppAccessScope()
+  window.history.replaceState({}, '', pathname)
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(createResponse({ code: 'not_found' }, 404))
+  try {
+    await runAndAssert()
+  } finally {
+    vi.restoreAllMocks()
+  }
+}
+
+it('preserves the generated agent detail error owner', async () => {
+  await withGeneratedDetailNotFound('/agents/missing/access', async () => {
+    await consoleClient.agent.byAgentId.get({ params: { agent_id: 'missing' } }).catch(() => {})
+    expect(appAccessStore.get(appAccessErrorAtom)).toBeNull()
+  })
+})
+
+it('preserves the generated installed detail error owner', async () => {
+  await withGeneratedDetailNotFound('/installed/missing', async () => {
+    await consoleClient.installedApps.byInstalledAppId
+      .get({ params: { installed_app_id: 'missing' } })
+      .catch(() => {})
+    expect(appAccessStore.get(appAccessErrorAtom)).toMatchObject({ reason: 'app_not_found' })
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+})
 
 describe('trial application error isolation', () => {
   beforeEach(() => {

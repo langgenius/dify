@@ -15,7 +15,7 @@ const renderToolItem = (item: ReactElement) => {
 
 let mcpAllowed = true
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: mcpAllowed,
   }),

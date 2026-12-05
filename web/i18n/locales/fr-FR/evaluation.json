@@ -75,6 +75,7 @@
   "entry.checkFailed": "La version publiée n’a pas pu être vérifiée. Veuillez réessayer.",
   "entry.duplicateNodeNames": "La version publiée contient des nœuds portant le même nom ({{names}}). Vous pouvez poursuivre l’évaluation, mais les renommer et publier une nouvelle version facilitera la distinction des résultats.",
   "entry.duplicateNodeNamesTitle": "Noms de nœuds en double",
+  "entry.triggerUnsupported": "Les workflows démarrés par un déclencheur ne peuvent pas être évalués. Publiez un workflow avec un nœud de départ « Entrée utilisateur ».",
   "history.actions.cancel": "Annuler l’exécution",
   "history.actions.downloadFailed": "Impossible de télécharger le fichier d’évaluation.",
   "history.actions.downloadResultFile": "Télécharger le résultat",
@@ -170,6 +171,6 @@
   "results.title": "Détails du test",
   "title": "Évaluation",
   "unavailableUntilPublished": "Publiez d’abord pour configurer l’évaluation.",
-  "upgradePreview.description": "Passez à un forfait Professional ou Team pour configurer des métriques et exécuter des tests par lots sur vos propres données.",
-  "upgradePreview.title": "Vous prévisualisez l'évaluation avec des données d'exemple"
+  "upgradePreview.description": "Lancez des tests par lots avec plusieurs métriques pour évaluer et améliorer les performances.",
+  "upgradePreview.title": "Passez à un plan supérieur pour évaluer vos applications, bases de connaissances et agents"
 }

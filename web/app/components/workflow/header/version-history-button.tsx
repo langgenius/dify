@@ -6,7 +6,7 @@ import { VERSION_HISTORY_HOTKEY } from '../hotkeys'
 import { ShortcutKbd } from '../shortcuts/shortcut-kbd'
 
 type VersionHistoryButtonProps = {
-  onClick: () => Promise<unknown> | unknown
+  onClick: () => unknown
 }
 
 export function VersionHistoryButton({ onClick }: VersionHistoryButtonProps) {

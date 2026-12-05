@@ -90,7 +90,7 @@ const Panel: FC<NodePanelProps<VariableAssignerNodeType>> = ({ id, data }) => {
       <div className={cn('px-4 pt-4', isEnableGroup ? 'pb-4' : 'pb-2')}>
         <Field
           title={t(($) => $[`${i18nPrefix}.aggregationGroup`], { ns: 'workflowLogic' })}
-          tooltip={t(($) => $[`${i18nPrefix}.aggregationGroupTip`], { ns: 'workflowLogic' })!}
+          tooltip={t(($) => $[`${i18nPrefix}.aggregationGroupTip`], { ns: 'workflowLogic' })}
           operations={
             <Switch
               checked={isEnableGroup}

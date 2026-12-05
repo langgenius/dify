@@ -115,10 +115,7 @@ function DocumentStatus({
           <button
             type="button"
             aria-label={`${statusLabel}: ${failureReason}`}
-            className={cn(
-              className,
-              'rounded-sm text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
-            )}
+            className={cn(className, 'rounded-sm text-start')}
           >
             {content}
           </button>
@@ -239,7 +236,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
         <span aria-hidden className="i-ri-file-text-line size-4.5 shrink-0 text-text-tertiary" />
         <Link
           id={`new-document-${document.id}`}
-          className="truncate rounded text-[13px] leading-4.25 font-medium text-text-primary hover:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="truncate rounded text-[13px] leading-4.25 font-medium text-text-primary hover:text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           href={documentHref}
         >
           {document.title}
@@ -462,7 +459,7 @@ function DocumentsTableHeader() {
   return (
     <thead className="system-xs-regular text-text-tertiary">
       <tr>
-        <th className="py-2 font-normal">
+        <th className="py-2">
           <Checkbox
             className="flex"
             checked={allSelected}
@@ -481,17 +478,13 @@ function DocumentsTableHeader() {
             }}
           />
         </th>
-        <th className="py-2 pe-6 text-start font-normal">{t(($) => $.documentColumn)}</th>
-        <th className="hidden w-58.5 py-2 pe-6 text-start font-normal lg:table-cell">
-          {t(($) => $.sourceColumn)}
-        </th>
-        <th className="w-24 py-2 pe-2 text-start font-normal sm:w-66 sm:pe-6">
-          {t(($) => $.statusColumn)}
-        </th>
-        <th className="hidden w-43.5 py-2 pe-6 text-start font-normal lg:table-cell">
+        <th className="py-2 pe-6">{t(($) => $.documentColumn)}</th>
+        <th className="hidden w-58.5 py-2 pe-6 lg:table-cell">{t(($) => $.sourceColumn)}</th>
+        <th className="w-24 py-2 pe-2 sm:w-66 sm:pe-6">{t(($) => $.statusColumn)}</th>
+        <th className="hidden w-43.5 py-2 pe-6 lg:table-cell">
           {t(($) => $.updatedColumn, { ns: 'knowledgeDocuments' })}
         </th>
-        <th className="w-10 py-2 text-start font-normal" aria-label={t(($) => $.actionsColumn)} />
+        <th className="w-10 py-2" aria-label={t(($) => $.actionsColumn)} />
       </tr>
     </thead>
   )
@@ -504,8 +497,13 @@ function DocumentsTable({
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
-  const { documents, resultsIncomplete, sourcesPending, documentSnapshotPending } =
-    useAtomValueRawSync(documentTableContentFactsAtom)
+  const {
+    documents,
+    isPlaceholderData,
+    resultsIncomplete,
+    sourcesPending,
+    documentSnapshotPending,
+  } = useAtomValueRawSync(documentTableContentFactsAtom)
   const renderWindowKey = useAtomValueRawSync(documentRenderWindowIdentityAtom)
   const {
     completingResults,
@@ -557,15 +555,19 @@ function DocumentsTable({
         ref={resultsContainerRef}
         aria-labelledby="new-knowledge-documents-title"
         aria-busy={
-          completingResults || isFetchingNextPage || sourcesPending || documentSnapshotPending
+          isPlaceholderData ||
+          completingResults ||
+          isFetchingNextPage ||
+          sourcesPending ||
+          documentSnapshotPending
         }
-        className="mt-3 overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="mt-3 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         role="region"
         tabIndex={-1}
       >
-        <table className="w-full table-fixed border-collapse text-start lg:table-auto">
+        <table className="w-full table-fixed border-collapse lg:table-auto">
           <DocumentsTableHeader />
-          <tbody>
+          <tbody className={cn(isPlaceholderData && 'opacity-60 transition-opacity')}>
             {visibleDocuments.map((document) => (
               <DocumentRow
                 key={document.id}
@@ -575,15 +577,19 @@ function DocumentsTable({
             ))}
           </tbody>
         </table>
-        {!documents.length && !completingResults && !isFetchNextPageError && !resultsIncomplete && (
-          <p
-            aria-live="polite"
-            className="py-16 text-center body-sm-regular text-text-tertiary"
-            role="status"
-          >
-            {t(($) => $.noMatchingDocuments, { ns: 'knowledgeDocuments' })}
-          </p>
-        )}
+        {!documents.length &&
+          !completingResults &&
+          !isFetchNextPageError &&
+          !resultsIncomplete &&
+          !isPlaceholderData && (
+            <p
+              aria-live="polite"
+              className="py-16 text-center body-sm-regular text-text-tertiary"
+              role="status"
+            >
+              {t(($) => $.noMatchingDocuments, { ns: 'knowledgeDocuments' })}
+            </p>
+          )}
         {resultsIncomplete && (
           <p
             id={PARTIAL_RESULTS_DESCRIPTION_ID}

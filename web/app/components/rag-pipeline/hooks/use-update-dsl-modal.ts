@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next'
 import { WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
-import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
+import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
@@ -30,10 +31,14 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   const { pipelineId } = useAtomValue(knowledgePipelineIdentityAtom)
   const { handleCheckPluginDependencies } = usePluginDependencies()
   const { mutateAsync: importDSL } = useMutation(
-    consoleQuery.rag.pipelines.imports.post.mutationOptions(),
+    consoleQuery.rag.pipelines.imports.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: importDSLConfirm } = useMutation(
-    consoleQuery.rag.pipelines.imports.byImportId.confirm.post.mutationOptions(),
+    consoleQuery.rag.pipelines.imports.byImportId.confirm.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   // File state
   const [currentFile, setDSLFile] = useState<File>()
@@ -91,7 +96,8 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
         notifyError()
         return
       }
-      updateWorkflow(pipelineId)
+      // The import is saved; a failed canvas reload leaves the old graph on screen.
+      void updateWorkflow(pipelineId).catch(reportRequestError)
       onImport?.()
       const isWarning = status === DSLImportStatus.COMPLETED_WITH_WARNINGS
       toast(

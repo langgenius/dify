@@ -69,7 +69,7 @@ export const DelimiterInput: FC<
         id={inputId}
         type="text"
         className="h-9"
-        placeholder={t(($) => $['stepTwo.separatorPlaceholder'], { ns: 'datasetCreation' })!}
+        placeholder={t(($) => $['stepTwo.separatorPlaceholder'], { ns: 'datasetCreation' })}
         value={isComposing.current ? compositionValue : value}
         onValueChange={(value) => {
           if (isComposing.current) setCompositionValue(value)

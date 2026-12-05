@@ -5,6 +5,7 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBackdrop,
@@ -28,7 +29,7 @@ type AnnotationTableRowProps = {
   appId: string
   item: Annotation
   formattedCreatedAt: string
-  onRemoved: () => void
+  onRemoved?: () => void
 }
 
 function AnnotationTableRow({
@@ -45,7 +46,7 @@ function AnnotationTableRow({
     consoleQuery.apps.byAppId.annotations.byAnnotationId.delete.mutationOptions({
       onSuccess: () => {
         removeConfirmActionsRef.current?.close()
-        onRemoved()
+        onRemoved?.()
       },
     }),
   )
@@ -117,10 +118,13 @@ function AnnotationTableRow({
 
 type AnnotationListProps = {
   isLoading?: boolean
+  isPlaceholderData?: boolean
   appId: string
   list: Annotation[]
-  onEdited: () => void
-  onRemoved: () => void
+  /** Called after a save; the list itself refreshes through the annotation cache policies. */
+  onEdited?: () => void
+  /** Called after a removal; the list itself refreshes through the annotation cache policies. */
+  onRemoved?: () => void
   selectedIds: string[]
   onSelectedIdsChange: (selectedIds: string[]) => void
   onBatchDelete: () => Promise<void>
@@ -128,6 +132,7 @@ type AnnotationListProps = {
 
 export function List({
   isLoading = false,
+  isPlaceholderData = false,
   appId,
   list,
   onEdited,
@@ -146,7 +151,7 @@ export function List({
   const removalFocus = useRef<HTMLElement | null>(null)
   const update = useMutation(
     consoleQuery.apps.byAppId.annotations.byAnnotationId.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       onSuccess: onEdited,
     }),
   )
@@ -165,7 +170,7 @@ export function List({
       onOpenChangeComplete={(open) => {
         if (!open) {
           update.reset()
-          if (removed.current) onRemoved()
+          if (removed.current) onRemoved?.()
         }
       }}
     >
@@ -194,7 +199,7 @@ export function List({
                 <table className="w-full min-w-110 border-collapse border-0">
                   <thead className="system-xs-medium-uppercase text-text-tertiary">
                     <tr>
-                      <th className="w-12 rounded-s-lg bg-background-section-burn px-2 text-start align-middle font-[weight:inherit] whitespace-nowrap">
+                      <th className="w-12 rounded-s-lg bg-background-section-burn px-2 align-middle whitespace-nowrap">
                         <div className="flex items-center">
                           <Checkbox
                             className="shrink-0"
@@ -203,24 +208,30 @@ export function List({
                           />
                         </div>
                       </th>
-                      <th className="w-5 bg-background-section-burn ps-2 pe-1 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="w-5 bg-background-section-burn ps-2 pe-1 whitespace-nowrap">
                         {t(($) => $['table.header.question'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.answer'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.createdAt'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.hits'], { ns: 'appAnnotation' })}
                       </th>
-                      <th className="w-24 rounded-e-lg bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                      <th className="w-24 rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                         {t(($) => $['table.header.actions'], { ns: 'appAnnotation' })}
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="system-sm-regular text-text-secondary">
+                  <tbody
+                    aria-busy={isPlaceholderData || undefined}
+                    className={cn(
+                      'system-sm-regular text-text-secondary',
+                      isPlaceholderData && 'opacity-60 transition-opacity',
+                    )}
+                  >
                     {list.map((item) => (
                       <AnnotationTableRow
                         key={item.id}
@@ -265,7 +276,7 @@ export function List({
                   appId={appId}
                   item={payload}
                   isPending={update.isPending}
-                  isError={update.isError}
+                  error={update.error}
                   onSave={(body, onSuccess) =>
                     update.mutate(
                       { params: { app_id: appId, annotation_id: payload.id }, body },

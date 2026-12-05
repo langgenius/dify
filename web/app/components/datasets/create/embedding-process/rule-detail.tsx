@@ -2,11 +2,10 @@ import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/t
 import type { FC } from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FieldInfo } from '@/app/components/datasets/documents/detail/metadata'
-import { ProcessMode } from '@/models/datasets'
+import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
+import { IndexingType, ProcessMode } from '@/models/datasets'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { indexMethodIcon, retrievalIcon } from '../icons'
-import { IndexingType } from '../step-two'
 
 type RuleDetailProps = {
   sourceData?: ProcessRuleResponse

@@ -75,6 +75,7 @@
   "entry.checkFailed": "Dərc edilmiş versiyanı yoxlamaq mümkün olmadı. Yenidən cəhd edin.",
   "entry.duplicateNodeNames": "Dərc edilmiş versiyada eyni adlı düyünlər var ({{names}}). Qiymətləndirməyə davam edə bilərsiniz, lakin nəticələri daha asan ayırd etmək üçün adlarını dəyişdirib yeni versiya dərc edin.",
   "entry.duplicateNodeNamesTitle": "Təkrarlanan düyün adları",
+  "entry.triggerUnsupported": "Tətikləyici ilə başlayan iş axınları qiymətləndirilə bilməz. İstifadəçi girişi başlanğıc düyünü olan iş axınını dərc edin.",
   "history.actions.cancel": "İcranı ləğv et",
   "history.actions.downloadFailed": "Qiymətləndirmə faylını yükləmək mümkün olmadı.",
   "history.actions.downloadResultFile": "Nəticəni yüklə",
@@ -169,6 +170,6 @@
   "results.title": "Test təfərrüatları",
   "title": "Qiymətləndirmə",
   "unavailableUntilPublished": "Qiymətləndirməni qurmaq üçün əvvəlcə dərc edin.",
-  "upgradePreview.description": "Metrikləri konfiqurasiya etmək və öz məlumatlarınızla toplu testlər işə salmaq üçün Professional və ya Team planına yüksəldin.",
-  "upgradePreview.title": "Qiymətləndirməni nümunə məlumatlarla önizləyirsiniz"
+  "upgradePreview.description": "Performansı qiymətləndirmək və yaxşılaşdırmaq üçün bir neçə metrika ilə toplu testlər işə salın.",
+  "upgradePreview.title": "Tətbiqlərinizi, bilik bazalarınızı və agentlərinizi qiymətləndirmək üçün yüksəldin"
 }

@@ -1,10 +1,9 @@
 import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
-import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { useUpdateWorkflow } from '@/service/use-workflow'
-import { appWorkflowQueryOptions } from '@/service/workflow-queries'
+import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 
 type VersionInfoUpdate = {
@@ -24,14 +23,10 @@ export function useVersionInfo({
 }) {
   const { t } = useTranslation(['workflowHistory'])
   const [isOpen, setIsOpen] = useState(false)
-  const { mutateAsync: updateWorkflow } = useUpdateWorkflow({ silent: true })
-  const queryClient = useQueryClient()
-  const invalidateAppWorkflow = useCallback(
-    (workflowAppId: string) =>
-      queryClient.invalidateQueries({
-        queryKey: appWorkflowQueryOptions(workflowAppId).queryKey,
-      }),
-    [queryClient],
+  const { mutateAsync: updateWorkflow } = useMutation(
+    consoleQuery.apps.byAppId.workflows.byWorkflowId.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
 
   function openEditor() {
@@ -46,13 +41,10 @@ export function useVersionInfo({
 
     try {
       await updateWorkflow({
-        resource: { kind: 'app', appId },
-        versionId: params.id,
-        title: params.title,
-        releaseNotes: params.releaseNotes,
+        params: { app_id: appId, workflow_id: params.id },
+        body: { marked_name: params.title, marked_comment: params.releaseNotes },
       })
       toast.success(t(($) => $['versionHistory.action.updateSuccess'], { ns: 'workflowHistory' }))
-      invalidateAppWorkflow(appId)
     } catch (error) {
       toast.error(
         getErrorMessage(error) ??

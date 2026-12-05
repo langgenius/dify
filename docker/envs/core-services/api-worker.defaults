@@ -23,6 +23,12 @@ TRIGGER_URL=${TRIGGER_URL-http://localhost}
 ENDPOINT_URL_TEMPLATE=${ENDPOINT_URL_TEMPLATE-http://localhost/e/{hook_id}}
 # DEPLOY_ENV=PRODUCTION
 # DEPLOYMENT_EDITION=COMMUNITY
+# Defaults to true in Cloud and false in Community/Enterprise when unset. Explicit values override the edition.
+# Set false while deploying compatible readers; enable to allow explicit Account login and Passport exchange.
+# Disabling issuance keeps valid existing Passports usable. Do not roll back to incompatible readers.
+# WEBAPP_ACCOUNT_PASSPORT_ENABLED=false
+# Defaults to true in Community and false in Cloud/Enterprise. Does not control Web App access.
+# END_USER_AUTH_ALLOW_ANONYMOUS=false
 MIGRATION_ENABLED=${MIGRATION_ENABLED-true}
 # LANG=C.UTF-8
 # LC_ALL=C.UTF-8
@@ -38,6 +44,8 @@ MIGRATION_ENABLED=${MIGRATION_ENABLED-true}
 # ------------------------------
 # System features and account access
 # ------------------------------
+# Console EndUser tool-auth configuration entry points only; no WebApp or runtime authorization changes.
+# CONSOLE_END_USER_AUTH_ENABLED=false
 # MARKETPLACE_ENABLED=true
 # ENABLE_EMAIL_CODE_LOGIN=false
 # EMAIL_CODE_LOGIN_TOKEN_EXPIRY_MINUTES=5
@@ -80,6 +88,9 @@ CELERY_WORKER_AMOUNT=${CELERY_WORKER_AMOUNT-4}
 # process sharing this Redis broker. It must exceed the KnowledgeFS hard task limit (7230s by
 # default). Keep unset to preserve Celery's existing default when this rollout is disabled.
 # CELERY_BROKER_VISIBILITY_TIMEOUT=10800
+# Optional Redis/Sentinel broker socket timeout in seconds. Unset waits forever, so publishing a
+# task on a connection the broker dropped without closing can block for minutes.
+# CELERY_BROKER_SOCKET_TIMEOUT=5
 # CELERY_TASK_ANNOTATIONS=null
 # CELERY_SENTINEL_PASSWORD=
 # CELERY_BACKEND=redis
@@ -119,6 +130,30 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # ENABLE_APPLICATION_TRACE_RECONCILE_TASK=true
 # Shared by API, workers, and Beat. Keep separate from legacy ops_trace during upgrades.
 # OPS_TRACE_QUEUE=ops_trace_v2
+# External Agent rollout: enable in api-worker.env for API, worker and beat,
+# and add the external-agents Compose profile. Keep the dedicated queue live
+# until in-flight tasks and temporary-file cleanup have drained.
+# EXTERNAL_AGENTS_ENABLED=false
+# Opt in to post-disable scheduling only while the dedicated worker is running.
+# EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=false
+# EXTERNAL_AGENTS_QUEUE=external_agents
+# EXTERNAL_AGENTS_HTTP_CONNECT_SECONDS=5
+# EXTERNAL_AGENTS_HTTP_TIMEOUT_SECONDS=30
+# EXTERNAL_AGENTS_LOGICAL_BUDGET_SECONDS=3600
+# EXTERNAL_AGENTS_SSE_WINDOW_SECONDS=30
+# EXTERNAL_AGENTS_POLL_SECONDS=5
+# EXTERNAL_AGENTS_CANCEL_WINDOW_SECONDS=30
+# EXTERNAL_AGENTS_TRACKING_SECONDS=86400
+# EXTERNAL_AGENTS_BACKGROUND_INITIAL_SECONDS=60
+# EXTERNAL_AGENTS_BACKGROUND_MAX_SECONDS=300
+# EXTERNAL_AGENTS_BACKGROUND_MAX_QUERIES=300
+# EXTERNAL_AGENTS_WORKSPACE_QUERY_CONCURRENCY=20
+# EXTERNAL_AGENTS_ENDPOINT_QUERY_CONCURRENCY=5
+# EXTERNAL_AGENTS_IO_CONCURRENCY=32
+# EXTERNAL_AGENTS_MAX_FILES=5
+# EXTERNAL_AGENTS_DOCUMENT_BYTES=15728640
+# EXTERNAL_AGENTS_IMAGE_BYTES=10485760
+# EXTERNAL_AGENTS_TOTAL_FILE_BYTES=31457280
 # Attempts to send one trace while its provider is temporarily unavailable.
 # OPS_TRACE_EXPORT_MAX_ATTEMPTS=6
 # Daily cleanup of trace payloads an interrupted delivery left in storage.
@@ -147,6 +182,27 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # UPLOAD_FILE_BATCH_LIMIT=5
 # UPLOAD_FILE_EXTENSION_BLACKLIST=
 # SINGLE_CHUNK_ATTACHMENT_LIMIT=10
+
+# ------------------------------
+# Agents on /openapi/v1: the MCP endpoint, run jobs and file transfers
+# ------------------------------
+# OPENAPI_MCP_ENABLED=true
+# How long a job's state is kept after its last change.
+# RUN_JOB_TTL_SECONDS=86400
+# Characters of one MCP tool result.
+# OPENAPI_MCP_RESULT_MAX_CHARS=40000
+# File transfers are on exactly while OPENAPI_MCP_ENABLED is true.
+# FILE_TRANSFER_TTL_SECONDS=1800
+# The operation that uses the file applies its own limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT
+# and the image, audio and video limits. One upload request must also fit the reverse proxy's body limit
+# (100 MB in the bundled nginx).
+# FILE_TRANSFER_MAX_BYTES=33554432
+# FILE_TRANSFER_MAX_PER_OWNER=20
+# Each request holding transfer bytes takes one of SERVER_WORKER_CONNECTIONS and the file in memory.
+# At worst one process holds FILE_TRANSFER_MAX_ACTIVE x 3 x FILE_TRANSFER_MAX_BYTES for folders (the zip,
+# its unpacked files and the copy being stored) and x 2 for single files: about 192 MiB with the defaults.
+# Each of the SERVER_WORKER_AMOUNT processes has its own slots.
+# FILE_TRANSFER_MAX_ACTIVE=2
 
 # ------------------------------
 # File malware scanning
@@ -195,6 +251,7 @@ DEEPEVAL_TELEMETRY_OPT_OUT=${DEEPEVAL_TELEMETRY_OPT_OUT-1}
 # EVALUATION_RUN_MAX_RETRIES=3
 # EVALUATION_RUN_RETRY_DELAY=30
 # EVALUATION_MAX_PARALLEL_TARGETS=5
+# EVALUATION_APP_CONCURRENCY_WAIT_TIMEOUT=300
 # ENABLE_EVALUATION_RUN_RECONCILER=true
 
 # ------------------------------
@@ -297,6 +354,18 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # DATASET_MAX_SEGMENTS_PER_REQUEST=0
 
 # ------------------------------
+# Dify Builder (API, workers and Beat)
+# ------------------------------
+# Set DIFY_BUILDER_ENABLED=true to expose the Dify Builder feature (off by default).
+# DIFY_BUILDER_ENABLED=false
+# DIFY_BUILDER_MAX_ADVANCE_SECONDS=600
+# Notify editors of interrupted Builder sessions.
+# Requires Beat and a worker consuming the dify_builder queue.
+ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
+# Notification sweep interval in minutes.
+# DIFY_BUILDER_RECONCILE_INTERVAL=5
+
+# ------------------------------
 # Workflow storage and retention
 # ------------------------------
 # WORKFLOW_NODE_EXECUTION_STORAGE=rdbms
@@ -344,6 +413,11 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # ENABLE_CONVERSATION_CLEANUP_TASK=true
 # CONVERSATION_CLEANUP_TASK_INTERVAL=5
 # CONVERSATION_CLEANUP_BATCH_SIZE=100
+# Guest Connection retention; enable only after migration and all API/worker upgrades.
+# ENABLE_GUEST_CONNECTION_CLEANUP_TASK=false
+# GUEST_CONNECTION_INACTIVITY_DAYS=30
+# GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES=60
+# GUEST_CONNECTION_CLEANUP_BATCH_SIZE=100
 # Expired sandbox records are cleaned by API/Celery, not the sandbox container.
 # SANDBOX_EXPIRED_RECORDS_CLEAN_GRACEFUL_PERIOD=21
 # SANDBOX_EXPIRED_RECORDS_CLEAN_BATCH_SIZE=1000

@@ -9,17 +9,23 @@ from core.db.session_factory import session_factory
 from core.model_context import use_credit_usage_metadata
 from core.rag.index_processor.index_processor import IndexProcessor
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
-from core.rag.summary_index.summary_index import SummaryIndex
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_segment, get_system_text
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.template import Template
+from services.file_service import UploadFileCreator
 
 from .entities import KnowledgeIndexNodeData
 from .exc import (
     KnowledgeIndexNodeError,
+)
+from .protocols import (
+    SUMMARY_INDEX_SERVICE_CONTEXT_KEY,
+    IndexingResultDict,
+    IndexProcessorProtocol,
+    SummaryIndexServiceProtocol,
 )
 
 if TYPE_CHECKING:
@@ -40,15 +46,32 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         *,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
+        files: UploadFileCreator | None = None,
+        index_processor: IndexProcessorProtocol | None = None,
+        summary_index_service: SummaryIndexServiceProtocol | None = None,
     ) -> None:
+        """Use the supplied processor or build one with the run's file creator.
+
+        An explicit summary service takes precedence over the run context. An invalid
+        context service raises TypeError during construction. Preview needs no summary service.
+        """
         super().__init__(
             node_id=node_id,
             data=data,
             init_params=init_params,
             runtime_state=runtime_state,
         )
-        self.index_processor = IndexProcessor()
-        self.summary_index_service = SummaryIndex()
+        self.index_processor: IndexProcessorProtocol = (
+            index_processor if index_processor is not None else IndexProcessor(files=files)
+        )
+        summary_service = (
+            summary_index_service
+            if summary_index_service is not None
+            else init_params.run_context.get(SUMMARY_INDEX_SERVICE_CONTEXT_KEY)
+        )
+        if summary_service is not None and not isinstance(summary_service, SummaryIndexServiceProtocol):
+            raise TypeError("Summary index service does not implement the required interface.")
+        self.summary_index_service = summary_service
 
     @override
     def _run(self) -> NodeRunResult:
@@ -148,7 +171,7 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         summary_index_setting: SummaryIndexSettingDict | None = None,
         *,
         session: Session,
-    ):
+    ) -> IndexingResultDict:
         if not document_id:
             raise KnowledgeIndexNodeError("document_id is required.")
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
@@ -157,10 +180,16 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             rst = self.index_processor.index_and_clean(
                 dataset_id, document_id, original_document_id, chunks, batch, summary_index_setting, session=session
             )
-            # Summary generation opens independent sessions and must see the indexed rows.
+            # Summary generation uses independent sessions and must see the indexed rows.
             session.commit()
-            self.summary_index_service.generate_and_vectorize_summary(
-                dataset_id, document_id, is_preview, summary_index_setting
+            summary_index_service = self.summary_index_service
+            if summary_index_service is None:
+                raise KnowledgeIndexNodeError("Summary index service is required.")
+            summary_index_service.generate_and_vectorize_summary(
+                dataset_id,
+                document_id,
+                is_preview,
+                summary_index_setting,
             )
         return rst
 

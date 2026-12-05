@@ -7,7 +7,6 @@ import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { memo, useCallback, useState } from 'react'
-import { useStoreApi } from 'reactflow'
 import { ExportSecretsDialogContent } from '@/app/components/app/export-secrets-dialog'
 import { START_INITIAL_POSITION } from '@/app/components/workflow/constants'
 import {
@@ -15,16 +14,17 @@ import {
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
 import { isExportSecretEnvironmentEvent } from '@/app/components/workflow/export-secret-env-event'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useAutoGenerateWebhookUrl } from '@/app/components/workflow/hooks/use-auto-generate-webhook-url'
+import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useDSL } from '@/app/components/workflow/hooks/use-DSL'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { usePanelInteractions } from '@/app/components/workflow/hooks/use-panel-interactions'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { generateNewNode } from '@/app/components/workflow/utils'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useAutoOnboarding } from '../hooks/use-auto-onboarding'
 import WorkflowHeader from './workflow-header'
@@ -80,7 +80,7 @@ const WorkflowChildren = () => {
   const setShowOnboarding = useStore((s) => s.setShowOnboarding)
   const setHasSelectedStartNode = useStore((s) => s.setHasSelectedStartNode)
   const setShouldAutoOpenStartNodeSelector = useStore((s) => s.setShouldAutoOpenStartNodeSelector)
-  const reactFlowStore = useStoreApi()
+  const collaborativeWorkflow = useCollaborativeWorkflow()
   const availableNodesMetaData = useWorkflowNodeCatalog()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { handleOnboardingClose } = useAutoOnboarding()
@@ -101,6 +101,12 @@ const WorkflowChildren = () => {
   const handleSelectStartNode = useCallback(
     (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
       if (!canEdit) return
+
+      const { nodes, setNodes, setEdges } = collaborativeWorkflow.getState()
+      if (nodes.some((node) => node.data.type !== BlockEnum.StartPlaceholder)) {
+        handleOnboardingClose()
+        return
+      }
 
       const nodeDefault = availableNodesMetaData.nodesMap?.[nodeType]
       if (!nodeDefault?.defaultValue) return
@@ -138,8 +144,7 @@ const WorkflowChildren = () => {
         position: START_INITIAL_POSITION,
       })
 
-      const { setNodes, setEdges } = reactFlowStore.getState()
-      setNodes([newNode])
+      if (!setNodes([newNode])) return
       setEdges([])
 
       setShowOnboarding?.(false)
@@ -159,8 +164,9 @@ const WorkflowChildren = () => {
       availableNodesMetaData,
       autoGenerateWebhookUrl,
       canEdit,
+      collaborativeWorkflow,
+      handleOnboardingClose,
       handleSyncWorkflowDraft,
-      reactFlowStore,
       setHasSelectedStartNode,
       setShouldAutoOpenStartNodeSelector,
       setShowOnboarding,

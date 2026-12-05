@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "재인증을 위해 이 이메일로 임시 인증 코드를 발송하겠습니다.",
   "members.transferModal.verifyEmail": "현재 이메일을 확인하세요",
   "members.transferModal.warning": "당신은 \"{{workspace}}\"의 소유권을 이전하려고 합니다. 이는 즉시 발효되며 되돌릴 수 없습니다.",
-  "members.transferModal.warningTip": "당신은 관리자 회원이 될 것이고, 새로운 소유자는 완전한 제어 권한을 갖게 됩니다.",
+  "members.transferModal.warningTip": "소유권을 이전하면 이 워크스페이스의 소유자 권한을 잃게 됩니다. 소유권을 이전받는 사람이 새 소유자가 됩니다.",
   "members.transferOwnership": "소유권 이전",
   "members.you": "(나)"
 }

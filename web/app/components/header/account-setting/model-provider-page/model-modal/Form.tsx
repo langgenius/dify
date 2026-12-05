@@ -52,6 +52,10 @@ const radioGridColumnsClassNames: Record<number, string> = {
 
 type ModelSelectorValue = Record<string, unknown>
 
+const FORM_TYPE_VALUES: ReadonlySet<string> = new Set(Object.values(FormTypeEnum))
+
+const isFormTypeEnum = (type: string): type is FormTypeEnum => FORM_TYPE_VALUES.has(type)
+
 type FormProps<
   CustomFormSchema extends Omit<CredentialFormSchema, 'type'> & { type: string } = never,
 > = {
@@ -609,8 +613,7 @@ function Form<
       )
     }
 
-    // @ts-expect-error it work
-    if (!Object.values(FormTypeEnum).includes(formSchema.type))
+    if (!isFormTypeEnum(formSchema.type))
       return customRenderField?.(formSchema as CustomFormSchema, filteredProps)
   }
 

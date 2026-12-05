@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Nous enverrons un code de vérification temporaire à cet email pour la ré-authentification.",
   "members.transferModal.verifyEmail": "Vérifiez votre adresse e-mail actuelle",
   "members.transferModal.warning": "Vous êtes sur le point de transférer la propriété de « {{workspace}} ». Cela prend effet immédiatement et ne peut pas être annulé.",
-  "members.transferModal.warningTip": "Vous deviendrez membre administrateur, et le nouveau propriétaire aura le contrôle total.",
+  "members.transferModal.warningTip": "Après le transfert, vous n’aurez plus les droits liés au rôle de propriétaire de cet espace de travail. La personne destinataire en deviendra propriétaire.",
   "members.transferOwnership": "Transférer la propriété",
   "members.you": "(Vous)"
 }

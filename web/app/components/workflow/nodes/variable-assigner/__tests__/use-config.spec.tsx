@@ -83,7 +83,7 @@ describe('variable-assigner/use-config', () => {
       }),
     )
     act(() => result.current.config.handleAddGroup())
-    const added = result.current.config.inputs.advanced_settings!.groups[2]!
+    const added = result.current.config.inputs.advanced_settings.groups[2]!
     act(() => result.current.config.handleGroupRemoved('group-2')())
     expect(result.current.flow.getNode('node')?.data).toMatchObject({
       output_type: VarType.number,
@@ -116,35 +116,35 @@ describe('variable-assigner/use-config', () => {
       expect(renameInspectVarName).toHaveBeenCalledWith('node', 'Group1', 'Renamed'),
     )
   })
-  it.each(['remove', 'disable'] as const)(
-    'requires confirmation to %s a referenced group',
-    (action) => {
-      const { result } = renderWithConsumer()
-      act(() =>
-        action === 'remove'
-          ? result.current.config.handleGroupRemoved('group-2')()
-          : result.current.config.handleGroupEnabledChange(false),
-      )
-      expect(result.current.config.isShowRemoveVarConfirm).toBe(true)
-      expect(result.current.flow.getNode('node')?.data.advanced_settings.groups).toHaveLength(2)
-      expect(result.current.flow.getNode('consumer')?.data.variables[0].value_selector).toEqual([
-        'node',
-        'Group2',
-        'output',
-      ])
-      act(() => result.current.config.onRemoveVarConfirm())
-      expect(result.current.config.isShowRemoveVarConfirm).toBe(false)
-      expect(result.current.flow.getNode('consumer')?.data.variables[0].value_selector).toEqual([])
-      if (action === 'remove')
-        expect(result.current.flow.getNode('node')?.data.advanced_settings.groups).toEqual([
-          expect.objectContaining({ groupId: 'group-1' }),
-        ])
-      else
-        expect(result.current.flow.getNode('node')?.data.advanced_settings.group_enabled).toBe(
-          false,
-        )
-    },
-  )
+  function confirmReferencedGroupAction(
+    trigger: (config: ReturnType<typeof renderWithConsumer>['result']['current']['config']) => void,
+  ) {
+    const { result } = renderWithConsumer()
+    act(() => trigger(result.current.config))
+    expect(result.current.config.isShowRemoveVarConfirm).toBe(true)
+    expect(result.current.flow.getNode('node')?.data.advanced_settings.groups).toHaveLength(2)
+    expect(result.current.flow.getNode('consumer')?.data.variables[0].value_selector).toEqual([
+      'node',
+      'Group2',
+      'output',
+    ])
+    act(() => result.current.config.onRemoveVarConfirm())
+    expect(result.current.config.isShowRemoveVarConfirm).toBe(false)
+    expect(result.current.flow.getNode('consumer')?.data.variables[0].value_selector).toEqual([])
+    return result
+  }
+
+  it('requires confirmation to remove a referenced group', () => {
+    const result = confirmReferencedGroupAction((config) => config.handleGroupRemoved('group-2')())
+    expect(result.current.flow.getNode('node')?.data.advanced_settings.groups).toEqual([
+      expect.objectContaining({ groupId: 'group-1' }),
+    ])
+  })
+
+  it('requires confirmation to disable a referenced group', () => {
+    const result = confirmReferencedGroupAction((config) => config.handleGroupEnabledChange(false))
+    expect(result.current.flow.getNode('node')?.data.advanced_settings.group_enabled).toBe(false)
+  })
   it.each(['empty', 'legacy'] as const)(
     'enables groups for %s settings and restores root bindings when disabled',
     (variant) => {

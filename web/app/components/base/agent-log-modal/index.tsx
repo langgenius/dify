@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import AgentLogDetail from './detail'
 
 type AgentLogModalProps = Readonly<{
+  open?: boolean
   appId: string
   currentLogItem?: IChatItem
   width: number
@@ -22,6 +23,7 @@ type AgentLogModalProps = Readonly<{
   onCancel: () => void
 }>
 const AgentLogModal: FC<AgentLogModalProps> = ({
+  open,
   appId,
   currentLogItem,
   width,
@@ -30,15 +32,73 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
 }) => {
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
-  const [mounted, setMounted] = useState(false)
+  const mountedRef = useRef(false)
+  const hasLog = Boolean(currentLogItem?.conversationId)
+  const isDialogOpen = Boolean(floating) && (open ?? hasLog)
+  const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
+    isDialogOpen && hasLog ? currentLogItem : undefined,
+  )
+
+  if (
+    isDialogOpen &&
+    hasLog &&
+    currentLogItem &&
+    (currentLogItem.id !== retainedLogItem?.id ||
+      currentLogItem.conversationId !== retainedLogItem?.conversationId)
+  ) {
+    setRetainedLogItem(currentLogItem)
+  }
 
   useClickAway(() => {
-    if (mounted && !floating) onCancel()
+    if (mountedRef.current && !floating) onCancel()
   }, ref)
 
   useEffect(() => {
-    setMounted(true)
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
+
+  if (floating) {
+    const activeLogItem = retainedLogItem?.conversationId ? retainedLogItem : undefined
+    return (
+      <Dialog
+        open={isDialogOpen && Boolean(activeLogItem)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCancel()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setRetainedLogItem(undefined)
+        }}
+      >
+        <DialogPortal>
+          <DialogBackdrop className="bg-transparent!" />
+          <DialogPopup className="fixed inset-s-[max(8px,calc(100vw-1136px))] top-16 bottom-4 flex w-120 max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl">
+            <div className="shrink-0 px-4 py-1">
+              <DialogTitle>{t(($) => $['runDetail.workflowTitle'], { ns: 'appLog' })}</DialogTitle>
+            </div>
+            <button
+              type="button"
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+              onClick={onCancel}
+            >
+              <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            </button>
+            {activeLogItem?.conversationId && (
+              <AgentLogDetail
+                appId={appId}
+                conversationID={activeLogItem.conversationId}
+                messageID={activeLogItem.id}
+                log={activeLogItem}
+              />
+            )}
+          </DialogPopup>
+        </DialogPortal>
+      </Dialog>
+    )
+  }
 
   if (!currentLogItem || !currentLogItem.conversationId) return null
 
@@ -52,35 +112,6 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
       />
     </>
   )
-
-  if (floating) {
-    return (
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) onCancel()
-        }}
-      >
-        <DialogPortal>
-          <DialogBackdrop className="bg-transparent!" />
-          <DialogPopup className="fixed inset-s-[max(8px,calc(100vw-1136px))] top-16 bottom-4 flex w-120 max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl">
-            <div className="shrink-0 px-4 py-1">
-              <DialogTitle>{t(($) => $['runDetail.workflowTitle'], { ns: 'appLog' })}</DialogTitle>
-            </div>
-            <button
-              type="button"
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              className="absolute inset-e-3 top-4 z-20 cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-              onClick={onCancel}
-            >
-              <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
-            </button>
-            {detailContent}
-          </DialogPopup>
-        </DialogPortal>
-      </Dialog>
-    )
-  }
 
   return (
     <div
@@ -102,7 +133,7 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
       <button
         type="button"
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        className="absolute inset-e-3 top-4 z-20 cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+        className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={onCancel}
       >
         <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
