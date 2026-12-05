@@ -749,8 +749,10 @@ class TestModelLoadBalancingSessionBoundary:
             g._login_user = account
             lb_service.return_value.update_load_balancing_configs.side_effect = _fake_update_configs
 
-            result, status = ModelProviderModelApi().post(provider="openai")
+            response = ModelProviderModelApi().post(provider="openai")
 
+        assert isinstance(response, tuple)
+        result, status = response
         assert status == 200
         assert result == {"result": "success"}
         assert len(seen_sessions) == 1
@@ -868,11 +870,12 @@ class TestModelLoadBalancingSessionBoundary:
         ):
             g._login_user = account
             provider_service.return_value.get_model_credential.return_value = None
-            provider_service.return_value.get_provider_model_available_credentials.return_value = []
+            provider_service.return_value.get_provider_model_available_credentials.return_value = list[object]()
             lb_service.return_value.get_load_balancing_configs.side_effect = _fake_get_configs
 
             result = ModelProviderModelCredentialApi().get(provider="openai")
 
+        assert isinstance(result, dict)
         assert result["credentials"] == {}
         assert result["load_balancing"] == {"enabled": False, "configs": []}
         assert len(seen_sessions) == 1
