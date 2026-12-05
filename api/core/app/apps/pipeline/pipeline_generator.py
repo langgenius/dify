@@ -484,44 +484,30 @@ class PipelineGenerator(BaseAppGenerator):
             self._join_worker_thread(worker_thread)
             return converted_response
 
-    def single_iteration_generate(
+    def generate_container(
         self,
+        *,
+        dataset_id: str,
         pipeline: Pipeline,
         workflow: Workflow,
         node_id: str,
         user: Account | EndUser,
         args: Mapping[str, Any],
         streaming: bool = True,
-        *,
+        loop: bool,
         session: Session,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """
-        Generate App response.
-
-        :param pipeline: Pipeline
-        :param workflow: Workflow
-        :param node_id: the node id
-        :param user: account or end user
-        :param args: request args
-        :param streaming: is streamed
-        :param session: database session supplied by the caller
-        """
+        """Run a single loop or iteration against the admitted dataset."""
         if not node_id:
             raise ValueError("node_id is required")
 
         if args.get("inputs") is None:
             raise ValueError("inputs is required")
 
-        # convert to app config
         pipeline_config = PipelineConfigManager.get_pipeline_config(
             pipeline=pipeline, workflow=workflow, start_node_id=args.get("start_node_id", "shared")
         )
 
-        dataset = self._documents.get_pipeline_dataset(pipeline, session=session)
-        if not dataset:
-            raise ValueError("Pipeline dataset is required")
-
-        # init application generate entity - use RagPipelineGenerateEntity instead
         application_generate_entity = RagPipelineGenerateEntity(
             user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
             task_id=str(uuid.uuid4()),
@@ -529,7 +515,7 @@ class PipelineGenerator(BaseAppGenerator):
             pipeline_config=pipeline_config,
             datasource_type=args.get("datasource_type", ""),
             datasource_info=args.get("datasource_info", {}),
-            dataset_id=dataset.id,
+            dataset_id=dataset_id,
             batch=args.get("batch", ""),
             document_id=args.get("document_id"),
             inputs={},
@@ -537,102 +523,24 @@ class PipelineGenerator(BaseAppGenerator):
             user_id=user.id,
             stream=streaming,
             invoke_from=InvokeFrom.DEBUGGER,
-            call_depth=0,
             workflow_execution_id=str(uuid.uuid4()),
             use_account_credentials=isinstance(user, Account),
-            single_iteration_run=RagPipelineGenerateEntity.SingleIterationRunEntity(
+        )
+        if loop:
+            application_generate_entity.extras["auto_generate_conversation_name"] = False
+            application_generate_entity.single_loop_run = RagPipelineGenerateEntity.SingleLoopRunEntity(
                 node_id=node_id, inputs=args["inputs"]
-            ),
-        )
+            )
+        else:
+            application_generate_entity.single_iteration_run = RagPipelineGenerateEntity.SingleIterationRunEntity(
+                node_id=node_id, inputs=args["inputs"]
+            )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())
         draft_var_srv = WorkflowDraftVariableService(session)
         draft_var_srv.prefill_conversation_variable_default_values(workflow, user_id=user.id)
         var_loader = DraftVarLoader(
-            engine=db.engine,
-            app_id=application_generate_entity.app_config.app_id,
-            tenant_id=application_generate_entity.app_config.tenant_id,
-            user_id=user.id,
-        )
-
-        return self.execute(
-            session=session,
-            flask_app=current_app._get_current_object(),  # type: ignore
-            pipeline=pipeline,
-            workflow_id=workflow.id,
-            user=user,
-            invoke_from=InvokeFrom.DEBUGGER,
-            application_generate_entity=application_generate_entity,
-            streaming=streaming,
-            variable_loader=var_loader,
-            context=contextvars.copy_context(),
-        )
-
-    def single_loop_generate(
-        self,
-        pipeline: Pipeline,
-        workflow: Workflow,
-        node_id: str,
-        user: Account | EndUser,
-        args: Mapping[str, Any],
-        streaming: bool = True,
-        *,
-        session: Session,
-    ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """
-        Generate App response.
-
-        :param pipeline: Pipeline
-        :param workflow: Workflow
-        :param node_id: the node id
-        :param user: account or end user
-        :param args: request args
-        :param streaming: is streamed
-        :param session: database session supplied by the caller
-        """
-        if not node_id:
-            raise ValueError("node_id is required")
-
-        if args.get("inputs") is None:
-            raise ValueError("inputs is required")
-
-        dataset = self._documents.get_pipeline_dataset(pipeline, session=session)
-        if not dataset:
-            raise ValueError("Pipeline dataset is required")
-
-        # convert to app config
-        pipeline_config = PipelineConfigManager.get_pipeline_config(
-            pipeline=pipeline, workflow=workflow, start_node_id=args.get("start_node_id", "shared")
-        )
-
-        # init application generate entity
-        application_generate_entity = RagPipelineGenerateEntity(
-            user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
-            task_id=str(uuid.uuid4()),
-            app_config=pipeline_config,
-            pipeline_config=pipeline_config,
-            datasource_type=args.get("datasource_type", ""),
-            datasource_info=args.get("datasource_info", {}),
-            batch=args.get("batch", ""),
-            document_id=args.get("document_id"),
-            dataset_id=dataset.id,
-            inputs={},
-            files=[],
-            user_id=user.id,
-            stream=streaming,
-            invoke_from=InvokeFrom.DEBUGGER,
-            extras={"auto_generate_conversation_name": False},
-            use_account_credentials=isinstance(user, Account),
-            single_loop_run=RagPipelineGenerateEntity.SingleLoopRunEntity(node_id=node_id, inputs=args["inputs"]),
-            workflow_execution_id=str(uuid.uuid4()),
-        )
-        contexts.plugin_tool_providers.set({})
-        contexts.plugin_tool_providers_lock.set(threading.Lock())
-
-        draft_var_srv = WorkflowDraftVariableService(session)
-        draft_var_srv.prefill_conversation_variable_default_values(workflow, user_id=user.id)
-        var_loader = DraftVarLoader(
-            engine=db.engine,
+            engine=session.get_bind().engine,
             app_id=application_generate_entity.app_config.app_id,
             tenant_id=application_generate_entity.app_config.tenant_id,
             user_id=user.id,

@@ -1487,9 +1487,7 @@ class SQLAlchemyDocumentRepository:
                 enabled=bool(dataset.summary_index_setting and dataset.summary_index_setting.get("enable")),
             )
 
-    def get_pipeline_dataset(
-        self, pipeline: Pipeline, *, session: Session, dataset_id: str | None = None
-    ) -> Dataset | None:
+    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session, dataset_id: str) -> Dataset | None:
         """Read within the pipeline caller's transaction, including uncommitted changes."""
         return get_pipeline_dataset(pipeline, session=session, dataset_id=dataset_id)
 

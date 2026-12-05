@@ -1,55 +1,42 @@
 """Run isolated pipeline nodes and persist debugger outputs through the configured engine adapters."""
 
-import logging
 import time
 from collections.abc import Callable, Generator, Sequence
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.workflow.system_variables import (
-    SystemVariableKey,
     build_bootstrap_variables,
     build_system_variables,
     default_system_variables,
-    get_system_segment,
 )
 from core.workflow.variable_pool_initializer import add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
 from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunSucceededEvent
 from graphon.entities import WorkflowNodeExecution
-from graphon.enums import ErrorStrategy, WorkflowNodeExecutionStatus
+from graphon.enums import ErrorStrategy, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.errors import WorkflowNodeRunFailedError
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.container_effects import ContainerAwaitRequest
 from graphon.runtime import VariablePool
 from graphon.variables.variables import Variable
+from libs.datetime_utils import naive_utc_now
 from models import Account
-from models.dataset import (  # type: ignore
-    Dataset,
-    Pipeline,
-)
-from models.enums import IndexingStatus
+from models.dataset import Pipeline
 from models.workflow import (
     Workflow,
     WorkflowNodeExecutionModel,
 )
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
-from repositories.knowledge.document_query_repository import get_documents_by_ids
 from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
 from services.file_service import FileService
-from services.knowledge.entities.resource_scope import DatasetRef
 from services.workflow.persistence import WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader
 from services.workflow_run_agg import WorkflowRunAgg
-
-logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -125,7 +112,6 @@ class PipelineNodeEngine:
                 ),
             ),
             start_at=start_at,
-            tenant_id=pipeline.tenant_id,
             node_id=node_id,
         )
         workflow_node_execution.workflow_id = draft_workflow.id
@@ -165,24 +151,16 @@ class PipelineNodeEngine:
             )
         return workflow_node_execution_db_model
 
+    @staticmethod
     def _handle_node_run_result(
-        self,
         getter: Callable[
             [],
             tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]],
         ],
         start_at: float,
-        tenant_id: str,
         node_id: str,
     ) -> WorkflowNodeExecution:
-        """
-        Handle node run result
-
-        :param getter: Callable[[], tuple[BaseNode, Generator[RunEvent | InNodeEvent, None, None]]]
-        :param start_at: float
-        :param tenant_id: str
-        :param node_id: str
-        """
+        """Build the execution record for a single debugger step."""
         try:
             node_instance, generator = getter()
 
@@ -190,48 +168,37 @@ class PipelineNodeEngine:
             for event in generator:
                 if isinstance(event, (NodeRunSucceededEvent, NodeRunFailedEvent)):
                     node_run_result = event.node_run_result
-                    if node_run_result:
-                        # sign output files
-                        node_run_result.outputs = WorkflowEntry.handle_special_values(node_run_result.outputs) or {}
                     break
 
             if not node_run_result:
                 raise ValueError("Node run failed with no run result")
-            # single step debug mode error handling return
             if node_run_result.status == WorkflowNodeExecutionStatus.FAILED and node_instance.error_strategy:
-                node_error_args: dict[str, Any] = {
-                    "status": WorkflowNodeExecutionStatus.EXCEPTION,
-                    "error": node_run_result.error,
-                    "inputs": node_run_result.inputs,
-                    "metadata": {"error_strategy": node_instance.error_strategy},
-                }
-                if node_instance.error_strategy is ErrorStrategy.DEFAULT_VALUE:
-                    node_run_result = NodeRunResult(
-                        **node_error_args,
-                        outputs={
-                            **node_instance.default_value_dict,
-                            "error_message": node_run_result.error,
-                            "error_type": node_run_result.error_type,
-                        },
-                    )
-                else:
-                    node_run_result = NodeRunResult(
-                        **node_error_args,
-                        outputs={
-                            "error_message": node_run_result.error,
-                            "error_type": node_run_result.error_type,
-                        },
-                    )
+                defaults = (
+                    node_instance.default_value_dict
+                    if node_instance.error_strategy is ErrorStrategy.DEFAULT_VALUE
+                    else {}
+                )
+                node_run_result = NodeRunResult(
+                    status=WorkflowNodeExecutionStatus.EXCEPTION,
+                    error=node_run_result.error,
+                    inputs=node_run_result.inputs,
+                    metadata={WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node_instance.error_strategy},
+                    outputs={
+                        **defaults,
+                        "error_message": node_run_result.error,
+                        "error_type": node_run_result.error_type,
+                    },
+                )
             run_succeeded = node_run_result.status in (
                 WorkflowNodeExecutionStatus.SUCCEEDED,
                 WorkflowNodeExecutionStatus.EXCEPTION,
             )
             error = node_run_result.error if not run_succeeded else None
         except WorkflowNodeRunFailedError as e:
-            node_instance = e._node  # type: ignore
+            node_instance = e.node
             run_succeeded = False
             node_run_result = None
-            error = e._error  # type: ignore
+            error = e.error
 
         workflow_node_execution = WorkflowNodeExecution(
             id=str(uuid4()),
@@ -241,11 +208,10 @@ class PipelineNodeEngine:
             node_type=node_instance.node_type,
             title=node_instance.title,
             elapsed_time=time.perf_counter() - start_at,
-            finished_at=datetime.now(UTC).replace(tzinfo=None),
-            created_at=datetime.now(UTC).replace(tzinfo=None),
+            finished_at=naive_utc_now(),
+            created_at=naive_utc_now(),
         )
         if run_succeeded and node_run_result:
-            # create workflow node execution
             inputs = WorkflowEntry.handle_special_values(node_run_result.inputs) if node_run_result.inputs else None
             process_data = (
                 WorkflowEntry.handle_special_values(node_run_result.process_data)
@@ -258,52 +224,12 @@ class PipelineNodeEngine:
             workflow_node_execution.process_data = process_data
             workflow_node_execution.outputs = outputs
             workflow_node_execution.metadata = node_run_result.metadata
-            if node_run_result.status == WorkflowNodeExecutionStatus.SUCCEEDED:
-                workflow_node_execution.status = WorkflowNodeExecutionStatus.SUCCEEDED
-            elif node_run_result.status == WorkflowNodeExecutionStatus.EXCEPTION:
-                workflow_node_execution.status = WorkflowNodeExecutionStatus.EXCEPTION
+            workflow_node_execution.status = node_run_result.status
+            if node_run_result.status == WorkflowNodeExecutionStatus.EXCEPTION:
                 workflow_node_execution.error = node_run_result.error
         else:
-            # create workflow node execution
             workflow_node_execution.status = WorkflowNodeExecutionStatus.FAILED
             workflow_node_execution.error = error
-            # update document status
-            variable_pool = node_instance.runtime_state.variable_pool
-            invoke_from = get_system_segment(variable_pool, SystemVariableKey.INVOKE_FROM)
-            if invoke_from:
-                if invoke_from.value == InvokeFrom.PUBLISHED_PIPELINE:
-                    document_id = get_system_segment(variable_pool, SystemVariableKey.DOCUMENT_ID)
-                    dataset_id = get_system_segment(variable_pool, SystemVariableKey.DATASET_ID)
-                    pipeline_id = get_system_segment(variable_pool, SystemVariableKey.APP_ID)
-                    if document_id and dataset_id and pipeline_id:
-                        dataset = self._session.scalar(
-                            select(Dataset)
-                            .where(
-                                Dataset.id == dataset_id.value,
-                                Dataset.tenant_id == tenant_id,
-                                Dataset.pipeline_id == pipeline_id.value,
-                            )
-                            .limit(1)
-                        )
-                        if dataset:
-                            dataset_ref = DatasetRef(tenant_id=dataset.tenant_id, dataset_id=dataset.id)
-                            document_ref = dataset_ref.document(document_id.value)
-                            document = next(
-                                iter(
-                                    get_documents_by_ids(
-                                        self._session,
-                                        tenant_id=document_ref.dataset.tenant_id,
-                                        dataset_id=document_ref.dataset.dataset_id,
-                                        document_ids=(document_ref.document_id,),
-                                    )
-                                ),
-                                None,
-                            )
-                            if document:
-                                document.indexing_status = IndexingStatus.ERROR
-                                document.error = error
-                                self._session.add(document)
-                                self._session.commit()
 
         return workflow_node_execution
 
@@ -346,7 +272,6 @@ class PipelineNodeEngine:
                 variable_pool=_build_seeded_variable_pool(
                     build_bootstrap_variables(
                         system_variables=system_inputs,
-                        rag_pipeline_variables=(),
                     )
                 ),
                 variable_loader=DraftVarLoader(
@@ -357,7 +282,6 @@ class PipelineNodeEngine:
                 ),
             ),
             start_at=start_at,
-            tenant_id=pipeline.tenant_id,
             node_id=node_id,
         )
         workflow_node_execution.workflow_id = draft_workflow.id

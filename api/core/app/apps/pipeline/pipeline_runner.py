@@ -43,9 +43,7 @@ logger = logging.getLogger(__name__)
 class PipelineDocumentStore(Protocol):
     """Knowledge state required by a pipeline run, with explicit session ownership."""
 
-    def get_pipeline_dataset(
-        self, pipeline: Pipeline, *, session: Session, dataset_id: str | None = None
-    ) -> Dataset | None: ...
+    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session, dataset_id: str) -> Dataset | None: ...
 
     def prepare_pipeline_replacement(self, session: Session, ref: DocumentRef) -> None: ...
 

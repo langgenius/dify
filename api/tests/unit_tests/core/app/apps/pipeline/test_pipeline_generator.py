@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, create_autospec
+from uuid import uuid4
 
 import pytest
 from pytest_mock import MockerFixture
@@ -47,12 +48,6 @@ USER_ID = "00000000-0000-0000-0000-000000000005"
 class FakeRagPipelineGenerateEntity(SimpleNamespace):
     single_iteration_run = single_loop_run = None
     datasource_type = "website_crawl"
-
-    class SingleIterationRunEntity(SimpleNamespace):
-        pass
-
-    class SingleLoopRunEntity(SimpleNamespace):
-        pass
 
     def model_dump(self):
         return dict(self.__dict__)
@@ -617,95 +612,63 @@ def test_generate_uses_draft_variables_only_for_a_draft_workflow(
     worker_thread.join.assert_called_once_with(timeout=300)
 
 
-def test_single_iteration_generate_validates_inputs(generator, sqlite_session: Session):
-    with pytest.raises(ValueError, match="node_id is required"):
-        generator.single_iteration_generate(
-            _build_pipeline(), _build_workflow(), "", _build_user(), {}, session=sqlite_session
-        )
-
-    with pytest.raises(ValueError, match="inputs is required"):
-        generator.single_iteration_generate(
-            _build_pipeline(),
-            _build_workflow(),
-            "node",
-            _build_user(),
-            {"inputs": None},
-            session=sqlite_session,
-        )
-
-
-def test_single_iteration_generate_dataset_required(generator, sqlite_session: Session):
-    pipeline = _build_pipeline()
-
-    with pytest.raises(ValueError, match="Pipeline dataset is required"):
-        generator.single_iteration_generate(
-            pipeline,
-            _build_workflow(),
-            "node",
-            _build_user(),
-            {"inputs": {"a": 1}},
-            session=sqlite_session,
-        )
-
-
-def test_single_iteration_generate_success(
-    generator,
-    mocker: MockerFixture,
+@pytest.mark.parametrize(
+    ("node_id", "inputs", "message"), [("", {}, "node_id is required"), ("node", None, "inputs is required")]
+)
+def test_generate_container_validates_inputs(
+    generator: module.PipelineGenerator,
     sqlite_session: Session,
-):
+    node_id: str,
+    inputs: dict[str, object] | None,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        generator.generate_container(
+            dataset_id=DATASET_ID,
+            pipeline=_build_pipeline(),
+            workflow=_build_workflow(),
+            node_id=node_id,
+            user=_build_user(),
+            args={"inputs": inputs},
+            session=sqlite_session,
+            loop=False,
+        )
+
+
+@pytest.mark.parametrize("loop", [False, True], ids=["iteration", "loop"])
+def test_container_run_uses_selected_dataset_when_pipeline_has_two(
+    generator: module.PipelineGenerator, mocker: MockerFixture, sqlite_session: Session, loop: bool
+) -> None:
     pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
-
-    mocker.patch.object(
-        module.PipelineConfigManager,
-        "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", tenant_id="tenant"),
-    )
-    mocker.patch.object(module, "WorkflowDraftVariableService", return_value=MagicMock())
-    mocker.patch.object(module, "DraftVarLoader", return_value=MagicMock())
-
-    mocker.patch.object(generator, "_generate", return_value={"ok": True})
-
-    result = generator.single_iteration_generate(
-        pipeline,
-        workflow,
-        "node",
-        _build_user(),
-        {"inputs": {"a": 1}},
-        streaming=False,
+    selected = _build_pipeline_dataset()
+    selected.id = str(uuid4())
+    sqlite_session.add(selected)
+    sqlite_session.flush()
+    mocker.patch.object(module, "RagPipelineGenerateEntity", RagPipelineGenerateEntity)
+    execute = mocker.patch.object(generator, "execute", return_value={"ok": True})
+    result = generator.generate_container(
         session=sqlite_session,
-    )
-
-    assert result == {"ok": True}
-
-
-def test_single_loop_generate_success(
-    generator,
-    mocker: MockerFixture,
-    sqlite_session: Session,
-):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
-
-    mocker.patch.object(
-        module.PipelineConfigManager,
-        "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", tenant_id="tenant"),
-    )
-    mocker.patch.object(module, "WorkflowDraftVariableService", return_value=MagicMock())
-    mocker.patch.object(module, "DraftVarLoader", return_value=MagicMock())
-
-    mocker.patch.object(generator, "_generate", return_value={"ok": True})
-
-    result = generator.single_loop_generate(
-        pipeline,
-        workflow,
-        "node",
-        _build_user(),
-        {"inputs": {"a": 1}},
+        dataset_id=selected.id,
+        pipeline=pipeline,
+        workflow=workflow,
+        node_id="node",
+        user=_build_user(),
+        args={"inputs": {"a": 1}},
+        loop=loop,
         streaming=False,
-        session=sqlite_session,
     )
-
+    entity = execute.call_args.kwargs["application_generate_entity"]
     assert result == {"ok": True}
+    assert entity.dataset_id == selected.id
+    active, inactive = (
+        (entity.single_loop_run, entity.single_iteration_run)
+        if loop
+        else (entity.single_iteration_run, entity.single_loop_run)
+    )
+    assert active.node_id == "node"
+    assert active.inputs == {"a": 1}
+    assert inactive is None
+    assert entity.extras == ({"auto_generate_conversation_name": False} if loop else {})
 
 
 def test_handle_response_value_error_triggers_generate_task_stopped(generator, mocker: MockerFixture):

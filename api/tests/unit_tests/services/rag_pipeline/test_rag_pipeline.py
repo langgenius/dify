@@ -45,7 +45,6 @@ from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.workflow import Workflow, WorkflowNodeExecutionModel
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
-from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from services.file_service import FileService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
@@ -58,14 +57,12 @@ from services.workflow_draft_variable_service import DraftVariableSaver
 class RagPipelineServiceTestContext:
     service: RagPipelineService
     session: Session
-    session_maker: sessionmaker[Session]
 
 
 @dataclass
 class NodeEngineContext:
     service: PipelineNodeEngine
     session: Session
-    session_maker: sessionmaker[Session]
 
 
 @pytest.fixture
@@ -77,7 +74,7 @@ def node_engine(sqlite_session: Session, sqlite_session_factory: sessionmaker[Se
         create_autospec(KnowledgeRetriever, instance=True),
         sqlite_session,
     )
-    return NodeEngineContext(node, sqlite_session, sqlite_session_factory)
+    return NodeEngineContext(node, sqlite_session)
 
 
 def _make_account(account_id: str = "u1", tenant_id: str = "t1") -> Account:
@@ -188,7 +185,7 @@ def _node_events(*events: NodeEvent) -> Generator[NodeEvent]:
     yield from events
 
 
-def _make_failed_published_node_run() -> tuple[StartNode, NodeRunFailedEvent]:
+def _failed_step_with_document_variables() -> tuple[StartNode, NodeRunFailedEvent]:
     variable_pool = VariablePool()
     for name, value in {
         "invoke_from": InvokeFrom.PUBLISHED_PIPELINE,
@@ -218,24 +215,15 @@ def _make_failed_published_node_run() -> tuple[StartNode, NodeRunFailedEvent]:
 
 
 class TestRagPipelineServiceCases:
-    @staticmethod
     @pytest.fixture
+    @staticmethod
     def pipeline_generator(mocker: MockerFixture) -> PipelineGenerator:
         return mocker.create_autospec(PipelineGenerator, instance=True, spec_set=True)
 
-    @staticmethod
     @pytest.fixture
-    def rag_pipeline_service(
-        mocker: MockerFixture,
-        sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
-    ) -> RagPipelineServiceTestContext:
-        service = build_rag_pipeline_service(session=sqlite_session)
-        return RagPipelineServiceTestContext(
-            service=service,
-            session=sqlite_session,
-            session_maker=sqlite_session_factory,
-        )
+    @staticmethod
+    def rag_pipeline_service(sqlite_session: Session) -> RagPipelineServiceTestContext:
+        return RagPipelineServiceTestContext(build_rag_pipeline_service(session=sqlite_session), sqlite_session)
 
     @staticmethod
     def test_get_published_workflow_returns_none_when_pipeline_has_no_workflow_id(
@@ -362,7 +350,6 @@ class TestRagPipelineServiceCases:
         result = node_engine.service._handle_node_run_result(
             getter=lambda: (node_instance, mock_getter()),
             start_at=time.perf_counter(),
-            tenant_id="t1",
             node_id="node-1",
         )
 
@@ -758,7 +745,6 @@ class TestRagPipelineServiceCases:
         result = node_engine.service._handle_node_run_result(
             getter=lambda: (node_instance, _events()),
             start_at=time.perf_counter(),
-            tenant_id="t1",
             node_id="node-1",
         )
 
@@ -867,15 +853,14 @@ class TestRagPipelineServiceCases:
             node_engine.service._handle_node_run_result(
                 getter=lambda: (node_instance, _node_events(started)),
                 start_at=time.perf_counter(),
-                tenant_id="t1",
                 node_id="node-1",
             )
 
     @staticmethod
-    def test_handle_node_run_result_marks_document_error_for_published_invoke(
+    def test_failed_debug_step_preserves_document_indexing_status(
         node_engine: NodeEngineContext,
     ) -> None:
-        node_instance, event = _make_failed_published_node_run()
+        node_instance, event = _failed_step_with_document_variables()
         dataset = _make_dataset(dataset_id="dataset-1", pipeline_id="pipeline-1", tenant_id="t1")
         document = _make_document(document_id="doc-1", dataset_id="dataset-1", tenant_id="t1")
         _persist(
@@ -887,7 +872,6 @@ class TestRagPipelineServiceCases:
         result = node_engine.service._handle_node_run_result(
             getter=lambda: (node_instance, _node_events(event)),
             start_at=time.perf_counter(),
-            tenant_id="t1",
             node_id="node-1",
         )
 
@@ -895,24 +879,9 @@ class TestRagPipelineServiceCases:
         node_engine.session.expire_all()
         updated_document = node_engine.session.get(Document, "doc-1")
         assert updated_document is not None
-        assert updated_document.indexing_status == "error"
-        assert updated_document.error == "boom"
-
-    @staticmethod
-    def test_handle_node_run_result_does_not_write_when_pipeline_dataset_is_missing(
-        node_engine: NodeEngineContext,
-    ) -> None:
-        node_instance, event = _make_failed_published_node_run()
-
-        result = node_engine.service._handle_node_run_result(
-            getter=lambda: (node_instance, _node_events(event)),
-            start_at=time.perf_counter(),
-            tenant_id="t1",
-            node_id="node-1",
-        )
-
-        assert result.status == WorkflowNodeExecutionStatus.FAILED
-        assert node_engine.session.query(Document).count() == 0
+        assert result.error == "boom"
+        assert updated_document.indexing_status == IndexingStatus.WAITING
+        assert updated_document.error is None
 
     @staticmethod
     def test_stream_datasource_node_handles_variable_parameter_types(mocker: MockerFixture) -> None:
@@ -1006,16 +975,6 @@ class TestRagPipelineServiceCases:
         assert events[1]["data"] == [bucket.model_dump()]
 
     @staticmethod
-    def test_pipeline_retrieve_dataset_rejects_unowned_dataset(
-        rag_pipeline_service: RagPipelineServiceTestContext,
-    ) -> None:
-        pipeline = _make_pipeline(workflow_id="wf-1")
-        other_tenant_dataset = _make_dataset(tenant_id="t2")
-        _persist(rag_pipeline_service.session, pipeline, other_tenant_dataset)
-
-        assert get_pipeline_dataset(pipeline, session=rag_pipeline_service.session) is None
-
-    @staticmethod
     def test_retry_error_document_raises_when_pipeline_missing(
         rag_pipeline_service: RagPipelineServiceTestContext,
         pipeline_generator: PipelineGenerator,
@@ -1081,14 +1040,3 @@ class TestRagPipelineServiceCases:
 
         assert result is pipeline
         assert RagPipelineService.get_pipeline_by_id("p1", "other-tenant", session=sqlite_session) is None
-
-
-def test_get_pipeline_by_id_uses_provided_session(sqlite_session: Session) -> None:
-    pipeline = _make_pipeline()
-    sqlite_session.add(pipeline)
-    sqlite_session.flush()
-
-    result = RagPipelineService.get_pipeline_by_id("p1", "t1", session=sqlite_session)
-
-    assert result is pipeline
-    assert RagPipelineService.get_pipeline_by_id("p1", "other-tenant", session=sqlite_session) is None

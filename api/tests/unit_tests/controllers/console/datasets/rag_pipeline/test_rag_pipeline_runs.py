@@ -22,7 +22,7 @@ from models.workflow import (
 )
 from services.app_task_service import AppTaskControlService
 
-from .conftest import ACTOR, BASE, PIPELINE, TENANT
+from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT
 
 
 def test_history_returns_only_runs_and_node_outputs_for_the_admitted_pipeline(
@@ -82,6 +82,19 @@ def test_history_returns_only_runs_and_node_outputs_for_the_admitted_pipeline(
     assert client.get(f"{history}/{foreign.id}/node-executions").get_json() == {"data": []}
 
 
+@pytest.mark.parametrize(
+    ("version", "message"), [("draft", "Workflow not initialized"), ("published", "Workflow not published")]
+)
+def test_run_reports_the_missing_workflow_version(client: FlaskClient, version: str, message: str) -> None:
+    response = client.post(
+        f"{BASE}/workflows/{version}/run",
+        json={"inputs": {}, "datasource_type": "local_file", "datasource_info_list": [], "start_node_id": "start"},
+    )
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "invalid_param"
+    assert response.get_json()["message"] == message
+
+
 @pytest.mark.parametrize("kind", ["loop", "iteration"])
 def test_container_debug_uses_the_draft_after_publication(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch, kind: str
@@ -94,6 +107,8 @@ def test_container_debug_uses_the_draft_after_publication(
     def generate(
         _generator: PipelineGenerator,
         *,
+        dataset_id: str,
+        loop: bool,
         pipeline: Pipeline,
         workflow: Workflow,
         node_id: str,
@@ -103,11 +118,13 @@ def test_container_debug_uses_the_draft_after_publication(
         session: Session,
     ) -> dict[str, object]:
         assert (pipeline.id, workflow.id, user.id, node_id) == (PIPELINE, draft_id, ACTOR, "container")
+        assert dataset_id == DATASET
+        assert loop == (kind == "loop")
         assert streaming
         assert workflow in session
         return {"inputs": args["inputs"]}
 
-    monkeypatch.setattr(PipelineGenerator, f"single_{kind}_generate", generate)
+    monkeypatch.setattr(PipelineGenerator, "generate_container", generate)
     response = client.post(f"{draft}/{kind}/nodes/container/run", json={"inputs": {"index": 2}})
     assert response.status_code == 200, response.get_json()
     assert response.get_json() == {"inputs": {"index": 2}}

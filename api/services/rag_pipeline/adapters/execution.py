@@ -16,7 +16,9 @@ from core.datasource.entities.datasource_entities import (
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
 from enums.creator import CreatorUserRole
 from fields.workflow_run_fields import WorkflowRunNodeExecutionResponse, node_execution_response_source
+from models.dataset import Pipeline
 from models.model import AppMode
+from models.workflow import Workflow
 from repositories.knowledge.pipeline_query_repository import (
     get_pipeline_workflow,
     require_pipeline,
@@ -29,8 +31,14 @@ from services.errors.app import WorkflowNotFoundError
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.datasource_parameters import resolve_datasource_parameters
 from services.rag_pipeline.entity.workflow import PipelineScope
-from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
 from services.rag_pipeline.rag_pipeline import stream_datasource_node
+
+
+def _require_workflow(pipeline: Pipeline, session: Session, *, published: bool) -> Workflow:
+    workflow = get_pipeline_workflow(pipeline, session, published=published)
+    if workflow is None:
+        raise ValueError("Workflow not published" if published else "Workflow not initialized")
+    return workflow
 
 
 class PipelineExecutionGateway:
@@ -61,35 +69,44 @@ class PipelineExecutionGateway:
         """Hand scoped engine inputs to generation and commit pending document writes before returning."""
         with self._sessions() as session:
             dataset, pipeline = require_pipeline_dataset(session, scope)
-            return PipelineGenerateService.generate(
-                dataset=dataset,
-                pipeline=pipeline,
-                user=require_pipeline_actor(session, scope.context),
-                args=args,
-                invoke_from=InvokeFrom.DEBUGGER if preview else InvokeFrom.PUBLISHED_PIPELINE,
-                published=published,
-                credential_actor_id=credential_actor_id,
-                streaming=streaming,
-                session=session,
-                generator=self._generator,
+            user = require_pipeline_actor(session, scope.context)
+            workflow = _require_workflow(pipeline, session, published=published)
+            if preview and "original_document_id" in args:
+                args = {key: value for key, value in args.items() if key != "original_document_id"}
+            return PipelineGenerator.convert_to_event_stream(
+                self._generator.generate(
+                    session=session,
+                    dataset=dataset,
+                    pipeline=pipeline,
+                    workflow=workflow,
+                    user=user,
+                    args=args,
+                    invoke_from=InvokeFrom.DEBUGGER if preview else InvokeFrom.PUBLISHED_PIPELINE,
+                    credential_actor_id=credential_actor_id,
+                    streaming=streaming,
+                    call_depth=0,
+                    workflow_thread_pool_id=None,
+                )
             )
 
     def container(self, scope: PipelineScope, node_id: str, args: dict[str, Any], *, loop: bool):
-        """Start the selected draft container and release its setup session before streaming."""
+        """Start a loop or iteration in the admitted dataset's draft."""
         with self._sessions() as session:
             pipeline = require_pipeline(session, scope)
-            run = (
-                PipelineGenerateService.generate_single_loop
-                if loop
-                else PipelineGenerateService.generate_single_iteration
-            )
-            return run(
-                pipeline=pipeline,
-                user=require_pipeline_actor(session, scope.context),
-                node_id=node_id,
-                args=args,
-                session=session,
-                generator=self._generator,
+            user = require_pipeline_actor(session, scope.context)
+            workflow = _require_workflow(pipeline, session, published=False)
+            return PipelineGenerator.convert_to_event_stream(
+                self._generator.generate_container(
+                    session=session,
+                    dataset_id=scope.dataset_id,
+                    pipeline=pipeline,
+                    workflow=workflow,
+                    user=user,
+                    node_id=node_id,
+                    args=args,
+                    loop=loop,
+                    streaming=True,
+                )
             )
 
     def datasource(
