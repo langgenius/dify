@@ -20,14 +20,10 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
-from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
 from extensions.storage.storage_type import StorageType
 from graphon.enums import BuiltinNodeTypes
-from graphon.nodes.llm.entities import LLMNodeData
-from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
-from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from models import Account, App, AppMode
 from models.account import Tenant
 from models.agent import (
@@ -1532,39 +1528,6 @@ class TestAppDslService:
             lambda provider: f"model:{provider}",
         )
 
-        monkeypatch.setattr(
-            LLMNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m1")),
-        )
-        monkeypatch.setattr(
-            QuestionClassifierNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m2")),
-        )
-        monkeypatch.setattr(
-            ParameterExtractorNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m3")),
-        )
-
-        def kr_validate(_d):
-            return SimpleNamespace(
-                retrieval_mode="multiple",
-                multiple_retrieval_config=SimpleNamespace(
-                    reranking_mode="weighted_score",
-                    weights=SimpleNamespace(vector_setting=SimpleNamespace(embedding_provider_name="m4")),
-                    reranking_model=None,
-                ),
-                single_retrieval_config=None,
-            )
-
-        monkeypatch.setattr(
-            KnowledgeRetrievalNodeData,
-            "model_validate",
-            kr_validate,
-        )
-
         graph = {
             "nodes": [
                 {
@@ -1580,10 +1543,56 @@ class TestAppDslService:
                         "tool_parameters": {},
                     }
                 },
-                {"data": {"type": BuiltinNodeTypes.LLM}},
-                {"data": {"type": BuiltinNodeTypes.QUESTION_CLASSIFIER}},
-                {"data": {"type": BuiltinNodeTypes.PARAMETER_EXTRACTOR}},
-                {"data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}},
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.LLM,
+                        "title": "LLM",
+                        "model": {"provider": "m1", "name": "model", "mode": "chat"},
+                        "prompt_template": [{"role": "system", "text": "x"}],
+                        "context": {"enabled": False, "variable_selector": list[str]()},
+                        "vision": {"enabled": False},
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                        "title": "Classifier",
+                        "query_variable_selector": ["start", "query"],
+                        "model": {"provider": "m2", "name": "model", "mode": "chat"},
+                        "classes": [{"id": "1", "name": "a"}],
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.PARAMETER_EXTRACTOR,
+                        "title": "Extractor",
+                        "query": ["start", "query"],
+                        "model": {"provider": "m3", "name": "model", "mode": "chat"},
+                        "reasoning_mode": "prompt",
+                        "parameters": list[object](),
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
+                        "title": "Retrieval",
+                        "query_variable_selector": ["start", "query"],
+                        "dataset_ids": ["dataset-1"],
+                        "retrieval_mode": "multiple",
+                        "multiple_retrieval_config": {
+                            "top_k": 3,
+                            "reranking_mode": "weighted_score",
+                            "weights": {
+                                "vector_setting": {
+                                    "vector_weight": 0.7,
+                                    "embedding_provider_name": "m4",
+                                    "embedding_model_name": "embed",
+                                },
+                                "keyword_setting": {"keyword_weight": 0.3},
+                            },
+                        },
+                    }
+                },
                 {"data": {"type": "unknown"}},
             ]
         }

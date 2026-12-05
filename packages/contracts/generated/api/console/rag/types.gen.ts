@@ -115,7 +115,7 @@ export type RagPipelineImportPayload = {
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
-  mode: string
+  mode: ImportMode
   name?: string | null
   pipeline_id?: string | null
   yaml_content?: string | null
@@ -484,6 +484,8 @@ export type RagPipelineDatasourceProviderResponse = {
   plugin_unique_identifier: string
   provider: string
 }
+
+export type ImportMode = 'yaml-content' | 'yaml-url'
 
 export type PluginDependency = {
   current_identifier?: string | null

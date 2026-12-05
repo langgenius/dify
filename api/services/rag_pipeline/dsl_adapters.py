@@ -12,7 +12,6 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from pydantic import ValidationError
-from werkzeug.exceptions import NotFound
 
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.plugin.entities.plugin import PluginDependency
@@ -29,9 +28,10 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData
 from machinery.context import RequestContext
+from services.dsl_source import YamlUrlFetchError
 from services.enterprise.rbac_service import try_sync_creator_access_policy_member_bindings
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
-from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.plugin.dependencies_analysis import DependenciesAnalysisService, MissingProviderError
 from services.rag_pipeline.dsl.contracts import (
     KNOWLEDGE_INDEX_NODE_TYPE,
     DeclaredDependencies,
@@ -48,7 +48,6 @@ from services.rag_pipeline.dsl.errors import (
     PipelineExportError,
 )
 from services.rbac.contracts import RBACResourceType
-from services.workflow.dsl_import import YamlUrlFetchError
 
 logger = logging.getLogger(__name__)
 
@@ -168,9 +167,9 @@ def _node_plugin_ids(
             ),
             *_typed_node_plugin_ids(node_type, node_data, llm_environment_models),
         ]
-    except (ValueError, NotFound):
-        # Draft nodes are often unfinished. ValueError covers node data its model rejects and a malformed
-        # provider id; NotFound is what the provider id parser raises for an empty one.
+    except ValueError:
+        # Draft nodes are often unfinished. ValueError covers node data its model rejects, a missing
+        # provider (``MissingProviderError``) and a malformed provider id.
         logger.warning("Skipping a %s node whose plugin dependencies cannot be read", node_type, exc_info=True)
         return []
 
@@ -181,9 +180,12 @@ def _typed_node_plugin_ids(
     match node_type:
         case BuiltinNodeTypes.TOOL:
             provider_id = ToolNodeData.model_validate(node_data).provider_id
-            return [
-                node_data.get("plugin_id") or DependenciesAnalysisService.analyze_tool_provider_reference(provider_id)
-            ]
+            plugin_id = node_data.get("plugin_id")
+            if plugin_id:
+                return [plugin_id]
+            if not provider_id:
+                raise MissingProviderError("The tool node names no provider")
+            return [DependenciesAnalysisService.analyze_tool_provider_reference(provider_id)]
         case BuiltinNodeTypes.DATASOURCE:
             datasource = DatasourceNodeData.model_validate(node_data)
             return [] if datasource.provider_type == DatasourceProviderType.LOCAL_FILE else [datasource.plugin_id]

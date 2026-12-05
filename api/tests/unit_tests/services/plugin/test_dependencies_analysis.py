@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
-from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.plugin.dependencies_analysis import DependenciesAnalysisService, MissingProviderError
 
 
 class TestAnalyzeToolDependency:
@@ -141,6 +141,18 @@ class TestExtractModelNodeDependencies:
         self, node_data: dict[str, object], expected: list[str]
     ) -> None:
         assert DependenciesAnalysisService.extract_model_node_dependencies(node_data) == expected
+
+    def test_a_node_without_a_provider_is_a_missing_provider_error(self) -> None:
+        node = {
+            "type": "question-classifier",
+            "title": "Classifier",
+            "query_variable_selector": ["start", "query"],
+            "model": _model(""),
+            "classes": [{"id": "1", "name": "a"}],
+        }
+
+        with pytest.raises(MissingProviderError):
+            DependenciesAnalysisService.extract_model_node_dependencies(node)
 
     def test_node_data_its_model_rejects_is_a_validation_error(self) -> None:
         with pytest.raises(ValidationError):

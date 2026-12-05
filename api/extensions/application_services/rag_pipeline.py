@@ -9,6 +9,7 @@ from extensions.ext_redis import RedisClientWrapper
 from repositories.knowledge.dataset_repository import SQLAlchemyRagPipelineDatasetUpdates
 from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
 from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
+from services.dsl_source import fetch_yaml_url
 from services.knowledge.datasets.task_gateway import dispatch_dataset_index_update_after_commit
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.rag_pipeline.dsl.exporting import PipelineDslExportService
@@ -20,7 +21,6 @@ from services.rag_pipeline.dsl_adapters import (
     sync_pipeline_dataset_creator_access,
 )
 from services.rag_pipeline.rag_pipeline import RagPipelineService
-from services.workflow.dsl_import import fetch_yaml_url
 
 
 @dataclass(frozen=True, slots=True)

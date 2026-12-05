@@ -3,7 +3,7 @@
 from http import HTTPStatus
 
 from flask_restx import Resource
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleDataResponse
@@ -43,7 +43,7 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 
 
 class RagPipelineImportPayload(BaseModel):
-    mode: str
+    mode: ImportMode
     yaml_content: str | None = None
     yaml_url: str | None = None
     name: str | None = None
@@ -52,6 +52,15 @@ class RagPipelineImportPayload(BaseModel):
     icon: str | None = None
     icon_background: str | None = None
     pipeline_id: str | None = None
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _require_known_mode(cls, value: object) -> ImportMode:
+        """Refuse an unknown mode with the endpoint's own 400 instead of a generic validation error."""
+        try:
+            return ImportMode(value)
+        except ValueError as error:
+            raise InvalidArgumentError(f"Invalid import_mode: {value}") from error
 
 
 class IncludeSecretQuery(BaseModel):
@@ -95,14 +104,10 @@ class RagPipelineImportApi(Resource):
     )
     def post(self, context: RequestContext) -> JsonResponseWithStatus:
         payload = validate_request(RagPipelineImportPayload)
-        try:
-            mode = ImportMode(payload.mode)
-        except ValueError as error:
-            raise InvalidArgumentError(f"Invalid import_mode: {payload.mode}") from error
         result = application_services().pipeline_dsl.importing.import_pipeline(
             context,
             ImportPipelineCommand(
-                mode=mode,
+                mode=payload.mode,
                 yaml_content=payload.yaml_content,
                 yaml_url=payload.yaml_url,
                 target_pipeline_id=payload.pipeline_id,

@@ -23,6 +23,10 @@ from models.provider_ids import GenericProviderID, ModelProviderID, ToolProvider
 _VERSION_REGEX = re.compile(r":(?P<version>[0-9]+(?:\.[0-9]+){2}(?:[+-][0-9A-Za-z.-]+)?)(?:@|$)")
 
 
+class MissingProviderError(ValueError):
+    """A workflow node names no provider where it needs one."""
+
+
 class DependenciesAnalysisService:
     @classmethod
     def analyze_tool_provider_reference(cls, provider: str) -> str:
@@ -86,7 +90,8 @@ class DependenciesAnalysisService:
         """Extract the model provider plugins of a workflow node that runs or retrieves with models.
 
         Covers LLM, question classifier, parameter extractor and knowledge retrieval nodes; any other node
-        yields nothing. Node data its model rejects raises ``pydantic.ValidationError``.
+        yields nothing. Node data its model rejects raises ``pydantic.ValidationError``, a node without a
+        provider ``MissingProviderError``, and a malformed provider id ``ValueError``.
         """
         match node_data.get("type"):
             case BuiltinNodeTypes.LLM:
@@ -99,6 +104,8 @@ class DependenciesAnalysisService:
                 providers = _knowledge_retrieval_providers(KnowledgeRetrievalNodeData.model_validate(node_data))
             case _:
                 providers = []
+        if not all(providers):
+            raise MissingProviderError("The node names no model provider")
         return [cls.analyze_model_provider_dependency(provider) for provider in providers]
 
     @classmethod

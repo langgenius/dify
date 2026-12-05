@@ -160,11 +160,11 @@ class PipelineDslImportService:
         match command.mode:
             case ImportMode.YAML_CONTENT:
                 if not command.yaml_content:
-                    raise PipelineDslSourceError("yaml_content is required when import_mode is yaml-content")
+                    raise PipelineDslSourceError(f"yaml_content is required when import_mode is {command.mode}")
                 return _inline_content(command.yaml_content)
             case ImportMode.YAML_URL:
                 if not command.yaml_url:
-                    raise PipelineDslSourceError("yaml_url is required when import_mode is yaml-url")
+                    raise PipelineDslSourceError(f"yaml_url is required when import_mode is {command.mode}")
                 return self._sources.fetch(command.yaml_url)
 
     def _import_content(

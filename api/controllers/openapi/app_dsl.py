@@ -31,6 +31,7 @@ from core.plugin.entities.plugin import PluginDependencyType
 from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext, RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
+from services.dsl_source import YamlUrlFetchError
 from services.entities.app_entities import AppExportOptions
 from services.entities.dsl_entities import DraftGuardedImportParams, Import, ImportStatus
 from services.entities.dsl_import_status import ImportMode
@@ -41,11 +42,7 @@ from services.errors.app import (
     WorkflowNotFoundError,
 )
 from services.errors.base import NoPermissionError
-from services.workflow.dsl_import import (
-    DslNotCheckableError,
-    DslRefusedError,
-    YamlUrlFetchError,
-)
+from services.workflow.dsl_import import DslNotCheckableError, DslRefusedError
 from services.workflow.graph_check import IssueSeverity
 from services.workflow.graph_diff import current_draft_token
 

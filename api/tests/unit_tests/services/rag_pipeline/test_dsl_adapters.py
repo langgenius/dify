@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from core.plugin.entities.plugin import PluginDependency
+from services.dsl_source import YamlUrlFetchError
 from services.rag_pipeline.dsl.contracts import WorkflowDependencySource
 from services.rag_pipeline.dsl.errors import (
     InvalidPipelineDslError,
@@ -18,7 +19,6 @@ from services.rag_pipeline.dsl_adapters import (
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
 )
-from services.workflow.dsl_import import YamlUrlFetchError
 
 MARKETPLACE_DEPENDENCY = {
     "type": "marketplace",
@@ -377,6 +377,20 @@ class TestExportedDependencies:
         [
             pytest.param({"type": "tool"}, id="rejected-by-its-model"),
             pytest.param({**LLM_NODE, "model": {"provider": "", "name": "gpt", "mode": "chat"}}, id="no-provider"),
+            pytest.param(
+                {
+                    "type": "tool",
+                    "title": "Tool",
+                    "provider_id": "",
+                    "provider_type": "builtin",
+                    "provider_name": "",
+                    "tool_name": "search",
+                    "tool_label": "Search",
+                    "tool_configurations": dict[str, object](),
+                    "tool_parameters": dict[str, object](),
+                },
+                id="tool-without-a-provider",
+            ),
             pytest.param(
                 {**LLM_NODE, "model": {"provider": "a/b/c/d", "name": "gpt", "mode": "chat"}}, id="malformed-provider"
             ),
