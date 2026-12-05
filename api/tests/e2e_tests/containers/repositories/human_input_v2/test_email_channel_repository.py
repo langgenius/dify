@@ -157,4 +157,8 @@ def test_delete_recreate_rejects_previous_identity(db_session_with_containers: S
             now=naive_utc_now(),
         )
         assert stale.status is UpdateEmailConfigurationStatus.STALE
-        assert repository.load(tenant_id) == recreated
+        loaded = repository.load(tenant_id)
+        assert loaded is not None
+        assert abs((loaded.created_at - recreated.created_at).total_seconds()) <= 1
+        assert abs((loaded.updated_at - recreated.updated_at).total_seconds()) <= 1
+        assert replace(loaded, created_at=recreated.created_at, updated_at=recreated.updated_at) == recreated

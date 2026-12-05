@@ -14,6 +14,7 @@ from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
 from repositories.human_input_v2.form_repository import Form, FormCreateParams, FormSubmissionFailure
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from tests.helpers.db_containers import set_lock_timeout
 
 
 def _params() -> FormCreateParams:
@@ -59,7 +60,7 @@ def test_waiting_form_discovery_does_not_wait_for_form_locks(db_session_with_con
         with Session(engine) as reader, reader.begin():
             # Discovery must read committed facts even while a form is locked;
             # only its eventual state transition needs to wait for that lock.
-            reader.execute(sa.text("SET LOCAL lock_timeout = '1s'"))
+            set_lock_timeout(reader, seconds=1)
             batch = SQLAlchemyFormRepository(reader, tenant_id, app_id).list_waiting_forms_for_run(
                 params.workflow_run_id
             )
@@ -97,11 +98,14 @@ def test_submission_rechecks_facts_and_clock_after_the_lock(db_session_with_cont
             # The submitter's transaction already started with the original future
             # deadline. Commit a reached deadline while still holding the lock:
             # neither its earlier snapshot nor transaction-start time may be used.
+            now_expr = (
+                sa.func.timezone("UTC", sa.func.clock_timestamp())
+                if engine.dialect.name == "postgresql"
+                else sa.func.utc_timestamp()
+            )
             blocker.execute(
                 sa.update(HumanInputForm)
                 .where(HumanInputForm.id == form.id)
-                .values(
-                    expiration_time=sa.func.timezone("UTC", sa.func.clock_timestamp()),
-                )
+                .values(expiration_time=now_expr)
             )
         assert future.result(timeout=15) == FormSubmissionFailure.FORM_EXPIRED
