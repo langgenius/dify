@@ -18,8 +18,8 @@ from extensions.ext_storage import storage
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
     AgentAppDsl,
-    make_agent_app_dsl_from_data,
-    make_portable_agent_package_from_metadata,
+    make_agent_app_dsl,
+    make_agent_yaml_dsl,
 )
 from services.agent.errors import (
     AgentNotFoundError,
@@ -76,18 +76,16 @@ class RosterAgentPackageExporter:
         except AgentPackageVersionMissingError as exc:
             raise AgentVersionNotFoundError() from exc
 
-        package_ref = "agent_1"
-        package = make_portable_agent_package_from_metadata(source.metadata, source.soul, source.workspace_skills)
-        app = make_agent_app_dsl_from_data(
-            source.app_data, package_ref=package_ref, packages={package_ref: package}, dependencies=[]
+        app = make_agent_yaml_dsl(
+            source.app_data,
+            site=source.site,
+            metadata=source.metadata,
+            soul=source.soul,
+            workspace_skills=source.workspace_skills,
         )
-        app.site = source.site
-        dependency_ids = extract_agent_soul_dependencies(package.soul)
+        dependency_ids = extract_agent_soul_dependencies(app.package.soul)
         dependencies = self._dependency_provider(tenant_id, dependency_ids)
-        export_data = app.model_dump(mode="json")
-        if app.site is None:
-            export_data.pop("site", None)
-        return serialize_app_dsl(export_data, dependencies)
+        return serialize_app_dsl(app.to_yaml_data(), dependencies)
 
     def collect(
         self, *, tenant_id: str, agent_id: str, version_id: UUID | None
@@ -107,7 +105,7 @@ class RosterAgentPackageExporter:
         resources = AgentPackageResourceExporter(storage_backend=self._storage)
         package_ref = "agent_1"
         package = resources.collect_package(source=source.agent, package_ref=package_ref)
-        app = make_agent_app_dsl_from_data(
+        app = make_agent_app_dsl(
             source.app_data, package_ref=package_ref, packages={package_ref: package}, dependencies=[]
         )
         upload_files = source.agent.files.upload_files

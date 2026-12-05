@@ -62,6 +62,7 @@ from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
 from services.app_service import AppService
+from services.entities.dsl_entities import make_app_dsl
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
@@ -189,7 +190,7 @@ def _package(
         value=PluginDependency.Marketplace(marketplace_plugin_unique_identifier="langgenius/example:1.0.0@digest"),
     )
     app = make_agent_app_dsl(
-        App(name=name, mode=AppMode.AGENT),
+        make_app_dsl(App(name=name, mode=AppMode.AGENT)),
         package_ref="agent_1",
         packages={
             "agent_1": AgentPackage(

@@ -62,6 +62,7 @@ from services.agent.roster_package_entities import (
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
+from services.entities.dsl_entities import make_app_dsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -115,7 +116,7 @@ def _package_app(soul: AgentSoulConfig | None = None) -> AgentAppDsl:
         }
     )
     return make_agent_app_dsl(
-        _app("app-1"),
+        make_app_dsl(_app("app-1")),
         package_ref="agent_1",
         packages={"agent_1": AgentPackage(metadata=AgentPackageMetadata(name="Research Agent"), soul=soul)},
         dependencies=[],

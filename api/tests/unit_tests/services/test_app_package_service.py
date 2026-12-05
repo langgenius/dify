@@ -55,7 +55,7 @@ from services.agent.package_resource_importer import AgentPackageResourceImporte
 from services.app_dsl_service import AppDslService, Import
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
-from services.entities.dsl_entities import ImportStatus
+from services.entities.dsl_entities import ImportStatus, make_app_dsl
 from services.errors.base import NoPermissionError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_upload_file, make_workflow
@@ -1345,7 +1345,7 @@ class TestPackageIconsCases:
         upload_files = {"source-id": PackageUploadFile(storage_key="icon.png", extension="png", mime_type="image/png")}
         resources.collect_icon(metadata=metadata, upload_files=upload_files)
         app = make_agent_app_dsl(
-            App(name="Agent", mode=AppMode.AGENT),
+            make_app_dsl(App(name="Agent", mode=AppMode.AGENT)),
             package_ref="agent_1",
             packages={
                 "agent_1": AgentPackage(metadata=AgentPackageMetadata.model_validate(metadata), soul=AgentSoulConfig())

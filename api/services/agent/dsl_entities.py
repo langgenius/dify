@@ -10,8 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.plugin.entities.plugin import PluginDependency
 from models.agent import Agent
 from models.agent_config_entities import AgentSoulConfig
-from models.model import App
-from services.entities.dsl_entities import AppDslHeader, make_app_dsl
+from services.entities.dsl_entities import AppDslHeader
 from services.entities.site_dsl import SiteDsl
 
 AGENT_PACKAGE_SCHEMA_VERSION = 1
@@ -96,21 +95,12 @@ class AgentAppDsl(BaseModel):
     def package(self) -> AgentPackage:
         return self.agent_packages[self.agent.package_ref]
 
+    def to_yaml_data(self) -> dict[str, Any]:
+        """Serialize the standalone DSL, omitting only an absent Site."""
+        return self.model_dump(mode="json", exclude={"site"} if self.site is None else None)
+
 
 def make_agent_app_dsl(
-    app: App,
-    *,
-    package_ref: str,
-    packages: dict[str, AgentPackage],
-    dependencies: list[PluginDependency],
-) -> AgentAppDsl:
-    """Build a standalone Agent DSL from a loaded App and portable package data."""
-    return make_agent_app_dsl_from_data(
-        make_app_dsl(app), package_ref=package_ref, packages=packages, dependencies=dependencies
-    )
-
-
-def make_agent_app_dsl_from_data(
     app_data: AppDslHeader,
     *,
     package_ref: str,
@@ -129,6 +119,27 @@ def make_agent_app_dsl_from_data(
         agent_packages=packages,
         dependencies=dependencies,
     )
+
+
+def make_agent_yaml_dsl(
+    app_data: AppDslHeader,
+    *,
+    site: SiteDsl | None,
+    metadata: AgentPackageMetadata,
+    soul: AgentSoulConfig,
+    workspace_skills: list[AgentPackageWorkspaceSkill],
+) -> AgentAppDsl:
+    """Build the YAML-only standalone Agent DSL from detached source values.
+
+    No file payload is included; portable Soul references and their omission
+    hints are produced by the existing package policy. Dependency resolution
+    remains the caller's responsibility after its persistence read ends.
+    """
+    package_ref = "agent_1"
+    package = make_portable_agent_package_from_metadata(metadata, soul, workspace_skills)
+    app = make_agent_app_dsl(app_data, package_ref=package_ref, packages={package_ref: package}, dependencies=[])
+    app.site = site
+    return app
 
 
 def portable_ref(prefix: str, value: str) -> str:

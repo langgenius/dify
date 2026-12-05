@@ -16,22 +16,20 @@ from models.agent import (
     AgentScope,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig
 from models.model import App
 from models.workflow import Workflow
 from repositories.agent.agent_app_queries import find_roster_package_source
-from repositories.agent.agent_drafts import find_agent_snapshot
-from repositories.agent.agent_package_resources import read_agent_package_source
+from repositories.agent.agent_package_resources import (
+    read_agent_package_configuration,
+    read_agent_package_source,
+    read_agent_yaml_source,
+)
 from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
-    find_roster_package_draft,
     load_published_workflows_by_agent_id,
     load_reference_counts_by_agent_id,
 )
-from repositories.agent.agent_skill_bindings import read_package_workspace_skills
-from repositories.agent.agent_version_queries import find_visible_agent_snapshot
 from repositories.tag_repository import TagRepository
-from services.agent.dsl_entities import agent_package_metadata
 from services.agent.invite_options_store import (
     AgentInviteOption,
     AgentInviteOptionsPage,
@@ -40,7 +38,6 @@ from services.agent.invite_options_store import (
 )
 from services.agent.package_export_store import (
     AgentPackageSourceMissingError,
-    AgentPackageVersionMissingError,
     RosterAgentPackageSource,
     RosterAgentYamlSource,
     package_icon_ids,
@@ -286,25 +283,7 @@ class SQLAlchemyAgentRosterRepository:
         """
         with self._session_factory() as session:
             agent, app = self._require_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
-            draft = None
-            snapshot_id = agent.active_config_snapshot_id
-            if version_id is not None:
-                snapshot = self._require_visible_snapshot(
-                    session, tenant_id=tenant_id, agent=agent, version_id=version_id
-                )
-                snapshot_id = snapshot.id
-                soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
-            else:
-                draft = find_roster_package_draft(session, tenant_id=tenant_id, agent_id=agent.id)
-                if draft is not None:
-                    soul = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
-                else:
-                    active_snapshot = find_agent_snapshot(
-                        session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=snapshot_id
-                    )
-                    if active_snapshot is None:
-                        raise AgentPackageVersionMissingError()
-                    soul = AgentSoulConfig.model_validate(active_snapshot.config_snapshot_dict)
+            configuration = read_agent_package_configuration(session, agent=agent, version_id=version_id)
 
             app_data = make_app_dsl(app)
             site = app.site_with_session(session=session)
@@ -315,9 +294,9 @@ class SQLAlchemyAgentRosterRepository:
             agent_source = read_agent_package_source(
                 session,
                 agent=agent,
-                soul=soul,
-                snapshot_id=snapshot_id,
-                include_draft=draft is not None,
+                soul=configuration.soul,
+                snapshot_id=configuration.snapshot_id,
+                include_draft=configuration.include_draft,
                 additional_icon_ids=package_icon_ids(metadata),
             )
             return RosterAgentPackageSource(app_data=app_data, site=site_data, agent=agent_source)
@@ -331,21 +310,7 @@ class SQLAlchemyAgentRosterRepository:
         """
         with self._session_factory() as session:
             agent, app = self._require_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
-            # The former Agent App DSL path resolved visible versions only for native Agents.
-            if agent.agent_kind != AgentKind.DIFY_AGENT:
-                raise AgentPackageSourceMissingError()
-            snapshot = self._require_visible_snapshot(session, tenant_id=tenant_id, agent=agent, version_id=version_id)
-            workspace_skills = read_package_workspace_skills(
-                session, tenant_id=tenant_id, agent_id=agent.id, snapshot_id=snapshot.id, include_draft=False
-            )
-            site = app.site_with_session(session=session)
-            return RosterAgentYamlSource(
-                app_data=make_app_dsl(app),
-                site=SiteDsl.from_site(site) if site is not None else None,
-                metadata=agent_package_metadata(agent),
-                soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
-                workspace_skills=workspace_skills,
-            )
+            return read_agent_yaml_source(session, app=app, agent=agent, version_id=version_id)
 
     @staticmethod
     def _require_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
@@ -354,13 +319,3 @@ class SQLAlchemyAgentRosterRepository:
         if source is None:
             raise AgentPackageSourceMissingError()
         return source
-
-    @staticmethod
-    def _require_visible_snapshot(
-        session: Session, *, tenant_id: str, agent: Agent, version_id: UUID
-    ) -> AgentConfigSnapshot:
-        """Require a visible snapshot of the already admitted Agent in the same session."""
-        snapshot = find_visible_agent_snapshot(session, tenant_id=tenant_id, agent=agent, version_id=str(version_id))
-        if snapshot is None:
-            raise AgentPackageVersionMissingError()
-        return snapshot

@@ -62,7 +62,7 @@ class RosterAgentPackageSource:
 
 @dataclass(frozen=True, slots=True)
 class RosterAgentYamlSource:
-    """Published Agent source for YAML; file payload metadata is not required."""
+    """Selected Agent source for YAML; file payload metadata is not required."""
 
     app_data: AppDslHeader
     site: SiteDsl | None

@@ -57,10 +57,14 @@ from models.agent import AgentScope, WorkflowAgentBindingType, WorkflowAgentNode
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
+from repositories.agent.agent_package_resources import read_agent_app_yaml_source
 from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_app_dsl
+from services.agent.dependency_service import extract_agent_soul_dependencies
+from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_yaml_dsl
 from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
+from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
+from services.agent.package_export_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError
 from services.agent.package_resource_exporter import AgentPackageResourceExporter
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.session_policy import (
@@ -1110,28 +1114,42 @@ class AppDslService:
         app_mode = AppMode.value_of(app_model.mode)
 
         if app_mode == AppMode.AGENT:
-            package_ref, packages = AgentDslService(session).export_agent_app(app=app_model, version_id=version_id)
-            dependencies = AgentDslService(session).extract_package_dependencies(packages)
-            export_data = make_agent_app_dsl(
-                app_model,
-                package_ref=package_ref,
-                packages=packages,
-                dependencies=[],
-            ).model_dump(mode="json")
+            # App admission has already run at the caller. Unlike recommended
+            # templates, ordinary App exports also support the shared draft.
+            # Reuse the caller's transaction, but project all Agent SQL in the repository.
+            try:
+                source = read_agent_app_yaml_source(session, app=app_model, version_id=version_id)
+            except AgentPackageSourceMissingError as exc:
+                raise AgentNotFoundError() from exc
+            except AgentPackageVersionMissingError as exc:
+                if version_id is None:
+                    raise ValueError("Agent package source snapshot is unavailable.") from exc
+                raise AgentVersionNotFoundError() from exc
+            if source is None:
+                raise ValueError("Agent App has no active backing Agent.")
+            app_dsl = make_agent_yaml_dsl(
+                source.app_data,
+                site=source.site,
+                metadata=source.metadata,
+                soul=source.soul,
+                workspace_skills=source.workspace_skills,
+            )
+            dependencies = extract_agent_soul_dependencies(app_dsl.package.soul)
+            return AppDslExportData(app_model.tenant_id, app_dsl.to_yaml_data(), dependencies)
+
+        export_data = dict(make_app_dsl(app_model))
+        if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
+            dependencies = cls._append_workflow_export_data(
+                export_data=export_data,
+                app_model=app_model,
+                include_secret=include_secret,
+                workflow_id=workflow_id,
+                session=session,
+                resource_exporter=resource_exporter,
+                preserve_agent_bindings=preserve_agent_bindings,
+            )
         else:
-            export_data = dict(make_app_dsl(app_model))
-            if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-                dependencies = cls._append_workflow_export_data(
-                    export_data=export_data,
-                    app_model=app_model,
-                    include_secret=include_secret,
-                    workflow_id=workflow_id,
-                    session=session,
-                    resource_exporter=resource_exporter,
-                    preserve_agent_bindings=preserve_agent_bindings,
-                )
-            else:
-                dependencies = cls._append_model_config_export_data(export_data, app_model, session=session)
+            dependencies = cls._append_model_config_export_data(export_data, app_model, session=session)
 
         if (site := app_model.site_with_session(session=session)) is not None:
             export_data["site"] = SiteDsl.from_site(site).model_dump(mode="json")
