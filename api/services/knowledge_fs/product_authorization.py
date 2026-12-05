@@ -6,18 +6,9 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
-import sqlalchemy as sa
-
 from configs import dify_config
 from core.rbac.entities import RBACResourceScope
-from models.knowledge_fs import (
-    KnowledgeFSControlSpace,
-    KnowledgeFSControlSpacePermission,
-    KnowledgeFSControlSpacePermissionRole,
-    KnowledgeFSControlSpacePermissionStatus,
-    KnowledgeFSControlSpaceState,
-    KnowledgeFSControlSpaceVisibility,
-)
+from models.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from services.enterprise.rbac_service import RBACService
 from services.knowledge_fs.product_operations import (
     RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
@@ -150,31 +141,6 @@ _ROLE_PERMISSIONS: dict[KnowledgeFSControlSpacePermissionRole, frozenset[Knowled
 }
 
 
-def visible_control_space_statement(*, tenant_id: str, account_id: str) -> sa.Select[tuple[KnowledgeFSControlSpace]]:
-    """Build the SQL lifecycle and visibility filters before pagination or any KFS request."""
-
-    active_permission = sa.exists().where(
-        KnowledgeFSControlSpacePermission.tenant_id == KnowledgeFSControlSpace.tenant_id,
-        KnowledgeFSControlSpacePermission.control_space_id == KnowledgeFSControlSpace.id,
-        KnowledgeFSControlSpacePermission.account_id == account_id,
-        KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
-    )
-    return sa.select(KnowledgeFSControlSpace).where(
-        KnowledgeFSControlSpace.tenant_id == tenant_id,
-        KnowledgeFSControlSpace.state.not_in(
-            (KnowledgeFSControlSpaceState.DELETING, KnowledgeFSControlSpaceState.DELETED)
-        ),
-        sa.or_(
-            KnowledgeFSControlSpace.owner_account_id == account_id,
-            KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
-            sa.and_(
-                KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.PARTIAL_MEMBERS,
-                active_permission,
-            ),
-        ),
-    )
-
-
 def local_role_allows(
     role: KnowledgeFSControlSpacePermissionRole | None,
     permission: KnowledgeFSProductPermission,
@@ -203,5 +169,4 @@ __all__ = [
     "KnowledgeFSProductRBACPort",
     "effective_product_permissions",
     "local_role_allows",
-    "visible_control_space_statement",
 ]

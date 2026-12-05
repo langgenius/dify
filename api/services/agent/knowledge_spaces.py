@@ -7,6 +7,7 @@ binding manager.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Protocol
 
 from models.agent_config_entities import AgentSoulConfig
@@ -114,7 +115,7 @@ def _require_agent_knowledge_space_access(
     tenant_id: str,
     account_id: str,
     ids: list[str],
-    roles: dict[str, KnowledgeFSControlSpacePermissionRole | None],
+    roles: Mapping[str, KnowledgeFSControlSpacePermissionRole | None],
 ) -> None:
     """Require local and enterprise read/query permission for every requested space."""
     permissions = rbac.permission_keys_by_control_space(

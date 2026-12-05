@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import override
 from uuid import uuid4
 
@@ -228,6 +229,23 @@ def test_build_apply_checks_missing_datasets_before_enterprise_permissions(
     # With only the visible dataset, Apply also checks the local/enterprise permissions.
     gateway.validate_apply(context, _soul(space_id, [valid_id]).model_dump(mode="json"))
     assert rbac.calls == [(_TENANT, _ACCOUNT, (space_id,))]
+
+
+def test_authoring_repository_returns_immutable_facts(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Detach missing IDs and roles as immutable values before authorization."""
+    space_id = _create_space(sqlite_session_factory)
+    store = AgentKnowledgeRepository(session_factory=sqlite_session_factory)
+
+    facts = store.read_authoring_facts(tenant_id=_TENANT, account_id=_ACCOUNT, space_ids=[space_id], dataset_ids=[])
+    assert facts.missing_dataset_ids == ()
+    assert isinstance(facts.roles, MappingProxyType)
+    assert facts.roles == {space_id: KnowledgeFSControlSpacePermissionRole.OWNER}
+
+    missing = store.read_authoring_facts(
+        tenant_id=_TENANT, account_id=_ACCOUNT, space_ids=[space_id], dataset_ids=["missing-first", "missing-second"]
+    )
+    assert missing.missing_dataset_ids == ("missing-first", "missing-second")
+    assert not missing.roles
 
 
 def test_publication_preserves_binding_authorization_for_missing_references(

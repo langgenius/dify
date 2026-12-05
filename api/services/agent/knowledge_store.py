@@ -1,5 +1,6 @@
 """Detached read contracts for Agent Knowledge authoring and execution."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -14,10 +15,15 @@ class AgentKnowledgeContextError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class AgentKnowledgeAuthoringFacts:
-    """Missing dataset IDs and local roles for active tenant-owned KnowledgeFS spaces."""
+    """Immutable missing IDs and roles for active tenant-owned KnowledgeFS spaces.
 
-    missing_dataset_ids: list[str]
-    roles: dict[str, KnowledgeFSControlSpacePermissionRole | None]
+    Roles are empty when any dataset is missing. Otherwise, an absent space
+    key means it was unavailable; a None role means it granted no local role
+    to the account.
+    """
+
+    missing_dataset_ids: tuple[str, ...]
+    roles: Mapping[str, KnowledgeFSControlSpacePermissionRole | None]
 
 
 class AgentKnowledgeExecutionStore(Protocol):

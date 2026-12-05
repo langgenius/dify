@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import cast, override
 
-from sqlalchemy import case, select, update
+from sqlalchemy import Select, and_, case, exists, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -192,6 +192,31 @@ class SQLAlchemyKnowledgeFSControlSpaceRepository(KnowledgeFSControlSpaceReposit
         return tuple(self._session.scalars(statement).all())
 
 
+def visible_control_space_statement(*, tenant_id: str, account_id: str) -> Select[tuple[KnowledgeFSControlSpace]]:
+    """Build the admitted tenant's lifecycle and visibility filters before pagination or any KFS request."""
+
+    active_permission = exists().where(
+        KnowledgeFSControlSpacePermission.tenant_id == KnowledgeFSControlSpace.tenant_id,
+        KnowledgeFSControlSpacePermission.control_space_id == KnowledgeFSControlSpace.id,
+        KnowledgeFSControlSpacePermission.account_id == account_id,
+        KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
+    )
+    return select(KnowledgeFSControlSpace).where(
+        KnowledgeFSControlSpace.tenant_id == tenant_id,
+        KnowledgeFSControlSpace.state.not_in(
+            (KnowledgeFSControlSpaceState.DELETING, KnowledgeFSControlSpaceState.DELETED)
+        ),
+        or_(
+            KnowledgeFSControlSpace.owner_account_id == account_id,
+            KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
+            and_(
+                KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.PARTIAL_MEMBERS,
+                active_permission,
+            ),
+        ),
+    )
+
+
 def resolve_local_role(
     session: Session,
     *,
@@ -266,4 +291,9 @@ def resolve_local_roles(
     }
 
 
-__all__ = ["SQLAlchemyKnowledgeFSControlSpaceRepository", "resolve_local_role", "resolve_local_roles"]
+__all__ = [
+    "SQLAlchemyKnowledgeFSControlSpaceRepository",
+    "resolve_local_role",
+    "resolve_local_roles",
+    "visible_control_space_statement",
+]

@@ -1,6 +1,7 @@
 """SQLAlchemy reads for Agent Knowledge authoring and execution admission."""
 
 from collections.abc import Callable
+from types import MappingProxyType
 
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from sqlalchemy import select
@@ -50,20 +51,20 @@ class AgentKnowledgeRepository:
         unavailable or mismatched owner. No ORM rows or transactions escape.
         """
         with self._session_factory() as session:
-            app = session.scalar(
-                select(App).where(
+            app = session.execute(
+                select(App.mode).where(
                     App.id == context.app_id,
                     App.tenant_id == context.tenant_id,
                     App.status == AppStatus.NORMAL,
                 )
-            )
-            agent = session.scalar(
-                select(Agent).where(
+            ).one_or_none()
+            agent = session.execute(
+                select(Agent.app_id, Agent.backing_app_id).where(
                     Agent.id == context.agent_id,
                     Agent.tenant_id == context.tenant_id,
                     Agent.status == AgentStatus.ACTIVE,
                 )
-            )
+            ).one_or_none()
             if app is None or agent is None:
                 raise AgentKnowledgeContextError("Agent application is unavailable.")
             if context.user_from == "account":
@@ -81,7 +82,9 @@ class AgentKnowledgeRepository:
             ):
                 raise AgentKnowledgeContextError("Application user is unavailable.")
             if context.agent_mode == "agent_app":
-                if app.mode != AppMode.AGENT or context.app_id not in {agent.app_id, agent.backing_app_id}:
+                (app_mode,) = app
+                agent_app_id, backing_app_id = agent
+                if app_mode != AppMode.AGENT or context.app_id not in {agent_app_id, backing_app_id}:
                     raise AgentKnowledgeContextError("Agent does not belong to this application.")
             elif context.agent_mode in {"workflow_run", "single_step"}:
                 if (
@@ -117,13 +120,13 @@ class AgentKnowledgeRepository:
         """
         with self._session_factory() as session:
             datasets = read_composer_dataset_labels(session, tenant_id=tenant_id, dataset_ids=dataset_ids)
-            missing_dataset_ids = [dataset_id for dataset_id in dataset_ids if dataset_id not in datasets]
+            missing_dataset_ids = tuple(dataset_id for dataset_id in dataset_ids if dataset_id not in datasets)
             roles = (
                 read_agent_knowledge_space_roles(session, tenant_id=tenant_id, account_id=account_id, ids=space_ids)
                 if not missing_dataset_ids and space_ids
                 else {}
             )
-        return AgentKnowledgeAuthoringFacts(missing_dataset_ids=missing_dataset_ids, roles=roles)
+        return AgentKnowledgeAuthoringFacts(missing_dataset_ids=missing_dataset_ids, roles=MappingProxyType(roles))
 
 
 def _account_belongs_to_tenant(session: Session, account_id: str | None, tenant_id: str) -> bool:

@@ -20,7 +20,10 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
 )
-from repositories.sqlalchemy_knowledge_fs_control_space_repository import resolve_local_roles
+from repositories.sqlalchemy_knowledge_fs_control_space_repository import (
+    resolve_local_roles,
+    visible_control_space_statement,
+)
 from services.knowledge_fs.batch_capability import (
     KnowledgeFSBatchSpaceBinding,
     KnowledgeFSIssuedBatchCapability,
@@ -30,10 +33,7 @@ from services.knowledge_fs.control_plane_service import (
     KnowledgeFSControlPlaneService,
     SQLKnowledgeFSWorkspaceMemberPort,
 )
-from services.knowledge_fs.product_authorization import (
-    KnowledgeFSProductNotFoundError,
-    visible_control_space_statement,
-)
+from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import KnowledgeFSTechnicalSummary
 from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_remote import (
