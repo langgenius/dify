@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "We'll send a temporary verification code to this email for re-authentication.",
   "members.transferModal.verifyEmail": "Verify your current email",
   "members.transferModal.warning": "You're about to transfer ownership of “{{workspace}}”. This takes effect immediately and can't be undone.",
-  "members.transferModal.warningTip": "You'll become an admin member, and the new owner will have full control.",
+  "members.transferModal.warningTip": "Na de overdracht heb je geen eigenaarsrechten meer voor deze werkruimte. De ontvanger wordt de nieuwe eigenaar.",
   "members.transferOwnership": "Transfer Ownership",
   "members.you": "(You)"
 }

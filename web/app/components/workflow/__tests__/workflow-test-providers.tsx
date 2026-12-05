@@ -15,12 +15,10 @@ import {
   seedSystemFeatures,
 } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { WorkflowContext } from '../context'
 import { editorResourceForTest } from '../editor-resource/__tests__/fixture-resource'
 import { EditorResourceScope } from '../editor-resource/provider'
-import { HooksStoreContext } from '../hooks-store/provider'
-import { createHooksStore } from '../hooks-store/store'
-import { createWorkflowStore } from '../store/workflow'
+import { createHooksStore, HooksStoreContext } from '../hooks-store/store'
+import { createWorkflowStore, WorkflowContext } from '../store/workflow'
 
 // Provider construction shared by RTL and Browser Mode; importing it registers no test hooks.
 type WorkflowStore = ReturnType<typeof createWorkflowStore>

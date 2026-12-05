@@ -142,13 +142,7 @@ export const useInputFieldsActions = ({
     }
   }
 
-  const handleUploadFile = (file: File | undefined) => {
-    if (!file) {
-      setUploadedFileMeta(null)
-      setUploadedFile(resourceType, resourceId, null)
-      return
-    }
-
+  const handleUploadFile = (file: File) => {
     setUploadedFileMeta({
       name: file.name,
       size: file.size,

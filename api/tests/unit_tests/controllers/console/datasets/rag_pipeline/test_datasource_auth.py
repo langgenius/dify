@@ -19,6 +19,10 @@ from machinery.context import RequestContext
 from models.account import Account
 from services.data_source.entities.provider_auth import (
     DatasourceAuthorization,
+    DatasourceCredentialRateLimitedError,
+    DatasourceCredentialRejectedError,
+    DatasourceCredentialValidationError,
+    DatasourceCredentialValidationUnavailableError,
     DatasourceOAuthClientMissingError,
 )
 from services.plugin.oauth_state import OAuthStateError
@@ -77,6 +81,58 @@ _CREDENTIAL = "aaaaaaaa-aaaa-4bbb-8ccc-aaaaaaaaaaaa"
 _PROVIDER = "org/plugin/provider"
 _AUTH = "/console/api/auth/plugin/datasource"
 _OAUTH = f"/console/api/oauth/plugin/{_PROVIDER}/datasource"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "service_method"),
+    [("", "create_api_key"), ("/update", "update")],
+)
+@pytest.mark.parametrize(
+    ("make_error", "status", "code", "message"),
+    [
+        (
+            lambda: DatasourceCredentialRejectedError("API key is required"),
+            400,
+            "data_source_credential_validation_failed",
+            "Failed to validate credentials. Check the credentials and try again.",
+        ),
+        (
+            DatasourceCredentialRateLimitedError,
+            429,
+            "data_source_credential_validation_rate_limited",
+            "The provider rate limited credential validation. Try again later.",
+        ),
+        (
+            DatasourceCredentialValidationUnavailableError,
+            502,
+            "data_source_credential_validation_unavailable",
+            "Credential validation is temporarily unavailable. Try again later.",
+        ),
+    ],
+    ids=["rejected", "rate-limited", "unavailable"],
+)
+def test_credential_validation_error_http_contract(
+    routes: Routes,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    service_method: str,
+    make_error: Callable[[], DatasourceCredentialValidationError],
+    status: int,
+    code: str,
+    message: str,
+) -> None:
+    client, service, _ = routes
+    monkeypatch.setattr("controllers.console.flask_admission.get_request_id", lambda: "a1b2c3d4e5")
+    getattr(service, service_method).raises = make_error()
+    payload: dict[str, object] = {"credentials": {"api_key": "test-credential"}}
+    if suffix:
+        payload["credential_id"] = _CREDENTIAL
+    response = client.post(f"{_AUTH}/{_PROVIDER}{suffix}", json=payload)
+    details = {"request_id": "a1b2c3d4e5"}
+    if status == 400:
+        details["provider_message"] = "API key is required"
+    assert response.status_code == status
+    assert response.get_json() == {"code": code, "message": message, "status": status, "details": details}
 
 
 def _i18n(text: str) -> dict[str, str]:

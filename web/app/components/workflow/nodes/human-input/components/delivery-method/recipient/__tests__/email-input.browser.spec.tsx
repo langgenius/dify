@@ -102,14 +102,13 @@ it.each(['', 'bad-email', 'existing@example.com', 'new@example.com'])(
 it('keeps typing focused and isolates native keys from workflow listeners', async () => {
   const onParentKeyDown = vi.fn()
   const onWindowKeyDown = vi.fn()
+  document.body.addEventListener('keydown', onParentKeyDown)
   window.addEventListener('keydown', onWindowKeyDown)
-  onTestFinished(() => window.removeEventListener('keydown', onWindowKeyDown))
-  await render(
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Passive harness observes bubbling keys without adding a focusable control to the recipient UI.
-    <section aria-label="Workflow keyboard boundary" onKeyDown={onParentKeyDown}>
-      <Caller />
-    </section>,
-  )
+  onTestFinished(() => {
+    document.body.removeEventListener('keydown', onParentKeyDown)
+    window.removeEventListener('keydown', onWindowKeyDown)
+  })
+  await render(<Caller />)
   await page.getByRole('textbox').click()
   await userEvent.keyboard('a')
   await expect.element(page.getByRole('textbox')).toHaveValue('a')

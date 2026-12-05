@@ -88,7 +88,7 @@ const runControlReducer = (state: RunControlState, action: RunControlAction): Ru
   }
 }
 
-export const useResultRunState = ({
+export const useResultRun = ({
   appId,
   appSourceType,
   controlStopResponding,

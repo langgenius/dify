@@ -42,7 +42,7 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,
         type: info.category as Plugin['type'],
-        category: info.category as Plugin['category'],
+        category: info.category,
         name: name!,
         org: org!,
         version: info.latest_version,
@@ -130,12 +130,13 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         action={renderAction()}
         onClear={onClear}
       />
-      {showInstallModal && installPayload && canInstallPlugin && (
+      {installPayload && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={showInstallModal}
             uniqueIdentifier={installPayload.uniqueIdentifier}
             manifest={installPayload.manifest}
             onClose={() => setShowInstallModal(false)}

@@ -11,6 +11,7 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { useMarketplace } from '@/features/marketplace/client'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useInstalledPluginList, useInvalidateInstalledPluginList } from '@/service/use-plugins'
 import { UpdateSettingDialog } from '../update-setting-dialog'
 import Card from './card'
@@ -92,13 +93,11 @@ const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSource
     })
   }, [dataSources, renderI18nObject, searchText])
   const handlePluginUpdate = useCallback(() => {
-    invalidateInstalledPluginList()
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.auth.plugin.datasource.list.get.queryKey(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
-    })
+    void invalidateInstalledPluginList()
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.auth.plugin.datasource.list.get.queryKey(),
+      consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
+    ])
   }, [queryClient, invalidateInstalledPluginList])
 
   const toolbar = (

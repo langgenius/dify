@@ -54,9 +54,10 @@ describe('WorkflowBody', () => {
 
     await user.click(screen.getByText(/(?:^|\.)detail(?=$|:)/))
 
+    const detailEditor = await screen.findByRole('textbox')
     expect(screen.queryByText('done')).not.toBeInTheDocument()
-    expect(screen.getByRole('textbox')).toHaveAttribute('readonly')
-    expect(screen.getByRole('textbox')).toHaveValue(JSON.stringify('detail', null, 2))
+    expect(detailEditor).toHaveAttribute('readonly')
+    expect(detailEditor).toHaveValue(JSON.stringify('detail', null, 2))
   })
 
   it('should forward human input submissions', async () => {

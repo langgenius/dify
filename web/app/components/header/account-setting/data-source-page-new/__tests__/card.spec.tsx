@@ -1,9 +1,15 @@
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createInstance } from 'i18next'
+import * as reactI18next from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { openOAuthPopup } from '@/hooks/use-oauth'
+import requestErrors from '@/i18n/locales/zh-Hans/request-errors.json'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -136,9 +142,9 @@ describe('Datasource Card', () => {
   })
 
   it('identifies the provider and existing default credential', () => {
-    renderCard()
+    const { container } = renderCard()
     expect(screen.getByRole('heading', { name: 'Test Label' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Test Label' })).toHaveAttribute('src', 'test-icon-url')
+    expect(container.querySelector('img')).toHaveAttribute('src', 'test-icon-url')
     expect(screen.getByText('1.2.0')).toBeInTheDocument()
     expect(screen.getByText('Credential 1')).toBeInTheDocument()
     expect(screen.getByText('plugin.auth.default')).toBeInTheDocument()
@@ -173,6 +179,64 @@ describe('Datasource Card', () => {
     await act(async () => pending.resolve(Response.json({ result: 'success' })))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expectInvalidated()
+  })
+
+  it('shows a localized toast when credential validation fails through the Console API', async () => {
+    const i18n = createInstance()
+    await i18n.init({
+      lng: 'zh-Hans',
+      resources: { 'zh-Hans': { requestErrors } },
+      keySeparator: false,
+    })
+    const getI18n = vi.spyOn(reactI18next, 'getI18n').mockReturnValue(i18n)
+    const rawMessage = 'Traceback (most recent call last): internal plugin failure'
+    const { request } = await vi.importActual<typeof import('@/service/base')>('@/service/base')
+    mockRequest.mockImplementationOnce(request)
+    const fetchResponse = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json(
+        {
+          code: 'data_source_credential_validation_failed',
+          message: rawMessage,
+          status: 400,
+          details: { request_id: 'a1b2c3d4e5', provider_message: 'API key is invalid' },
+        },
+        { status: 400 },
+      ),
+    )
+
+    try {
+      const user = userEvent.setup()
+      renderWithConsoleQuery(
+        <>
+          <Card item={item} />
+          <AppToaster timeout={0} />
+        </>,
+        {
+          queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+          workspacePermissionKeys: ['credential.use', 'credential.manage'],
+        },
+      )
+
+      await chooseAction(user, 'common.operation.edit')
+      const dialog = await screen.findByRole('dialog', { name: 'plugin.auth.useApiAuth' })
+      const keyInput = within(dialog).getByDisplayValue('key1')
+      await user.clear(keyInput)
+      await user.type(keyInput, 'new-key')
+      await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
+
+      expect(
+        await screen.findByText('无法验证数据源凭据。 API key is invalid （请求 ID：a1b2c3d4e5）'),
+      ).toBeInTheDocument()
+      await expectCommand(`${endpoint}/update`, {
+        body: { credential_id: 'c1', name: 'Credential 1', credentials: { apiKey: 'new-key' } },
+      })
+      expect(screen.queryByText(rawMessage)).not.toBeInTheDocument()
+      expect(dialog).toBeInTheDocument()
+    } finally {
+      fetchResponse.mockRestore()
+      getI18n.mockRestore()
+      act(() => toast.dismiss())
+    }
   })
 
   it('cancels editing without sending a credential update', async () => {

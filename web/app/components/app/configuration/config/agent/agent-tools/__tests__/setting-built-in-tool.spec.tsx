@@ -114,20 +114,32 @@ afterEach(async () => {
   await act(async () => cleanup())
 })
 
-it.each(['builtin', 'api', 'workflow'] as const)(
-  'loads %s actions when the provider does not include them',
-  async (type) => {
+it.each([
+  {
+    type: 'builtin' as const,
+    fetchSpy: () => api.builtin,
+    expectedArg: { params: { provider: 'provider' } },
+  },
+  {
+    type: 'api' as const,
+    fetchSpy: () => api.custom,
+    expectedArg: { query: { provider: 'provider' } },
+  },
+  {
+    type: 'workflow' as const,
+    fetchSpy: () => api.workflow,
+    expectedArg: { query: { workflow_tool_id: 'provider-id' } },
+  },
+])(
+  'loads $type actions when the provider does not include them',
+  async ({ type, fetchSpy, expectedArg }) => {
     renderTool({
       collection: selectToolProvider(createToolProviderFixture({ ...provider, type, tools: [] })),
       isBuiltIn: type === 'builtin',
     })
     expect(await screen.findByRole('dialog', { name: 'Search Tool' })).toBeInTheDocument()
     expect(await screen.findByRole('textbox', { name: /Setting Param/ })).toHaveValue('value')
-    if (type === 'builtin')
-      expect(api.builtin).toHaveBeenCalledWith({ params: { provider: 'provider' } })
-    else if (type === 'api')
-      expect(api.custom).toHaveBeenCalledWith({ query: { provider: 'provider' } })
-    else expect(api.workflow).toHaveBeenCalledWith({ query: { workflow_tool_id: 'provider-id' } })
+    expect(fetchSpy()).toHaveBeenCalledWith(expectedArg)
   },
 )
 

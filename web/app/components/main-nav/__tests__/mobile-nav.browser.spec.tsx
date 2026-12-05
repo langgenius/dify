@@ -19,7 +19,12 @@ vi.unmock('react-i18next')
 
 // boundary: Next Link needs an app-router runtime; the anchor preserves native click semantics here.
 vi.mock('@/next/link', () => ({
-  default: ({ onClick, ...props }: ComponentProps<'a'>) =>
+  default: ({
+    onClick,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: ComponentProps<'a'> & { prefetch?: boolean | null; scroll?: boolean }) =>
     createElement('a', {
       ...props,
       onClick: (event) => {

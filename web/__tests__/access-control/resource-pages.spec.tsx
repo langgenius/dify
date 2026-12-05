@@ -84,8 +84,13 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
   const renderPage = ({
     allowed = true,
     rbacEnabled = true,
-    mode = 'workflow' as 'workflow' | 'agent',
+    mode = 'workflow',
     maintainerAccess = false,
+  }: {
+    allowed?: boolean
+    rbacEnabled?: boolean
+    mode?: 'workflow' | 'agent'
+    maintainerAccess?: boolean
   } = {}) => {
     const queryClient = createConsoleQueryClient()
     const appDetail = createAppDetailFixture({
@@ -277,8 +282,8 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
             name: 'common.operation.sure',
           }),
         )
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       }
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       await waitFor(() =>
         expect(service.remove).toHaveBeenCalledWith({
           params: { ...params, policy_id: 'default' },

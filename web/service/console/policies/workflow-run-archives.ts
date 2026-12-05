@@ -1,5 +1,5 @@
-import type { GetWorkflowRunArchivesResponse } from '@dify/contracts/api/console/workflow-run-archives/types.gen'
 import type { ConsolePolicies, ConsoleQuery } from './types'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export function workflowRunArchivePolicies(
   consoleQuery: ConsoleQuery,
@@ -28,7 +28,7 @@ export function workflowRunArchivePolicies(
               const deletionStatus = task.status
               if (context.client.isFetching({ queryKey, exact: true }))
                 await context.client.cancelQueries({ queryKey, exact: true })
-              context.client.setQueryData<GetWorkflowRunArchivesResponse>(queryKey, (data) => {
+              context.client.setQueryData(queryKey, (data) => {
                 if (!data) return data
 
                 if (deletionStatus === 'completed') {
@@ -70,9 +70,9 @@ export function workflowRunArchivePolicies(
               })
             },
             onSettled: (_data, _error, _variables, _onMutateResult, context) => {
-              void context.client.invalidateQueries({
-                queryKey: consoleQuery.workflowRunArchives.get.queryKey(),
-              })
+              void invalidateQueryKeys(context.client, [
+                consoleQuery.workflowRunArchives.get.queryKey(),
+              ])
             },
           },
         },

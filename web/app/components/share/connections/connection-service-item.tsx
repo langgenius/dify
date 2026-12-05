@@ -42,7 +42,7 @@ export default function ConnectionServiceItem({
       ref={ref}
       tabIndex={-1}
       aria-labelledby={nameId}
-      className="grid grid-cols-[32px_minmax(0,1fr)] items-center gap-3 rounded-2xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid sm:grid-cols-[32px_minmax(0,1fr)_auto]"
+      className="grid grid-cols-[32px_minmax(0,1fr)] items-center gap-3 rounded-2xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-3 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:grid-cols-[32px_minmax(0,1fr)_auto]"
     >
       <AppIcon
         size="small"

@@ -1,5 +1,13 @@
-"""Route exports for the Dify Agent stub server."""
+"""FastAPI route modules for the Agent Stub server."""
 
-from .agent_stub import create_agent_stub_http_router
+from .agent_stub import (
+    AGENT_STUB_TRUSTED_PRINCIPAL_SCOPE_KEY,
+    create_agent_stub_http_router,
+    resolve_agent_stub_principal,
+)
 
-__all__ = ["create_agent_stub_http_router"]
+__all__ = [
+    "AGENT_STUB_TRUSTED_PRINCIPAL_SCOPE_KEY",
+    "create_agent_stub_http_router",
+    "resolve_agent_stub_principal",
+]

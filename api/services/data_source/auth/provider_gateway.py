@@ -8,10 +8,13 @@ from pydantic import TypeAdapter
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.helper import encrypter
 from core.helper.provider_encryption import ProviderConfigEncrypter
-from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
+from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.exc import PluginDaemonError, PluginInvokeError
 from core.plugin.impl.oauth import OAuthHandler
 from enums.credentials import CredentialType
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError
+from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.oauth_request import serialize_oauth_request
 from models.provider_ids import DatasourceProviderID
 from services.credentials.query import DatasourceCredentialListItem
@@ -27,6 +30,9 @@ from services.data_source.credential_gateway import DatasourceCredentialError
 from services.data_source.entities.credential import DatasourceCredentialRecord, DatasourceOAuthClientConfigRecord
 from services.data_source.entities.provider_auth import (
     DatasourceAuthError,
+    DatasourceCredentialRateLimitedError,
+    DatasourceCredentialRejectedError,
+    DatasourceCredentialValidationUnavailableError,
     DatasourceOAuthGrant,
     DatasourceOAuthState,
     DatasourceScope,
@@ -69,6 +75,37 @@ class DatasourceProxyContexts:
             )
         except ValueError as error:
             raise OAuthStateError(str(error)) from error
+
+
+def _mentions_credential(message: str, credentials: Mapping[str, object]) -> bool:
+    """Check whether the provider message echoes a submitted credential string."""
+    values = list(credentials.values())
+    while values:
+        value = values.pop()
+        if isinstance(value, str) and value and value in message:
+            return True
+        if isinstance(value, Mapping):
+            values.extend(value.values())
+        elif isinstance(value, list):
+            values.extend(value)
+    return False
+
+
+def _safe_credential_validation_message(message: object, credentials: Mapping[str, object]) -> str | None:
+    """Return a short displayable hint, or None if it may expose internal data."""
+    if not isinstance(message, str):
+        return None
+    message = message.strip()
+    if (
+        not message
+        or not message.isprintable()
+        or len(message) > 256
+        or message.startswith(("{", "["))
+        or "traceback" in message.lower()
+        or _mentions_credential(message, credentials)
+    ):
+        return None
+    return message
 
 
 def _restore_hidden(values: Mapping[str, object], original: Mapping[str, object]) -> dict[str, object]:
@@ -171,10 +208,27 @@ class InstalledDatasourcePlugin:
                 credentials=credentials,
                 plugin_unique_identifier=self.declaration.plugin_unique_identifier,
             )
+        except InvokeRateLimitError as error:
+            raise DatasourceCredentialRateLimitedError() from error
+        except (CredentialsValidateFailedError, InvokeAuthorizationError) as error:
+            raise DatasourceCredentialRejectedError(
+                _safe_credential_validation_message(str(error), credentials)
+            ) from error
+        except PluginInvokeError as error:
+            if error.get_error_type() in (
+                "ToolProviderCredentialValidationError",
+                "DatasourceCredentialValidationError",
+            ):
+                message = error.get_error_message()
+                detail = None if message in ("unknown", error.description) else message
+                raise DatasourceCredentialRejectedError(
+                    _safe_credential_validation_message(detail, credentials)
+                ) from error
+            raise DatasourceCredentialValidationUnavailableError() from error
         except Exception as error:
-            raise DatasourceAuthError(f"Failed to validate credentials: {error}") from error
-        if not valid:
-            raise DatasourceAuthError("Failed to validate credentials")
+            raise DatasourceCredentialValidationUnavailableError() from error
+        if valid is not True:
+            raise DatasourceCredentialValidationUnavailableError()
         return self._encrypt(credentials, secrets)
 
     def prepare_client(
@@ -247,6 +301,13 @@ class PluginDatasourceCatalog:
             tenant_id=scope.workspace_id, provider_id=scope.provider_id
         )
         return InstalledDatasourcePlugin(scope, declaration, self._manager, self._oauth, self._console_api_url)
+
+    def load_for_validation(self, scope: DatasourceScope) -> InstalledDatasourcePlugin:
+        """Report an unavailable validation service when its declaration cannot be fetched."""
+        try:
+            return self.load(scope)
+        except (PluginDaemonError, PluginDaemonInnerError, ValueError) as error:
+            raise DatasourceCredentialValidationUnavailableError() from error
 
     def installed(self, workspace_id: str) -> list[InstalledDatasourcePlugin]:
         """Load the installed declarations once for a workspace listing."""

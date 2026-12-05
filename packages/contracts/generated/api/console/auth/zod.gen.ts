@@ -94,6 +94,60 @@ export const zDatasourceCredentialListResponse = z.object({
 })
 
 /**
+ * DatasourceCredentialRejectionDetails
+ */
+export const zDatasourceCredentialRejectionDetails = z.object({
+  provider_message: z.string().optional(),
+  request_id: z.string().optional(),
+})
+
+/**
+ * DataSourceCredentialValidationFailedError
+ *
+ * Failed to validate credentials. Check the credentials and try again.
+ */
+export const zDataSourceCredentialValidationFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('data_source_credential_validation_failed'),
+    details: zDatasourceCredentialRejectionDetails.optional(),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * DatasourceCredentialValidationDetails
+ */
+export const zDatasourceCredentialValidationDetails = z.object({
+  request_id: z.string().optional(),
+})
+
+/**
+ * DataSourceCredentialValidationRateLimitedError
+ *
+ * The provider rate limited credential validation. Try again later.
+ */
+export const zDataSourceCredentialValidationRateLimitedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('data_source_credential_validation_rate_limited'),
+    details: zDatasourceCredentialValidationDetails.optional(),
+    status: z.literal(429),
+  }),
+)
+
+/**
+ * DataSourceCredentialValidationUnavailableError
+ *
+ * Credential validation is temporarily unavailable. Try again later.
+ */
+export const zDataSourceCredentialValidationUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('data_source_credential_validation_unavailable'),
+    details: zDatasourceCredentialValidationDetails.optional(),
+    status: z.literal(502),
+  }),
+)
+
+/**
  * I18nObject
  *
  * Model class for i18n object.

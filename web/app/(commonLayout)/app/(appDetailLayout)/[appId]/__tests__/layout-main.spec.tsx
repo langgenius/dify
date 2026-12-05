@@ -21,6 +21,7 @@ const mockNavigation = vi.hoisted(() => ({
   usePathname: vi.fn(),
   // Like Next.js, a redirect stops rendering the current route.
   redirect: vi.fn((): never => {
+    // oxlint-disable-next-line typescript/only-throw-error -- Mocked redirect throws a pending Promise so Suspense absorbs it without hitting an error boundary.
     throw new Promise(() => {})
   }),
 }))

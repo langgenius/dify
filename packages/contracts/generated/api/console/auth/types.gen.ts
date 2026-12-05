@@ -34,6 +34,24 @@ export type SimpleResultResponse = {
   result: string
 }
 
+export type DataSourceCredentialValidationFailedError = ErrorResponse & {
+  code: 'data_source_credential_validation_failed'
+  details?: DatasourceCredentialRejectionDetails
+  status: 400
+}
+
+export type DataSourceCredentialValidationRateLimitedError = ErrorResponse & {
+  code: 'data_source_credential_validation_rate_limited'
+  details?: DatasourceCredentialValidationDetails
+  status: 429
+}
+
+export type DataSourceCredentialValidationUnavailableError = ErrorResponse & {
+  code: 'data_source_credential_validation_unavailable'
+  details?: DatasourceCredentialValidationDetails
+  status: 502
+}
+
 export type DatasourceCustomClientPayload = {
   client_params?: {
     [key: string]: unknown
@@ -86,6 +104,15 @@ export type DatasourceCredentialResponse = {
   is_default: boolean
   name: string
   type: string
+}
+
+export type DatasourceCredentialRejectionDetails = {
+  provider_message?: string
+  request_id?: string
+}
+
+export type DatasourceCredentialValidationDetails = {
+  request_id?: string
 }
 
 export type ProviderConfig = {
@@ -222,6 +249,9 @@ export type PostAuthPluginDatasourceByProviderIdData = {
 }
 
 export type PostAuthPluginDatasourceByProviderIdErrors = {
+  400: DataSourceCredentialValidationFailedError | ErrorResponse
+  429: DataSourceCredentialValidationRateLimitedError | ErrorResponse
+  502: DataSourceCredentialValidationUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -337,6 +367,9 @@ export type PostAuthPluginDatasourceByProviderIdUpdateData = {
 }
 
 export type PostAuthPluginDatasourceByProviderIdUpdateErrors = {
+  400: DataSourceCredentialValidationFailedError | ErrorResponse
+  429: DataSourceCredentialValidationRateLimitedError | ErrorResponse
+  502: DataSourceCredentialValidationUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 

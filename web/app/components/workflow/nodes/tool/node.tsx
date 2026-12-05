@@ -57,7 +57,7 @@ const Node: FC<NodeProps<ToolNodeType>> = ({ id, data }) => {
             extraIdentifiers={
               [data.plugin_id, data.provider_id, data.provider_name].filter(Boolean) as string[]
             }
-            uniqueIdentifier={uniqueIdentifier!}
+            uniqueIdentifier={uniqueIdentifier}
             onSuccess={onInstallSuccess}
           />
         </div>

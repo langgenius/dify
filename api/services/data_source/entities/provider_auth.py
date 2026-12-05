@@ -13,6 +13,25 @@ class DatasourceAuthError(ValueError):
     """A datasource credential command could not be applied."""
 
 
+class DatasourceCredentialValidationError(DatasourceAuthError):
+    """Validation failed before any credential changes could be saved."""
+
+
+class DatasourceCredentialRejectedError(DatasourceCredentialValidationError):
+    def __init__(self, provider_message: str | None) -> None:
+        """Keep an optional user-safe provider hint for a declared rejection."""
+        super().__init__("Datasource credential validation failed")
+        self.provider_message = provider_message
+
+
+class DatasourceCredentialRateLimitedError(DatasourceCredentialValidationError):
+    """The provider reported a rate limit during validation."""
+
+
+class DatasourceCredentialValidationUnavailableError(DatasourceCredentialValidationError):
+    """The provider did not confirm that the credentials are valid."""
+
+
 class DatasourceAuthCredentialMissingError(DatasourceAuthError):
     """No credential matches the full requested owner chain."""
 

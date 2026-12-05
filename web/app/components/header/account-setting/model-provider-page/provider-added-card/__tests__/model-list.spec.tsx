@@ -62,22 +62,26 @@ it('loads provider details for a summary card and prevents competing model selec
   expect(within(screen.getByRole('dialog', { name: dialogName })).getByText('gpt-4')).toBeVisible()
 })
 
-it.each(['missing provider', 'request failure'])(
-  'reports %s without leaving controls disabled',
-  async (failure) => {
-    if (failure === 'missing provider') api.detail.mockResolvedValueOnce({ data: [] })
-    else api.detail.mockRejectedValueOnce(new Error('offline'))
-    const { user } = renderModelList({ currentProvider: summaryProvider })
-    await user.click(configureButtons()[0]!)
-    expect(await screen.findByText('common.api.actionFailed')).toBeVisible()
-    expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument()
-    expect(configureButtons()[0]).not.toHaveAttribute('aria-disabled', 'true')
-    if (failure === 'request failure') {
-      await user.click(configureButtons()[0]!)
-      expect(await screen.findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
-    }
-  },
-)
+async function expectFailedDetailLeavesControlEnabled() {
+  const { user } = renderModelList({ currentProvider: summaryProvider })
+  await user.click(configureButtons()[0]!)
+  expect(await screen.findByText('common.api.actionFailed')).toBeVisible()
+  expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument()
+  expect(configureButtons()[0]).not.toHaveAttribute('aria-disabled', 'true')
+  return user
+}
+
+it('reports a missing provider without leaving controls disabled', async () => {
+  api.detail.mockResolvedValueOnce({ data: [] })
+  await expectFailedDetailLeavesControlEnabled()
+})
+
+it('reports a request failure without leaving controls disabled and allows retry', async () => {
+  api.detail.mockRejectedValueOnce(new Error('offline'))
+  const user = await expectFailedDetailLeavesControlEnabled()
+  await user.click(configureButtons()[0]!)
+  expect(await screen.findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
+})
 
 it('reports a rejected provider detail request once, with the server reason', async () => {
   api.detail.mockRejectedValueOnce(

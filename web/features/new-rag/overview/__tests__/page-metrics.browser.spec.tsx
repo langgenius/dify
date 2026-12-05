@@ -140,17 +140,17 @@ function hold(resource: OverviewResource) {
     gate.resolve()
   }
 }
-async function renderOverview({
-  deploymentEdition = 'COMMUNITY',
-  searchParams = '',
-  settle = true,
-  spacePermissions = ['knowledge_space_document_write'],
-}: {
+type RenderOverviewOptions = {
   deploymentEdition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   searchParams?: string
-  settle?: boolean
   spacePermissions?: KnowledgeFsProductPermission[]
-} = {}) {
+}
+
+async function renderUnsettledOverview({
+  deploymentEdition = 'COMMUNITY',
+  searchParams = '',
+  spacePermissions = ['knowledge_space_document_write'],
+}: RenderOverviewOptions = {}) {
   const onUrlUpdate = vi.fn()
   const { wrapper: Wrapper, queryClient } = createConsoleQueryWrapper({
     knowledgeFsFeatures: { upload_enabled: true },
@@ -173,11 +173,16 @@ async function renderOverview({
       </Wrapper>
     </NavigationProvider>,
   )
-  if (settle) await expect.poll(() => queryClient.isFetching()).toBe(0)
   const refetch = async (path: () => readonly unknown[]) => {
     await queryClient.invalidateQueries({ queryKey: path() })
   }
   return { ...view, queryClient, onUrlUpdate, refetch }
+}
+
+async function renderOverview(options: RenderOverviewOptions = {}) {
+  const rendered = await renderUnsettledOverview(options)
+  await expect.poll(() => rendered.queryClient.isFetching()).toBe(0)
+  return rendered
 }
 const overviewKeys = {
   attention: () => consoleQuery.knowledgeFs.spaces.byControlSpaceId.overview.attention.get.key(),
@@ -283,7 +288,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       ['activity', 'attention', 'inventory', 'outcomes', 'stats', 'tasks'] as const
     ).map((resource) => [resource, hold(resource)] as const)
     const release = Object.fromEntries(releases)
-    await renderOverview({ settle: false })
+    await renderUnsettledOverview()
     await expect
       .element(page.getByRole('radiogroup', { name: 'knowledgeOverview.overview.timeRange' }))
       .toBeInTheDocument()

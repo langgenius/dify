@@ -1,0 +1,75 @@
+---
+title: Fieldset
+description: A native fieldset that names a group of related form controls.
+---
+
+import { FieldsetDisabledDemo } from './demos/disabled'
+import { FieldsetHeroDemo } from './demos/hero'
+import { FieldsetRadioGroupDemo } from './demos/radio-group'
+import { FieldsetSectionDemo } from './demos/section'
+
+<Demo preview={<FieldsetHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Fieldset` when one question is answered by several controls: a checkbox or radio group, a multi-thumb slider, or a section of related inputs. A single control uses [`Field`](/components/field) alone.
+- Name the group with `FieldsetLegend`, and keep a label on every control in it. For checkbox and radio options, wrap each option in a `FieldItem` with its own `FieldLabel`.
+- Render the group primitive through `render`, as in `render={<CheckboxGroup />}`, so the group element carries the legend name. Pass `value`, `defaultValue` and change handlers to the group primitive; set `disabled` on the outer `Field` to disable the whole grouped field and its labels, or on a `FieldItem` to disable one option.
+- Every `Radio` belongs to a `RadioGroup`. Do not render a standalone `Radio`.
+- Wrap a checkbox or radio group in a `Field` with a `name` when the group is one form value. The `Field` submits the selected values and carries the group's `validate` and `FieldError`; see [Form](/components/form) for the flow.
+
+## Anatomy
+
+```tsx
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+```
+
+```tsx
+<Field>
+  <Fieldset render={<CheckboxGroup />}>
+    <FieldsetLegend />
+    <FieldItem>
+      <FieldLabel>
+        <Checkbox />
+      </FieldLabel>
+    </FieldItem>
+  </Fieldset>
+</Field>
+```
+
+A section of separate inputs uses `Fieldset` without `render` and without an outer `Field`; each input keeps its own `Field`.
+
+## Examples
+
+### Radio options with descriptions
+
+A `FieldItem` scopes a label and a description to one option, so each radio is named by its label and described by its own text. Arrow keys move the selection inside the `RadioGroup`.
+
+<Demo preview={<FieldsetRadioGroupDemo />}>
+  <include meta='title="radio-group.tsx"'>./demos/radio-group.tsx</include>
+</Demo>
+
+### Section of related inputs
+
+A plain `Fieldset` groups separate fields under one legend. Each input keeps its own `Field`, label and error.
+
+<Demo preview={<FieldsetSectionDemo />}>
+  <include meta='title="section.tsx"'>./demos/section.tsx</include>
+</Demo>
+
+### Disabled group
+
+Set `disabled` on the outer `Field` so the group, its options and their labels all enter the disabled state. A `FieldDescription` in the outer `Field` explains why and describes every option.
+
+<Demo preview={<FieldsetDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="fieldset" />

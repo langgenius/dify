@@ -20,11 +20,14 @@ from core.plugin.entities.plugin_daemon import (
     PluginOAuthCredentialsResponse,
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginInvokeError
 from core.plugin.impl.oauth import OAuthHandler
 from core.rbac.entities import RBACPermission
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType, PermissionEnum
 from extensions.ext_redis import redis_client
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError
+from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.oauth import DatasourceOauthParamConfig, DatasourceProvider
@@ -40,6 +43,10 @@ from services.data_source.auth.provider_service import DatasourceAuthService
 from services.data_source.entities.provider_auth import (
     DatasourceAuthError,
     DatasourceAuthorization,
+    DatasourceCredentialRateLimitedError,
+    DatasourceCredentialRejectedError,
+    DatasourceCredentialValidationError,
+    DatasourceCredentialValidationUnavailableError,
     DatasourceOAuthPermissionError,
     DatasourceScope,
 )
@@ -67,6 +74,7 @@ class Auth:
     repo: SQLAlchemyDatasourceCredentialRepository
     sessions: sessionmaker[Session]
     declaration: PluginDatasourceProviderEntity
+    fetch_provider: Recorder
     validate: Recorder
     authorize: Recorder
     exchange: Recorder
@@ -104,7 +112,8 @@ def _declaration(scope: DatasourceScope) -> PluginDatasourceProviderEntity:
 def auth(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Auth:
     manager = PluginDatasourceManager()
     declaration = _declaration(SCOPE)
-    monkeypatch.setattr(manager, "fetch_datasource_provider", lambda **_: declaration)
+    fetch_provider = Recorder(declaration)
+    monkeypatch.setattr(manager, "fetch_datasource_provider", fetch_provider)
     monkeypatch.setattr(
         manager,
         "fetch_installed_datasource_providers",
@@ -148,7 +157,9 @@ def auth(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Monk
             WorkspaceRepository(sqlite_session_factory).active_member_role, TenantAccountRole.is_editing_role
         ),
     )
-    return Auth(service, store, sqlite_session_factory, declaration, validate, authorize, exchange, cache)
+    return Auth(
+        service, store, sqlite_session_factory, declaration, fetch_provider, validate, authorize, exchange, cache
+    )
 
 
 def _query(start: DatasourceAuthorization) -> bytes:
@@ -321,12 +332,9 @@ def test_reauthorization_requires_an_oauth_credential_for_the_same_provider(auth
     )
 
 
-def test_failed_validation_and_stale_snapshot_cannot_overwrite_credentials(auth: Auth) -> None:
+def test_stale_snapshot_cannot_overwrite_credentials(auth: Auth) -> None:
     auth.service.create_api_key(CONTEXT, PROVIDER, {"key": "old"}, "original")
     [row] = auth.credentials()
-    auth.validate.raises = ValueError("rejected")
-    with pytest.raises(DatasourceAuthError, match="Failed to validate credentials: rejected"):
-        auth.service.update(CONTEXT, PROVIDER, row.id, name="other", credentials={"key": "bad"})
 
     def rotate(**_kwargs: object) -> bool:
         with auth.sessions.begin() as session:
@@ -334,7 +342,6 @@ def test_failed_validation_and_stale_snapshot_cannot_overwrite_credentials(auth:
             current.encrypted_credentials = {"key": "workspace.rotated"}
         return True
 
-    auth.validate.raises = None
     auth.validate.effect = rotate
     with pytest.raises(DatasourceAuthError, match="changed"):
         auth.service.update(CONTEXT, PROVIDER, row.id, name="other", credentials={"key": HIDDEN_VALUE})
@@ -526,20 +533,108 @@ def test_invisible_personal_credentials_cannot_be_mutated(auth: Auth) -> None:
     )
 
 
-def test_plugin_false_never_inserts_or_replaces_credentials(auth: Auth) -> None:
+@pytest.fixture(
+    params=[
+        (
+            PluginInvokeError,
+            '{"error_type":"ToolProviderCredentialValidationError","message":"API key is required",'
+            '"args":{"traceback":"Traceback: /internal/provider.py"}}',
+            DatasourceCredentialRejectedError,
+            "API key is required",
+        ),
+        (
+            PluginInvokeError,
+            '{"error_type":"DatasourceCredentialValidationError","message":"Rejected key secret-key"}',
+            DatasourceCredentialRejectedError,
+            None,
+        ),
+        (
+            PluginInvokeError,
+            '{"error_type":"DatasourceCredentialValidationError","message":"Rejected key nested-secret"}',
+            DatasourceCredentialRejectedError,
+            None,
+        ),
+        (
+            CredentialsValidateFailedError,
+            "Invalid credentials",
+            DatasourceCredentialRejectedError,
+            "Invalid credentials",
+        ),
+        (CredentialsValidateFailedError, "   ", DatasourceCredentialRejectedError, None),
+        (
+            InvokeAuthorizationError,
+            "Authorization rejected",
+            DatasourceCredentialRejectedError,
+            "Authorization rejected",
+        ),
+        (InvokeRateLimitError, "Internal provider detail", DatasourceCredentialRateLimitedError, None),
+        (
+            PluginDaemonInternalServerError,
+            "Internal daemon detail",
+            DatasourceCredentialValidationUnavailableError,
+            None,
+        ),
+        (
+            PluginInvokeError,
+            '{"error_type":"RuntimeError","message":"429 Too Many Requests"}',
+            DatasourceCredentialValidationUnavailableError,
+            None,
+        ),
+        (None, "", DatasourceCredentialValidationUnavailableError, None),
+    ],
+    ids=[
+        "sdk-tool",
+        "sdk-datasource",
+        "nested-credential",
+        "credential",
+        "blank-hint",
+        "auth",
+        "rate-limit",
+        "daemon",
+        "unknown",
+        "false",
+    ],
+)
+def validation_failure(
+    request: pytest.FixtureRequest,
+) -> tuple[Exception | None, type[DatasourceCredentialValidationError], str | None]:
+    error, description, expected, hint = request.param
+    return (error(description) if error is not None else None), expected, hint
+
+
+def test_validation_failure_never_inserts_or_replaces_credentials(
+    auth: Auth,
+    validation_failure: tuple[Exception | None, type[DatasourceCredentialValidationError], str | None],
+) -> None:
     auth.service.create_api_key(CONTEXT, PROVIDER, {"key": "working"}, "saved")
     [original] = auth.credentials()
+    error, expected, hint = validation_failure
+    auth.validate.raises = error
     auth.validate.return_value = False
-    with pytest.raises(DatasourceAuthError, match="Failed to validate"):
-        auth.service.create_api_key(CONTEXT, PROVIDER, {"key": "invalid"}, "new")
-    with pytest.raises(DatasourceAuthError, match="Failed to validate"):
-        auth.service.update(CONTEXT, PROVIDER, original.id, name="renamed", credentials={"key": "invalid"})
+    credentials = {"key": "secret-key", "options": [{"secret": "nested-secret"}]}
+    with pytest.raises(expected) as create_error:
+        auth.service.create_api_key(CONTEXT, PROVIDER, credentials, "new")
+    with pytest.raises(expected) as update_error:
+        auth.service.update(CONTEXT, PROVIDER, original.id, name="renamed", credentials=credentials)
+    for raised in (create_error.value, update_error.value):
+        assert raised.__cause__ is error
+        if isinstance(raised, DatasourceCredentialRejectedError):
+            assert raised.provider_message == hint
     [after] = auth.credentials()
     assert (after.id, after.name, after.encrypted_credentials) == (
         original.id,
         original.name,
         original.encrypted_credentials,
     )
+
+
+def test_declaration_lookup_failure_reports_validation_unavailable(auth: Auth) -> None:
+    error = PluginDaemonInternalServerError("Plugin daemon is offline")
+    auth.fetch_provider.raises = error
+    with pytest.raises(DatasourceCredentialValidationUnavailableError) as raised:
+        auth.service.create_api_key(CONTEXT, PROVIDER, {"key": "secret-key"}, "new")
+    assert raised.value.__cause__ is error
+    assert auth.credentials() == []
 
 
 def test_partial_client_changes_preserve_omitted_fields_and_allow_explicit_clear(auth: Auth) -> None:

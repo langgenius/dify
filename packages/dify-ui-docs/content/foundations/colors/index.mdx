@@ -1,0 +1,60 @@
+---
+title: Colors
+description: Semantic color tokens for text, surfaces, borders and states, with their light and dark values.
+---
+
+Dify UI colors are semantic tokens. Each token has a light and a dark value, and the active theme picks one through `html[data-theme]`. Tailwind CSS utilities such as `text-text-primary` or `bg-components-panel-bg` resolve to the token, so a component written with tokens follows the theme without a `dark:` variant.
+
+The tables below show both values side by side, whichever theme the page is in. Swatches sit on the matching `background-default` surface, and a checkerboard marks a translucent value.
+
+## Text
+
+Contrast compares each token with `background-default` in the same theme, after compositing translucent values. Tokens under 4.5:1 do not meet WCAG AA for body text and are marked as decorative.
+
+<ColorTokens group="text" />
+
+## Background
+
+<ColorTokens group="background" />
+
+## Border and divider
+
+<ColorTokens group="border" />
+
+## State
+
+State tokens cover hover, active and selected surfaces and status colors, grouped by intent.
+
+<ColorTokens group="state" />
+
+## Effects
+
+<ColorTokens group="effects" />
+
+## Shadow colors
+
+Shadow colors feed the theme-aware shadows. See [Shadows](/foundations/shadows).
+
+<ColorTokens group="shadow" />
+
+## Components
+
+Component tokens belong to one primitive. Use them when building or restyling that primitive, not as general-purpose colors.
+
+<ColorTokens group="components" />
+
+## Utility colors
+
+Utility colors are fixed hue scales for categorical color, such as tags, avatars and charts. Each step has a light and a dark value.
+
+<ColorTokens group="utility" />
+
+## Palette
+
+The palette overrides Tailwind CSS's default `gray`, `primary` and a few other scales with Dify values. Palette values do not change with the theme; prefer semantic tokens in new code.
+
+<ColorPalette />
+
+## Product tokens
+
+<ColorTokens group="product" />

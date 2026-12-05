@@ -4,7 +4,7 @@ import { AppSourceType, textToAudioStream } from '@/service/share'
 const DEFAULT_AUDIO_CONTENT_TYPE = 'audio/mpeg'
 
 declare global {
-  // oxlint-disable-next-line typescript/consistent-type-definitions
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- Augmenting the global Window interface via declaration merging requires an interface rather than a type alias.
   interface Window {
     ManagedMediaSource?: typeof MediaSource
   }

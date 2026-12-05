@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import VariableTypeSelector from '@/app/components/workflow/panel/chat-variable-panel/components/variable-type-select'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { toast } from '@/app/notifications'
+import { DEFAULT_OBJECT_VALUE } from './variable-modal.helpers'
 
 type Props = Readonly<{
   index: number
@@ -16,12 +17,6 @@ type Props = Readonly<{
 }>
 
 const typeList = [ChatVarType.String, ChatVarType.Number]
-
-export const DEFAULT_OBJECT_VALUE = {
-  key: '',
-  type: ChatVarType.String,
-  value: undefined,
-}
 
 const ObjectValueItem: FC<Props> = ({ index, list, onChange }) => {
   const { t } = useTranslation(['common', 'workflow'])

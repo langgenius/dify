@@ -97,6 +97,7 @@ class DatasourcePlugin(Protocol):
 
 class DatasourcePlugins(Protocol):
     def load(self, scope: DatasourceScope) -> DatasourcePlugin: ...
+    def load_for_validation(self, scope: DatasourceScope) -> DatasourcePlugin: ...
     def installed(self, workspace_id: str) -> Sequence[DatasourcePlugin]: ...
 
 
@@ -196,7 +197,7 @@ class DatasourceAuthService:
     ) -> None:
         """Validate under the admitted actor and persist only encrypted credentials."""
         scope = DatasourceScope.parse(context.active_workspace_id, provider_id)
-        encrypted = self._plugins.load(scope).prepare_credentials(context.account_id, credentials, None)
+        encrypted = self._plugins.load_for_validation(scope).prepare_credentials(context.account_id, credentials, None)
         self._store.create(
             scope, NewDatasourceCredential(auth_type=CredentialType.API_KEY, encrypted_credentials=encrypted, name=name)
         )
@@ -226,7 +227,9 @@ class DatasourceAuthService:
                 raise DatasourceAuthError("Datasource provider not found")
             if not CredentialType.of(original.auth_type).is_editable():
                 raise DatasourceAuthError("Use reauthorization to update OAuth credentials")
-            encrypted = self._plugins.load(scope).prepare_credentials(context.account_id, credentials, original)
+            encrypted = self._plugins.load_for_validation(scope).prepare_credentials(
+                context.account_id, credentials, original
+            )
         self._store.edit(
             scope, credential_id, actor_id=context.account_id, name=name or None, encrypted=encrypted, expected=original
         )
