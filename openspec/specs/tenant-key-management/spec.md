@@ -46,7 +46,7 @@ When a workspace (tenant) is provisioned or its key is reset, the system SHALL a
 
 ### Requirement: Encrypt and decrypt tenant secrets
 
-The system SHALL encrypt plaintext secrets for a tenant into non-deterministic ciphertext supporting arbitrary-length UTF-8 strings (including empty strings and special characters), and SHALL recover the exact original plaintext when decrypting for that same tenant. Decrypting several secrets for one tenant SHALL return them in order. Cross-tenant decryption, tampered ciphertext, malformed ciphertext, or a missing/unavailable key SHALL fail with an error.
+The system SHALL encrypt arbitrary-length UTF-8 secrets into non-deterministic ciphertext and recover exact plaintext on decryption (preserving batch order). Encryption SHALL require the tenant's public key (`local`, even if the private key is missing) or an available vault key (`azure-keyvault`). Decryption SHALL require valid ciphertext and the tenant's private key (`local`) or recorded key version (`azure-keyvault`), failing on cross-tenant, tampered, or malformed input.
 
 #### Scenario: Randomized encryption and arbitrary-length round-trip
 
@@ -66,11 +66,23 @@ The system SHALL encrypt plaintext secrets for a tenant into non-deterministic c
 - **WHEN** decryption is attempted under tenant B's key, or after altering any byte of the ciphertext or authentication tag
 - **THEN** decryption fails with an error and does not return partial or corrupted plaintext
 
-#### Scenario: Missing tenant, missing key, unavailable vault key, or invalid ciphertext
+#### Scenario: Encryption fails when tenant or encryption key is unavailable
 
-- **GIVEN** a nonexistent tenant, a tenant without a provisioned key, a missing private key, a disabled/deleted vault key, invalid base64, or a truncated/unsupported ciphertext envelope
-- **WHEN** encryption or decryption is attempted
-- **THEN** the operation fails with an error
+- **GIVEN** under `local`, a nonexistent tenant or a tenant without a provisioned public key; or under `azure-keyvault`, a tenant whose vault key is missing, disabled, or deleted
+- **WHEN** encryption is attempted
+- **THEN** encryption fails with an error
+
+#### Scenario: Local encryption succeeds without private key
+
+- **GIVEN** the `local` key provider is active and a tenant has a provisioned public key whose private key is missing from storage
+- **WHEN** encryption is attempted
+- **THEN** encryption succeeds using the tenant's public key
+
+#### Scenario: Decryption fails on unavailable key or invalid ciphertext
+
+- **GIVEN** a missing private key (under `local`), a disabled, deleted, or missing vault key version (under `azure-keyvault`), invalid base64, or a truncated/unsupported ciphertext envelope
+- **WHEN** decryption is attempted
+- **THEN** decryption fails with an error
 
 ### Requirement: Support legacy local ciphertext format
 
@@ -84,7 +96,7 @@ Under `local`, ciphertext written by earlier versions SHALL stay decryptable alo
 
 ### Requirement: Scope of tenant-encrypted data
 
-Every secret encrypted under a tenant's key SHALL be bound to a single owning tenant across all persisted workspace domains: model providers, tools and MCP providers, triggers, data sources and crawlers, secret workflow variables, API-based extensions, tracing, file scan, end-user connections, external agents and their trace snapshots, human-input channels/forms, and plugin integration secrets.
+Every secret encrypted under a tenant's key SHALL be bound to a single owning tenant across all persisted workspace domains: model providers, tools and MCP providers, Agent app tool parameters, triggers, data sources and crawlers, secret workflow variables, API-based extensions, tracing, file scan, end-user connections, external agents and their trace snapshots, human-input channels/forms, and plugin integration secrets.
 
 #### Scenario: Inventory of tenant-encrypted workspace domains
 
@@ -92,9 +104,10 @@ Every secret encrypted under a tenant's key SHALL be bound to a single owning te
 - **WHEN** enumerating all persisted data encrypted under that workspace's tenant key
 - **THEN** the following persisted data is covered:
   - Model provider credentials, per-model credentials, and model load-balancing credentials
-  - Built-in/plugin tool provider credentials, custom API tool credentials, and MCP tool provider credentials, custom headers, and server URLs
-  - Trigger subscription credentials and custom trigger OAuth client secrets
-  - Data source OAuth/API-key bindings and website crawler API keys
+  - Built-in/plugin tool provider credentials, custom tool OAuth client secrets, custom API tool credentials, and MCP tool provider credentials, custom headers, and server URLs
+  - Secret-input tool parameters saved in Agent app configurations
+  - Trigger subscription credentials, secret fields in trigger subscription properties, and custom trigger OAuth client secrets
+  - Data source OAuth/API-key bindings, custom data source OAuth client secrets, and website crawler API keys
   - Secret-typed workflow environment variables
   - API-based extension API keys (used by external data tools, API moderation, and extensions)
   - App tracing provider secret fields
@@ -106,14 +119,23 @@ Every secret encrypted under a tenant's key SHALL be bound to a single owning te
 
 ### Requirement: Reset tenant encryption keys in self-hosted deployments
 
-The `reset-encrypt-key-pair` CLI command SHALL be permitted only in self-hosted deployments and SHALL refuse execution in Cloud deployments without modifying any data. In self-hosted deployments, after user confirmation, it SHALL provision a new key for every tenant (creating a new key version under `azure-keyvault` while keeping the same key name) and purge stale encrypted custom model provider, model, and built-in/API/MCP tool provider records for each tenant.
+The `reset-encrypt-key-pair` CLI command SHALL refuse execution in Cloud deployments without modifying data. In self-hosted deployments, after confirmation, it SHALL provision a new key per tenant (a new key version under `azure-keyvault`) and purge custom model provider, per-model, and built-in/API/MCP tool provider records while leaving separately stored credentials and other domains in place. Retained ciphertext SHALL follow each provider's post-reset decryptability behavior.
 
-#### Scenario: Self-hosted key reset regenerates keys and purges provider credentials
+#### Scenario: Self-hosted key reset under local provider
 
-- **GIVEN** a self-hosted deployment with existing tenants and encrypted model or tool provider credentials
+- **GIVEN** a self-hosted deployment using the `local` key provider with existing tenants and encrypted credentials
 - **WHEN** an operator runs `reset-encrypt-key-pair` and confirms the prompt
-- **THEN** each tenant receives a new key (or a new key version under `azure-keyvault` with the same key name) and its custom model provider, model, and built-in/API/MCP tool provider records are deleted
-- **AND** encrypted data in all other domains retains ciphertext encrypted under the discarded key and fails decryption until re-configured
+- **THEN** each tenant receives a new local RSA key pair and its custom model provider configuration, per-model configuration, and built-in/API/MCP tool provider records are deleted
+- **AND** separately stored named provider credentials, named model credentials, model load-balancing credentials, and encrypted records in all other domains remain in the database
+- **AND** retained ciphertext encrypted under the discarded key can still decrypt if the previous private key is cached until that cache entry expires (up to 120 seconds), after which decryption fails until re-configured
+
+#### Scenario: Self-hosted key reset under Azure Key Vault
+
+- **GIVEN** a self-hosted deployment using the `azure-keyvault` key provider with existing tenants and encrypted credentials
+- **WHEN** an operator runs `reset-encrypt-key-pair` and confirms the prompt
+- **THEN** each tenant receives a new key version in Azure Key Vault under the same key name and its custom model provider configuration, per-model configuration, and built-in/API/MCP tool provider records are deleted
+- **AND** separately stored named provider credentials, named model credentials, model load-balancing credentials, and encrypted records in all other domains remain in the database
+- **AND** retained ciphertext remains decryptable using the key version recorded in its envelope as long as that original version stays usable in the vault, while newly encrypted secrets use the new key version
 
 #### Scenario: Cloud deployment refuses key reset
 
