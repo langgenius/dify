@@ -233,18 +233,21 @@ class TestHandleInvokeAction:
         response, meta = runner._handle_invoke_action(runner.session, action, {}, [], trace_scope=None)
         assert "there is not a tool named" in response
 
-    def test_tool_with_json_string_args(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_tool_invocation_parses_args_and_passes_scope(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         action = AgentScratchpadUnit.Action(action_name="tool", action_input=json.dumps({"a": 1}))
         tool_instance = MagicMock()
         tool_instances = {"tool": tool_instance}
 
-        mocker.patch(
+        agent_invoke = mocker.patch(
             "core.agent.cot_agent_runner.ToolEngine.agent_invoke",
             return_value=("result", [], MagicMock(to_dict=lambda: {})),
         )
 
-        response, meta = runner._handle_invoke_action(runner.session, action, tool_instances, [], trace_scope=None)
+        response, _ = runner._handle_invoke_action(runner.session, action, tool_instances, [], trace_scope=None)
         assert response == "result"
+        assert agent_invoke.call_args.kwargs["tool_parameters"] == {"a": 1}
+        assert agent_invoke.call_args.kwargs["app_id"] == runner.app_config.app_id
+        assert agent_invoke.call_args.kwargs["conversation_id"] == runner.conversation.id
 
 
 class TestOrganizeHistoricPromptMessages:
