@@ -5,7 +5,7 @@ import appLog from '@/i18n/locales/en-US/app-log.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Logs from '../index'
@@ -19,8 +19,14 @@ vi.mock('react-i18next', async (importOriginal) => {
   const mock = createReactI18nextMock({
     ...appLogCopy,
     ...timeCopy,
-    'export.previewConversationCount': appLogCopy['export.previewConversationCount_other'],
-    'export.previewRowCount': appLogCopy['export.previewRowCount_other'],
+    'export.previewConversationCount': appLogCopy['export.previewConversationCount_one'].replace(
+      '{{count, number}}',
+      '{{count}}',
+    ),
+    'export.previewRowCount': appLogCopy['export.previewRowCount_other'].replace(
+      '{{count, number}}',
+      '{{count}}',
+    ),
   })
   return {
     ...original,
@@ -52,7 +58,7 @@ const sampleConversation: ConversationWithSummary = {
   updated_at: 1794951120,
 }
 
-setupFakeApi({
+const fake = setupFakeApi({
   console: {
     apps: {
       byAppId: {
@@ -76,8 +82,7 @@ setupFakeApi({
   },
 })
 
-it('keeps custom date controls and filter values aligned inside a narrow export dialog', async () => {
-  await page.viewport(320, 900)
+async function renderExportDialog() {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
@@ -99,15 +104,26 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   )
 
   await screen.getByRole('button', { name: appLog['export.title'] }).click()
-  const dialog = page.getByRole('dialog', { name: appLog['export.title'] })
+  return page.getByRole('dialog', { name: appLog['export.title'] })
+}
+
+it('keeps custom date controls and filter values aligned inside a narrow export dialog', async () => {
+  await page.viewport(320, 900)
+  const dialog = await renderExportDialog()
   const period = dialog.getByRole('combobox', { name: appLog['export.timeRange'] })
-  await expect.element(period).toBeVisible()
+  const clearPeriod = dialog.getByRole('button', {
+    name: appLog['export.clearFilter'].replace('{{label}}', appLog['export.timeRange']),
+  })
+  await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
+  await expect.element(clearPeriod).not.toBeInTheDocument()
 
   await period.click()
   await page.getByRole('option', { name: appLog['filter.period.custom'] }).click()
-  const startDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.startDate']}`) })
-  const endDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.endDate']}`) })
-  const status = dialog.getByRole('combobox', { name: appLog['table.header.status'] })
+  const startDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.from']} `) })
+  const endDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.to']} `) })
+  await expect.element(dialog.getByText(time['picker.from'], { exact: true })).toBeVisible()
+  await expect.element(dialog.getByText(time['picker.to'], { exact: true })).toBeVisible()
+  const status = dialog.getByRole('combobox', { name: appLog['export.annotationStatus'] })
   const identity = dialog.getByRole('combobox', { name: appLog['table.header.endUser'] })
   const filters = [period, startDate, endDate, status, identity]
   for (const filter of filters) await expect.element(filter).toBeVisible()
@@ -121,4 +137,48 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   expect(startDate.element().getBoundingClientRect().right).toBeLessThan(
     endDate.element().getBoundingClientRect().left,
   )
+
+  await status.click()
+  const notAnnotated = appLog['filter.annotation.not_annotated']
+  await page.getByRole('option', { name: notAnnotated, exact: true }).click()
+  await expect.element(status).toHaveTextContent(notAnnotated)
+  await clearPeriod.click()
+  await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
+  await expect.element(period).toHaveFocus()
+  await expect.element(startDate).not.toBeInTheDocument()
+  await expect.element(endDate).not.toBeInTheDocument()
+  await expect.element(clearPeriod).not.toBeInTheDocument()
+  await expect.element(status).toHaveTextContent(notAnnotated)
+
+  const clearStatus = dialog.getByRole('button', {
+    name: appLog['export.clearFilter'].replace('{{label}}', appLog['export.annotationStatus']),
+  })
+  await clearStatus.click()
+  await expect.element(status).toHaveTextContent(appLog['filter.annotation.all'])
+  await expect.element(clearStatus).not.toBeInTheDocument()
+})
+
+it('keeps the export dialog height stable while recounting after an identity change', async () => {
+  await page.viewport(768, 900)
+  const { preview } = fake.console.apps.byAppId.conversationLogExports
+  preview.get.mockResolvedValueOnce({ counts: { conversation_count: 1, message_count: 4 } })
+
+  const dialog = await renderExportDialog()
+  const count = dialog.getByRole('status')
+  await expect.element(count).toHaveTextContent('1 conversation · 4 CSV rows')
+  await expect.element(dialog.getByText(appLog['export.previewChatflowDescription'])).toBeVisible()
+  const dialogHeight = () => (dialog.element() as HTMLElement).offsetHeight
+  const initialHeight = dialogHeight()
+
+  const recount = hold(preview.get)
+  await dialog.getByRole('combobox', { name: appLog['table.header.endUser'] }).click()
+  await page.getByRole('option', { name: /^user-1024 · / }).click()
+  await recount.arrived
+  await expect.element(count).toHaveTextContent(appLog['export.loading'])
+  await expect.element(dialog.getByRole('button', { name: appLog['export.submit'] })).toBeDisabled()
+  expect(dialogHeight()).toBe(initialHeight)
+
+  recount.release()
+  await expect.element(count).toHaveTextContent('1 conversation · 2 CSV rows')
+  expect(dialogHeight()).toBe(initialHeight)
 })

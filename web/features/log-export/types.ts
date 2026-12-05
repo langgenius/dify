@@ -8,7 +8,7 @@ import type { ConsoleClientContext } from '@/service/console'
 
 export type LogExportKind = 'conversation' | 'workflow' | 'agent'
 
-export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
+export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting' | 'upgrade'
 
 export type LogExportTaskStatus = {
   task_id: string
@@ -22,16 +22,23 @@ export type LogExportLatestTask = Omit<LogExportTaskStatus, 'email_notification'
   expires_at?: string | null
 }
 
+export type LogExportSubmission<TInput> = {
+  taskId: string
+  input: TInput
+  storageKey?: string
+  timezone?: string
+}
+
 export type LogExportCounts = {
   rows: number
+  rowUnit?: 'runs' | 'messages'
   logs?: number
   conversations?: number
 }
 
 export type LastLogExportDetails = {
-  status: LogExportStatus
+  task: LogExportLatestTask
   fileUrl?: string
-  expiresAt?: string | null
   start?: string | null
   end?: string | null
   keyword?: string | null

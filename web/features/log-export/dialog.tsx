@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
+import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -12,11 +13,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { describeRequestError } from '@/service/request-error-message'
+import { LogExportProgressBar } from './progress-bar'
+import { useLogExportProgressDisplay } from './use-log-export'
 
 function formatLocalizedDateTime(value: string, locale: string, timezone: string) {
   const date = new Date(value)
@@ -33,9 +35,8 @@ function formatList(items: string[], locale: string) {
 }
 
 function LastLogExport({
+  task,
   fileUrl,
-  expiresAt,
-  status,
   start,
   end,
   keyword,
@@ -47,7 +48,10 @@ function LastLogExport({
 }: LastLogExportDetails & { timezone: string }) {
   const { t } = useTranslation(['appLog', 'common'])
   const intlLocale = useLocale()
-  const headingId = useId()
+  const { status, expires_at: expiresAt } = task
+  const writtenRows = task.progress?.rows_written
+  const processing = status === 'processing'
+  const { percentage, percentageLabel, rows } = useLogExportProgressDisplay(task)
   const title = t(($) => $['export.last'], { ns: 'appLog' })
   const startLabel = start ? formatLocalizedDateTime(start, intlLocale, timezone) : undefined
   const endLabel = end ? formatLocalizedDateTime(end, intlLocale, timezone) : undefined
@@ -67,18 +71,46 @@ function LastLogExport({
     statusLabel,
   ].filter((part): part is string => Boolean(part))
 
+  let progressSummary: string | undefined
+  if (processing) {
+    const stage = task.progress?.stage
+    const detail =
+      stage === 'uploading'
+        ? t(($) => $['export.progressUploading'], { ns: 'appLog' })
+        : stage === 'writing'
+          ? rows
+          : t(($) => $['export.progressPreparing'], { ns: 'appLog' })
+    progressSummary = [percentageLabel, detail].filter(Boolean).join(' · ')
+  }
+
   return (
     <div
       role="group"
-      aria-labelledby={headingId}
-      className="flex items-center justify-between gap-3 rounded-lg bg-background-section-burn px-3 py-2.5"
+      aria-label={title}
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5',
+        processing
+          ? 'rounded-xl bg-background-section p-3'
+          : 'rounded-lg bg-background-section-burn px-3 py-2.5',
+      )}
     >
-      <div className="min-w-0 space-y-1">
-        <p id={headingId} className="system-sm-medium text-text-primary">
-          {title}
+      <div className={cn('min-w-0 flex-1', processing ? 'space-y-0.5' : 'space-y-1')}>
+        <p
+          className={
+            processing
+              ? 'system-xs-regular text-text-tertiary'
+              : 'system-sm-medium text-text-primary'
+          }
+        >
+          {processing ? t(($) => $['export.inProgress'], { ns: 'appLog' }) : title}
         </p>
         {(summaryParts.length > 0 || (identities.length === 0 && sources.length === 0)) && (
-          <p className="system-sm-regular wrap-anywhere text-text-secondary">
+          <p
+            className={cn(
+              'wrap-anywhere text-text-secondary',
+              processing ? 'system-sm-semibold' : 'system-sm-regular',
+            )}
+          >
             {summaryParts.length > 0
               ? formatList(summaryParts, intlLocale)
               : t(($) => $['export.all'], { ns: 'appLog' })}
@@ -94,12 +126,22 @@ function LastLogExport({
             {formatList(identities, intlLocale)}
           </p>
         )}
-        {status === 'ready' && expiresAt && (
+        {status === 'ready' && (writtenRows != null || expiresAt) && (
           <p className="system-sm-regular text-text-tertiary">
-            {t(($) => $['export.expiresAt'], {
-              ns: 'appLog',
-              date: formatLocalizedDateTime(expiresAt, intlLocale, timezone),
-            })}
+            {writtenRows != null && (
+              <span>
+                {t(($) => $['export.previewRowCount'], { ns: 'appLog', count: writtenRows })}
+              </span>
+            )}
+            {writtenRows != null && expiresAt && ' · '}
+            {expiresAt && (
+              <span>
+                {t(($) => $['export.expiresAt'], {
+                  ns: 'appLog',
+                  date: formatLocalizedDateTime(expiresAt, intlLocale, timezone),
+                })}
+              </span>
+            )}
           </p>
         )}
         {status === 'pending' && (
@@ -107,10 +149,8 @@ function LastLogExport({
             {t(($) => $['export.progressQueued'], { ns: 'appLog' })}
           </p>
         )}
-        {status === 'processing' && (
-          <p className="system-sm-regular text-text-secondary">
-            {t(($) => $['export.progressPreparing'], { ns: 'appLog' })}
-          </p>
+        {progressSummary && (
+          <p className="system-xs-regular text-text-tertiary">{progressSummary}</p>
         )}
         {status === 'failed' && (
           <p className="system-sm-regular text-text-destructive">
@@ -128,6 +168,7 @@ function LastLogExport({
           href={fileUrl}
           className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'shrink-0')}
         >
+          <span className="i-ri-download-line size-3.5" aria-hidden />
           {t(($) => $['operation.download'], { ns: 'common' })}
         </a>
       )}
@@ -141,6 +182,9 @@ function LastLogExport({
         >
           {t(($) => $['export.viewProgress'], { ns: 'appLog' })}
         </Button>
+      )}
+      {processing && (
+        <LogExportProgressBar percentage={percentage} rows={rows} className="w-full shrink-0" />
       )}
     </div>
   )
@@ -179,10 +223,10 @@ export function LogExportFiltersForm({
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
-  const intlLocale = useLocale()
 
   const retryMode = phase === 'retry-status'
-  const noMatches = !pendingPreview && counts?.rows === 0
+  const requiresUpgrade = phase === 'upgrade'
+  const noMatches = phase === 'selecting' && !pendingPreview && counts?.rows === 0
   const canExport = phase === 'selecting' && !pendingPreview && !noMatches
   const title = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
@@ -204,17 +248,27 @@ export function LogExportFiltersForm({
         }),
       )
     }
-    countParts.push(t(($) => $['export.previewRowCount'], { ns: 'appLog', count: counts.rows }))
+    const rowCountKey =
+      counts.rowUnit === 'runs'
+        ? 'export.previewRunCount'
+        : counts.rowUnit === 'messages'
+          ? 'export.previewMessageCount'
+          : 'export.previewRowCount'
+    countParts.push(t(($) => $[rowCountKey], { ns: 'appLog', count: counts.rows }))
   }
-  const countSummary = countParts.length > 0 ? formatList(countParts, intlLocale) : undefined
+  const countSummary = countParts.join(' · ')
 
-  const showDescription = phase === 'selecting' && !noMatches && (pendingPreview || counts != null)
+  const showDescription = phase === 'selecting' && (pendingPreview || counts != null)
+  const description = noMatches
+    ? t(($) => $['export.noMatchesDescription'], { ns: 'appLog' })
+    : previewDescription
 
   let summary: string
   if (submitting) summary = t(($) => $['operation.exporting'], { ns: 'common' })
   else if (phase === 'checking' || pendingPreview)
     summary = t(($) => $['export.loading'], { ns: 'appLog' })
-  else summary = countSummary ?? t(($) => $['export.previewUnavailable'], { ns: 'appLog' })
+  else if (noMatches) summary = t(($) => $['export.noMatches'], { ns: 'appLog' })
+  else summary = countSummary || t(($) => $['export.previewUnavailable'], { ns: 'appLog' })
 
   let errorMessage: string | undefined
   if (retryMode) {
@@ -227,15 +281,15 @@ export function LogExportFiltersForm({
       t: tRequestErrors,
       fallback: t(($) => $['export.failed'], { ns: 'appLog' }),
     })
-  } else if (noMatches && phase === 'selecting') {
-    errorMessage = t(($) => $['export.noMatches'], { ns: 'appLog' })
   }
 
   return (
     <>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{appName}</DialogDescription>
+        <DialogDescription>
+          {t(($) => $['export.subtitle'], { ns: 'appLog', appName })}
+        </DialogDescription>
         <DialogHeaderCloseButton aria-label={closeLabel} disabled={submitting} />
       </DialogHeader>
       <form
@@ -247,17 +301,22 @@ export function LogExportFiltersForm({
         }}
       >
         <DialogBody className="space-y-4">
-          <div className="min-w-0 space-y-4">{children}</div>
-          {!taskInProgress && !retryMode && (
-            <div className="min-h-14 space-y-1 rounded-lg bg-background-section-burn px-3 py-2.5 system-sm-regular text-text-secondary">
-              <p role="status">{summary}</p>
-              {showDescription && <p>{previewDescription}</p>}
-            </div>
-          )}
           {errorMessage && (
-            <p role="alert" className="system-sm-regular text-text-destructive">
-              {errorMessage}
-            </p>
+            <Alert type="error">
+              <AlertTitle>{errorMessage}</AlertTitle>
+            </Alert>
+          )}
+          <div className="min-w-0 space-y-4">{children}</div>
+          {requiresUpgrade && <LogExportUpgradeNotice />}
+          {!requiresUpgrade && !taskInProgress && !retryMode && (
+            <div className="min-h-14 space-y-0.5 rounded-xl bg-background-section p-3">
+              <p role="status" className="system-sm-semibold text-text-secondary">
+                {summary}
+              </p>
+              {showDescription && (
+                <p className="system-xs-regular text-text-tertiary">{description}</p>
+              )}
+            </div>
           )}
           {lastExport && <LastLogExport {...lastExport} timezone={timezone} />}
         </DialogBody>
@@ -289,23 +348,15 @@ export function LogExportTrigger({ disabled }: { disabled: boolean }) {
   )
 }
 
-export function LogExportUpgradeContent() {
-  const { t } = useTranslation(['appLog', 'common'])
+function LogExportUpgradeNotice() {
+  const { t } = useTranslation(['appLog'])
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{t(($) => $['export.upgradeTitle'], { ns: 'appLog' })}</DialogTitle>
-        <DialogDescription>
-          {t(($) => $['export.upgradeDescription'], { ns: 'appLog' })}
-        </DialogDescription>
-        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-      </DialogHeader>
-      <DialogFooter>
-        <DialogClose render={<Button variant="secondary" />}>
-          {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </DialogClose>
-        <UpgradeBtn isShort className="shrink-0" loc="logs-export" />
-      </DialogFooter>
-    </>
+    <Alert type="info">
+      <AlertTitle>{t(($) => $['export.upgradeTitle'])}</AlertTitle>
+      <AlertDescription>{t(($) => $['export.upgradeDescription'])}</AlertDescription>
+      <AlertActions>
+        <UpgradeBtn size="custom" className="ms-auto h-8 rounded-lg px-2" loc="logs-export" />
+      </AlertActions>
+    </Alert>
   )
 }

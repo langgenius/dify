@@ -23,6 +23,12 @@ import { AgentLogsPage } from '../page'
 
 vi.unmock('react-i18next')
 
+// boundary: Prevent the automatic download from navigating away from the test.
+vi.mock('@/utils/download', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/download')>()),
+  downloadUrl: vi.fn(),
+}))
+
 const emptyLogs: AgentLogListResponse = {
   data: [],
   has_more: false,
@@ -161,7 +167,18 @@ it('keeps identities selectable after narrowing the list and exports both select
       status: 'success',
     },
   ]
-  const { logs: logApi, logExports: exportApi } = fake.console.agent.byAgentId
+  const { logs: logApi, logExports: exportApi, logSources } = fake.console.agent.byAgentId
+  const sourceAppId = '61a8b861-3590-4180-b489-582ce838c8d9'
+  const source = {
+    id: `webapp:${sourceAppId}`,
+    type: 'webapp' as const,
+    app_id: sourceAppId,
+    app_name: 'Customer portal',
+  }
+  logSources.get.mockResolvedValue({
+    data: [source],
+    groups: [{ type: 'webapp', label: 'Webapp', sources: [source] }],
+  })
   logApi.get.mockImplementation(({ query }) => {
     const endUserIds = query?.end_user_ids ?? []
     const accountIds = query?.account_ids ?? []
@@ -210,12 +227,45 @@ it('keeps identities selectable after narrowing the list and exports both select
     await screen.getByRole('option', { name: accountId }).click()
     await userEvent.keyboard('{Escape}')
     const identities = { end_user_ids: [endUserId], account_ids: [accountId] }
+    await screen.getByRole('combobox', { name: 'Last 7 days' }).click()
+    await page.getByRole('option', { name: 'All time' }).click()
+    await screen.getByRole('combobox', { name: 'Log source' }).click()
+    await page.getByRole('option', { name: 'Customer portal' }).click()
+    await userEvent.keyboard('{Escape}')
+    const listQuery = () => logApi.get.mock.lastCall?.[0].query
+    await expect.poll(listQuery).toMatchObject({ ...identities, sources: [source.id] })
+    expect(listQuery()).not.toHaveProperty('start')
+    expect(listQuery()).not.toHaveProperty('end')
+    const listFilters = listQuery()
     await exportButton.click()
-    await expect.poll(() => logApi.get.mock.lastCall?.[0].query).toMatchObject(identities)
 
     const dialog = screen.getByRole('dialog', { name: 'Export logs' })
-    await expect.element(dialog.getByText(/Log 1.*CSV rows 3\./)).toBeVisible()
-    expect(exportApi.preview.get.mock.lastCall?.[0].query).toMatchObject(identities)
+    await expect.element(dialog.getByRole('status')).toHaveTextContent('1 log · 3 CSV rows')
+    const previewQuery = () => exportApi.preview.get.mock.lastCall?.[0].query
+    const defaultPreview = previewQuery()
+    expect(defaultPreview).toMatchObject({
+      ...identities,
+      sources: [source.id],
+      start: expect.any(String),
+      end: expect.any(String),
+    })
+    const timeRange = dialog.getByRole('combobox', { name: 'Time range' })
+    await expect.element(timeRange).toHaveTextContent('Last 7 days')
+    await timeRange.click()
+    await page.getByRole('option', { name: 'All time' }).click()
+    await expect.poll(previewQuery).not.toHaveProperty('start')
+
+    await dialog.getByRole('button', { name: 'Clear Time range' }).click()
+    await expect.element(timeRange).toHaveTextContent('Last 7 days')
+    await expect.poll(previewQuery).toEqual(defaultPreview)
+
+    const sourceFilter = dialog.getByRole('combobox', { name: 'Log source' })
+    await dialog.getByRole('button', { name: 'Clear Log source' }).click()
+    await expect.element(sourceFilter).toHaveTextContent('All')
+    await expect.poll(previewQuery).not.toHaveProperty('sources')
+    expect(listQuery()).toEqual(listFilters)
+    expect(exportApi.post).not.toHaveBeenCalled()
+
     await dialog.getByRole('button', { name: 'Export as CSV' }).click()
     await expect
       .poll(() => exportApi.post.mock.lastCall?.[0].body)
@@ -223,8 +273,7 @@ it('keeps identities selectable after narrowing the list and exports both select
         ...identities,
         estimated_rows: 3,
       })
-    const progress = screen.getByRole('dialog', { name: 'Export', exact: true })
-    const download = progress.getByRole('link', { name: 'Download' })
+    const download = dialog.getByRole('link', { name: 'try downloading it again' })
     await expect.element(download).toBeVisible()
     await expect
       .element(download)
@@ -237,7 +286,7 @@ it('keeps identities selectable after narrowing the list and exports both select
       task_id: exportTaskId,
     })
 
-    await progress.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
     exportApi.latest.get.mockResolvedValue({
       task: {
         task_id: exportTaskId,
@@ -265,11 +314,13 @@ it('keeps identities selectable after narrowing the list and exports both select
 
 it('falls back to the default date preset when Cloud custom dates become unavailable', async () => {
   const paidPlan = createFeaturesFixture({ billing: { subscription: { plan: 'professional' } } })
+  const workspace = { ...initialWorkspaceSummary, id: TEST_WORKSPACE_ID, role: 'owner' as const }
   fake.console.features.get.mockResolvedValue(paidPlan)
+  fake.console.workspaces.current.summary.get.mockResolvedValue(workspace)
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
-    currentWorkspace: initialWorkspaceSummary,
+    currentWorkspace: workspace,
     features: paidPlan,
   })
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -295,6 +346,21 @@ it('falls back to the default date preset when Cloud custom dates become unavail
     await screen.getByRole('combobox', { name: 'Last 7 days' }).click()
     await expect.element(screen.getByRole('option', { name: 'Last 30 days' })).toBeVisible()
     await expect.element(screen.getByRole('option', { name: 'Custom' })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
+    await screen.getByRole('button', { name: 'Export logs' }).click()
+    const dialog = screen.getByRole('dialog', { name: 'Export logs' })
+    await expect.element(dialog.getByText(appLog['export.upgradeTitle'])).toBeVisible()
+    await expect.element(dialog.getByRole('button', { name: 'Export as CSV' })).toBeDisabled()
+    const exportRange = dialog.getByRole('combobox', { name: 'Time range' })
+    await expect.element(exportRange).toHaveTextContent('Last 7 days')
+    await exportRange.click()
+    await expect.element(page.getByRole('option', { name: 'Last 30 days' })).toBeVisible()
+    await expect.element(page.getByRole('option', { name: 'Custom' })).not.toBeInTheDocument()
+    const { logExports } = fake.console.agent.byAgentId
+    expect(logExports.latest.get).not.toHaveBeenCalled()
+    expect(logExports.preview.get).not.toHaveBeenCalled()
+    expect(logExports.post).not.toHaveBeenCalled()
   } finally {
     queryClient.clear()
   }

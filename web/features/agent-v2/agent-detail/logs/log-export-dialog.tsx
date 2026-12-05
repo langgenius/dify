@@ -1,22 +1,21 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, RefObject } from 'react'
 import type { AgentLogFilters } from './log-filters'
-import type { LastLogExportDetails, LogExportTaskStatus } from '@/features/log-export/types'
+import type { LastLogExportDetails, LogExportSubmission } from '@/features/log-export/types'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import type { consoleClient } from '@/service/console'
+import { zAgentLogExportCreatePayload } from '@dify/contracts/api/console/agent/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  LogExportFiltersForm,
-  LogExportTrigger,
-  LogExportUpgradeContent,
-} from '@/features/log-export/dialog'
+import { LogExportFiltersForm, LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportProgress } from '@/features/log-export/progress-content'
 import {
   logExportLatestQueryConfig,
   logExportPreviewQueryConfig,
   useLogExportCancellation,
+  useLogExportCreation,
   useLogExportFileUrl,
   useLogExportFiltersPhase,
   useLogExportOpen,
@@ -27,10 +26,15 @@ import { logDayjs } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
 import { AgentLogSourcePicker } from './components/source-picker'
-import { agentLogPeriods, toAgentLogQuery } from './log-filters'
+import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-filters'
 
 const exportsApi = consoleQuery.agent.byAgentId.logExports
 const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
+const bodySchema = zAgentLogExportCreatePayload.strict()
+
+type LastSubmission = LogExportSubmission<
+  Parameters<typeof consoleClient.agent.byAgentId.logExports.post>[0]
+>
 
 type AgentLogExportDialogProps = {
   agentId: string
@@ -44,51 +48,95 @@ type AgentLogExportDialogProps = {
   timezone: string
 }
 
-function AgentLogExportFilters({
+function AgentLogExportSession({
   agentId,
   currentFilters,
   sourcePicker,
   identityOptions,
+  planState,
   timezone,
-  fileUrlForTask,
-  onOpenProgress,
-  appName,
-}: Omit<AgentLogExportDialogProps, 'planState'> & {
-  appName: string
-  fileUrlForTask: (taskId: string) => string | undefined
-  onOpenProgress: (task: LogExportTaskStatus) => void
+  open,
+  onCanceled,
+  lastSubmissionRef,
+}: AgentLogExportDialogProps & {
+  open: boolean
+  onCanceled: () => void
+  lastSubmissionRef: RefObject<LastSubmission | null>
 }) {
   const { t } = useTranslation(['appLog', 'agentV2'])
-  const [selection, setSelection] = useState(currentFilters)
+  const requiresUpgrade = planState === 'sandbox'
+  const [selection, setSelection] = useState<AgentLogFilters>(() => ({
+    ...currentFilters,
+    period: defaultAgentLogFilters.period,
+    customRange: undefined,
+  }))
   const [openedAt] = useState(() => Date.now())
   const params = { agent_id: agentId }
+  const { data: appName = '' } = useQuery(
+    consoleQuery.agent.byAgentId.get.queryOptions({
+      input: { params },
+      select: (agent) => agent.name,
+    }),
+  )
+  const fileUrlForTask = useLogExportFileUrl('agent', agentId)
+  const cancellation = useLogExportCancellation({
+    cancel: exportsApi.byTaskId.cancel.post,
+    onCanceled,
+  })
+  const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
+    exportsApi.post,
+    lastSubmissionRef,
+    { kind: 'agent', targetId: agentId, params, bodySchema, timezone },
+  )
   const query = toAgentLogQuery(selection, timezone, openedAt)
   const sourceOptions = sourcePicker.groups.flatMap((group) => group.sources ?? [])
 
   const latest = useQuery(
     exportsApi.latest.get.queryOptions({
-      input: { params },
+      input: requiresUpgrade ? skipToken : { params },
       ...logExportLatestQueryConfig,
+      refetchInterval: progressTask ? false : logExportLatestQueryConfig.refetchInterval,
     }),
   )
-  const createMutation = useMutation(
-    exportsApi.post.mutationOptions({
-      meta: { errorToast: false },
-      onSuccess: onOpenProgress,
-    }),
-  )
-  const { phase, taskInProgress, latestError, createError, markSubmitted, retryStatus } =
-    useLogExportFiltersPhase({
-      latest,
-      submitting: createMutation.isPending,
-      createError: createMutation.error,
-    })
+  const {
+    phase,
+    filtersDisabled: disabled,
+    taskInProgress,
+    latestError,
+    createError,
+    markSubmitted,
+    retryStatus,
+  } = useLogExportFiltersPhase({
+    latest,
+    submitting: createMutation.isPending,
+    createError: createMutation.error,
+    requiresUpgrade,
+  })
   const preview = useQuery(
     exportsApi.preview.get.queryOptions({
-      input: phase === 'selecting' ? { params, query } : skipToken,
+      input: !progressTask && phase === 'selecting' ? { params, query } : skipToken,
       ...logExportPreviewQueryConfig,
     }),
   )
+
+  if (progressTask && planState === 'unrestricted') {
+    return (
+      <LogExportProgress
+        key={progressTask.task_id}
+        open={open}
+        byTaskId={exportsApi.byTaskId}
+        params={{ ...params, task_id: progressTask.task_id }}
+        appName={appName}
+        initialTask={progressTask}
+        fileUrl={fileUrlForTask(progressTask.task_id)}
+        cancellation={cancellation}
+        retryExport={retryForProgress(
+          markSubmitted,
+          exportsApi.latest.get.queryKey({ input: { params } }),
+        )}
+      />
+    )
+  }
 
   const previewData = preview.isError ? undefined : preview.data
   const counts = previewData?.counts
@@ -104,10 +152,9 @@ function AgentLogExportFilters({
         ? parsedEnd.subtract(1, 'minute').toISOString()
         : task.filters.end
     lastExport = {
-      status: task.status,
+      task,
       fileUrl: fileUrlForTask(task.task_id),
-      expiresAt: task.expires_at,
-      onViewProgress: taskInProgress ? () => onOpenProgress(task) : undefined,
+      onViewProgress: taskInProgress ? () => viewProgress(task) : undefined,
       start: task.filters.start,
       end: inclusiveEnd,
       sources: task.filters.sources.map(
@@ -116,8 +163,6 @@ function AgentLogExportFilters({
       identities: logIdentityLabels(task.filters, task.identity_labels ?? []),
     }
   }
-
-  const disabled = phase !== 'selecting'
 
   return (
     <LogExportFiltersForm
@@ -148,6 +193,7 @@ function AgentLogExportFilters({
       <LogTimeRangePicker
         variant="field"
         value={selection}
+        clearedPeriod={defaultAgentLogFilters.period}
         options={agentLogPeriods.map((period) => ({
           value: period,
           label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),
@@ -157,6 +203,7 @@ function AgentLogExportFilters({
           setSelection((previous) => ({ ...previous, period, customRange }))
         }
         disabled={disabled}
+        allowCustom={!requiresUpgrade}
       />
       <AgentLogSourcePicker
         {...sourcePicker}
@@ -178,56 +225,21 @@ function AgentLogExportFilters({
   )
 }
 
-function AgentLogExportSession({
-  onCanceled,
-  ...props
-}: AgentLogExportDialogProps & { onCanceled: () => void }) {
-  const { data: agentName = '' } = useQuery(
-    consoleQuery.agent.byAgentId.get.queryOptions({
-      input: { params: { agent_id: props.agentId } },
-      select: (agent) => agent.name,
-    }),
-  )
-  const [progressTask, setProgressTask] = useState<LogExportTaskStatus | null>(null)
-  const fileUrlForTask = useLogExportFileUrl('agent', props.agentId)
-  const cancellation = useLogExportCancellation({
-    cancel: exportsApi.byTaskId.cancel.post,
-    onCanceled,
-  })
-
-  if (progressTask) {
-    return (
-      <LogExportProgress
-        byTaskId={exportsApi.byTaskId}
-        params={{ agent_id: props.agentId, task_id: progressTask.task_id }}
-        appName={agentName}
-        initialTask={progressTask}
-        fileUrl={fileUrlForTask(progressTask.task_id)}
-        cancellation={cancellation}
-      />
-    )
-  }
-
-  return (
-    <AgentLogExportFilters
-      {...props}
-      appName={agentName}
-      fileUrlForTask={fileUrlForTask}
-      onOpenProgress={setProgressTask}
-    />
-  )
-}
-
 export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
+  const lastSubmissionRef = useRef<LastSubmission | null>(null)
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
       <LogExportTrigger disabled={props.planState === 'pending'} />
       <DialogContent>
-        {props.planState === 'sandbox' && <LogExportUpgradeContent />}
-        {props.planState === 'unrestricted' && (
-          <AgentLogExportSession {...props} onCanceled={dialog.close} />
+        {props.planState !== 'pending' && (
+          <AgentLogExportSession
+            {...props}
+            open={dialog.open}
+            onCanceled={dialog.close}
+            lastSubmissionRef={lastSubmissionRef}
+          />
         )}
       </DialogContent>
     </Dialog>
