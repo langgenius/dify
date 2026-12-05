@@ -1336,6 +1336,7 @@ export function SkillFileTree({
                     canDelete={canDelete}
                     canEdit={canEdit}
                     detail={detail}
+                    onBeforeExport={() => (draftMutationCoordinator.flushPendingDraft?.(), draftMutationCoordinator.queue)}
                     onRename={() => setSkillRenameEditing(true)}
                   />
                 )}
