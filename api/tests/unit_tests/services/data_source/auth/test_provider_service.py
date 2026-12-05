@@ -25,7 +25,6 @@ from core.plugin.impl.oauth import OAuthHandler
 from core.rbac.entities import RBACPermission
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType, PermissionEnum
-from extensions.ext_redis import redis_client
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from machinery.context import RequestContext
@@ -133,8 +132,7 @@ def auth(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Monk
     monkeypatch.setattr(oauth, "get_authorization_url", authorize)
     monkeypatch.setattr(oauth, "get_credentials_from_raw_request", exchange)
     cache = ProxyCache()
-    for method in ("setex", "getdel", "set", "get"):
-        monkeypatch.setattr(redis_client, method, getattr(cache, method))
+    monkeypatch.setattr("services.plugin.oauth_service.redis_client", cache)
     monkeypatch.setattr(encrypter, "encrypt_token", lambda workspace, value: f"{workspace}.{value}")
     monkeypatch.setattr(encrypter, "decrypt_token", lambda workspace, value: value.removeprefix(f"{workspace}."))
     store = SQLAlchemyDatasourceCredentialRepository(session_factory=sqlite_session_factory)

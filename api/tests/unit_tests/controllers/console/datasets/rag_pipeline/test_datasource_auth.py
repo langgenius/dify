@@ -41,7 +41,7 @@ class Services:
     data_sources: DataSources
 
 
-type Routes = tuple[FlaskClient, FakeComponent, Account]
+type Routes = tuple[FlaskClient, dict[str, Recorder], Account]
 
 
 @pytest.fixture
@@ -55,26 +55,24 @@ def routes(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None
     identity = AccountWithTenant(account=account, tenant_id="workspace")
     monkeypatch.setattr("controllers.console.flask_admission.current_account_with_tenant", lambda: identity)
     monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
-    service = FakeComponent(
-        **{
-            name: Recorder()
-            for name in (
-                "create_api_key",
-                "update",
-                "delete",
-                "set_default",
-                "rename",
-                "save_client",
-                "remove_client",
-                "list_providers",
-                "list_credentials",
-                "callback",
-                "authorize",
-            )
-        }
-    )
-    app.extensions["application_services"] = Services(DataSources(service))
-    return app.test_client(), service, account
+    operations = {
+        name: Recorder()
+        for name in (
+            "create_api_key",
+            "update",
+            "delete",
+            "set_default",
+            "rename",
+            "save_client",
+            "remove_client",
+            "list_providers",
+            "list_credentials",
+            "callback",
+            "authorize",
+        )
+    }
+    app.extensions["application_services"] = Services(DataSources(FakeComponent(**operations)))
+    return app.test_client(), operations, account
 
 
 _CREDENTIAL = "aaaaaaaa-aaaa-4bbb-8ccc-aaaaaaaaaaaa"
@@ -121,9 +119,9 @@ def test_credential_validation_error_http_contract(
     code: str,
     message: str,
 ) -> None:
-    client, service, _ = routes
+    client, operations, _ = routes
     monkeypatch.setattr("controllers.console.flask_admission.get_request_id", lambda: "a1b2c3d4e5")
-    getattr(service, service_method).raises = make_error()
+    operations[service_method].raises = make_error()
     payload: dict[str, object] = {"credentials": {"api_key": "test-credential"}}
     if suffix:
         payload["credential_id"] = _CREDENTIAL
@@ -217,11 +215,11 @@ def _datasource_auth() -> dict[str, object]:
 def test_writes_admit_then_call_one_use_case(
     routes: Routes, method: str, suffix: str, payload: dict[str, object] | None, operation: str, status: int
 ) -> None:
-    client, service, account = routes
+    client, operations, account = routes
     path = f"{_AUTH}/{_PROVIDER}{suffix}"
     response = client.open(path, method=method, json=payload)
     assert (response.status_code, response.json) == (status, {"result": "success"})
-    call = getattr(service, operation).only_call
+    call = operations[operation].only_call
     context, provider_id, *_ = call.args
     assert isinstance(context, RequestContext)
     assert (context.active_workspace_id, context.account_id, provider_id) == ("workspace", account.id, _PROVIDER)
@@ -232,7 +230,7 @@ def test_writes_admit_then_call_one_use_case(
         assert call.args[2:] == (payload.get("client_params"), payload.get("enable_oauth_custom_client"))
     account.role = TenantAccountRole.NORMAL
     assert client.open(path, method=method, json=payload).status_code == 403
-    assert len(getattr(service, operation).calls) == 1
+    assert len(operations[operation].calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -246,38 +244,42 @@ def test_writes_admit_then_call_one_use_case(
     ],
 )
 def test_invalid_inputs_do_not_call_service(routes: Routes, suffix: str, payload: dict[str, object] | None) -> None:
-    client, service, _ = routes
+    client, operations, _ = routes
     assert client.post(f"{_AUTH}/{_PROVIDER}{suffix}", json=payload).status_code == 422
-    assert not any(getattr(service, name).calls for name in ("create_api_key", "delete", "rename", "set_default"))
+    assert not any(operation.calls for operation in operations.values())
 
 
 @pytest.mark.parametrize(("suffix", "defaults"), [("list", False), ("default-list", True)])
 def test_provider_lists_admit_normal_members(routes: Routes, suffix: str, defaults: bool) -> None:
-    client, service, account = routes
+    client, operations, account = routes
     account.role = TenantAccountRole.NORMAL
     provider = _datasource_auth()
-    service.list_providers.return_value = [provider]
+    operations["list_providers"].return_value = [provider]
     response = client.get(f"{_AUTH}/{suffix}")
     assert (response.status_code, response.json) == (200, {"result": [provider]})
-    assert service.list_providers.only_call.kwargs == {"defaults_only": defaults}
-    assert narrowed(service.list_providers.only_call.args[0], RequestContext).account_id == account.id
+    assert operations["list_providers"].only_call.kwargs == {"defaults_only": defaults}
+    assert narrowed(operations["list_providers"].only_call.args[0], RequestContext).account_id == account.id
 
 
-def test_credential_list_returns_public_contract(routes: Routes) -> None:
-    client, service, _ = routes
-    service.list_credentials.return_value = [_datasource_credential()]
+def test_credential_list_requires_edit_access_and_returns_public_contract(routes: Routes) -> None:
+    client, operations, account = routes
+    operations["list_credentials"].return_value = [_datasource_credential()]
     response = client.get(f"{_AUTH}/{_PROVIDER}")
     assert (response.status_code, response.json) == (200, {"result": [_datasource_credential()]})
 
+    account.role = TenantAccountRole.NORMAL
+    assert client.get(f"{_AUTH}/{_PROVIDER}").status_code == 403
+    assert len(operations["list_credentials"].calls) == 1
+
 
 def test_authorization_sets_an_attempt_specific_cookie(routes: Routes) -> None:
-    client, service, _ = routes
-    service.authorize.return_value = DatasourceAuthorization(
+    client, operations, _ = routes
+    operations["authorize"].return_value = DatasourceAuthorization(
         "https://provider/authorize?state=abc", "nonce", 300, "digest"
     )
     response = client.get(f"{_OAUTH}/get-authorization-url?credential_id={_CREDENTIAL.upper()}&visibility=only_me")
     assert response.json == {"authorization_url": "https://provider/authorize?state=abc"}
-    assert service.authorize.only_call.kwargs == {"credential_id": _CREDENTIAL, "visibility": "only_me"}
+    assert operations["authorize"].only_call.kwargs == {"credential_id": _CREDENTIAL, "visibility": "only_me"}
     cookie = response.headers["Set-Cookie"]
     assert all(
         value in cookie
@@ -295,12 +297,12 @@ def test_authorization_sets_an_attempt_specific_cookie(routes: Routes) -> None:
 def test_authorization_admits_only_the_permission_for_the_requested_operation(
     routes: Routes, allowed: RBACPermission, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client, service, _ = routes
+    client, operations, _ = routes
     config_overrides(RBAC_ENABLED=True)
     monkeypatch.setattr(
         "services.enterprise.rbac_service.RBACService.CheckAccess.check", lambda *_, scene, **_kwargs: scene == allowed
     )
-    service.authorize.return_value = DatasourceAuthorization("https://provider/authorize", "nonce", 300, "digest")
+    operations["authorize"].return_value = DatasourceAuthorization("https://provider/authorize", "nonce", 300, "digest")
     for credential_id, required in (
         (None, RBACPermission.CREDENTIAL_CREATE),
         (_CREDENTIAL, RBACPermission.CREDENTIAL_MANAGE),
@@ -309,7 +311,7 @@ def test_authorization_admits_only_the_permission_for_the_requested_operation(
             f"{_OAUTH}/get-authorization-url", query_string={"credential_id": credential_id} if credential_id else {}
         )
         assert response.status_code == (200 if allowed == required else 403)
-    assert service.authorize.only_call.kwargs["credential_id"] == (
+    assert operations["authorize"].only_call.kwargs["credential_id"] == (
         None if allowed == RBACPermission.CREDENTIAL_CREATE else _CREDENTIAL
     )
 
@@ -323,12 +325,12 @@ def test_authorization_admits_only_the_permission_for_the_requested_operation(
     ],
 )
 def test_callback_maps_failures_without_login(routes: Routes, error: Exception, status: int, code: str) -> None:
-    client, service, _ = routes
-    service.callback.raises = error
+    client, operations, _ = routes
+    operations["callback"].raises = error
     response = client.get(f"{_OAUTH}/callback?state=abc&context_id=query")
     assert response.status_code == status
     assert response.get_json()["code"] == code
-    assert service.callback.only_call.args[1] is None
+    assert operations["callback"].only_call.args[1] is None
 
 
 @pytest.mark.parametrize(
