@@ -22,6 +22,13 @@ describe('dataset fields', () => {
     expect(
       toIconInfo({ icon: '📙', icon_type: 'emoji', icon_background: '#FFF', icon_url: null }),
     ).toEqual({ icon: '📙', icon_type: 'emoji', icon_background: '#FFF', icon_url: undefined })
+    const inlineCover = {
+      icon: '',
+      icon_type: 'image',
+      icon_url: 'data:image/png;base64,iVBORw0KGgo=',
+    }
+    expect(toIconInfo(inlineCover)).toMatchObject(inlineCover)
+    expect(toIconInfo({ icon: '', icon_type: 'image', icon_url: null })).toBeUndefined()
     expect(toIconInfo({ icon: null, icon_type: 'emoji' })).toBeUndefined()
     expect(toIconInfo({ icon: 'file-1', icon_type: 'svg' })).toBeUndefined()
     expect(toIconInfo(undefined)).toBeUndefined()

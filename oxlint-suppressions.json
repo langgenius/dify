@@ -818,16 +818,6 @@
       "count": 4
     }
   },
-  "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/hooks/__tests__/use-dsl-import.spec.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 5
-    }
-  },
-  "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/create-from-pipeline/list/create-card.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -835,7 +825,7 @@
   },
   "web/app/components/datasets/create-from-pipeline/list/template-card/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/datasets/create/__tests__/index.spec.tsx": {
@@ -1797,11 +1787,6 @@
   "web/app/components/rag-pipeline/hooks/use-pipeline-start-run.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/use-update-dsl-modal.ts": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/rag-pipeline/store/index.ts": {

@@ -7,6 +7,7 @@ from sqlalchemy import and_, delete, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.resource_access_token import ResourceAccessTokenResourceType
+from core.helper.name_generator import generate_incremental_name
 from enums.creator import CreatorUserRole
 from libs.datetime_utils import naive_utc_now
 from models.account import TenantAccountJoin
@@ -22,7 +23,9 @@ from models.dataset import (
     RateLimitLog,
 )
 from models.enums import DatasetQuerySource, DatasetRuntimeMode
-from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.file.upload_file_repository import (
+    lock_and_validate_owned_upload_files_in_session,
+)
 from repositories.knowledge import dataset_api_key_bindings
 from repositories.knowledge.dataset_read_repository import (
     get_dataset_doc_form,
@@ -32,6 +35,7 @@ from repositories.knowledge.dataset_read_repository import (
 )
 from repositories.knowledge.pipeline_query_repository import pipeline_dataset_query
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
+from services.errors.rag_pipeline import PipelineNotFoundError
 from services.file_reference_parser import added_trusted_upload_file_ids, trusted_upload_file_ids
 from services.knowledge.dataset_access import DatasetAccessRecord, DatasetAccessSnapshot, DatasetNotFoundError
 from services.knowledge.datasets.contracts import (
@@ -297,39 +301,18 @@ def _cleanup_record(session: Session, dataset: Dataset) -> DatasetCleanupRecord:
     )
 
 
-class SQLAlchemyRagPipelineDatasetUpdates:
-    """Persist the two dataset operations consumed by RAG pipeline publication."""
-
-    def __init__(
-        self,
-        *,
-        session_factory: sessionmaker[Session],
-        index_update_after_commit: DatasetIndexUpdateAfterCommit,
-    ) -> None:
-        self._session_factory = session_factory
-        self._index_update_after_commit = index_update_after_commit
-
-    def get_update_snapshot(self, dataset_ref: DatasetRef) -> DatasetUpdateSnapshot | None:
-        with self._session_factory() as session:
-            dataset = _get_dataset(session, dataset_ref)
-            if dataset is None:
-                return None
-            return _dataset_update_snapshot(dataset)
-
-    def stage_rag_pipeline_dataset_settings(
-        self,
-        session: Session,
-        *,
-        change: PreparedRagPipelineDatasetUpdate,
-    ) -> bool:
-        return _stage_rag_pipeline_dataset_settings(
-            session,
-            dataset_ref=DatasetRef(change.tenant_id, change.dataset_id),
-            actor_id=change.actor_id,
-            expected=change.expected,
-            prepared=change.prepared,
-            index_update_after_commit=self._index_update_after_commit,
-        )
+def next_pipeline_dataset_name(session: Session, tenant_id: str, prefix: str) -> str:
+    """Allocate the next display name while serializing pipeline creations in the workspace."""
+    if not dataset_api_key_bindings.lock_workspace(session, tenant_id):
+        raise DatasetNotFoundError()
+    names = session.scalars(select(Dataset.name).where(Dataset.tenant_id == tenant_id)).all()
+    candidate = generate_incremental_name(names, prefix)
+    suffix = int(candidate.rsplit(" ", 1)[1])
+    # Advance even when whitespace or database collation differs from Python's matching rules.
+    while session.scalar(select(Dataset.id).where(Dataset.tenant_id == tenant_id, Dataset.name == candidate).limit(1)):
+        suffix += 1
+        candidate = f"{prefix} {suffix}"
+    return candidate
 
 
 class SQLAlchemyDatasetRepository:
@@ -347,6 +330,21 @@ class SQLAlchemyDatasetRepository:
         self._revoke_keys_after_commit = revoke_keys_after_commit
         self._rag_pipeline_projection_writer = rag_pipeline_projection_writer
         self._index_update_after_commit = index_update_after_commit or _dispatch_dataset_index_update_after_commit
+
+    def stage_rag_pipeline_dataset_settings(
+        self,
+        session: Session,
+        *,
+        change: PreparedRagPipelineDatasetUpdate,
+    ) -> bool:
+        return _stage_rag_pipeline_dataset_settings(
+            session,
+            dataset_ref=DatasetRef(change.tenant_id, change.dataset_id),
+            actor_id=change.actor_id,
+            expected=change.expected,
+            prepared=change.prepared,
+            index_update_after_commit=self._index_update_after_commit,
+        )
 
     def get_maintainer_id(self, workspace_id: str, resource_id: str) -> str | None:
         with self._session_factory() as session:
@@ -425,9 +423,25 @@ class SQLAlchemyDatasetRepository:
                 indexing_technique=str(dataset.indexing_technique) if dataset.indexing_technique else None,
             )
 
+    def require_dataset_pipeline_id(self, ref: DatasetRef) -> str:
+        """Resolve an admitted dataset's binding, distinguishing a missing dataset from an unconfigured pipeline."""
+        with self._session_factory() as session:
+            row = session.execute(
+                select(Dataset.pipeline_id).where(Dataset.tenant_id == ref.tenant_id, Dataset.id == ref.dataset_id)
+            ).one_or_none()
+        if row is None:
+            raise DatasetNotFoundError()
+        if row.pipeline_id is None:
+            raise PipelineNotFoundError("Pipeline not found")
+        return row.pipeline_id
+
     def get_dataset_id_by_pipeline(self, workspace_id: str, pipeline_id: str) -> str | None:
         with self._session_factory() as session:
-            return session.scalar(pipeline_dataset_query(workspace_id, pipeline_id).with_only_columns(Dataset.id))
+            return session.scalar(
+                pipeline_dataset_query(workspace_id, pipeline_id)
+                .join(Pipeline, (Pipeline.id == Dataset.pipeline_id) & (Pipeline.tenant_id == Dataset.tenant_id))
+                .with_only_columns(Dataset.id)
+            )
 
     def list_workspace_dataset_ids(self, tenant_id: str) -> list[str]:
         with self._session_factory() as session:
@@ -440,10 +454,6 @@ class SQLAlchemyDatasetRepository:
             if dataset is None:
                 return None
             return _dataset_update_snapshot(dataset)
-
-    def list_names(self, tenant_id: str) -> tuple[str, ...]:
-        with self._session_factory() as session:
-            return tuple(session.scalars(select(Dataset.name).where(Dataset.tenant_id == tenant_id)).all())
 
     def external_api_exists(self, tenant_id: str, api_id: str) -> bool:
         with self._session_factory() as session:
@@ -529,16 +539,13 @@ class SQLAlchemyDatasetRepository:
             return dataset.id
 
     def create_rag_pipeline_dataset(self, mutation: RagPipelineDatasetCreateMutation) -> str:
-        if not mutation.name:
-            raise ValueError("Dataset name is required")
+        """Create the bound pair atomically, allocating a workspace name when none was supplied."""
         with self._session_factory.begin() as session:
-            if session.scalar(
-                select(Dataset.id).where(
-                    Dataset.tenant_id == mutation.tenant_id,
-                    Dataset.name == mutation.name,
-                )
+            name = mutation.name or next_pipeline_dataset_name(session, mutation.tenant_id, "Untitled")
+            if mutation.name and session.scalar(
+                select(Dataset.id).where(Dataset.tenant_id == mutation.tenant_id, Dataset.name == name)
             ):
-                raise DatasetNameConflictError(f"Dataset with name {mutation.name} already exists.")
+                raise DatasetNameConflictError(f"Dataset with name {name} already exists.")
             lock_and_validate_owned_upload_files_in_session(
                 session,
                 tenant_id=mutation.tenant_id,
@@ -546,7 +553,7 @@ class SQLAlchemyDatasetRepository:
             )
             pipeline = Pipeline(
                 tenant_id=mutation.tenant_id,
-                name=mutation.name,
+                name=name,
                 description=mutation.description,
                 created_by=mutation.actor_id,
             )
@@ -554,7 +561,7 @@ class SQLAlchemyDatasetRepository:
             session.flush()
             dataset = Dataset(
                 tenant_id=mutation.tenant_id,
-                name=mutation.name,
+                name=name,
                 description=mutation.description,
                 permission=DatasetPermissionEnum(mutation.permission),
                 provider="vendor",

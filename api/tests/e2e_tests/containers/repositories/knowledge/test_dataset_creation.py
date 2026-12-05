@@ -1,19 +1,25 @@
 """Relational creation guarantees owned by the dataset repository."""
 
+import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from queue import Queue
 from typing import NoReturn
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, event, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.account import TenantAccountRole
+from enums.dsl import ImportMode, ImportStatus
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset, DatasetPermission, ExternalKnowledgeApis, ExternalKnowledgeBindings, Pipeline
 from models.enums import DatasetRuntimeMode
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from models.model import UploadFile
+from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, next_pipeline_dataset_name
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineImportInfo
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessSnapshot
 from services.knowledge.datasets.application import (
     DatasetApplicationService,
@@ -27,6 +33,8 @@ from services.knowledge.datasets.contracts import (
 )
 from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord, DatasetPage
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
+from tests.helpers.unit.model_factories import make_upload_file
 
 
 def _unexpected_dependency_call(name: str) -> NoReturn:
@@ -92,10 +100,6 @@ class _CreatorAccessFailureOperations:
     def initialize_creator_access(self, context: RequestContext, dataset_id: str) -> None:
         del context, dataset_id
         raise RuntimeError("creator access unavailable")
-
-    def next_rag_pipeline_dataset_name(self, tenant_id: str) -> str:
-        del tenant_id
-        return _unexpected_dependency_call("RAG pipeline dataset naming")
 
     def is_in_use(self, ref: DatasetRef) -> bool:
         del ref
@@ -285,6 +289,113 @@ def test_rag_creation_commits_pipeline_icon_and_member_grants_together(
     assert [(grant.tenant_id, grant.account_id, grant.has_permission) for grant in grants] == [
         (tenant_id, actor_id, True)
     ]
+
+
+def test_empty_creation_waits_for_an_uncommitted_pipeline_dataset_name(
+    db_session_with_containers: Session, dataset_owner: tuple[str, str]
+) -> None:
+    tenant_id, actor_id = dataset_owner
+    engine = db_session_with_containers.get_bind().engine
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    first_statement: Queue[str] = Queue()
+
+    def create_empty() -> str:
+        with engine.connect() as connection:
+
+            def observe(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+                first_statement.put(statement)
+
+            event.listen(connection, "before_cursor_execute", observe)
+            repository = SQLAlchemyDatasetRepository(
+                session_factory=sessionmaker(bind=connection),
+                revoke_keys_after_commit=lambda _session, _tokens: None,
+            )
+            return repository.create_rag_pipeline_dataset(
+                RagPipelineDatasetCreateMutation(
+                    tenant_id=tenant_id,
+                    actor_id=actor_id,
+                    name=None,
+                    description="",
+                    permission="only_me",
+                    icon_info={},
+                )
+            )
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        with sessions.begin() as importing:
+            name = next_pipeline_dataset_name(importing, tenant_id, "Untitled")
+            importing.add(Dataset(tenant_id=tenant_id, name=name, created_by=actor_id))
+            importing.flush()
+            future = worker.submit(create_empty)
+            assert "FOR UPDATE" in first_statement.get(timeout=10)
+        created_id = future.result(timeout=10)
+
+    with sessions() as reader:
+        assert name == "Untitled 1"
+        assert reader.get_one(Dataset, created_id).name == "Untitled 2"
+
+
+@pytest.mark.parametrize("reclaim_cover", [False, True])
+def test_template_locks_cover_and_workflow_files_in_reclamation_order(
+    db_session_with_containers: Session, dataset_owner: tuple[str, str], reclaim_cover: bool
+) -> None:
+    tenant_id, actor_id = dataset_owner
+    cover, attachment = sorted((str(uuid4()), str(uuid4())))
+    sessions = sessionmaker(bind=db_session_with_containers.get_bind().engine, expire_on_commit=False)
+    with sessions.begin() as seed:
+        seed.add_all(
+            make_upload_file(file_id=file_id, tenant_id=tenant_id, created_by=actor_id)
+            for file_id in (cover, attachment)
+        )
+
+    node = {
+        "type": "knowledge-index",
+        "chunk_structure": "text_model",
+        "indexing_technique": "economy",
+        "retrieval_model": {"search_method": "keyword_search", "top_k": 2},
+    }
+    graph = {"nodes": [{"id": "index", "data": node}], "attachment": {"icon_type": "image", "icon": attachment}}
+    dsl = json.dumps({"rag_pipeline": {"name": "Template"}, "workflow": {"graph": graph}})
+    attempts: Queue[str] = Queue()
+
+    preview = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+    def import_template() -> RagPipelineImportInfo:
+        with sessions.begin() as writer:
+            writer.execute(text("SET LOCAL statement_timeout = '10s'"))
+            actor = writer.get_one(Account, actor_id)
+            actor.set_tenant_id_with_session(tenant_id, session=writer)
+
+            def record(_conn: object, _cursor: object, statement: str, params: object, *_: object) -> None:
+                if "upload_files" in statement and "FOR SHARE" in statement:
+                    attempts.put(str(params))
+
+            event.listen(writer.connection(), "before_cursor_execute", record)
+            return RagPipelineDslService(writer).import_rag_pipeline(
+                account=actor,
+                import_mode=ImportMode.YAML_CONTENT,
+                yaml_content=dsl,
+                icon_info=IconInfo(icon_type="image", icon=cover, icon_url=preview),
+            )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with sessions.begin() as reclaimer:
+            reclaimer.scalar(select(UploadFile.id).where(UploadFile.id == cover).with_for_update())
+            future = pool.submit(import_template)
+            locked = attempts.get(timeout=10)
+            assert cover in locked
+            assert attachment in locked
+            reclaimer.scalar(select(UploadFile.id).where(UploadFile.id == attachment).with_for_update(nowait=True))
+            if reclaim_cover:
+                reclaimer.execute(delete(UploadFile).where(UploadFile.id == cover))
+        result = future.result(timeout=10)
+    assert result.status == ImportStatus.COMPLETED
+    assert result.dataset_id is not None
+    with sessions() as reader:
+        icon = reader.get_one(Dataset, result.dataset_id).icon_info
+        assert icon is not None
+        assert icon["icon"] == ("" if reclaim_cover else cover)
+        assert icon["icon_url"] == preview
 
 
 def test_creator_access_failure_compensates_committed_dataset(

@@ -3,10 +3,11 @@
 Import UI shared by application creation, workflow replacement, knowledge
 pipeline replacement, and Snippet import.
 
-| Development task                                    | Public entrypoint           |
-| --------------------------------------------------- | --------------------------- |
-| Select, validate, display, or remove an import file | [`uploader.tsx`]            |
-| Display distinct import warnings and their fallback | [`warning-description.tsx`] |
+| Development task                                    | Public entrypoint            |
+| --------------------------------------------------- | ---------------------------- |
+| Select, validate, display, or remove an import file | [`uploader.tsx`]             |
+| Display distinct import warnings and their fallback | [`warning-description.tsx`]  |
+| Confirm or cancel an incompatible DSL version       | [`version-confirmation.tsx`] |
 
 The uploader owns file-picker, drag/drop, extension validation, and focus
 behavior. Consumers own the selected file, pending state, permissions, quotas,
@@ -24,4 +25,5 @@ vp test run --project unit features/dsl-import
 ```
 
 [`uploader.tsx`]: uploader.tsx
+[`version-confirmation.tsx`]: version-confirmation.tsx
 [`warning-description.tsx`]: warning-description.tsx

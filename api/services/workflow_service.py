@@ -97,7 +97,6 @@ from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from libs.helper import escape_like_pattern
 from models import Account
-from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
@@ -111,6 +110,7 @@ from models.workflow import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app.access import AppRunAccessFilter
 from services.enterprise.enterprise_service import EnterpriseService
@@ -126,6 +126,7 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
+from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
@@ -143,11 +144,9 @@ from services.workflow.tool_credentials import (
 from services.workflow.tree_depth import validate_workflow_tree_depth
 from services.workflow.workflow_converter import WorkflowConverter
 from services.workflow_node_variables import get_human_input_form_variable_mapping
-from services.workflow_ref_service import WorkflowRef
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_version_number_service import allocate_version_number
 
-from .errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from .human_input_delivery_test_service import (
     DeliveryTestContext,
     DeliveryTestEmailRecipient,
@@ -249,6 +248,9 @@ def _merge_environment_variable_patch(
     if len(set(names)) != len(names):
         raise ValueError("Environment variable names must be unique.")
     return merged_variables
+
+
+__all__ = ["DraftWorkflowDeletionError", "WorkflowInUseError", "WorkflowService"]
 
 
 class WorkflowService:
@@ -424,39 +426,9 @@ class WorkflowService:
         if not app_model.workflow_id:
             return [], False
 
-        stmt = (
-            select(Workflow)
-            .where(Workflow.app_id == app_model.id)
-            # The draft leads the list; its `created_at` is the app's creation time, so it would
-            # otherwise sort last. Published versions then order by publish time: `version` is a
-            # stringified timestamp whose microseconds are omitted when zero, so ordering by it
-            # misplaces versions across second boundaries, and `version_number` is NULL for
-            # versions published before numbering was introduced.
-            .order_by(
-                (Workflow.version == Workflow.VERSION_DRAFT).desc(),
-                Workflow.created_at.desc(),
-                Workflow.id.desc(),
-            )
-            .limit(limit + 1)
-            .offset((page - 1) * limit)
+        return list_workflow_versions(
+            session, app_model.tenant_id, app_model.id, page, limit, user_id, named_only, include_draft=include_draft
         )
-
-        if user_id:
-            stmt = stmt.where(Workflow.created_by == user_id)
-
-        if named_only:
-            stmt = stmt.where(Workflow.marked_name != "")
-
-        if not include_draft:
-            stmt = stmt.where(Workflow.version != Workflow.VERSION_DRAFT)
-
-        workflows = session.scalars(stmt).all()
-
-        has_more = len(workflows) > limit
-        if has_more:
-            workflows = workflows[:-1]
-
-        return workflows, has_more
 
     def list_published_evaluation_workflows(
         self,
@@ -835,7 +807,7 @@ class WorkflowService:
             app_id=app_model.id,
             source_workflow=source_workflow,
             draft_workflow=draft_workflow,
-            account=account,
+            account_id=account.id,
             updated_at_factory=naive_utc_now,
         )
 
@@ -1564,7 +1536,8 @@ class WorkflowService:
             # This will prevent validation errors from breaking the workflow
             return []
 
-    def get_default_block_configs(self) -> Sequence[Mapping[str, object]]:
+    @staticmethod
+    def get_default_block_configs() -> Sequence[Mapping[str, object]]:
         """
         Get default block configs
         """
@@ -1591,9 +1564,8 @@ class WorkflowService:
 
         return default_block_configs
 
-    def get_default_block_config(
-        self, node_type: str, filters: Mapping[str, object] | None = None
-    ) -> Mapping[str, object]:
+    @staticmethod
+    def get_default_block_config(node_type: str, filters: Mapping[str, object] | None = None) -> Mapping[str, object]:
         """
         Get default config of node.
         :param node_type: node type
@@ -2497,117 +2469,8 @@ class WorkflowService:
         except Exception as e:
             raise ValueError(f"Invalid HumanInput node data: {str(e)}") from e
 
-    def update_workflow(
-        self,
-        *,
-        session: Session,
-        account_id: str,
-        data: dict[str, Any],
-        workflow_ref: WorkflowRef,
-    ) -> Workflow | None:
-        """
-        Update workflow attributes
-
-        :param session: SQLAlchemy database session
-        :param account_id: Account ID (for permission check)
-        :param data: Dictionary containing fields to update
-        :param workflow_ref: Owner-bound workflow reference
-        :return: Updated workflow or None if not found
-        """
-        stmt = select(Workflow).where(
-            Workflow.id == workflow_ref.workflow_id,
-            Workflow.tenant_id == workflow_ref.tenant_id,
-            Workflow.app_id == workflow_ref.owner_id,
-        )
-        workflow = session.scalar(stmt)
-
-        if not workflow:
-            return None
-
-        allowed_fields = ["marked_name", "marked_comment"]
-
-        for field, value in data.items():
-            if field in allowed_fields:
-                setattr(workflow, field, value)
-
-        workflow.updated_by = account_id
-        workflow.updated_at = naive_utc_now()
-
-        return workflow
-
-    def delete_workflow(self, *, session: Session, workflow_ref: WorkflowRef) -> list[str]:
-        """Stage a published Workflow and its binding owners for deletion.
-
-        The exact owner key is tenant, App, Workflow, and Workflow version. The
-        Workflow row lock serializes source-version reads and restoration with
-        deletion. The caller must commit successfully before retiring the
-        returned, sorted and deduplicated inline Agent candidates.
-
-        :param session: SQLAlchemy database session
-        :param workflow_ref: Owner-bound workflow reference
-        :return: Inline Agent IDs whose owner binding is staged for deletion
-        :raises: ValueError if workflow not found
-        :raises: WorkflowInUseError if workflow is in use
-        :raises: DraftWorkflowDeletionError if workflow is a draft version
-        """
-        stmt = (
-            select(Workflow)
-            .where(
-                Workflow.id == workflow_ref.workflow_id,
-                Workflow.tenant_id == workflow_ref.tenant_id,
-                Workflow.app_id == workflow_ref.owner_id,
-            )
-            .with_for_update()
-        )
-        workflow = session.scalar(stmt)
-
-        if not workflow:
-            raise ValueError(f"Workflow with ID {workflow_ref.workflow_id} not found")
-
-        # Check if workflow is a draft version
-        if workflow.version == Workflow.VERSION_DRAFT:
-            raise DraftWorkflowDeletionError("Cannot delete draft workflow versions")
-
-        # Check if this workflow is currently referenced by an app
-        app_stmt = select(App).where(App.workflow_id == workflow_ref.workflow_id)
-        app = session.scalar(app_stmt)
-        if app:
-            # Cannot delete a workflow that's currently in use by an app
-            raise WorkflowInUseError(f"Cannot delete workflow that is currently in use by app '{app.id}'")
-
-        # Don't use workflow.tool_published as it's not accurate for specific workflow versions
-        # Check if there's a tool provider using this specific workflow version
-        tool_provider = session.scalar(
-            select(WorkflowToolProvider).where(
-                WorkflowToolProvider.tenant_id == workflow.tenant_id,
-                WorkflowToolProvider.app_id == workflow.app_id,
-                WorkflowToolProvider.version == workflow.version,
-            )
-        )
-
-        if tool_provider:
-            # Cannot delete a workflow that's published as a tool
-            raise WorkflowInUseError("Cannot delete workflow that is published as a tool")
-
-        bindings = session.scalars(
-            select(WorkflowAgentNodeBinding).where(
-                WorkflowAgentNodeBinding.tenant_id == workflow.tenant_id,
-                WorkflowAgentNodeBinding.app_id == workflow.app_id,
-                WorkflowAgentNodeBinding.workflow_id == workflow.id,
-                WorkflowAgentNodeBinding.workflow_version == workflow.version,
-            )
-        ).all()
-        retirement_candidates = sorted(
-            {
-                binding.agent_id
-                for binding in bindings
-                if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and binding.agent_id
-            }
-        )
-        for binding in bindings:
-            session.delete(binding)
-        session.delete(workflow)
-        return retirement_candidates
+    update_workflow = staticmethod(update_workflow)
+    delete_workflow = staticmethod(delete_workflow)
 
 
 def _setup_variable_pool(

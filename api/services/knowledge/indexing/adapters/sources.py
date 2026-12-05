@@ -12,6 +12,7 @@ from services.data_source.credential_gateway import (
 )
 from services.data_source.entities.notion_import import NotionPageType
 from services.data_source.entities.website import WebsiteJobRef, WebsiteJobSelection
+from services.data_source.website_service import WebsiteService
 from services.extraction.contracts import (
     DatasourceType,
     ExtractSetting,
@@ -96,6 +97,12 @@ class WebsiteSourceAdapter:
         jobs: WebsiteJobResolver | None = None,
     ) -> None:
         self._jobs = jobs
+
+    def read_page(self, source: StoredSource, *, website_service: WebsiteService) -> str:
+        from services.extraction.processor import ExtractProcessor
+
+        result = ExtractProcessor.extract(self.resolve(source), website_service=website_service)
+        return "\n".join(doc.page_content for doc in result.documents)
 
     def resolve(self, source: StoredSource) -> ExtractSetting:
         info = _required_info(source, "no website crawl info found")

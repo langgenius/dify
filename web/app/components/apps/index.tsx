@@ -23,12 +23,9 @@ import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { List } from './list'
 
-const DSLConfirmModal = dynamic(
-  () => import('@/features/app-creation/dsl-version-confirm-dialog'),
-  {
-    ssr: false,
-  },
-)
+const DSLConfirmModal = dynamic(() => import('@/features/dsl-import/version-confirmation'), {
+  ssr: false,
+})
 const TryApp = dynamic(() => import('../explore/try-app'), { ssr: false })
 const ImportFromMarketplaceTemplateModal = dynamic(
   () => import('./import-from-marketplace-template-modal'),

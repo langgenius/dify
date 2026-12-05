@@ -1,9 +1,26 @@
-from typing import Literal
+from typing import Literal, NamedTuple
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.dsl import ImportStatus
+from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
+
+CURRENT_DSL_VERSION = "0.1.0"
+
+
+class RagPipelineImportInfo(BaseModel):
+    id: str
+    status: ImportStatus
+    pipeline_id: str | None = None
+    current_dsl_version: str = CURRENT_DSL_VERSION
+    imported_dsl_version: str = ""
+    error: str = ""
+    dataset_id: str | None = None
+    # Internal creation outcome for post-commit authorization; never part of the DSL response.
+    dataset_created: bool = Field(default=False, exclude=True)
+    private_template: bool = Field(default=False, exclude=True)
 
 
 class RerankingModelConfig(BaseModel):
@@ -31,19 +48,8 @@ class IconInfo(BaseModel):
     icon_url: str | None = None
 
 
-class PipelineTemplateInfoEntity(BaseModel):
-    name: str
-    description: str
-    icon_info: IconInfo
-
-
-class RagPipelineDatasetCreateEntity(BaseModel):
-    name: str
-    description: str
-    icon_info: IconInfo
-    permission: str
-    partial_member_list: list[dict[str, str]] | None = None
-    yaml_content: str | None = None
+def default_pipeline_dataset_icon() -> IconInfo:
+    return IconInfo(icon="📙", icon_background="#FFF4ED", icon_type="emoji")
 
 
 class RetrievalSetting(BaseModel):
@@ -59,6 +65,9 @@ class RetrievalSetting(BaseModel):
     reranking_enable: bool | None = True
     reranking_model: RerankingModelConfig | None = None
     weights: WeightedScoreConfig | None = None
+    metadata_filtering_conditions: MetadataFilteringCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class KnowledgeConfiguration(BaseModel):
@@ -81,3 +90,9 @@ class KnowledgeConfiguration(BaseModel):
         if v is None:
             return ""
         return v
+
+
+class PublishedTemplateContent(NamedTuple):
+    version_id: str
+    chunk_structure: str
+    yaml_content: str
