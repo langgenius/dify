@@ -34,7 +34,6 @@ from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileTooLargeError, UnsupportedFileTypeError
 from services.feature_service import FeatureService
 from services.file_service import FileService
-from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from tests.helpers.unit.model_factories import make_account, make_dataset, make_tenant, make_workflow
 
 WORKSPACE = "10000000-0000-0000-0000-000000000001"
@@ -256,7 +255,6 @@ def test_pipeline_run_selects_version_dataset_and_response(
     ("error", "status"),
     [
         (DatasourceCredentialNotFoundError(), 404),
-        (DatasetConcurrentUpdateError(), 409),
         (ValueError("invalid inputs"), 400),
         (RuntimeError("engine failed"), 500),
     ],

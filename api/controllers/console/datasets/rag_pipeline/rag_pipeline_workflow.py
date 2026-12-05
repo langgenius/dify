@@ -279,7 +279,7 @@ class DraftRagPipelineRunApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/run")
 class PublishedRagPipelineRunApi(PipelineResource):
-    @error_responses(InvokeRateLimitHttpError, PipelineNotFoundError, DatasetConcurrentUpdateError)
+    @error_responses(InvokeRateLimitHttpError, PipelineNotFoundError)
     @console_ns.expect(console_ns.models[PublishedWorkflowRunPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[RagPipelinePublishedRunResponse.__name__])
     @pipeline_edit

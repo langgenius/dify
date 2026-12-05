@@ -1,6 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { renderEditor as render } from '@/app/components/workflow/editor-resource/__tests__/render'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
@@ -39,8 +38,11 @@ vi.mock('@/app/notifications', () => ({
     promise: toastMocks.promise,
   }),
 }))
-vi.mock('../../hooks/use-pipeline-refresh-draft', () => ({
-  usePipelineRefreshDraft: () => ({ handleRefreshWorkflowDraft: vi.fn() }),
+const mockEmit = vi.fn()
+vi.mock('@/context/event-emitter', () => ({
+  useEventEmitterContextContext: () => ({
+    eventEmitter: { emit: mockEmit },
+  }),
 }))
 
 const mockHandleCheckPluginDependencies = vi.fn()
@@ -64,37 +66,50 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
+vi.mock('@/service/workflow', () => ({
+  fetchPipelineWorkflowDraft: vi.fn().mockResolvedValue({
+    graph: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+    hash: 'test-hash',
+    rag_pipeline_variables: [],
+  }),
+}))
+
 const setup = () => {
   const onCancel = vi.fn()
   const onBackup = vi.fn()
   const onImport = vi.fn()
-  function Editor() {
-    const [open, setOpen] = useState(true)
-    return open ? (
-      <UpdateDSLModal
-        onCancel={() => {
-          onCancel()
-          setOpen(false)
-        }}
-        onBackup={onBackup}
-        onImport={onImport}
-      />
-    ) : (
-      <button onClick={() => setOpen(true)}>Import again</button>
-    )
-  }
-  const view = render(<Editor />, {
-    resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-  })
+  const view = render(
+    <UpdateDSLModal onCancel={onCancel} onBackup={onBackup} onImport={onImport} />,
+    {
+      resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
+    },
+  )
   return { ...view, onCancel, onBackup, onImport, user: userEvent.setup() }
 }
 const importButton = () =>
   screen.getByRole('button', { name: 'workflow.common.overwriteAndImport' })
 const selectFile = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.upload(
-    document.querySelector<HTMLInputElement>('input[type="file"]')!,
-    new File(['pipeline: updated'], 'updated.pipeline', { type: 'text/yaml' }),
-  )
+  const loaded = createDeferred<void>()
+  const readAsText = FileReader.prototype.readAsText
+  const spy = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (
+    this: FileReader,
+    file,
+    encoding,
+  ) {
+    this.addEventListener('loadend', () => loaded.resolve(), { once: true })
+    readAsText.call(this, file, encoding)
+  })
+  try {
+    await act(async () => {
+      await user.upload(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+        new File(['pipeline: updated'], 'updated.pipeline', { type: 'text/yaml' }),
+      )
+      await loaded.promise
+    })
+  } finally {
+    spy.mockRestore()
+  }
 }
 
 beforeEach(() => {
@@ -201,8 +216,6 @@ it('closes the version mismatch dialog on Cancel without confirming the import',
   const { user, dialog, onImport } = await openVersionMismatchDialog()
   await user.click(within(dialog).getByRole('button', { name: 'app.newApp.Cancel' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  await user.click(screen.getByRole('button', { name: 'Import again' }))
-  expect(importButton()).toBeDisabled()
   expect(mockImportDSLConfirm).not.toHaveBeenCalled()
   expect(onImport).not.toHaveBeenCalled()
 })

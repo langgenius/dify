@@ -2223,7 +2223,6 @@ export type PostRagPipelinesByPipelineIdWorkflowsPublishedRunData = {
 
 export type PostRagPipelinesByPipelineIdWorkflowsPublishedRunErrors = {
   404: PipelineNotFoundError | ErrorResponse
-  409: DatasetConcurrentUpdateError | ErrorResponse
   429: RateLimitError | ErrorResponse
   default: ErrorResponse
 }

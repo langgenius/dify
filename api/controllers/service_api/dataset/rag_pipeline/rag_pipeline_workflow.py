@@ -27,7 +27,7 @@ from controllers.common.schema import (
 )
 from controllers.console.wraps import validate_request
 from controllers.service_api import service_api_ns
-from controllers.service_api.dataset.error import DatasetConcurrentUpdateError, PipelineRunError
+from controllers.service_api.dataset.error import PipelineRunError
 from controllers.service_api.flask_admission import DatasetApiResource
 from controllers.service_api.schema import event_stream_response, json_or_event_stream_response, multipart_file_params
 from core.entities.knowledge_entities import PipelineDataset, PipelineDocument
@@ -42,7 +42,6 @@ from services.data_source.credential_gateway import DatasourceCredentialNotFound
 from services.errors import file as file_errors
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.knowledge.dataset_access import DatasetAccessError
-from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError as ConcurrentUpdate
 from services.rag_pipeline.entity.pipeline_service_api_entities import (
     DatasourceType,
     PipelineRunApiEntity,
@@ -243,7 +242,7 @@ class DatasourceNodeRunApi(DatasetApiResource):
 class PipelineRunApi(DatasetApiResource):
     """Resource for datasource node run."""
 
-    @error_responses(PipelineRunError, DatasetConcurrentUpdateError)
+    @error_responses(PipelineRunError)
     @service_api_ns.doc(
         summary="Run Pipeline",
         description=(
@@ -291,8 +290,6 @@ class PipelineRunApi(DatasetApiResource):
             return helper.compact_generate_response(response)
         except DatasourceCredentialNotFoundError as exc:
             raise NotFoundError("Datasource credential not available.") from exc
-        except ConcurrentUpdate as exc:
-            raise DatasetConcurrentUpdateError() from exc
         except (ValueError, HTTPException, DatasetAccessError):
             # Invalid caller input (missing or malformed pipeline variables, unknown start node,
             # plan limits) and already-mapped HTTP errors keep their own status code. The shared

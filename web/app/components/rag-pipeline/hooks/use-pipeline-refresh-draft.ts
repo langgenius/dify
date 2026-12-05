@@ -15,16 +15,14 @@ export const usePipelineRefreshDraft = () => {
   const handleRefreshWorkflowDraft = useCallback(() => {
     const {
       setSyncWorkflowDraftHash,
+      setIsSyncingWorkflowDraft,
       setEnvironmentVariables,
       setEnvSecrets,
       setRagPipelineVariables,
     } = workflowStore.getState()
-    const request = Symbol('pipeline draft refresh')
-    workflowStore.setState({ draftRefreshRequest: request, isSyncingWorkflowDraft: true })
-    const isCurrent = () => workflowStore.getState().draftRefreshRequest === request
+    setIsSyncingWorkflowDraft(true)
     fetchPipelineWorkflowDraft(pipelineId)
       .then((response) => {
-        if (!isCurrent()) return
         const { nodes: processedNodes, viewport } = processNodesWithoutDataSource(
           response.graph.nodes,
           response.graph.viewport,
@@ -54,12 +52,8 @@ export const usePipelineRefreshDraft = () => {
         setRagPipelineVariables?.(response.rag_pipeline_variables || [])
       })
       // The canvas keeps its current graph, so the failed reload is reported here.
-      .catch((error) => {
-        if (isCurrent()) reportRequestError(error)
-      })
-      .finally(() => {
-        if (isCurrent()) workflowStore.setState({ isSyncingWorkflowDraft: false })
-      })
+      .catch(reportRequestError)
+      .finally(() => setIsSyncingWorkflowDraft(false))
   }, [handleUpdateWorkflowCanvas, workflowStore, pipelineId])
 
   return {

@@ -6678,7 +6678,6 @@ export type PostDatasetsByDatasetIdPipelineRunErrors = {
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
-  409: DatasetConcurrentUpdateError | ErrorResponse
   500: PipelineRunError | ErrorResponse
   default: ErrorResponse
 }

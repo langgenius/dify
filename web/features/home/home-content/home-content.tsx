@@ -55,9 +55,12 @@ import { HomeRecommendations } from './recommendations'
 import { HomeTemplatesHeader } from './templates-header'
 
 const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
-const DSLConfirmModal = dynamic(() => import('@/features/dsl-import/version-confirmation'), {
-  ssr: false,
-})
+const DSLConfirmModal = dynamic(
+  () => import('@/features/app-creation/dsl-version-confirm-dialog'),
+  {
+    ssr: false,
+  },
+)
 
 const HOME_STEP_BY_STEP_TOUR_TASK_ID = 'home' satisfies StepByStepTourTaskId
 

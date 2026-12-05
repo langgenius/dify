@@ -767,10 +767,7 @@ export const post26Errors = {
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
-export const post30Errors = {
-  dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
-  pipeline_run_error: { status: 500, data: zPipelineRunError },
-}
+export const post30Errors = { pipeline_run_error: { status: 500, data: zPipelineRunError } }
 
 export const post31Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },

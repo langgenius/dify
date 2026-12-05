@@ -2325,10 +2325,7 @@ export const post30 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdPipelineRunResponse)
-  .errors({
-    dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
-    pipeline_run_error: { status: 500, data: zPipelineRunError },
-  })
+  .errors({ pipeline_run_error: { status: 500, data: zPipelineRunError } })
 
 export const run2 = {
   post: post30,

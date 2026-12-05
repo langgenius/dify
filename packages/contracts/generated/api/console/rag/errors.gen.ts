@@ -159,7 +159,6 @@ export const get22Errors = { pipeline_not_found: { status: 404, data: zPipelineN
 export const get23Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
 
 export const post19Errors = {
-  dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
   pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
   rate_limit_error: { status: 429, data: zRateLimitError },
 }

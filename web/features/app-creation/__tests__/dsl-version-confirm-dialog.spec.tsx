@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import DSLConfirmModal from '@/features/dsl-import/version-confirmation'
+import DSLConfirmModal from '../dsl-version-confirm-dialog'
 
 describe('DSLConfirmModal', () => {
   it.each(['Cancel', 'Confirm'])(

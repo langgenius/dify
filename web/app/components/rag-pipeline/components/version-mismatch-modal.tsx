@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -10,33 +11,29 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { useTranslation } from 'react-i18next'
 
-type DSLConfirmModalProps = {
-  open: boolean
+type VersionMismatchModalProps = {
+  isShow: boolean
   versions?: {
     importedVersion: string
     systemVersion: string
   }
-  onCancel: () => void
-  onConfirm: () => void
-  confirmLoading?: boolean
+  onClose: () => void
+  onConfirm: MouseEventHandler
 }
 
-function DSLConfirmModal({
-  open,
-  versions = { importedVersion: '', systemVersion: '' },
-  onCancel,
+const VersionMismatchModal = ({
+  isShow,
+  versions,
+  onClose,
   onConfirm,
-  confirmLoading = false,
-}: DSLConfirmModalProps) {
+}: VersionMismatchModalProps) => {
   const { t } = useTranslation(['app'])
 
   return (
     <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return
-        if (confirmLoading) details.cancel()
-        else onCancel()
+      open={isShow}
+      onOpenChange={(open) => {
+        if (!open) onClose()
       }}
     >
       <AlertDialogContent>
@@ -50,19 +47,19 @@ function DSLConfirmModal({
             <br />
             <div>
               {t(($) => $['newApp.appCreateDSLErrorPart3'], { ns: 'app' })}
-              <span className="system-md-medium">{versions.importedVersion}</span>
+              <span className="system-md-medium">{versions?.importedVersion}</span>
             </div>
             <div>
               {t(($) => $['newApp.appCreateDSLErrorPart4'], { ns: 'app' })}
-              <span className="system-md-medium">{versions.systemVersion}</span>
+              <span className="system-md-medium">{versions?.systemVersion}</span>
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancelButton disabled={confirmLoading}>
+          <AlertDialogCancelButton>
             {t(($) => $['newApp.Cancel'], { ns: 'app' })}
           </AlertDialogCancelButton>
-          <AlertDialogConfirmButton tone="default" onClick={onConfirm} loading={confirmLoading}>
+          <AlertDialogConfirmButton tone="default" onClick={onConfirm}>
             {t(($) => $['newApp.Confirm'], { ns: 'app' })}
           </AlertDialogConfirmButton>
         </AlertDialogFooter>
@@ -71,4 +68,4 @@ function DSLConfirmModal({
   )
 }
 
-export default DSLConfirmModal
+export default VersionMismatchModal
