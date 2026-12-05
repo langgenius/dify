@@ -14,6 +14,7 @@ describe('Operator Component', () => {
     credential: {},
     type,
     is_default: false,
+    can_set_default: true,
     avatar_url: '',
   })
 
@@ -112,7 +113,7 @@ describe('Operator Component', () => {
           credentialItem={credential}
           onAction={mockOnAction}
           onRename={mockOnRename}
-          canUseCredential
+          canManageCredential
         />,
       )
 
@@ -122,6 +123,20 @@ describe('Operator Component', () => {
       await waitFor(() => {
         expect(mockOnAction).toHaveBeenCalledWith('setDefault', credential)
       })
+    })
+
+    it('disables setting a personal credential as the workspace default for a manager', async () => {
+      const user = userEvent.setup()
+      const credential = {
+        ...createMockCredential(CredentialTypeEnum.OAUTH2),
+        can_set_default: false,
+      }
+      render(<Operator credentialItem={credential} onAction={mockOnAction} canManageCredential />)
+      await user.click(screen.getByRole('button'))
+      const action = await screen.findByRole('menuitem', { name: 'plugin.auth.setDefault' })
+      expect(action).toHaveAttribute('aria-disabled', 'true')
+      await user.click(action)
+      expect(mockOnAction).not.toHaveBeenCalled()
     })
 
     it('should call onAction for "edit" action', async () => {

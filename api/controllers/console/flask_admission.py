@@ -36,6 +36,9 @@ from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus
 from services.system_feature_service import SystemFeatureService
 
+# Anonymous callbacks require only completed Console setup. Their one-use state supplies the actor.
+console_setup_admission = setup_required
+
 
 def console_personal_account_admission[T, **P, R](
     view: Callable[Concatenate[T, AccountRequestContext, P], R],

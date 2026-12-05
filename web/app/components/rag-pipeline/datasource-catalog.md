@@ -1,10 +1,10 @@
 # Datasource catalog
 
-`GET /rag/pipelines/datasource-plugins` owns the workspace's available datasource
-providers. The controller exports `RagPipelineDatasourceListResponse` from the
-existing plugin datasource domain entities. Generated Console types are the wire
-contract; consumers must not recreate a `DataSourceItem` or cast providers and
-parameters to tool DTOs.
+`GET /rag/pipelines/datasource-plugins` lists the workspace's datasource providers
+and their availability to the current member. The controller exports
+`RagPipelineDatasourceListResponse` from the existing plugin datasource domain
+entities. Consumers use the generated Console types for providers and parameters
+without recreating `DataSourceItem` or casting them to tool DTOs.
 
 ## Data ownership
 
@@ -14,18 +14,21 @@ provider name; `declaration.identity.name` and each datasource's
 `identity.provider` contain the plugin/provider path. Saved workflow nodes retain
 the original provider name because execution joins it with `plugin_id`.
 
-The pipeline service derives `is_authorized` from workspace credentials. A provider
-without credential or OAuth requirements is available without authorization.
-Credential lookup failures leave it unauthorized. This field describes workspace
-availability; it does not grant a user permission to manage credentials.
+A provider that requires credentials has `is_authorized: true` when the current
+member can see at least one nonempty credential for that provider in the workspace.
+If its only credential is private, only that credential's owner sees `true`.
+A provider that requires no credentials always has `is_authorized: true`.
+The catalog checks visibility without decrypting credentials or refreshing tokens.
+Credential management requires a separate permission check.
 
+Reuse a cached catalog only for the same member and workspace.
 The Query cache and workflow store retain the generated response without mutation.
 Icon URLs are projected at display boundaries: root-relative URLs receive
 `basePath` once; absolute and protocol-relative URLs remain intact.
 
 Installed-plugin manifests use the generated `DatasourceProviderEntity` for
-their datasource declaration. This declaration is not the catalog response: it
-has no expanded action list or workspace authorization state. The unknown
+their datasource declaration. The catalog response includes the expanded action
+list and the current member's authorization state. The unknown
 manifest input is validated once with its generated Zod schema; absent and null
 declarations remain absent and null. Plugin details only use its presence to
 admit the datasource section.

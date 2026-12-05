@@ -53,6 +53,7 @@ const item: DatasourceProviderAuthResponse = {
       credential: { apiKey: 'key1' },
       type: CredentialTypeEnum.API_KEY,
       is_default: true,
+      can_set_default: true,
       avatar_url: 'avatar1',
     },
   ],
@@ -206,48 +207,34 @@ describe('Datasource Card', () => {
     expectInvalidated()
   })
 
-  it('sets a default credential with use permission and blocks management actions', async () => {
+  it('sets a shared default with manage permission', async () => {
     const user = userEvent.setup()
-    const { expectInvalidated } = renderCard(oauthItem, ['credential.use'])
+    const { expectInvalidated } = renderCard(oauthItem, ['credential.manage'])
     await chooseAction(user, 'plugin.auth.setDefault')
-    await waitFor(() =>
-      expectCommand(`${endpoint}/default`, {
-        body: { id: 'c1' },
-      }),
-    )
+    await waitFor(() => expectCommand(`${endpoint}/default`, { body: { id: 'c1' } }))
     await waitFor(expectInvalidated)
-    await openActions(user)
-    for (const name of [
-      'common.operation.rename',
-      'common.operation.remove',
-      'common.dataSource.notion.changeAuthorizedPages',
-    ]) {
-      const action = screen.getByRole('menuitem', { name })
-      expect(action).toHaveAttribute('aria-disabled', 'true')
-      await user.click(action)
-    }
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(mockGetPluginOAuthUrl).not.toHaveBeenCalled()
-    expect(mockRequest).toHaveBeenCalledTimes(1)
   })
 
-  it('blocks credential operations without use or manage permission', async () => {
-    const user = userEvent.setup()
-    renderCard(item, [])
-    await openActions(user)
-    for (const name of [
-      'plugin.auth.setDefault',
-      'common.operation.edit',
-      'common.operation.remove',
-    ]) {
-      const action = screen.getByRole('menuitem', { name })
-      expect(action).toHaveAttribute('aria-disabled', 'true')
-      await user.click(action)
-    }
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(mockRequest).not.toHaveBeenCalled()
-  })
+  it.each([{ permissions: [] }, { permissions: ['credential.use'] }])(
+    'blocks credential operations without manage permission ($permissions)',
+    async ({ permissions }) => {
+      const user = userEvent.setup()
+      renderCard(item, permissions)
+      await openActions(user)
+      for (const name of [
+        'plugin.auth.setDefault',
+        'common.operation.edit',
+        'common.operation.remove',
+      ]) {
+        const action = screen.getByRole('menuitem', { name })
+        expect(action).toHaveAttribute('aria-disabled', 'true')
+        await user.click(action)
+      }
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(mockRequest).not.toHaveBeenCalled()
+    },
+  )
 
   it('renames OAuth credentials through the inline editor', async () => {
     const user = userEvent.setup()

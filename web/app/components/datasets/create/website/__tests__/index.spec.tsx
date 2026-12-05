@@ -56,6 +56,7 @@ const createMockDataSourceAuth = (
     name: `cred-${i}`,
     id: `cred-${i}`,
     is_default: i === 0,
+    can_set_default: true,
     avatar_url: '',
   })),
 })

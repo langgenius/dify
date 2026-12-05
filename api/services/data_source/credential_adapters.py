@@ -1,24 +1,28 @@
 """Plugin and persistence adapters for datasource credential application ports."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping
 from typing import Protocol
 
 from configs import dify_config
+from constants import HIDDEN_VALUE
 from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
+from core.helper.provider_encryption import ProviderConfigEncrypter, create_provider_encrypter
+from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.plugin_service import PluginService
-from core.tools.utils.encryption import create_provider_encrypter
 from graphon.model_runtime.entities.provider_entities import FormType
 from models.provider_ids import DatasourceProviderID
+from services.credentials.query import DatasourceCredentialListItem
 from services.data_source.credential_gateway import (
     DatasourceCredentialError,
     DatasourceCredentialRefreshError,
     RefreshedDatasourceCredential,
 )
 from services.data_source.entities.credential import DatasourceCredentialRecord, DatasourceOAuthClientConfigRecord
+from services.data_source.entities.provider_auth import datasource_oauth_callback_url
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 
 
@@ -42,16 +46,14 @@ class PluginDatasourceCredentialCodec:
 
     def decrypt(self, record: DatasourceCredentialRecord) -> dict[str, object]:
         return transform_secret_fields(
-            record.workspace_id, record.encrypted_credentials, self._secret_variables(record), encrypter.decrypt_token
+            record.workspace_id, record.encrypted_credentials, self._secret_fields(record), encrypter.decrypt_token
         )
 
     def encrypt(self, record: DatasourceCredentialRecord, credentials: Mapping[str, object]) -> dict[str, object]:
-        return transform_secret_fields(
-            record.workspace_id, credentials, self._secret_variables(record), encrypter.encrypt_token
-        )
+        return encrypt_datasource_secrets(record.workspace_id, credentials, self._secret_fields(record))
 
-    def _secret_variables(self, record: DatasourceCredentialRecord) -> tuple[str, ...]:
-        return datasource_secret_variables(
+    def _secret_fields(self, record: DatasourceCredentialRecord) -> dict[str, bool]:
+        return datasource_secret_fields(
             self._provider_manager,
             record.workspace_id,
             f"{record.plugin_id}/{record.provider}",
@@ -59,10 +61,23 @@ class PluginDatasourceCredentialCodec:
         )
 
 
+def encrypt_datasource_secrets(
+    workspace_id: str, credentials: Mapping[str, object], secret_fields: Mapping[str, bool]
+) -> dict[str, object]:
+    """Encrypt every supplied declared secret or reject the entire credential before persistence."""
+    for name in credentials.keys() & secret_fields.keys():
+        value = credentials[name]
+        if value is None and not secret_fields[name]:
+            continue
+        if not isinstance(value, str):
+            raise DatasourceCredentialError("Datasource credential secret values must be strings")
+    return transform_secret_fields(workspace_id, credentials, secret_fields, encrypter.encrypt_token)
+
+
 def transform_secret_fields(
     workspace_id: str,
     credentials: Mapping[str, object],
-    secret_variables: Sequence[str],
+    secret_variables: Collection[str],
     transform: Callable[[str, str], str],
 ) -> dict[str, object]:
     """Apply the shared token codec only to declared string secrets."""
@@ -74,14 +89,34 @@ def transform_secret_fields(
     return result
 
 
-def datasource_secret_variables(
+def mask_datasource_credential(
+    row: DatasourceCredentialListItem, secret_variables: Collection[str]
+) -> dict[str, object]:
+    """Project detached values and obfuscate every plugin-declared secret before presentation."""
+    credentials = dict(row.encrypted_credentials)
+    for key in credentials.keys() & set(secret_variables):
+        value = credentials[key]
+        credentials[key] = encrypter.obfuscated_token(value) if isinstance(value, str) else HIDDEN_VALUE
+    return {
+        "credential": credentials,
+        "type": row.auth_type,
+        "name": row.name,
+        "avatar_url": row.avatar_url,
+        "id": row.id,
+        "is_default": row.is_default,
+        "can_set_default": row.can_set_default,
+    }
+
+
+def datasource_secret_fields(
     manager: PluginDatasourceManager,
     workspace_id: str,
     provider_id: str,
     credential_type: CredentialType,
     *,
     provider_declaration: PluginDatasourceProviderEntity | None = None,
-) -> tuple[str, ...]:
+) -> dict[str, bool]:
+    """Map declared secret names to their required flags."""
     provider = provider_declaration or manager.fetch_datasource_provider(
         tenant_id=workspace_id, provider_id=provider_id
     )
@@ -93,7 +128,7 @@ def datasource_secret_variables(
         schemas = provider.declaration.oauth_schema.credentials_schema
     else:
         raise DatasourceCredentialError(f"Unsupported credential type: {credential_type}")
-    return tuple(schema.name for schema in schemas if schema.type.value == FormType.SECRET_INPUT)
+    return {schema.name: schema.required for schema in schemas if schema.type.value == FormType.SECRET_INPUT}
 
 
 class PluginDatasourceOAuthClientResolver:
@@ -119,6 +154,16 @@ class PluginDatasourceOAuthClientResolver:
         )
 
 
+def datasource_client_encrypter(workspace_id: str, schema: OAuthSchema) -> ProviderConfigEncrypter:
+    """Use the installed plugin's client schema to encode or mask this workspace's OAuth parameters."""
+    codec, _ = create_provider_encrypter(
+        tenant_id=workspace_id,
+        config=[item.to_basic_provider_config() for item in schema.client_schema],
+        cache=NoOpProviderCredentialCache(),
+    )
+    return codec
+
+
 def resolve_datasource_oauth_client(
     config: DatasourceOAuthClientConfigRecord,
     *,
@@ -132,15 +177,11 @@ def resolve_datasource_oauth_client(
         provider_id=str(provider_id),
     )
     plugin_unique_identifier = provider.plugin_unique_identifier
-    if config.encrypted_tenant_params is not None:
+    if config.tenant_enabled and config.encrypted_tenant_params is not None:
         oauth_schema = provider.declaration.oauth_schema
         if oauth_schema is None:
             raise DatasourceCredentialError("Datasource provider oauth schema not found")
-        credential_encrypter, _ = create_provider_encrypter(
-            tenant_id=workspace_id,
-            config=[item.to_basic_provider_config() for item in oauth_schema.client_schema],
-            cache=NoOpProviderCredentialCache(),
-        )
+        credential_encrypter = datasource_client_encrypter(workspace_id, oauth_schema)
         return PluginOAuthClientConfig(
             plugin_unique_identifier, dict(credential_encrypter.decrypt(dict(config.encrypted_tenant_params)))
         )
@@ -202,7 +243,7 @@ def refresh_datasource_credential(
         user_id=actor_id,
         plugin_id=provider_id.plugin_id,
         provider=provider_id.provider_name,
-        redirect_uri=f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider_id}/datasource/callback",
+        redirect_uri=datasource_oauth_callback_url(dify_config.CONSOLE_API_URL, str(provider_id)),
         system_credentials=dict(system_credentials.credentials),
         plugin_unique_identifier=system_credentials.plugin_unique_identifier,
         credentials=dict(credentials),

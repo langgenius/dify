@@ -1,11 +1,13 @@
 import json
 import uuid
 from collections.abc import Mapping
+from hmac import compare_digest
 from types import MappingProxyType
 from typing import Any
 
 from core.plugin.impl.base import BasePluginClient
 from extensions.ext_redis import redis_client
+from services.plugin.oauth_state import OAuthStateError
 
 
 class OAuthProxyService(BasePluginClient):
@@ -74,3 +76,24 @@ class OAuthProxyService(BasePluginClient):
         if not data:
             raise ValueError("context_id is invalid")
         return json.loads(data)
+
+    @classmethod
+    def bind_state(cls, kind: str, digest: str, context_id: str) -> str:
+        """Reserve the state through expiry, including after the bound nonce has been consumed."""
+        if not redis_client.set(f"{kind}_oauth_state:{digest}", context_id, nx=True, ex=cls.__MAX_AGE__):
+            cls.use_proxy_context(context_id)
+            raise OAuthStateError("Provider reused an OAuth state")
+        return context_id
+
+    @classmethod
+    def consume_bound_context(cls, kind: str, digest: str, context_id: str | None) -> dict[str, Any]:
+        """Consume a nonce exactly once, after verifying the surface, provider state and browser cookie."""
+        bound = redis_client.get(f"{kind}_oauth_state:{digest}") if context_id else None
+        if isinstance(bound, str):
+            bound = bound.encode()
+        if not context_id or not isinstance(bound, bytes) or not compare_digest(bound, context_id.encode()):
+            raise OAuthStateError("Invalid OAuth attempt")
+        try:
+            return cls.use_proxy_context(context_id)
+        except ValueError as error:
+            raise OAuthStateError(str(error)) from error

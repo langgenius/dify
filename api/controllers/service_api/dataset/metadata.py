@@ -17,7 +17,7 @@ from fields.dataset_fields import (
 )
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.errors.metadata import MetadataResourceNotFoundError
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.knowledge_entities import (
     DocumentMetadataOperation,
@@ -25,7 +25,6 @@ from services.knowledge.entities.knowledge_entities import (
     MetadataDetail,
     MetadataOperationData,
 )
-from services.knowledge.metadata.application import MetadataInvalidActionError
 
 
 def metadata_errors[**P, T](method: Callable[P, T]) -> Callable[P, T]:
@@ -88,9 +87,10 @@ class DatasetMetadataCreateServiceApi(DatasetApiResource):
     @service_api_ns.doc(
         responses={
             201: "Metadata created successfully",
-            400: "Bad request - invalid or duplicate metadata name",
+            400: "Reserved or duplicate metadata name",
             401: "Unauthorized - invalid API token",
             404: "Dataset not found",
+            422: "Invalid metadata field format",
         }
     )
     @service_api_ns.response(
@@ -155,9 +155,10 @@ class DatasetMetadataServiceApi(DatasetApiResource):
     @service_api_ns.doc(
         responses={
             200: "Metadata updated successfully",
-            400: "Bad request - invalid or duplicate metadata name",
+            400: "Reserved or duplicate metadata name",
             401: "Unauthorized - invalid API token",
             404: "Dataset or metadata not found",
+            422: "Invalid metadata field format",
         }
     )
     @service_api_ns.response(

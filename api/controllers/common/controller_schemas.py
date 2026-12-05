@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, GetJsonSchemaHandler, WithJsonSchema, model_validator
 
 from libs.helper import UUIDStrOrEmpty
+from services.knowledge.metadata.contracts import MetadataFieldName
 
 # --- Conversation schemas ---
 
@@ -225,7 +226,7 @@ class DocumentBatchDownloadZipPayload(BaseModel):
 
 
 class MetadataUpdatePayload(BaseModel):
-    name: str = Field(description="New metadata field name.")
+    name: MetadataFieldName
 
 
 # --- Audio schemas ---

@@ -41,7 +41,7 @@ type CardProps = {
 }
 const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments', 'plugin'])
-  const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
+  const { canCreateCredential, canManageCredential } = useCredentialPermissions()
   const renderI18nObject = useRenderI18nObject()
   const { icon, label, credentials_list, credential_schema } = item
   const providerLabel = renderI18nObject(label)
@@ -172,7 +172,6 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
               key={credentialItem.id}
               credentialItem={credentialItem}
               onAction={handleAction}
-              canUseCredential={canUseCredential}
               canManageCredential={canManageCredential}
             />
           ))}

@@ -42,6 +42,7 @@ const buildCredential = (
   name,
   type: CredentialTypeEnum.OAUTH2,
   is_default: false,
+  can_set_default: true,
   avatar_url: '',
   credential: {
     workspace_icon: '',

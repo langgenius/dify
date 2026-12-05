@@ -1,0 +1,262 @@
+"""Plugin and one-use OAuth context adapters for datasource authorization."""
+
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+
+from pydantic import TypeAdapter
+
+from constants import HIDDEN_VALUE, UNKNOWN_VALUE
+from core.helper import encrypter
+from core.helper.provider_encryption import ProviderConfigEncrypter
+from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
+from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.oauth import OAuthHandler
+from enums.credentials import CredentialType
+from libs.oauth_request import serialize_oauth_request
+from models.provider_ids import DatasourceProviderID
+from services.credentials.query import DatasourceCredentialListItem
+from services.data_source.credential_adapters import (
+    datasource_client_encrypter,
+    datasource_secret_fields,
+    encrypt_datasource_secrets,
+    mask_datasource_credential,
+    resolve_datasource_oauth_client,
+    transform_secret_fields,
+)
+from services.data_source.credential_gateway import DatasourceCredentialError
+from services.data_source.entities.credential import DatasourceCredentialRecord, DatasourceOAuthClientConfigRecord
+from services.data_source.entities.provider_auth import (
+    DatasourceAuthError,
+    DatasourceOAuthGrant,
+    DatasourceOAuthState,
+    DatasourceScope,
+    datasource_oauth_callback_url,
+)
+from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from services.plugin.oauth_service import OAuthProxyService
+from services.plugin.oauth_state import OAuthStateError
+
+_state = TypeAdapter(DatasourceOAuthState)
+
+
+class DatasourceProxyContexts:
+    max_age = OAuthProxyService.__MAX_AGE__
+
+    def create(self, state: DatasourceOAuthState, digest: str) -> str:
+        """Reserve a provider state for the lifetime of its one-use browser context."""
+        context_id = OAuthProxyService.create_proxy_context(
+            user_id=state.user_id,
+            tenant_id=state.tenant_id,
+            plugin_id=state.plugin_id,
+            provider=state.provider,
+            credential_id=state.credential_id,
+            extra_data={"visibility": state.visibility, "plugin_unique_identifier": state.plugin_unique_identifier},
+        )
+
+        return OAuthProxyService.bind_state("datasource", digest, context_id)
+
+    def consume(self, context_id: str, digest: str) -> DatasourceOAuthState:
+        try:
+            return _state.validate_python(OAuthProxyService.consume_bound_context("datasource", digest, context_id))
+        except ValueError as error:
+            raise OAuthStateError(str(error)) from error
+
+    def validate(self, state: DatasourceOAuthState, scope: DatasourceScope, identifier: str) -> None:
+        """Require the same provider and installed package that initiated this attempt."""
+        try:
+            OAuthProxyService.validate_plugin_context(
+                asdict(state), plugin_id=scope.plugin_id, provider=scope.provider, plugin_unique_identifier=identifier
+            )
+        except ValueError as error:
+            raise OAuthStateError(str(error)) from error
+
+
+def _restore_hidden(values: Mapping[str, object], original: Mapping[str, object]) -> dict[str, object]:
+    """Restore only echoed placeholders and retain the existing missing-key fallback."""
+    return {key: original.get(key, UNKNOWN_VALUE) if value == HIDDEN_VALUE else value for key, value in values.items()}
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledDatasourcePlugin:
+    """Use one declaration for secret schemas, validation, authorization and package-pinned dispatch."""
+
+    scope: DatasourceScope
+    declaration: PluginDatasourceProviderEntity
+    manager: PluginDatasourceManager
+    oauth: OAuthHandler
+    console_api_url: str
+
+    @property
+    def supports_oauth(self) -> bool:
+        return self.declaration.declaration.oauth_schema is not None
+
+    def _secrets(self, auth_type: CredentialType) -> dict[str, bool]:
+        try:
+            return datasource_secret_fields(
+                self.manager,
+                self.scope.workspace_id,
+                self.scope.provider_id,
+                auth_type,
+                provider_declaration=self.declaration,
+            )
+        except DatasourceCredentialError as error:
+            raise DatasourceAuthError(str(error)) from error
+
+    def mask(self, credential: DatasourceCredentialListItem) -> dict[str, object]:
+        """Project a visible credential with declared secrets obfuscated."""
+        return mask_datasource_credential(credential, self._secrets(CredentialType.of(credential.auth_type)))
+
+    def _client_codec(self) -> ProviderConfigEncrypter:
+        schema = self.declaration.declaration.oauth_schema
+        if schema is None:
+            raise DatasourceAuthError("Datasource provider oauth schema not found")
+        return datasource_client_encrypter(self.scope.workspace_id, schema)
+
+    def describe(self, config: DatasourceOAuthClientConfigRecord | None) -> dict[str, object]:
+        """Project the installed declaration, including masked custom parameters even when disabled."""
+        declaration = self.declaration.declaration
+        identity = declaration.identity
+        oauth_schema = None
+        if declaration.oauth_schema is not None and config is not None:
+            params = None
+            if config.encrypted_tenant_params is not None:
+                codec = self._client_codec()
+                params = codec.mask_plugin_credentials(codec.decrypt(dict(config.encrypted_tenant_params)))
+            oauth_schema = {
+                "client_schema": [item.model_dump() for item in declaration.oauth_schema.client_schema],
+                "credentials_schema": [item.model_dump() for item in declaration.oauth_schema.credentials_schema],
+                "oauth_custom_client_params": params,
+                "is_oauth_custom_client_enabled": config.tenant_enabled,
+                "is_system_oauth_params_exists": config.system_credentials is not None,
+                "redirect_uri": datasource_oauth_callback_url(self.console_api_url, self.scope.provider_id),
+            }
+        return {
+            "provider": self.scope.provider,
+            "plugin_id": self.scope.plugin_id,
+            "plugin_unique_identifier": self.declaration.plugin_unique_identifier,
+            "icon": identity.icon,
+            "name": identity.name.split("/")[-1],
+            "label": identity.label.model_dump(),
+            "description": identity.description.model_dump(),
+            "author": identity.author,
+            "credential_schema": [item.model_dump() for item in declaration.credentials_schema],
+            "oauth_schema": oauth_schema,
+        }
+
+    def _encrypt(self, values: Mapping[str, object], secrets: Mapping[str, bool]) -> dict[str, object]:
+        """Reject malformed secret inputs before they can be stored unencrypted."""
+        try:
+            return encrypt_datasource_secrets(self.scope.workspace_id, values, secrets)
+        except DatasourceCredentialError as error:
+            raise DatasourceAuthError(str(error)) from error
+
+    def prepare_credentials(
+        self, actor_id: str, values: Mapping[str, object], original: DatasourceCredentialRecord | None
+    ) -> Mapping[str, object]:
+        """Restore masked edits, validate plaintext with the same package, and encrypt declared secrets."""
+        secrets = self._secrets(CredentialType.of(original.auth_type) if original else CredentialType.API_KEY)
+        workspace = self.scope.workspace_id
+        credentials = dict(values)
+        if original is not None:
+            credentials = _restore_hidden(
+                values,
+                transform_secret_fields(workspace, original.encrypted_credentials, secrets, encrypter.decrypt_token),
+            )
+        try:
+            valid = self.manager.validate_provider_credentials(
+                tenant_id=workspace,
+                user_id=actor_id,
+                provider=self.scope.provider,
+                plugin_id=self.scope.plugin_id,
+                credentials=credentials,
+                plugin_unique_identifier=self.declaration.plugin_unique_identifier,
+            )
+        except Exception as error:
+            raise DatasourceAuthError(f"Failed to validate credentials: {error}") from error
+        if not valid:
+            raise DatasourceAuthError("Failed to validate credentials")
+        return self._encrypt(credentials, secrets)
+
+    def prepare_client(
+        self, values: Mapping[str, object], config: DatasourceOAuthClientConfigRecord
+    ) -> Mapping[str, object]:
+        """Encrypt a full client replacement using the snapshot that supplied hidden values."""
+        codec = self._client_codec()
+        original = codec.decrypt(dict(config.encrypted_tenant_params or {}))
+        return codec.encrypt(_restore_hidden(values, original))
+
+    def resolve_client(self, config: DatasourceOAuthClientConfigRecord) -> PluginOAuthClientConfig:
+        """Resolve the enabled tenant client or the trusted system client for this exact declaration."""
+        try:
+            return resolve_datasource_oauth_client(
+                config,
+                workspace_id=self.scope.workspace_id,
+                provider_id=DatasourceProviderID(self.scope.provider_id),
+                provider_manager=self.manager,
+                provider_declaration=self.declaration,
+            )
+        except DatasourceCredentialError as error:
+            raise DatasourceAuthError(
+                f"Please configure oauth client params(system/tenant) for {self.scope.provider_id}"
+            ) from error
+
+    def authorization_url(self, actor_id: str, client: PluginOAuthClientConfig, provider_id: str) -> str:
+        """Request authorization from the package that provided the resolved client configuration."""
+        return self.oauth.get_authorization_url(
+            tenant_id=self.scope.workspace_id,
+            user_id=actor_id,
+            plugin_id=self.scope.plugin_id,
+            provider=self.scope.provider,
+            redirect_uri=datasource_oauth_callback_url(self.console_api_url, provider_id),
+            system_credentials=client.credentials,
+            plugin_unique_identifier=client.plugin_unique_identifier,
+        ).authorization_url
+
+    def exchange(
+        self, actor_id: str, client: PluginOAuthClientConfig, provider_id: str, callback: bytes
+    ) -> DatasourceOAuthGrant:
+        """Exchange detached callback bytes and encrypt tokens using the same package's OAuth schema."""
+        redirect_uri = datasource_oauth_callback_url(self.console_api_url, provider_id)
+        result = self.oauth.get_credentials_from_raw_request(
+            tenant_id=self.scope.workspace_id,
+            user_id=actor_id,
+            plugin_id=self.scope.plugin_id,
+            provider=self.scope.provider,
+            redirect_uri=redirect_uri,
+            system_credentials=client.credentials,
+            raw_request=serialize_oauth_request(redirect_uri, callback),
+            plugin_unique_identifier=client.plugin_unique_identifier,
+        )
+        if not result.credentials:
+            raise DatasourceAuthError("The datasource plugin returned empty OAuth credentials")
+        encrypted = self._encrypt(result.credentials, self._secrets(CredentialType.OAUTH2))
+        return DatasourceOAuthGrant(
+            encrypted, result.expires_at, result.metadata.get("name") or None, result.metadata.get("avatar_url") or None
+        )
+
+
+class PluginDatasourceCatalog:
+    def __init__(self, manager: PluginDatasourceManager, oauth: OAuthHandler, *, console_api_url: str) -> None:
+        self._manager = manager
+        self._oauth = oauth
+        self._console_api_url = console_api_url
+
+    def load(self, scope: DatasourceScope) -> InstalledDatasourcePlugin:
+        """Fetch one declaration for this workspace and provider."""
+        declaration = self._manager.fetch_datasource_provider(
+            tenant_id=scope.workspace_id, provider_id=scope.provider_id
+        )
+        return InstalledDatasourcePlugin(scope, declaration, self._manager, self._oauth, self._console_api_url)
+
+    def installed(self, workspace_id: str) -> list[InstalledDatasourcePlugin]:
+        """Load the installed declarations once for a workspace listing."""
+        return [
+            InstalledDatasourcePlugin(
+                DatasourceScope(workspace_id, ds.plugin_id, ds.provider),
+                ds,
+                self._manager,
+                self._oauth,
+                self._console_api_url,
+            )
+            for ds in self._manager.fetch_installed_datasource_providers(workspace_id)
+        ]

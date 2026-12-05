@@ -1,43 +1,44 @@
-from typing import Any
+from typing import Any, Literal
 
 from flask import make_response, redirect, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
+from controllers.common.errors import ForbiddenError, NotFoundError
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import RBACCheck, Workspace
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
-from controllers.common.session import with_session
-from controllers.console import console_ns
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
+from controllers.common.plugin_oauth import (
+    callback_attempt,
+    clear_attempt_cookie,
+    oauth_restart_response,
+    set_attempt_cookie,
 )
+from controllers.common.rbac import RBACCheck, Workspace, enforce_rbac_checks
+from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission, console_setup_admission
+from controllers.console.wraps import model_validate
 from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
-from core.plugin.impl.oauth import OAuthHandler
+from core.rbac import RBACPermission
 from core.tools.entities.common_entities import I18nObject
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.helper import dump_response
-from libs.login import login_required
-from models import Account
-from models.enums import PermissionEnum
-from models.provider_ids import DatasourceProviderID
-from services.plugin.oauth_service import OAuthProxyService
+from libs.uuid_utils import UUIDStr
+from machinery.context import RequestContext
+from services.credentials.management_access import datasource_oauth_permission
+from services.data_source.entities.provider_auth import (
+    DatasourceOAuthClientMissingError,
+    DatasourceOAuthPermissionError,
+    datasource_oauth_callback_url,
+)
+from services.plugin.oauth_state import OAuthStateError
 
 
 class DatasourceCredentialPayload(BaseModel):
+    visibility: Literal["all_team_members"] = "all_team_members"
     name: str | None = Field(default=None, max_length=100)
     credentials: dict[str, Any] = Field(
         description="Plugin-defined credential parameters. The schema is declared by the datasource provider."
@@ -45,11 +46,11 @@ class DatasourceCredentialPayload(BaseModel):
 
 
 class DatasourceCredentialDeletePayload(BaseModel):
-    credential_id: str
+    credential_id: UUIDStr
 
 
 class DatasourceCredentialUpdatePayload(BaseModel):
-    credential_id: str
+    credential_id: UUIDStr
     name: str | None = Field(default=None, max_length=100)
     credentials: dict[str, Any] | None = Field(
         default=None,
@@ -66,16 +67,16 @@ class DatasourceCustomClientPayload(BaseModel):
 
 
 class DatasourceDefaultPayload(BaseModel):
-    id: str
+    id: UUIDStr
 
 
 class DatasourceUpdateNamePayload(BaseModel):
-    credential_id: str
+    credential_id: UUIDStr
     name: str = Field(max_length=100)
 
 
 class DatasourceOAuthAuthorizationQuery(BaseModel):
-    credential_id: str | None = Field(default=None, description="Credential ID to reauthorize")
+    credential_id: UUIDStr | None = Field(default=None, description="Credential ID to reauthorize")
     visibility: str | None = Field(
         default=None,
         description=(
@@ -87,9 +88,8 @@ class DatasourceOAuthAuthorizationQuery(BaseModel):
 
 class DatasourceOAuthCallbackQuery(BaseModel):
     code: str | None = Field(default=None, description="Authorization code from OAuth provider")
-    state: str | None = Field(default=None, description="OAuth state parameter")
+    state: str = Field(description="State issued for this authorization attempt")
     error: str | None = Field(default=None, description="Error message from OAuth provider")
-    context_id: str | None = Field(default=None, description="OAuth proxy context ID")
 
 
 class DatasourceCredentialResponse(ResponseModel):
@@ -101,6 +101,7 @@ class DatasourceCredentialResponse(ResponseModel):
     avatar_url: str | None
     id: str
     is_default: bool
+    can_set_default: bool
 
 
 class DatasourceCredentialListResponse(ResponseModel):
@@ -156,6 +157,9 @@ register_response_schema_models(
 )
 
 
+_EDIT_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+
+
 @console_ns.route("/oauth/plugin/<path:provider_id>/datasource/get-authorization-url")
 class DatasourcePluginOAuthAuthorizationUrl(Resource):
     @console_ns.doc(params=query_params_from_model(DatasourceOAuthAuthorizationQuery))
@@ -164,72 +168,28 @@ class DatasourcePluginOAuthAuthorizationUrl(Resource):
         "Datasource OAuth authorization URL generated successfully",
         console_ns.models[PluginOAuthAuthorizationUrlResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, current_tenant_id: str, current_user: Account, provider_id: str):
-        tenant_id = current_tenant_id
-        credential_id = request.args.get("credential_id")
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        provider_name = datasource_provider_id.provider_name
-        plugin_id = datasource_provider_id.plugin_id
-        oauth_config = application_services().data_sources.providers.get_oauth_client(
-            tenant_id=tenant_id,
-            datasource_provider_id=datasource_provider_id,
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @model_validate(DatasourceOAuthAuthorizationQuery)
+    def get(self, query: DatasourceOAuthAuthorizationQuery, request_context: RequestContext, provider_id: str):
+        """Start the admitted account's flow and set the expiring callback cookie."""
+        enforce_rbac_checks(
+            tenant_id=request_context.active_workspace_id,
+            account_id=request_context.account_id,
+            checks=(RBACCheck(datasource_oauth_permission(query.credential_id), Workspace()),),
         )
-        if not oauth_config or not oauth_config.credentials:
-            raise ValueError(f"No OAuth Client Config for {provider_id}")
-
-        # Visibility is chosen by the user in the frontend before the redirect,
-        # then read back in the callback below when the credential is created.
-        # Only ONLY_ME / ALL_TEAM are accepted; anything else falls back to
-        # ONLY_ME (OAuth tokens are personal by nature).
-        # For reauthorization (credential_id set), visibility is ignored — we
-        # keep whatever the credential was created with.
-        raw_visibility = request.args.get("visibility")
-        try:
-            requested_visibility = PermissionEnum(raw_visibility) if raw_visibility else PermissionEnum.ONLY_ME
-        except ValueError:
-            requested_visibility = PermissionEnum.ONLY_ME
-        if requested_visibility not in (PermissionEnum.ONLY_ME, PermissionEnum.ALL_TEAM):
-            requested_visibility = PermissionEnum.ONLY_ME
-
-        context_id = OAuthProxyService.create_proxy_context(
-            user_id=current_user.id,
-            tenant_id=tenant_id,
-            plugin_id=plugin_id,
-            provider=provider_name,
-            credential_id=credential_id,
-            extra_data={
-                "visibility": requested_visibility.value,
-                "plugin_unique_identifier": oauth_config.plugin_unique_identifier,
-            },
-        )
-        oauth_handler = OAuthHandler()
-        redirect_uri = f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider_id}/datasource/callback"
-        authorization_url_response = oauth_handler.get_authorization_url(
-            tenant_id=tenant_id,
-            user_id=current_user.id,
-            plugin_id=plugin_id,
-            provider=provider_name,
-            redirect_uri=redirect_uri,
-            system_credentials=dict(oauth_config.credentials),
-            plugin_unique_identifier=oauth_config.plugin_unique_identifier,
+        authorization = application_services().data_sources.auth.authorize(
+            request_context, provider_id, credential_id=query.credential_id, visibility=query.visibility
         )
         # response-contract:ignore cookie-bearing Flask response
-        response = make_response(dump_response(PluginOAuthAuthorizationUrlResponse, authorization_url_response))
-        response.set_cookie(
-            "context_id",
-            context_id,
-            httponly=True,
-            samesite="Lax",
-            max_age=OAuthProxyService.__MAX_AGE__,
+        response = make_response(dump_response(PluginOAuthAuthorizationUrlResponse, authorization))
+        return set_attempt_cookie(
+            response,
+            "datasource",
+            authorization.state_digest,
+            authorization.context_id,
+            authorization.max_age,
+            datasource_oauth_callback_url(dify_config.CONSOLE_API_URL, provider_id),
         )
-        return response
 
 
 @console_ns.route("/oauth/plugin/<path:provider_id>/datasource/callback")
@@ -237,83 +197,25 @@ class DatasourceOAuthCallback(Resource):
     @console_ns.doc(params=query_params_from_model(DatasourceOAuthCallbackQuery))
     # response-contract:ignore redirect response
     @console_ns.response(302, "Redirect to OAuth callback page")
-    @setup_required
+    @console_setup_admission
     def get(self, provider_id: str):
-        context_id = request.cookies.get("context_id") or request.args.get("context_id")
-        if not context_id:
-            raise Forbidden("context_id not found")
-
-        context = OAuthProxyService.use_proxy_context(context_id)
-        if context is None:
-            raise Forbidden("Invalid context_id")
-
-        user_id: str = context["user_id"]
-        tenant_id: str = context["tenant_id"]
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        plugin_id = datasource_provider_id.plugin_id
-        datasource_provider_service = application_services().data_sources.providers
-        oauth_client_params = datasource_provider_service.get_oauth_client(
-            tenant_id=tenant_id,
-            datasource_provider_id=datasource_provider_id,
-        )
-        if not oauth_client_params or not oauth_client_params.credentials:
-            raise NotFound()
+        """Complete the one-use callback and redirect the browser after persistence succeeds."""
         try:
-            OAuthProxyService.validate_plugin_context(
-                context,
-                plugin_id=plugin_id,
-                provider=datasource_provider_id.provider_name,
-                plugin_unique_identifier=oauth_client_params.plugin_unique_identifier,
-            )
-        except ValueError as error:
-            raise Forbidden(str(error)) from error
-
-        redirect_uri = f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider_id}/datasource/callback"
-        oauth_handler = OAuthHandler()
-        oauth_response = oauth_handler.get_credentials(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            plugin_id=plugin_id,
-            provider=datasource_provider_id.provider_name,
-            redirect_uri=redirect_uri,
-            system_credentials=dict(oauth_client_params.credentials),
-            plugin_unique_identifier=oauth_client_params.plugin_unique_identifier,
-            request=request,
+            digest, context_id = callback_attempt("datasource", provider_id)
+            application_services().data_sources.auth.callback(provider_id, context_id, request.query_string)
+        except OAuthStateError as error:
+            return oauth_restart_response("data-source", ForbiddenError(str(error)))
+        except DatasourceOAuthPermissionError as error:
+            raise ForbiddenError(str(error)) from error
+        except DatasourceOAuthClientMissingError as error:
+            raise NotFoundError(
+                "The requested URL was not found on the server. If you entered"
+                " the URL manually please check your spelling and try again."
+            ) from error
+        response = redirect(f"{dify_config.CONSOLE_WEB_URL}/oauth-callback")
+        return clear_attempt_cookie(
+            response, "datasource", digest, datasource_oauth_callback_url(dify_config.CONSOLE_API_URL, provider_id)
         )
-        credential_id: str | None = context.get("credential_id")
-        if credential_id:
-            datasource_provider_service.reauthorize_datasource_oauth_provider(
-                tenant_id=tenant_id,
-                provider_id=datasource_provider_id,
-                avatar_url=oauth_response.metadata.get("avatar_url") or None,
-                name=oauth_response.metadata.get("name") or None,
-                expire_at=oauth_response.expires_at,
-                credentials=dict(oauth_response.credentials),
-                credential_id=credential_id,
-            )
-        else:
-            # Visibility was chosen by the user before the redirect and stashed
-            # in the proxy context. Fall back to ONLY_ME for older cookies (or
-            # anything that somehow wrote an unexpected value) — OAuth tokens
-            # are personal by default.
-            stored_visibility = context.get("visibility")
-            try:
-                visibility = PermissionEnum(stored_visibility) if stored_visibility else PermissionEnum.ONLY_ME
-            except ValueError:
-                visibility = PermissionEnum.ONLY_ME
-            if visibility not in (PermissionEnum.ONLY_ME, PermissionEnum.ALL_TEAM):
-                visibility = PermissionEnum.ONLY_ME
-            datasource_provider_service.add_datasource_oauth_provider(
-                tenant_id=tenant_id,
-                provider_id=datasource_provider_id,
-                avatar_url=oauth_response.metadata.get("avatar_url") or None,
-                name=oauth_response.metadata.get("name") or None,
-                expire_at=oauth_response.expires_at,
-                credentials=dict(oauth_response.credentials),
-                user_id=user_id,
-                visibility=visibility,
-            )
-        return redirect(f"{dify_config.CONSOLE_WEB_URL}/oauth-callback")
 
 
 @console_ns.route("/auth/plugin/datasource/<path:provider_id>")
@@ -322,26 +224,15 @@ class DatasourceAuth(Resource):
     @console_ns.response(
         200, "Datasource credential created successfully", console_ns.models[SimpleResultResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace()),)
+    )
     @model_validate(DatasourceCredentialPayload)
-    def post(self, req_data: DatasourceCredentialPayload, current_tenant_id: str, provider_id: str):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        datasource_provider_service = application_services().data_sources.providers
-
-        try:
-            datasource_provider_service.add_datasource_api_key_provider(
-                tenant_id=current_tenant_id,
-                provider_id=datasource_provider_id,
-                credentials=req_data.credentials,
-                name=req_data.name,
-            )
-        except CredentialsValidateFailedError as ex:
-            raise ValueError(str(ex)) from ex
+    def post(self, req_data: DatasourceCredentialPayload, request_context: RequestContext, provider_id: str):
+        """Validate the payload and create a provider API key."""
+        application_services().data_sources.auth.create_api_key(
+            request_context, provider_id, req_data.credentials, req_data.name
+        )
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
     @console_ns.response(
@@ -349,24 +240,12 @@ class DatasourceAuth(Resource):
         "Datasource credentials retrieved successfully",
         console_ns.models[DatasourceCredentialListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, current_tenant_id: str, user: Account, provider_id: str):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        datasource_provider_service = application_services().data_sources.providers
-
-        datasources = datasource_provider_service.list_datasource_credentials(
-            tenant_id=current_tenant_id,
-            provider=datasource_provider_id.provider_name,
-            plugin_id=datasource_provider_id.plugin_id,
-            user=user,
-            credential_query=application_services().credential_queries,
-        )
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),)
+    )
+    def get(self, request_context: RequestContext, provider_id: str):
+        """List the admitted actor's visible credentials."""
+        datasources = application_services().data_sources.auth.list_credentials(request_context, provider_id)
         return dump_response(DatasourceCredentialListResponse, {"result": datasources}), 200
 
 
@@ -374,29 +253,13 @@ class DatasourceAuth(Resource):
 class DatasourceAuthDeleteApi(Resource):
     @console_ns.expect(console_ns.models[DatasourceCredentialDeletePayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @with_current_tenant_id
-    @with_session
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),)
+    )
     @model_validate(DatasourceCredentialDeletePayload)
-    def post(
-        self, req_data: DatasourceCredentialDeletePayload, session: Session, current_tenant_id: str, provider_id: str
-    ):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        plugin_id = datasource_provider_id.plugin_id
-        provider_name = datasource_provider_id.provider_name
-
-        datasource_provider_service = application_services().data_sources.providers
-        datasource_provider_service.remove_datasource_credentials(
-            tenant_id=current_tenant_id,
-            auth_id=req_data.credential_id,
-            provider=provider_name,
-            plugin_id=plugin_id,
-            session=session,
-        )
+    def post(self, req_data: DatasourceCredentialDeletePayload, request_context: RequestContext, provider_id: str):
+        """Delete one provider credential."""
+        application_services().data_sources.auth.delete(request_context, provider_id, req_data.credential_id)
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 
@@ -406,24 +269,14 @@ class DatasourceAuthUpdateApi(Resource):
     @console_ns.response(
         201, "Datasource credential updated successfully", console_ns.models[SimpleResultResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),)
+    )
     @model_validate(DatasourceCredentialUpdatePayload)
-    def post(self, req_data: DatasourceCredentialUpdatePayload, current_tenant_id: str, provider_id: str):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-
-        datasource_provider_service = application_services().data_sources.providers
-        datasource_provider_service.update_datasource_credentials(
-            tenant_id=current_tenant_id,
-            auth_id=req_data.credential_id,
-            provider=datasource_provider_id.provider_name,
-            plugin_id=datasource_provider_id.plugin_id,
-            credentials=req_data.credentials or {},
-            name=req_data.name,
+    def post(self, req_data: DatasourceCredentialUpdatePayload, request_context: RequestContext, provider_id: str):
+        """Apply the parsed changes to one credential."""
+        application_services().data_sources.auth.update(
+            request_context, provider_id, req_data.credential_id, credentials=req_data.credentials, name=req_data.name
         )
         return SimpleResultResponse(result="success").model_dump(mode="json"), 201
 
@@ -435,20 +288,10 @@ class DatasourceAuthListApi(Resource):
         "Datasource credentials retrieved successfully",
         console_ns.models[DatasourceProviderAuthListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, current_tenant_id: str, user: Account):
-        datasource_provider_service = application_services().data_sources.providers
-        datasources = datasource_provider_service.get_all_datasource_credentials(
-            tenant_id=current_tenant_id,
-            session=session,
-            user=user,
-            credential_query=application_services().credential_queries,
-        )
+    @console_account_admission()
+    def get(self, request_context: RequestContext):
+        """List credentials for all installed providers."""
+        datasources = application_services().data_sources.auth.list_providers(request_context, defaults_only=False)
         return dump_response(DatasourceProviderAuthListResponse, {"result": datasources}), 200
 
 
@@ -459,20 +302,10 @@ class DatasourceHardCodeAuthListApi(Resource):
         "Default datasource credentials retrieved successfully",
         console_ns.models[DatasourceProviderAuthListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, current_tenant_id: str, user: Account):
-        datasource_provider_service = application_services().data_sources.providers
-        datasources = datasource_provider_service.get_hard_code_datasource_credentials(
-            tenant_id=current_tenant_id,
-            session=session,
-            user=user,
-            credential_query=application_services().credential_queries,
-        )
+    @console_account_admission()
+    def get(self, request_context: RequestContext):
+        """List credentials for the default datasource providers."""
+        datasources = application_services().data_sources.auth.list_providers(request_context, defaults_only=True)
         return dump_response(DatasourceProviderAuthListResponse, {"result": datasources}), 200
 
 
@@ -482,38 +315,24 @@ class DatasourceAuthOauthCustomClient(Resource):
     @console_ns.response(
         200, "Datasource OAuth custom client saved successfully", console_ns.models[SimpleResultResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),)
+    )
     @model_validate(DatasourceCustomClientPayload)
-    def post(self, req_data: DatasourceCustomClientPayload, current_tenant_id: str, provider_id: str):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        datasource_provider_service = application_services().data_sources.providers
-        datasource_provider_service.setup_oauth_custom_client_params(
-            tenant_id=current_tenant_id,
-            datasource_provider_id=datasource_provider_id,
-            client_params=req_data.client_params or {},
-            enabled=req_data.enable_oauth_custom_client or False,
+    def post(self, req_data: DatasourceCustomClientPayload, request_context: RequestContext, provider_id: str):
+        """Save the submitted custom OAuth client settings."""
+        application_services().data_sources.auth.save_client(
+            request_context, provider_id, req_data.client_params, req_data.enable_oauth_custom_client
         )
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @with_current_tenant_id
-    def delete(self, current_tenant_id: str, provider_id: str):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        datasource_provider_service = application_services().data_sources.providers
-        datasource_provider_service.remove_oauth_custom_client_params(
-            tenant_id=current_tenant_id,
-            datasource_provider_id=datasource_provider_id,
-        )
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),)
+    )
+    def delete(self, request_context: RequestContext, provider_id: str):
+        """Remove the workspace OAuth client settings."""
+        application_services().data_sources.auth.remove_client(request_context, provider_id)
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 
@@ -521,21 +340,13 @@ class DatasourceAuthOauthCustomClient(Resource):
 class DatasourceAuthDefaultApi(Resource):
     @console_ns.expect(console_ns.models[DatasourceDefaultPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),)
+    )
     @model_validate(DatasourceDefaultPayload)
-    def post(self, req_data: DatasourceDefaultPayload, current_tenant_id: str, provider_id: str):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        datasource_provider_service = application_services().data_sources.providers
-        datasource_provider_service.set_default_datasource_provider(
-            tenant_id=current_tenant_id,
-            datasource_provider_id=datasource_provider_id,
-            credential_id=req_data.id,
-        )
+    def post(self, req_data: DatasourceDefaultPayload, request_context: RequestContext, provider_id: str):
+        """Select the requested provider default."""
+        application_services().data_sources.auth.set_default(request_context, provider_id, req_data.id)
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 
@@ -543,20 +354,13 @@ class DatasourceAuthDefaultApi(Resource):
 class DatasourceUpdateProviderNameApi(Resource):
     @console_ns.expect(console_ns.models[DatasourceUpdateNamePayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),)
+    )
     @model_validate(DatasourceUpdateNamePayload)
-    def post(self, req_data: DatasourceUpdateNamePayload, current_tenant_id: str, provider_id: str):
-        datasource_provider_id = DatasourceProviderID(provider_id)
-        datasource_provider_service = application_services().data_sources.providers
-        datasource_provider_service.update_datasource_provider_name(
-            tenant_id=current_tenant_id,
-            datasource_provider_id=datasource_provider_id,
-            name=req_data.name,
-            credential_id=req_data.credential_id,
+    def post(self, req_data: DatasourceUpdateNamePayload, request_context: RequestContext, provider_id: str):
+        """Rename the selected provider credential."""
+        application_services().data_sources.auth.rename(
+            request_context, provider_id, req_data.credential_id, req_data.name
         )
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200

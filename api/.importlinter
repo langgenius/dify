@@ -2153,3 +2153,38 @@ forbidden_modules =
     tasks
     werkzeug
 allow_indirect_imports = True
+
+[importlinter:contract:datasource-auth-application-boundary]
+name = Datasource authorization use cases and records are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.auth.provider_service
+    services.data_source.entities.provider_auth
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-dataset-auth-metadata-boundary]
+name = Console metadata and datasource auth controllers reach persistence through composition
+type = forbidden
+source_modules =
+    controllers.console.datasets.metadata
+    controllers.console.datasets.rag_pipeline.datasource_auth
+forbidden_modules =
+    repositories
+    extensions.ext_database
+    sqlalchemy
+    models
+    services.data_source.auth.provider_gateway
+    services.data_source.provider_service
+    services.plugin.oauth_service
+    core.plugin.impl
+allow_indirect_imports = True

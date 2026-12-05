@@ -147,6 +147,7 @@ const notionCredential: DatasourceCredentialResponse = {
   credential: {},
   id: 'notion-credential-1',
   is_default: true,
+  can_set_default: true,
   name: 'Default Notion',
   type: 'oauth2' as DatasourceCredentialResponse['type'],
 }
@@ -288,6 +289,7 @@ const s3Credential: DatasourceCredentialResponse = {
   credential: { region: 'us-west-2' },
   id: 's3-credential-1',
   is_default: true,
+  can_set_default: true,
   name: 'AWS S3',
   type: 'api-key' as DatasourceCredentialResponse['type'],
 }
@@ -1460,6 +1462,7 @@ describe('ConnectedSourceWorkflow', () => {
       credential: {},
       id: 'google-credential-1',
       is_default: true,
+      can_set_default: true,
       name: 'docs@example.com',
       type: 'oauth2' as DatasourceCredentialResponse['type'],
     }

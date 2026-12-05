@@ -6050,6 +6050,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /auth/plugin/datasource/default-list
+**List credentials for the default datasource providers**
+
 #### Responses
 
 | Code | Description | Schema |
@@ -6058,6 +6060,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /auth/plugin/datasource/list
+**List credentials for all installed providers**
+
 #### Responses
 
 | Code | Description | Schema |
@@ -6066,6 +6070,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /auth/plugin/datasource/{provider_id}
+**List the admitted actor's visible credentials**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6080,6 +6086,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}
+**Validate the payload and create a provider API key**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6100,6 +6108,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /auth/plugin/datasource/{provider_id}/custom-client
+**Remove the workspace OAuth client settings**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6114,6 +6124,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}/custom-client
+**Save the submitted custom OAuth client settings**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6134,6 +6146,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}/default
+**Select the requested provider default**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6154,6 +6168,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}/delete
+**Delete one provider credential**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6174,6 +6190,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}/update
+**Apply the parsed changes to one credential**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6194,6 +6212,8 @@ Delete an API key for an app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /auth/plugin/datasource/{provider_id}/update-name
+**Rename the selected provider credential**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -6584,6 +6604,8 @@ Initialize dataset with documents
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /datasets/metadata/built-in
+**Return the built-in field catalog for an admitted Console account**
+
 #### Responses
 
 | Code | Description | Schema |
@@ -6884,6 +6906,8 @@ then asynchronously generates summary indexes for the provided documents.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /datasets/{dataset_id}/documents/metadata
+**Apply the validated metadata batch in the admitted dataset**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -7787,6 +7811,8 @@ Get dataset indexing status
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /datasets/{dataset_id}/metadata
+**List fields and document counts for the accessible dataset**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -7801,6 +7827,8 @@ Get dataset indexing status
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /datasets/{dataset_id}/metadata
+**Create a field in the admitted dataset and return its public representation**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -7818,9 +7846,12 @@ Get dataset indexing status
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | Metadata created successfully | **application/json**: [DatasetMetadataResponse](#datasetmetadataresponse)<br> |
+| 422 | Invalid metadata field format | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /datasets/{dataset_id}/metadata/built-in/{action}
+**Apply the requested built-in field action to the accessible dataset**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -7836,6 +7867,8 @@ Get dataset indexing status
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /datasets/{dataset_id}/metadata/{metadata_id}
+**Delete the scoped field and return an empty response**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -7851,6 +7884,8 @@ Get dataset indexing status
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /datasets/{dataset_id}/metadata/{metadata_id}
+**Rename the scoped field and return the updated representation**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -7869,6 +7904,7 @@ Get dataset indexing status
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Metadata updated successfully | **application/json**: [DatasetMetadataResponse](#datasetmetadataresponse)<br> |
+| 422 | Invalid metadata field format | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /datasets/{dataset_id}/notion/sync
@@ -12493,14 +12529,15 @@ Initiate OAuth login process
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /oauth/plugin/{provider_id}/datasource/callback
+**Complete the one-use callback and redirect the browser after persistence succeeds**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | code | query | Authorization code from OAuth provider | No | string |
-| context_id | query | OAuth proxy context ID | No | string |
 | error | query | Error message from OAuth provider | No | string |
-| state | query | OAuth state parameter | No | string |
+| state | query | State issued for this authorization attempt | Yes | string |
 | provider_id | path |  | Yes | string |
 
 #### Responses
@@ -12511,11 +12548,13 @@ Initiate OAuth login process
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /oauth/plugin/{provider_id}/datasource/get-authorization-url
+**Start the admitted account's flow and set the expiring callback cookie**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| credential_id | query | Credential ID to reauthorize | No | string |
+| credential_id | query | Credential ID to reauthorize | No | string (uuid) |
 | visibility | query | Visibility for the credential to be created. Accepts 'only_me' or 'all_team_members'; any other value falls back to 'only_me'. Ignored on reauthorization (credential_id set). | No | string |
 | provider_id | path |  | Yes | string |
 
@@ -26709,7 +26748,7 @@ Dataset query source
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| credential_id | string |  | Yes |
+| credential_id | string (uuid) |  | Yes |
 
 #### DatasourceCredentialListResponse
 
@@ -26723,12 +26762,14 @@ Dataset query source
 | ---- | ---- | ----------- | -------- |
 | credentials | object | Plugin-defined credential parameters. The schema is declared by the datasource provider. | Yes |
 | name | string |  | No |
+| visibility | string, <br>**Default:** all_team_members |  | No |
 
 #### DatasourceCredentialResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | avatar_url | string |  | Yes |
+| can_set_default | boolean |  | Yes |
 | credential | object | Obfuscated plugin-defined credential parameters from the datasource provider. | Yes |
 | id | string |  | Yes |
 | is_default | boolean |  | Yes |
@@ -26739,7 +26780,7 @@ Dataset query source
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| credential_id | string |  | Yes |
+| credential_id | string (uuid) |  | Yes |
 | credentials | object | Plugin-defined credential parameters. The schema is declared by the datasource provider. | No |
 | name | string |  | No |
 
@@ -26754,7 +26795,7 @@ Dataset query source
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
+| id | string (uuid) |  | Yes |
 
 #### DatasourceEntity
 
@@ -26795,9 +26836,8 @@ Dataset query source
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | code | string | Authorization code from OAuth provider | No |
-| context_id | string | OAuth proxy context ID | No |
 | error | string | Error message from OAuth provider | No |
-| state | string | OAuth state parameter | No |
+| state | string | State issued for this authorization attempt | Yes |
 
 #### DatasourceOAuthSchemaResponse
 
@@ -26905,7 +26945,7 @@ Enum class for datasource provider
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| credential_id | string |  | Yes |
+| credential_id | string (uuid) |  | Yes |
 | name | string |  | Yes |
 
 #### DatasourceVariablesPayload
@@ -33875,7 +33915,7 @@ Response body returned after one message-template test send.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| name | string | Metadata field name. | Yes |
+| name | string | Field name starting with a lowercase letter, followed by lowercase letters, digits or underscores. | Yes |
 | type | string, <br>**Available values:** "number", "string", "time" | `string` for text values, `number` for numeric values, `time` for date/time values.<br>*Enum:* `"number"`, `"string"`, `"time"` | Yes |
 
 #### MetadataDetail
@@ -33907,7 +33947,7 @@ Metadata operation data
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| name | string | New metadata field name. | Yes |
+| name | string | Field name starting with a lowercase letter, followed by lowercase letters, digits or underscores. | Yes |
 
 #### MissingInvitationCodeError
 
@@ -36535,7 +36575,7 @@ Resource types understood by access policies.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | declaration | [DatasourceProviderEntityWithPlugin](#datasourceproviderentitywithplugin) |  | Yes |
-| is_authorized | boolean |  | No |
+| is_authorized | boolean | True if the provider needs no credentials or the current member can see at least one nonempty credential for it in this workspace. The catalog checks visibility without decrypting credentials or refreshing tokens. | No |
 | plugin_id | string |  | Yes |
 | plugin_unique_identifier | string |  | Yes |
 | provider | string |  | Yes |

@@ -159,7 +159,7 @@ export const zGetOauthPluginByProviderIdDatasourceGetAuthorizationUrlPath = z.ob
 })
 
 export const zGetOauthPluginByProviderIdDatasourceGetAuthorizationUrlQuery = z.object({
-  credential_id: z.string().optional(),
+  credential_id: z.uuid().optional(),
   visibility: z.string().optional(),
 })
 

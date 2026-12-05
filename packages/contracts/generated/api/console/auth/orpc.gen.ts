@@ -29,12 +29,16 @@ import {
   zPostAuthPluginDatasourceByProviderIdUpdateResponse,
 } from './zod.gen.ts'
 
+/**
+ * List credentials for the default datasource providers
+ */
 export const get = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAuthPluginDatasourceDefaultList',
     path: '/auth/plugin/datasource/default-list',
+    summary: 'List credentials for the default datasource providers',
     tags: ['console'],
   })
   .output(zGetAuthPluginDatasourceDefaultListResponse)
@@ -43,12 +47,16 @@ export const defaultList = {
   get,
 }
 
+/**
+ * List credentials for all installed providers
+ */
 export const get2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAuthPluginDatasourceList',
     path: '/auth/plugin/datasource/list',
+    summary: 'List credentials for all installed providers',
     tags: ['console'],
   })
   .output(zGetAuthPluginDatasourceListResponse)
@@ -57,23 +65,31 @@ export const list = {
   get: get2,
 }
 
+/**
+ * Remove the workspace OAuth client settings
+ */
 export const delete_ = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
     operationId: 'deleteAuthPluginDatasourceByProviderIdCustomClient',
     path: '/auth/plugin/datasource/{provider_id}/custom-client',
+    summary: 'Remove the workspace OAuth client settings',
     tags: ['console'],
   })
   .input(z.object({ params: zDeleteAuthPluginDatasourceByProviderIdCustomClientPath }))
   .output(zDeleteAuthPluginDatasourceByProviderIdCustomClientResponse)
 
+/**
+ * Save the submitted custom OAuth client settings
+ */
 export const post = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAuthPluginDatasourceByProviderIdCustomClient',
     path: '/auth/plugin/datasource/{provider_id}/custom-client',
+    summary: 'Save the submitted custom OAuth client settings',
     tags: ['console'],
   })
   .input(
@@ -89,12 +105,16 @@ export const customClient = {
   post,
 }
 
+/**
+ * Select the requested provider default
+ */
 export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAuthPluginDatasourceByProviderIdDefault',
     path: '/auth/plugin/datasource/{provider_id}/default',
+    summary: 'Select the requested provider default',
     tags: ['console'],
   })
   .input(
@@ -109,12 +129,16 @@ export const default_ = {
   post: post2,
 }
 
+/**
+ * Delete one provider credential
+ */
 export const post3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAuthPluginDatasourceByProviderIdDelete',
     path: '/auth/plugin/datasource/{provider_id}/delete',
+    summary: 'Delete one provider credential',
     tags: ['console'],
   })
   .input(
@@ -129,6 +153,9 @@ export const delete2 = {
   post: post3,
 }
 
+/**
+ * Apply the parsed changes to one credential
+ */
 export const post4 = oc
   .route({
     inputStructure: 'detailed',
@@ -136,6 +163,7 @@ export const post4 = oc
     operationId: 'postAuthPluginDatasourceByProviderIdUpdate',
     path: '/auth/plugin/datasource/{provider_id}/update',
     successStatus: 201,
+    summary: 'Apply the parsed changes to one credential',
     tags: ['console'],
   })
   .input(
@@ -150,12 +178,16 @@ export const update = {
   post: post4,
 }
 
+/**
+ * Rename the selected provider credential
+ */
 export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAuthPluginDatasourceByProviderIdUpdateName',
     path: '/auth/plugin/datasource/{provider_id}/update-name',
+    summary: 'Rename the selected provider credential',
     tags: ['console'],
   })
   .input(
@@ -170,23 +202,31 @@ export const updateName = {
   post: post5,
 }
 
+/**
+ * List the admitted actor's visible credentials
+ */
 export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAuthPluginDatasourceByProviderId',
     path: '/auth/plugin/datasource/{provider_id}',
+    summary: "List the admitted actor's visible credentials",
     tags: ['console'],
   })
   .input(z.object({ params: zGetAuthPluginDatasourceByProviderIdPath }))
   .output(zGetAuthPluginDatasourceByProviderIdResponse)
 
+/**
+ * Validate the payload and create a provider API key
+ */
 export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAuthPluginDatasourceByProviderId',
     path: '/auth/plugin/datasource/{provider_id}',
+    summary: 'Validate the payload and create a provider API key',
     tags: ['console'],
   })
   .input(

@@ -5,6 +5,7 @@ import pytest
 from flask import Flask
 from sqlalchemy.orm import Session
 
+from controllers.common.errors import NotFoundError
 from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline.datasource_content_preview import (
     DataSourceContentPreviewApi,
@@ -12,6 +13,8 @@ from controllers.console.datasets.rag_pipeline.datasource_content_preview import
 )
 from models import Account
 from models.dataset import Pipeline
+from services.data_source.credential_gateway import DatasourceCredentialNotFoundError
+from services.rag_pipeline.rag_pipeline import RagPipelineService
 
 
 def make_account() -> Account:
@@ -67,6 +70,22 @@ class TestDataSourceContentPreviewApi:
         )
         assert status == 200
         assert response == preview_result
+
+    def test_unavailable_preview_credential_maps_to_not_found(
+        self, app: Flask, unbound_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unavailable(*_args: object, **_kwargs: object) -> None:
+            raise DatasourceCredentialNotFoundError()
+
+        monkeypatch.setattr(RagPipelineService, "run_datasource_node_preview", unavailable)
+        payload = DatasourceContentPreviewPayload.model_validate(self._valid_payload())
+        api = DataSourceContentPreviewApi()
+        with app.test_request_context("/"), pytest.raises(NotFoundError) as error:
+            unwrap(api.post)(
+                api, payload, unbound_session, make_account(), Pipeline(tenant_id="tenant-id", name="Test"), "node-1"
+            )
+        assert error.value.code == 404
+        assert error.value.description == "Credential not found"
 
     def test_post_invalid_payload(self, app: Flask, unbound_session: Session) -> None:
         api = DataSourceContentPreviewApi()

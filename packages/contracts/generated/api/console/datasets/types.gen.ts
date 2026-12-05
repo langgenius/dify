@@ -3716,6 +3716,7 @@ export type PostDatasetsByDatasetIdMetadataData = {
 }
 
 export type PostDatasetsByDatasetIdMetadataErrors = {
+  422: ErrorResponse
   default: ErrorResponse
 }
 
@@ -3788,6 +3789,7 @@ export type PatchDatasetsByDatasetIdMetadataByMetadataIdData = {
 }
 
 export type PatchDatasetsByDatasetIdMetadataByMetadataIdErrors = {
+  422: ErrorResponse
   default: ErrorResponse
 }
 

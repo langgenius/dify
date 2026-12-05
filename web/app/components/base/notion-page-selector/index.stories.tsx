@@ -12,6 +12,7 @@ const CREDENTIALS: DatasourceCredentialResponse[] = [
     name: 'Marketing Workspace',
     type: CredentialTypeEnum.OAUTH2,
     is_default: true,
+    can_set_default: true,
     avatar_url: '',
     credential: {
       workspace_name: 'Marketing Workspace',
@@ -24,6 +25,7 @@ const CREDENTIALS: DatasourceCredentialResponse[] = [
     name: 'Product Workspace',
     type: CredentialTypeEnum.OAUTH2,
     is_default: false,
+    can_set_default: true,
     avatar_url: '',
     credential: {
       workspace_name: 'Product Workspace',

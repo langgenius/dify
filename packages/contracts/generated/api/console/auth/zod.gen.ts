@@ -24,6 +24,7 @@ export const zErrorResponse = z.object({
 export const zDatasourceCredentialPayload = z.object({
   credentials: z.record(z.string(), z.unknown()),
   name: z.string().max(100).nullish(),
+  visibility: z.literal('all_team_members').optional().default('all_team_members'),
 })
 
 /**
@@ -45,21 +46,21 @@ export const zDatasourceCustomClientPayload = z.object({
  * DatasourceDefaultPayload
  */
 export const zDatasourceDefaultPayload = z.object({
-  id: z.string(),
+  id: z.uuid(),
 })
 
 /**
  * DatasourceCredentialDeletePayload
  */
 export const zDatasourceCredentialDeletePayload = z.object({
-  credential_id: z.string(),
+  credential_id: z.uuid(),
 })
 
 /**
  * DatasourceCredentialUpdatePayload
  */
 export const zDatasourceCredentialUpdatePayload = z.object({
-  credential_id: z.string(),
+  credential_id: z.uuid(),
   credentials: z.record(z.string(), z.unknown()).nullish(),
   name: z.string().max(100).nullish(),
 })
@@ -68,7 +69,7 @@ export const zDatasourceCredentialUpdatePayload = z.object({
  * DatasourceUpdateNamePayload
  */
 export const zDatasourceUpdateNamePayload = z.object({
-  credential_id: z.string(),
+  credential_id: z.uuid(),
   name: z.string().max(100),
 })
 
@@ -77,6 +78,7 @@ export const zDatasourceUpdateNamePayload = z.object({
  */
 export const zDatasourceCredentialResponse = z.object({
   avatar_url: z.string().nullable(),
+  can_set_default: z.boolean(),
   credential: z.record(z.string(), z.unknown()),
   id: z.string(),
   is_default: z.boolean(),

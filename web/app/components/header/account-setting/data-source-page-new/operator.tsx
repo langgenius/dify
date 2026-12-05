@@ -11,7 +11,6 @@ type OperatorProps = {
   onAction: (action: string, credentialItem: DatasourceCredentialResponse) => void
   onRename?: () => void
   triggerRef?: Ref<HTMLButtonElement>
-  canUseCredential?: boolean
   canManageCredential?: boolean
 }
 const Operator = ({
@@ -19,10 +18,10 @@ const Operator = ({
   onAction,
   onRename,
   triggerRef,
-  canUseCredential = false,
   canManageCredential = false,
 }: OperatorProps) => {
   const { t } = useTranslation(['common', 'plugin'])
+  const canSetDefault = canManageCredential && credentialItem.can_set_default
   const { type } = credentialItem
   const handleAction = useCallback(
     (action: string, allowed: boolean) => {
@@ -55,9 +54,9 @@ const Operator = ({
       />
       <MenuContent align="end" className="min-w-50">
         <MenuItem
-          disabled={!canUseCredential}
+          disabled={!canSetDefault}
           className="h-auto gap-2 py-2"
-          onClick={() => handleAction('setDefault', canUseCredential)}
+          onClick={() => handleAction('setDefault', canSetDefault)}
         >
           <span aria-hidden className="i-ri-home-9-line size-4 text-text-tertiary" />
           <div className="system-sm-semibold text-text-secondary">
