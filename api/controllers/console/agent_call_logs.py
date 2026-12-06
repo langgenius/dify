@@ -1,6 +1,6 @@
 """Admit each Console log resource before projecting a Call branch."""
 
-from typing import Literal
+from enum import StrEnum
 from uuid import UUID
 
 from flask import request
@@ -34,13 +34,25 @@ _WORKFLOW_LAYOUT = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
 _WORKFLOW_FULL = RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())
 
 
+class CallLogView(StrEnum):
+    HANDOFF = "handoff"
+    INTERNAL_TRACE = "internal_trace"
+
+
+class CallLogSurface(StrEnum):
+    AGENT_APP = "agent_app"
+    WORKFLOW = "workflow"
+    WORKFLOW_LAST_RUN = "workflow_last_run"
+    NATIVE_AGENT = "native_agent"
+
+
 class CallLogQuery(BaseModel):
     call_id: UUID | None = None
     historical: bool = True
     after_call_id: UUID | None = None
     after_sequence: int = Field(default=0, ge=0, le=2_147_483_647)
     limit: int | None = Field(default=None, ge=1, le=100)
-    view: Literal["handoff", "internal_trace"] = "handoff"
+    view: CallLogView = CallLogView.HANDOFF
     offset: int = Field(default=0, ge=0, le=100_000)
     revision: int | None = Field(default=None, ge=0)
 
@@ -50,7 +62,7 @@ class CallLogQuery(BaseModel):
 class CallLogLocation(ResponseModel):
     """An admitted Console address for one particular Call."""
 
-    surface: Literal["agent_app", "workflow", "workflow_last_run", "native_agent"]
+    surface: CallLogSurface
     call_id: str | None = None
     agent_id: str | None = None
     conversation_id: str | None = None
@@ -100,10 +112,6 @@ register_schema_models(console_ns, CallLogQuery)
 register_response_schema_models(console_ns, ConsoleCallLogsResponse)
 
 
-def _log_response(description: str):
-    return console_ns.response(200, description, console_ns.models[ConsoleCallLogsResponse.__name__])
-
-
 def _native_response(target: NativeLogTarget) -> NativeCallLogResponse:
     return NativeCallLogResponse(
         agent_id=target.agent_id,
@@ -138,7 +146,7 @@ def _can_open_native(context: RequestContext, agent_id: str, call_id: str) -> Na
 
 
 def _full_workflow(context: RequestContext, origin: CallLogLocation) -> WorkflowCallSource | None:
-    if origin.surface != "workflow" or origin.app_id is None or origin.workflow_run_id is None:
+    if origin.surface != CallLogSurface.WORKFLOW or origin.app_id is None or origin.workflow_run_id is None:
         return None
     try:
         _check(context, _WORKFLOW_FULL, app_id=origin.app_id)
@@ -168,7 +176,7 @@ def _previous_location(
             if target.scope != parent:
                 return None
             return CallLogLocation(
-                surface="native_agent",
+                surface=CallLogSurface.NATIVE_AGENT,
                 agent_id=parent.parent_agent_id,
                 source_call_id=parent.parent_call_id,
                 call_id=detail.previous_call_id,
@@ -184,7 +192,7 @@ def _previous_location(
             if parent not in owners:
                 return None
             return CallLogLocation(
-                surface="agent_app",
+                surface=CallLogSurface.AGENT_APP,
                 agent_id=parent.parent_agent_id,
                 conversation_id=parent.conversation_id,
                 message_id=previous.message_id,
@@ -219,7 +227,7 @@ def _read_log(
     )
     try:
         if query.call_id is None:
-            if query.view == "internal_trace":
+            if query.view == CallLogView.INTERNAL_TRACE:
                 raise BadRequest("A Call is required for Internal trace.")
             response.page = services.agent_call_logs.list_direct_scopes(
                 scopes,
@@ -230,7 +238,7 @@ def _read_log(
         else:
             call_id = str(query.call_id)
             scope = services.agent_call_log_sources.call_owner(scopes, call_id)
-            if query.view == "internal_trace":
+            if query.view == CallLogView.INTERNAL_TRACE:
                 page = services.external_agents.call_internal_trace.trace(
                     context,
                     scope,
@@ -266,13 +274,15 @@ def _read_log(
 @console_ns.route("/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages/<uuid:message_id>/agent-calls")
 class AgentAppCallLogsApi(Resource):
     @console_ns.doc("get_agent_app_call_logs", params=query_params_from_model(CallLogQuery))
-    @_log_response("Direct handoffs from the admitted Agent App message")
+    @console_ns.response(
+        200, "Direct handoffs from the admitted Agent App message", console_ns.models[ConsoleCallLogsResponse.__name__]
+    )
     @console_account_admission(rbac_checks=(_AGENT_LOG,))
     def get(
         self, context: RequestContext, agent_id: UUID, conversation_id: UUID, message_id: UUID
     ) -> dict[str, object]:
         origin = CallLogLocation(
-            surface="agent_app",
+            surface=CallLogSurface.AGENT_APP,
             agent_id=str(agent_id),
             conversation_id=str(conversation_id),
             message_id=str(message_id),
@@ -294,13 +304,17 @@ class AgentAppCallLogsApi(Resource):
 )
 class WorkflowNodeCallLogsApi(Resource):
     @console_ns.doc("get_workflow_node_call_logs", params=query_params_from_model(CallLogQuery))
-    @_log_response("Direct handoffs from the admitted Workflow node execution")
+    @console_ns.response(
+        200,
+        "Direct handoffs from the admitted Workflow node execution",
+        console_ns.models[ConsoleCallLogsResponse.__name__],
+    )
     @console_account_admission(rbac_checks=(_WORKFLOW_LOG,))
     def get(
         self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, node_execution_id: UUID
     ) -> dict[str, object]:
         origin = CallLogLocation(
-            surface="workflow",
+            surface=CallLogSurface.WORKFLOW,
             app_id=str(app_id),
             workflow_run_id=str(workflow_run_id),
             node_execution_id=str(node_execution_id),
@@ -324,11 +338,18 @@ class WorkflowNodeCallLogsApi(Resource):
 )
 class WorkflowLastRunCallLogsApi(Resource):
     @console_ns.doc("get_workflow_last_run_call_logs", params=query_params_from_model(CallLogQuery))
-    @_log_response("Direct handoffs from the admitted draft Workflow execution")
+    @console_ns.response(
+        200,
+        "Direct handoffs from the admitted draft Workflow execution",
+        console_ns.models[ConsoleCallLogsResponse.__name__],
+    )
     @console_account_admission(rbac_checks=(_WORKFLOW_LAYOUT,))
     def get(self, context: RequestContext, app_id: UUID, node_id: str, node_execution_id: UUID) -> dict[str, object]:
         origin = CallLogLocation(
-            surface="workflow_last_run", app_id=str(app_id), node_id=node_id, node_execution_id=str(node_execution_id)
+            surface=CallLogSurface.WORKFLOW_LAST_RUN,
+            app_id=str(app_id),
+            node_id=node_id,
+            node_execution_id=str(node_execution_id),
         )
         services = application_services()
         try:
@@ -347,10 +368,16 @@ class WorkflowLastRunCallLogsApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/logs/agent-calls/<uuid:source_call_id>")
 class NativeTargetCallLogsApi(Resource):
     @console_ns.doc("get_native_target_call_logs", params=query_params_from_model(CallLogQuery))
-    @_log_response("The admitted target execution and its direct child handoffs")
+    @console_ns.response(
+        200,
+        "The admitted target execution and its direct child handoffs",
+        console_ns.models[ConsoleCallLogsResponse.__name__],
+    )
     @console_account_admission(rbac_checks=(_AGENT_LOG,))
     def get(self, context: RequestContext, agent_id: UUID, source_call_id: UUID) -> dict[str, object]:
-        origin = CallLogLocation(surface="native_agent", agent_id=str(agent_id), source_call_id=str(source_call_id))
+        origin = CallLogLocation(
+            surface=CallLogSurface.NATIVE_AGENT, agent_id=str(agent_id), source_call_id=str(source_call_id)
+        )
         try:
             target = application_services().agent_call_log_sources.native_target(
                 tenant_id=context.active_workspace_id, agent_id=str(agent_id), call_id=str(source_call_id)
