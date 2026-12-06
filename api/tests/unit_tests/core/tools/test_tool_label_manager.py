@@ -2,16 +2,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, override
-from unittest.mock import PropertyMock, patch
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 import core.tools.tool_label_manager as tool_label_manager_module
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.custom_tool.provider import ApiToolProviderController
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from models.tools import ToolLabelBinding
@@ -31,17 +32,57 @@ class _ConcreteBuiltinToolProviderController(BuiltinToolProviderController):
         return None
 
 
-# Factory function to create a "lightweight" controller for testing
+def _provider_entity(name: str) -> ToolProviderEntity:
+    return ToolProviderEntity(
+        identity=ToolProviderIdentity(
+            author="Dify",
+            name=name,
+            label=I18nObject(en_US=name),
+            description=I18nObject(en_US=f"{name} description"),
+            icon="icon.svg",
+        ),
+    )
+
+
 def _api_controller(provider_id: str = "api-1") -> ApiToolProviderController:
-    controller = object.__new__(ApiToolProviderController)
-    controller.provider_id = provider_id
-    return controller
+    return ApiToolProviderController(
+        entity=_provider_entity(provider_id),
+        provider_id=provider_id,
+        tenant_id="tenant-1",
+        session_maker=sessionmaker(),
+    )
 
 
 def _workflow_controller(provider_id: str = "wf-1") -> WorkflowToolProviderController:
-    controller = object.__new__(WorkflowToolProviderController)
-    controller.provider_id = provider_id
-    return controller
+    return WorkflowToolProviderController(
+        entity=_provider_entity(provider_id),
+        provider_id=provider_id,
+    )
+
+
+def _builtin_controller(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    tags: list[str],
+) -> _ConcreteBuiltinToolProviderController:
+    def _load_provider_yaml(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        return {
+            "identity": {
+                "author": "Dify",
+                "name": "builtin-1",
+                "label": {"en_US": "Builtin 1"},
+                "description": {"en_US": "Builtin description"},
+                "icon": "icon.svg",
+                "tags": tags,
+            },
+        }
+
+    def _list_tools_dir(*_args: object, **_kwargs: object) -> list[str]:
+        return []
+
+    monkeypatch.setattr("core.tools.builtin_tool.provider.load_yaml_file_cached", _load_provider_yaml)
+    monkeypatch.setattr("core.tools.builtin_tool.provider.listdir", _list_tools_dir)
+    return _ConcreteBuiltinToolProviderController()
 
 
 # Test pure logic: filtering and deduplication
@@ -87,15 +128,8 @@ def test_tool_label_manager_update_tool_labels_unsupported() -> None:
 def test_tool_label_manager_get_tool_labels_for_builtin_and_db(
     monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
 ) -> None:
-    # Mocking a property (@property) using PropertyMock
-    with patch.object(
-        _ConcreteBuiltinToolProviderController,
-        "tool_labels",
-        new_callable=PropertyMock,
-        return_value=["search", "news"],
-    ):
-        builtin = object.__new__(_ConcreteBuiltinToolProviderController)
-        assert ToolLabelManager.get_tool_labels(builtin) == ["search", "news"]
+    builtin = _builtin_controller(monkeypatch, tags=["search", "news"])
+    assert ToolLabelManager.get_tool_labels(builtin) == ["search", "news"]
 
     api = _api_controller("api-1")
     sqlite_session.add_all(
