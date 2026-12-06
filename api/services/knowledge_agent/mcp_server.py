@@ -20,12 +20,20 @@ from typing import Any, Protocol, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.mcp import types as mcp_types
+from machinery.context import RequestContext
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSGrepQuery, KnowledgeFSListQuery
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload
-from services.knowledge_fs.tidy_dto import KnowledgeFSTidyFindingQuery, TidyFindingKind, TidyFindingStatus
+from services.knowledge_fs.tidy.application import TidyService
+from services.knowledge_fs.tidy.contracts import (
+    TIDY_FINDING_CURSOR_PATTERN,
+    TidyEvidence,
+    TidyFindingFilter,
+    TidyFindingKind,
+    TidyFindingStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +96,6 @@ _KNOWLEDGE_BASE_ARGUMENT = "knowledgeBaseId"
 _FsPath = r"^/(?:sources|knowledge|evidence)(?:/[^/\s]+)*$"
 _FsFilePath = r"^/(?:sources|knowledge|evidence)(?:/[^/\s]+)+$"
 _MAX_FS_PATH = 4_096
-# ``KnowledgeFSTidyFindingQuery.cursor``.
-_TidyCursor = r"^[a-f0-9]{64}$"
 _NOT_BLANK = r"\S"
 
 
@@ -205,7 +211,9 @@ class _ReadChunkArgs(_KnowledgeBaseArgs):
 class _TidyArgs(_KnowledgeBaseArgs):
     kind: TidyFindingKind | None = Field(default=None, description="Only findings of this kind.")
     status: TidyFindingStatus | None = Field(default=None, description="Default open.")
-    cursor: str | None = Field(default=None, pattern=_TidyCursor, description="nextCursor from the previous page.")
+    cursor: str | None = Field(
+        default=None, pattern=TIDY_FINDING_CURSOR_PATTERN, description="nextCursor from the previous page."
+    )
 
 
 def _resolved(node: dict[str, Any], defs: dict[str, Any]) -> dict[str, Any]:
@@ -372,12 +380,14 @@ class KnowledgeAgentMcpServer:
         self,
         *,
         facade: KnowledgeFSDataFacade,
+        tidy: TidyService,
         spaces: KnowledgeAgentSpaces,
         names: KnowledgeAgentSpaceNames,
         console_url: str,
         on_tool_call: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._facade = facade
+        self._tidy = tidy
         self._spaces = spaces
         self._names = names
         self._console = console_url.rstrip("/")
@@ -751,27 +761,34 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_list_tidy_findings(self, scope: _Scope, args: _TidyArgs) -> dict[str, Any]:
-        summary = self._facade.get_tidy_summary(**scope)
-        page = self._facade.list_tidy_findings(
-            **scope,
-            query=_downstream(
-                KnowledgeFSTidyFindingQuery,
-                {"status": args.status or TidyFindingStatus.OPEN, "kind": args.kind, "cursor": args.cursor},
-            ),
+        context = RequestContext(
+            request_id="",
+            trace_id=None,
+            account_id=scope["account_id"],
+            active_workspace_id=scope["tenant_id"],
+        )
+        control_space_id = scope["control_space_id"]
+        summary = self._tidy.get_summary(context=context, control_space_id=control_space_id)
+        page = self._tidy.list_findings(
+            context=context,
+            control_space_id=control_space_id,
+            filters=TidyFindingFilter(status=args.status or TidyFindingStatus.OPEN, kind=args.kind, cursor=args.cursor),
         )
         budget = _Budget(MAX_RESULT_TEXT)
 
-        def side(evidence: Any) -> dict[str, Any]:
+        def side(evidence: TidyEvidence) -> dict[str, Any]:
             return {
-                "documentId": evidence.documentId,
+                "documentId": evidence.document_id,
                 "title": evidence.title,
                 "revision": evidence.revision,
                 "text": budget.take(evidence.text, 1_500),
-                "url": self._document_url(args.knowledge_base_id, evidence.documentId),
+                "url": self._document_url(args.knowledge_base_id, evidence.document_id),
             }
 
         return {
-            "counts": [row.model_dump(mode="json") for row in summary.findings],
+            "counts": [
+                {"status": row.status.value, "kind": row.kind.value, "count": row.count} for row in summary.findings
+            ],
             "findings": [
                 {
                     "id": finding.id,
@@ -785,7 +802,7 @@ class KnowledgeAgentMcpServer:
                 for finding in page.items
             ],
             "reviewUrl": f"{self._console}/datasets/new/{args.knowledge_base_id}/tidy",
-            **_page(page.nextCursor, budget.truncated),
+            **_page(page.next_cursor, budget.truncated),
         }
 
 
@@ -823,15 +840,19 @@ def _tool_error(message: str) -> dict[str, Any]:
 
 def _upstream_message(exc: Exception) -> str:
     from services.knowledge_fs.errors import (
+        KnowledgeFSAccessDeniedError,
         KnowledgeFSOperationUnavailableError,
         KnowledgeFSProductRequestRejectedError,
         KnowledgeFSProductResourceNotFoundError,
+        KnowledgeFSSpaceNotFoundError,
     )
     from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 
-    if isinstance(exc, (KnowledgeFSProductNotFoundError, KnowledgeFSProductResourceNotFoundError)):
+    if isinstance(
+        exc, (KnowledgeFSProductNotFoundError, KnowledgeFSSpaceNotFoundError, KnowledgeFSProductResourceNotFoundError)
+    ):
         return "Not found."
-    if isinstance(exc, PermissionError):
+    if isinstance(exc, (PermissionError, KnowledgeFSAccessDeniedError)):
         return "Your account may not do this in that knowledge base."
     if isinstance(exc, KnowledgeFSProductRequestRejectedError):
         return "The request was rejected by the knowledge service."

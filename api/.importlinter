@@ -2440,3 +2440,52 @@ forbidden_modules =
     repositories
     werkzeug
 allow_indirect_imports = True
+
+[importlinter:contract:knowledge-fs-tidy-application-boundary]
+name = KnowledgeFS Tidy use cases and contracts are framework, persistence and wire-format neutral
+type = forbidden
+source_modules =
+    services.knowledge_fs.operations
+    services.knowledge_fs.space_access.contracts
+    services.knowledge_fs.tidy.application
+    services.knowledge_fs.tidy.contracts
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    pydantic
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+    services.knowledge_fs.product_operations
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.tidy.adapters
+
+[importlinter:contract:console-knowledge-fs-tidy-controller-boundary]
+name = Console Tidy handlers reach KnowledgeFS only through the Tidy contracts and the composition root
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.knowledge_fs_admission
+    controllers.console.knowledge_fs.tidy
+forbidden_modules =
+    core.db
+    domain
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.runtime
+    services.knowledge_fs.space_access
+    services.knowledge_fs.tidy.adapters
+    services.knowledge_fs.tidy.application
+# The composition root (extensions.ext_application_services) wires the adapters,
+# so only direct imports are checked here.
+allow_indirect_imports = True

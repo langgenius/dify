@@ -20,7 +20,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceVisibility,
 )
 from services.enterprise.rbac_service import RBACService
-from services.knowledge_fs.product_operations import (
+from services.knowledge_fs.operations import (
     RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
     KnowledgeFSProductPermission,
     product_permissions_from_rbac_keys,

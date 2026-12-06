@@ -17,6 +17,7 @@ from services.knowledge_fs.control_space_commands import (
     KnowledgeFSProvisionIntent,
 )
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import KnowledgeFSProductRBACPort
 from services.knowledge_fs.product_dto import (
     KnowledgeFSModelIntent,
@@ -27,7 +28,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSpaceListResponse,
     KnowledgeFSSpaceUpdatePayload,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,

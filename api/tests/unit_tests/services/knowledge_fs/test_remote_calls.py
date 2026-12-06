@@ -1,0 +1,103 @@
+"""Forwarding a granted operation: the request it builds and what it refuses to build."""
+
+from datetime import UTC, datetime
+
+import pytest
+
+from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRequestRejectedError
+from services.knowledge_fs.operations import KnowledgeFSOperation, KnowledgeFSResourceKind, KnowledgeFSTransport
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, path_segment, resolve_product_path
+from services.knowledge_fs.space_access.contracts import SpaceGrant
+from tests.helpers.unit.knowledge_fs_console import RecordingRemote
+
+
+def _grant(operation: KnowledgeFSOperation) -> SpaceGrant:
+    return SpaceGrant(
+        operation=operation,
+        workspace_id="ws-1",
+        knowledge_space_id="ks-1",
+        knowledge_space_revision=9,
+        capability_token="capability-token",
+        trace_id="trace-1",
+        expires_at=datetime(2030, 1, 1, tzinfo=UTC),
+    )
+
+
+def test_a_json_call_binds_the_space_and_path_parameters_and_carries_the_grant() -> None:
+    remote = RecordingRemote(reply={"ok": True})
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+
+    reply = calls.json(
+        grant=_grant(KnowledgeFSOperation.ACT_ON_TIDY_FINDING),
+        payload={"action": "dismiss"},
+        query=(("a", "1"),),
+        path_parameters=(("findingId", "f" * 64),),
+    )
+
+    assert reply == {"ok": True}
+    assert remote.requests == [
+        {
+            "operation_id": "actOnTidyFinding",
+            "method": "POST",
+            "path": f"/knowledge-spaces/ks-1/tidy/findings/{'f' * 64}/actions",
+            "namespace_id": "ws-1",
+            "knowledge_space_id": "ks-1",
+            "capability_token": "capability-token",
+            "trace_id": "trace-1",
+            "payload": {"action": "dismiss"},
+            "query": [["a", "1"]],
+            "headers": [],
+        }
+    ]
+
+
+def test_an_operation_with_another_transport_is_not_sent_as_json() -> None:
+    remote = RecordingRemote()
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+    streamed = next(
+        operation for operation in KnowledgeFSOperation if operation.spec.transport is KnowledgeFSTransport.SSE
+    )
+
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="buffered JSON"):
+        calls.json(grant=_grant(streamed))
+
+    assert remote.requests == []
+
+
+def test_an_unbound_path_parameter_is_refused_before_anything_is_sent() -> None:
+    remote = RecordingRemote()
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="path resolver"):
+        calls.json(grant=_grant(KnowledgeFSOperation.ACT_ON_TIDY_FINDING))
+
+    assert remote.requests == []
+
+
+@pytest.mark.parametrize("segment", ["", " a", "a/b", "..", ".", "a%2f", "a?b", "a#b", "a\\b", "a\nb", "x" * 1_001])
+def test_a_path_segment_that_could_change_the_route_is_rejected_as_a_bad_request(segment: str) -> None:
+    with pytest.raises(KnowledgeFSProductRequestRejectedError) as rejected:
+        path_segment(segment)
+
+    assert rejected.value.status_code == 400
+
+
+def test_a_child_resource_path_needs_its_resource_id() -> None:
+    assert (
+        resolve_product_path(
+            template="/documents/{id}",
+            knowledge_space_id="ks-1",
+            resource_id="doc-1",
+            resource_resolver=KnowledgeFSResourceKind.DOCUMENT,
+            path_parameters=(),
+        )
+        == "/documents/doc-1"
+    )
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="child resource"):
+        resolve_product_path(
+            template="/documents/{id}",
+            knowledge_space_id="ks-1",
+            resource_id=None,
+            resource_resolver=KnowledgeFSResourceKind.DOCUMENT,
+            path_parameters=(),
+        )

@@ -31,12 +31,8 @@ from repositories.sqlalchemy_knowledge_fs_capability_issuance_reservation_reposi
 )
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppPrincipalProfile
 from services.knowledge_fs.cutover_runtime_gate import KnowledgeFSWorkspaceRuntimeGatePort
-from services.knowledge_fs.product_operations import (
-    KNOWLEDGE_FS_PRODUCT_OPERATIONS,
-    KnowledgeFSProductOperation,
-    KnowledgeFSProductPermission,
-    is_product_operation_ready,
-)
+from services.knowledge_fs.operations import KnowledgeFSProductOperation, KnowledgeFSProductPermission
+from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, is_product_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.product_service import KnowledgeFSProductService
 from services.knowledge_fs.service_api_authorization import (

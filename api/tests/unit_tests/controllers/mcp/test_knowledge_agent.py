@@ -31,6 +31,7 @@ from tests.helpers.unit.knowledge_agent import (
     authorize,
     code_form,
     knowledge_agent_world,
+    knowledge_application_services,
     knowledge_fs_features,
     register,
 )
@@ -85,11 +86,9 @@ def service(monkeypatch: pytest.MonkeyPatch) -> StubService:
     monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
     monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
-    monkeypatch.setattr(
-        module,
-        "get_knowledge_fs_runtime",
-        lambda _maker: FakeKnowledgeRuntime(facade=FakeKnowledgeFacade()),
-    )
+    facade = FakeKnowledgeFacade()
+    monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
+    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
     return stub
 
 
@@ -247,6 +246,7 @@ def world(
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
     monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
     monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
+    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
     with knowledge_agent_world(sqlite_session_factory) as built:
         monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: built.service)
         yield built, facade

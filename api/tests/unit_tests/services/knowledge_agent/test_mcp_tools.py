@@ -44,12 +44,25 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSLogicalDocumentResponse,
 )
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
-from services.knowledge_fs.tidy_dto import (
-    KnowledgeFSTidyFindingListResponse,
-    KnowledgeFSTidyFindingQuery,
-    KnowledgeFSTidySummaryResponse,
+from services.knowledge_fs.tidy.contracts import (
+    TidyDocumentProgress,
+    TidyEvidence,
+    TidyFinding,
+    TidyFindingCount,
+    TidyFindingFilter,
+    TidyFindingKind,
+    TidyFindingPage,
+    TidyFindingStatus,
+    TidySummary,
 )
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, SpaceListing, SpaceRow, SpaceSummary, json_rows
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    SpaceRow,
+    SpaceSummary,
+    json_rows,
+)
 
 KB = "kb-1"
 CONSOLE = "https://cloud.dify.test"
@@ -126,6 +139,7 @@ class Harness:
         self.events: list[dict[str, object]] = []
         self.server = KnowledgeAgentMcpServer(
             facade=self.facade,
+            tidy=FakeKnowledgeTidy(self.facade),
             spaces=self.spaces,
             names=self.names,
             console_url=f"{CONSOLE}/",
@@ -946,46 +960,44 @@ def test_read_chunk_caps_a_long_passage(harness: Harness) -> None:
 # -- list_tidy_findings ------------------------------------------------------------------------------
 
 
-def _side(document_id: str, text: str) -> dict[str, object]:
-    return {
-        "documentId": document_id,
-        "revision": 2,
-        "title": f"Title of {document_id}",
-        "chunkId": f"chunk-{document_id}",
-        "start": 0,
-        "end": len(text),
-        "text": text,
-    }
+def _side(document_id: str, text: str) -> TidyEvidence:
+    return TidyEvidence(
+        document_id=document_id,
+        revision=2,
+        title=f"Title of {document_id}",
+        chunk_id=f"chunk-{document_id}",
+        start=0,
+        end=len(text),
+        text=text,
+    )
 
 
 def _finding(
     finding_id: str, kind: str, similarity: float | None, left: str = "14 days", right: str = "30 days"
-) -> dict[str, object]:
-    return {
-        "id": finding_id,
-        "kind": kind,
-        "left": _side("doc-1", left),
-        "right": _side("doc-2", right),
-        "reason": "The refund deadlines differ.",
-        "similarity": similarity,
-        "status": "open",
-        "revision": 1,
-        "actionId": None,
-        "createdAt": "2026-11-01T08:00:00Z",
-    }
+) -> TidyFinding:
+    return TidyFinding(
+        id=finding_id,
+        kind=TidyFindingKind(kind),
+        left=_side("doc-1", left),
+        right=_side("doc-2", right),
+        reason="The refund deadlines differ.",
+        similarity=similarity,
+        status=TidyFindingStatus.OPEN,
+        revision=1,
+        action_id=None,
+        created_at="2026-11-01T08:00:00Z",
+        stale=False,
+    )
 
 
-def _tidy(harness: Harness, findings: list[dict[str, object]], next_cursor: str | None = None) -> None:
-    harness.facade.answers["get_tidy_summary"] = KnowledgeFSTidySummaryResponse.model_validate(
-        {
-            "findings": [{"status": "open", "kind": "conflict", "count": 2}],
-            "documents": {"pending": 0, "scanning": 1, "complete": 5, "failed": 0},
-            "modelCalls": 9,
-        }
+def _tidy(harness: Harness, findings: list[TidyFinding], next_cursor: str | None = None) -> None:
+    harness.facade.answers["get_tidy_summary"] = TidySummary(
+        findings=(TidyFindingCount(status=TidyFindingStatus.OPEN, kind=TidyFindingKind.CONFLICT, count=2),),
+        documents=TidyDocumentProgress(pending=0, scanning=1, complete=5, failed=0),
+        model_calls=9,
+        current=None,
     )
-    harness.facade.answers["list_tidy_findings"] = KnowledgeFSTidyFindingListResponse.model_validate(
-        {"items": findings, "nextCursor": next_cursor}
-    )
+    harness.facade.answers["list_tidy_findings"] = TidyFindingPage(items=tuple(findings), next_cursor=next_cursor)
 
 
 def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Harness) -> None:
@@ -1040,7 +1052,7 @@ def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Har
     }
     assert harness.facade.calls == [
         ("get_tidy_summary", SCOPE),
-        ("list_tidy_findings", {**SCOPE, "query": KnowledgeFSTidyFindingQuery(status="open")}),
+        ("list_tidy_findings", {**SCOPE, "filters": TidyFindingFilter(status=TidyFindingStatus.OPEN)}),
     ]
 
 
@@ -1052,8 +1064,8 @@ def test_tidy_findings_filter_by_kind_and_status_and_cut_long_quotes(harness: Ha
     assert finding["right"]["text"] == "short"
     assert result["truncated"] is True
     assert "nextCursor" not in result
-    assert harness.facade.calls[1][1]["query"] == KnowledgeFSTidyFindingQuery(
-        status="dismissed", kind="duplicate", cursor="a" * 64
+    assert harness.facade.calls[1][1]["filters"] == TidyFindingFilter(
+        status=TidyFindingStatus.DISMISSED, kind=TidyFindingKind.DUPLICATE, cursor="a" * 64
     )
 
 

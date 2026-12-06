@@ -1,0 +1,102 @@
+"""Forwarding one granted operation to KnowledgeFS.
+
+Every capability gateway builds its remote request here, so the path template, the space
+binding and the transport check of an operation are applied in one place.
+"""
+
+from collections.abc import Callable
+from typing import Protocol
+
+from pydantic import JsonValue
+
+from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRequestRejectedError
+from services.knowledge_fs.operations import KnowledgeFSResourceKind, KnowledgeFSTransport
+from services.knowledge_fs.product_remote import KnowledgeFSRemoteJSONRequest
+from services.knowledge_fs.space_access.contracts import SpaceGrant
+
+
+class KnowledgeFSJSONRemote(Protocol):
+    def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> JsonValue: ...
+
+
+class KnowledgeFSRemoteCalls:
+    def __init__(self, *, load_remote: Callable[[], KnowledgeFSJSONRemote]) -> None:
+        # Loaded per call: an unconfigured deployment must fail the request, not the process start.
+        self._load_remote = load_remote
+
+    def json(
+        self,
+        *,
+        grant: SpaceGrant,
+        payload: JsonValue | None = None,
+        query: tuple[tuple[str, str], ...] = (),
+        path_parameters: tuple[tuple[str, str], ...] = (),
+    ) -> JsonValue:
+        """Run the granted operation as one buffered JSON request and return the decoded reply."""
+        operation = grant.operation
+        spec = operation.spec
+        if spec.transport is not KnowledgeFSTransport.JSON:
+            raise KnowledgeFSOperationUnavailableError(
+                f"KnowledgeFS operation does not allow the buffered JSON BFF: {operation}"
+            )
+        if spec.kfs_path is None:
+            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation}")
+        return self._load_remote().execute_json(
+            KnowledgeFSRemoteJSONRequest(
+                operation_id=operation,
+                method=spec.method,
+                path=resolve_product_path(
+                    template=spec.kfs_path,
+                    knowledge_space_id=grant.knowledge_space_id,
+                    resource_id=None,
+                    resource_resolver=spec.resource_resolver,
+                    path_parameters=path_parameters,
+                ),
+                namespace_id=grant.workspace_id,
+                knowledge_space_id=grant.knowledge_space_id,
+                capability_token=grant.capability_token,
+                trace_id=grant.trace_id,
+                payload=payload,
+                query=query,
+            )
+        )
+
+
+def resolve_product_path(
+    *,
+    template: str,
+    knowledge_space_id: str,
+    resource_id: str | None,
+    resource_resolver: KnowledgeFSResourceKind,
+    path_parameters: tuple[tuple[str, str], ...],
+) -> str:
+    bindings = {name: path_segment(value) for name, value in path_parameters}
+    if template.startswith("/knowledge-spaces/{id}") or resource_resolver in {
+        KnowledgeFSResourceKind.KNOWLEDGE_SPACE,
+        KnowledgeFSResourceKind.NAMESPACE,
+    }:
+        bindings["id"] = path_segment(knowledge_space_id)
+    elif "{id}" in template:
+        if resource_id is None:
+            raise KnowledgeFSOperationUnavailableError("KnowledgeFS child resource is required")
+        bindings["id"] = path_segment(resource_id)
+    path = template
+    for name, value in bindings.items():
+        path = path.replace(f"{{{name}}}", value)
+    if "{" in path or "}" in path:
+        raise KnowledgeFSOperationUnavailableError("KnowledgeFS product path resolver is not registered")
+    return path
+
+
+def path_segment(value: str) -> str:
+    normalized = value.strip()
+    if (
+        not normalized
+        or normalized != value
+        or any(ord(character) < 32 or ord(character) == 127 for character in value)
+        or len(normalized) > 1_000
+        or normalized in {".", ".."}
+        or any(character in normalized for character in ("/", "%", "?", "#", "\\"))
+    ):
+        raise KnowledgeFSProductRequestRejectedError(status_code=400)
+    return normalized

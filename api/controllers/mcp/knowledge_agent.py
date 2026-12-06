@@ -21,6 +21,7 @@ from controllers.mcp import mcp_ns
 from core.db.session_factory import session_factory
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
+from extensions.ext_application_services import application_services
 from libs.helper import extract_remote_ip
 from services.knowledge_agent import (
     KnowledgeAgentAccessError,
@@ -162,6 +163,7 @@ class KnowledgeAgentMcpApi(Resource):
         runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
         server = KnowledgeAgentMcpServer(
             facade=runtime.facade,
+            tidy=application_services().knowledge_fs.tidy,
             spaces=service,
             names=runtime.application,
             console_url=dify_config.CONSOLE_WEB_URL or request.host_url,

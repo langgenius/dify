@@ -1,7 +1,32 @@
 """Stable, non-enumerating Console error contract for KnowledgeFS."""
 
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from http import HTTPStatus
+
 from libs.exception import BaseHTTPException
+from services.knowledge_fs.errors import (
+    KnowledgeFSAccessDeniedError,
+    KnowledgeFSOperationUnavailableError,
+    KnowledgeFSProductRemoteError,
+    KnowledgeFSProductRequestRejectedError,
+    KnowledgeFSProductResourceNotFoundError,
+    KnowledgeFSRemoteReplyInvalidError,
+    KnowledgeFSSpaceNotFoundError,
+)
 from services.knowledge_fs.product_dto import KnowledgeFSPublicFailureResponse
+from services.knowledge_fs_capability import KnowledgeFSCapabilityConfigurationError
+
+
+class KnowledgeFSDisabledHTTPError(BaseHTTPException):
+    """Agent Knowledge Base is switched off: its routes answer as if they did not exist."""
+
+    error_code = "not_found"
+    description = (
+        "The requested URL was not found on the server. "
+        "If you entered the URL manually please check your spelling and try again."
+    )
+    code = 404
 
 
 class _KnowledgeFSFailureHTTPError(BaseHTTPException):
@@ -82,9 +107,61 @@ class KnowledgeFSRateLimitHTTPError(_KnowledgeFSFailureHTTPError):
     code = 429
 
 
+# How a request KnowledgeFS itself refused is reported, by the status it refused with.
+_REJECTION_ERRORS: Mapping[int, type[_KnowledgeFSFailureHTTPError]] = {
+    HTTPStatus.BAD_REQUEST: KnowledgeFSInvalidRequestHTTPError,
+    HTTPStatus.CONFLICT: KnowledgeFSConflictHTTPError,
+    HTTPStatus.FORBIDDEN: KnowledgeFSAccessDeniedHTTPError,
+    HTTPStatus.REQUEST_ENTITY_TOO_LARGE: KnowledgeFSRequestTooLargeHTTPError,
+    HTTPStatus.TOO_MANY_REQUESTS: KnowledgeFSRateLimitHTTPError,
+    HTTPStatus.SERVICE_UNAVAILABLE: KnowledgeFSOperationUnavailableHTTPError,
+    HTTPStatus.GATEWAY_TIMEOUT: KnowledgeFSTimeoutHTTPError,
+}
+
+
+@contextmanager
+def knowledge_fs_space_call_errors() -> Generator[None]:
+    """Translate what any call on one Agent Knowledge Base can fail with, whichever operation it runs."""
+    try:
+        yield
+    except KnowledgeFSSpaceNotFoundError as error:
+        raise KnowledgeFSSpaceNotFoundHTTPError() from error
+    except KnowledgeFSOperationUnavailableError as error:
+        raise KnowledgeFSOperationUnavailableHTTPError() from error
+    except KnowledgeFSProductResourceNotFoundError as error:
+        raise KnowledgeFSResourceNotFoundHTTPError(error.failure) from error
+    except KnowledgeFSProductRemoteError as error:
+        raise KnowledgeFSUpstreamUnavailableHTTPError(error.failure) from error
+    except KnowledgeFSProductRequestRejectedError as error:
+        rejection = _REJECTION_ERRORS.get(error.status_code, KnowledgeFSRequestRejectedHTTPError)
+        raise rejection(error.failure) from error
+    except KnowledgeFSRemoteReplyInvalidError as error:
+        # Clients already handle this as the invalid-request error; kept until that contract changes.
+        raise KnowledgeFSInvalidRequestHTTPError() from error
+    except KnowledgeFSAccessDeniedError as error:
+        raise KnowledgeFSAccessDeniedHTTPError() from error
+    except KnowledgeFSCapabilityConfigurationError as error:
+        raise KnowledgeFSOperationUnavailableHTTPError() from error
+
+
+# What every Space-scoped KnowledgeFS call can answer with, whichever upstream operation it reaches: the
+# Space lookup and permission check, malformed path ids (400), operation-manifest or capability configuration
+# drift, and transport failures. Operations add the outcomes their upstream operation declares in
+# knowledge-fs-contract/knowledge-fs.openapi.json (404, 409, 413, 422, 429) and any local checks.
+KNOWLEDGE_FS_SPACE_CALL_ERRORS = (
+    KnowledgeFSSpaceNotFoundHTTPError,
+    KnowledgeFSAccessDeniedHTTPError,
+    KnowledgeFSInvalidRequestHTTPError,
+    KnowledgeFSOperationUnavailableHTTPError,
+    KnowledgeFSUpstreamUnavailableHTTPError,
+)
+
+
 __all__ = [
+    "KNOWLEDGE_FS_SPACE_CALL_ERRORS",
     "KnowledgeFSAccessDeniedHTTPError",
     "KnowledgeFSConflictHTTPError",
+    "KnowledgeFSDisabledHTTPError",
     "KnowledgeFSInvalidRequestHTTPError",
     "KnowledgeFSOperationUnavailableHTTPError",
     "KnowledgeFSRateLimitHTTPError",
@@ -94,4 +171,5 @@ __all__ = [
     "KnowledgeFSSpaceNotFoundHTTPError",
     "KnowledgeFSTimeoutHTTPError",
     "KnowledgeFSUpstreamUnavailableHTTPError",
+    "knowledge_fs_space_call_errors",
 ]

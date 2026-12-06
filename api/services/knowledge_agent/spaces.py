@@ -12,6 +12,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSExternalAccessPolicy,
 )
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import (
     DifyKnowledgeFSProductRBACPort,
     KnowledgeFSProductRBACPort,
@@ -19,7 +20,6 @@ from services.knowledge_fs.product_authorization import (
     resolve_local_roles,
     visible_control_space_statement,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 
 _MAX_IDS = 500
 

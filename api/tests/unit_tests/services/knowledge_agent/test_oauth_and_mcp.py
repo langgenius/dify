@@ -19,7 +19,14 @@ from services.knowledge_agent.oauth import (
 )
 from services.knowledge_fs.product_dto import KnowledgeFSLogicalDocumentListResponse
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, SpaceListing, SpaceRow, SpaceSummary, json_rows
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    SpaceRow,
+    SpaceSummary,
+    json_rows,
+)
 
 
 def test_pkce_s256_only() -> None:
@@ -182,6 +189,7 @@ def _wired(
     names = StubNames()
     server = KnowledgeAgentMcpServer(
         facade=facade,
+        tidy=FakeKnowledgeTidy(facade),
         spaces=spaces,
         names=names,
         console_url="https://cloud.dify.test/",

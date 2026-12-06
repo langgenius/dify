@@ -23,12 +23,12 @@ from models.workflow import Workflow
 from repositories.knowledge_fs_app_bindings import has_agent_app_bindings
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.knowledge_datasets import list_missing_tenant_knowledge_dataset_ids
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import (
     DifyKnowledgeFSProductRBACPort,
     effective_product_permissions,
     resolve_local_roles,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 
 
 def validate_agent_knowledge_spaces(

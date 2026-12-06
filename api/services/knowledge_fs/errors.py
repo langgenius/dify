@@ -11,6 +11,22 @@ QUERY_IMAGE_MAX_COUNT = 4
 QUERY_IMAGE_MAX_TOTAL_BYTES = 32 * 1024 * 1024
 
 
+class KnowledgeFSError(Exception):
+    """Base of the failures KnowledgeFS use cases report to their callers."""
+
+
+class KnowledgeFSSpaceNotFoundError(KnowledgeFSError):
+    """The Agent Knowledge Base does not exist or is not visible to the caller."""
+
+
+class KnowledgeFSAccessDeniedError(KnowledgeFSError):
+    """The caller can see the Agent Knowledge Base but may not run this operation on it."""
+
+
+class KnowledgeFSRemoteReplyInvalidError(KnowledgeFSError):
+    """KnowledgeFS answered with a body that does not match the operation's contract."""
+
+
 class KnowledgeFSAppAdmissionError(RuntimeError):
     """The app is not explicitly bound to an enabled KnowledgeFS channel."""
 

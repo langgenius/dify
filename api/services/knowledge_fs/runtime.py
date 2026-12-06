@@ -30,7 +30,7 @@ from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.greenfield_initializer import KnowledgeFSWorkspaceGreenfieldInitializer
 from services.knowledge_fs.product_application_service import KnowledgeFSProductApplicationService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
-from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
+from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRemotePort
 from services.knowledge_fs.product_remote_http import HTTPKnowledgeFSProductRemoteClient
 from services.knowledge_fs.product_service import KnowledgeFSProductService
 from services.knowledge_fs.remote_registry import get_knowledge_fs_lifecycle_remote
@@ -49,6 +49,7 @@ class KnowledgeFSRuntime(NamedTuple):
     control_plane: KnowledgeFSControlPlaneService
     service_api_authorization: KnowledgeFSServiceApiAuthorizationService
     facade: KnowledgeFSDataFacade
+    remote: KnowledgeFSProductRemotePort
     space_tags: KnowledgeFSSpaceTagService
 
 
@@ -152,6 +153,7 @@ def create_knowledge_fs_runtime(session_maker: sessionmaker[Session]) -> Knowled
         control_plane=control_plane,
         service_api_authorization=service_api_authorization,
         facade=facade,
+        remote=remote,
         space_tags=KnowledgeFSSpaceTagService(session_maker, product=product),
     )
 

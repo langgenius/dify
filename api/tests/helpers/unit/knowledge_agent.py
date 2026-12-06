@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from typing_extensions import TypedDict
 
 from enums.account import TenantAccountRole
+from extensions.application_services.knowledge_fs import KnowledgeFSServices
+from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.contracts import KnowledgeAgentUrls, utcnow
@@ -44,18 +46,8 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
-from services.knowledge_fs.tidy_dto import (
-    KnowledgeFSTidyActionPayload,
-    KnowledgeFSTidyFindingListResponse,
-    KnowledgeFSTidyFindingQuery,
-    KnowledgeFSTidyFindingResponse,
-    KnowledgeFSTidyRetryResponse,
-    KnowledgeFSTidyScanListResponse,
-    KnowledgeFSTidyScanQuery,
-    KnowledgeFSTidySettingsPayload,
-    KnowledgeFSTidySettingsResponse,
-    KnowledgeFSTidySummaryResponse,
-)
+from services.knowledge_fs.tidy.application import TidyService
+from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
 
 URLS = KnowledgeAgentUrls(
     issuer="https://dify.test",
@@ -225,16 +217,14 @@ class _RecordedArgs(_ActorFields, total=False, closed=True):
 
     cursor: str | None
     limit: int
-    query: (
-        str | KnowledgeFSListQuery | KnowledgeFSCatQuery | KnowledgeFSTidyFindingQuery | KnowledgeFSTidyScanQuery | None
-    )
+    query: str | KnowledgeFSListQuery | KnowledgeFSCatQuery | None
     status: KnowledgeFSDocumentDisplayStatus | None
     document_id: str
     revision: int
     query_text: str | None
     node_id: str
-    finding_id: str
-    payload: KnowledgeFSRetrievalTestPayload | KnowledgeFSTidySettingsPayload | KnowledgeFSTidyActionPayload
+    filters: TidyFindingFilter
+    payload: KnowledgeFSRetrievalTestPayload
 
 
 class _FacadeAnswers(TypedDict, total=False):
@@ -247,17 +237,12 @@ class _FacadeAnswers(TypedDict, total=False):
     get_document_outline: KnowledgeFSDocumentOutlineResponse
     list_document_chunks: KnowledgeFSDocumentChunkListResponse
     open_knowledge_fs_node: JsonValue
-    get_tidy_settings: KnowledgeFSTidySettingsResponse
-    update_tidy_settings: KnowledgeFSTidySettingsResponse
-    get_tidy_summary: KnowledgeFSTidySummaryResponse
-    list_tidy_findings: KnowledgeFSTidyFindingListResponse
-    list_tidy_scans: KnowledgeFSTidyScanListResponse
-    act_on_tidy_finding: KnowledgeFSTidyFindingResponse
-    retry_tidy_scans: KnowledgeFSTidyRetryResponse
+    get_tidy_summary: TidySummary
+    list_tidy_findings: TidyFindingPage
 
 
 class FakeKnowledgeFacade(KnowledgeFSDataFacade):
-    """The KnowledgeFS data facade as the MCP tools and the Console Tidy routes call it.
+    """The KnowledgeFS data facade as the MCP tools call it.
 
     Each of those operations is recorded with its keyword arguments, then raises the failure
     prepared for it in ``failures`` or returns the answer prepared in ``answers``. An operation
@@ -334,48 +319,35 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
         self._record("open_knowledge_fs_node", **actor, node_id=node_id)
         return self.answers["open_knowledge_fs_node"]
 
-    @override
-    def get_tidy_settings(self, **actor: Unpack[_ActorArgs]) -> KnowledgeFSTidySettingsResponse:
-        self._record("get_tidy_settings", **actor)
-        return self.answers["get_tidy_settings"]
+
+class FakeKnowledgeTidy(TidyService):
+    """Tidy as the MCP tools call it, recorded and answered through the fake facade's call log."""
+
+    def __init__(self, facade: FakeKnowledgeFacade) -> None:
+        self._facade = facade
 
     @override
-    def update_tidy_settings(
-        self, *, payload: KnowledgeFSTidySettingsPayload, **actor: Unpack[_ActorArgs]
-    ) -> KnowledgeFSTidySettingsResponse:
-        self._record("update_tidy_settings", **actor, payload=payload)
-        return self.answers["update_tidy_settings"]
+    def get_summary(self, *, context: RequestContext, control_space_id: str) -> TidySummary:
+        self._facade._record(
+            "get_tidy_summary",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+        )
+        return self._facade.answers["get_tidy_summary"]
 
     @override
-    def get_tidy_summary(self, **actor: Unpack[_ActorArgs]) -> KnowledgeFSTidySummaryResponse:
-        self._record("get_tidy_summary", **actor)
-        return self.answers["get_tidy_summary"]
-
-    @override
-    def list_tidy_findings(
-        self, *, query: KnowledgeFSTidyFindingQuery, **actor: Unpack[_ActorArgs]
-    ) -> KnowledgeFSTidyFindingListResponse:
-        self._record("list_tidy_findings", **actor, query=query)
-        return self.answers["list_tidy_findings"]
-
-    @override
-    def list_tidy_scans(
-        self, *, query: KnowledgeFSTidyScanQuery, **actor: Unpack[_ActorArgs]
-    ) -> KnowledgeFSTidyScanListResponse:
-        self._record("list_tidy_scans", **actor, query=query)
-        return self.answers["list_tidy_scans"]
-
-    @override
-    def act_on_tidy_finding(
-        self, *, finding_id: str, payload: KnowledgeFSTidyActionPayload, **actor: Unpack[_ActorArgs]
-    ) -> KnowledgeFSTidyFindingResponse:
-        self._record("act_on_tidy_finding", **actor, finding_id=finding_id, payload=payload)
-        return self.answers["act_on_tidy_finding"]
-
-    @override
-    def retry_tidy_scans(self, **actor: Unpack[_ActorArgs]) -> KnowledgeFSTidyRetryResponse:
-        self._record("retry_tidy_scans", **actor)
-        return self.answers["retry_tidy_scans"]
+    def list_findings(
+        self, *, context: RequestContext, control_space_id: str, filters: TidyFindingFilter
+    ) -> TidyFindingPage:
+        self._facade._record(
+            "list_tidy_findings",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            filters=filters,
+        )
+        return self._facade.answers["list_tidy_findings"]
 
 
 @dataclass(frozen=True)
@@ -384,6 +356,18 @@ class FakeKnowledgeRuntime:
 
     facade: object
     application: object = None
+
+
+@dataclass(frozen=True)
+class FakeKnowledgeApplicationServices:
+    """The part of the application services the Agent Knowledge Base transports read."""
+
+    knowledge_fs: KnowledgeFSServices
+
+
+def knowledge_application_services(facade: FakeKnowledgeFacade) -> FakeKnowledgeApplicationServices:
+    """Application services whose Tidy use cases answer from the fake facade's prepared answers."""
+    return FakeKnowledgeApplicationServices(knowledge_fs=KnowledgeFSServices(tidy=FakeKnowledgeTidy(facade)))
 
 
 def knowledge_fs_features(*, enabled: bool) -> KnowledgeFSFeatures:
