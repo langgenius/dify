@@ -1,5 +1,6 @@
 import type { consoleClient } from '@/service/console'
-import { page } from 'vite-plus/test/browser'
+import { useState } from 'react'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { renderWorkflowBrowserComponent as render } from '@/app/components/workflow/__tests__/workflow-browser-test-env'
 import { setupFakeApi } from '@/test/fake-api'
 import Snippets from '../index'
@@ -47,18 +48,26 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
-const requestedPages = () =>
-  fake.console.workspaces.current.customizedSnippets.get.mock.calls.map(
-    ([input]) => input?.query?.page,
+const requestedPages = (keyword?: string) =>
+  fake.console.workspaces.current.customizedSnippets.get.mock.calls
+    .filter(([input]) => input?.query?.keyword === keyword)
+    .map(([input]) => input?.query?.page)
+
+const nextFrames = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   )
+
+function SearchableSnippets() {
+  const [searchText, setSearchText] = useState('')
+  return <Snippets searchText={searchText} onSearchTextChange={setSearchText} />
+}
 
 it('requests the next page only after the list scrolls near its end', async () => {
   await render(<Snippets searchText="" />)
   const lastOfFirstPage = page.getByRole('button', { name: 'Snippet 30', exact: true })
   await expect.element(lastOfFirstPage).toBeInTheDocument()
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  )
+  await nextFrames()
   expect(requestedPages()).toEqual([1])
 
   lastOfFirstPage.element().scrollIntoView({ block: 'end' })
@@ -67,4 +76,21 @@ it('requests the next page only after the list scrolls near its end', async () =
     .element(page.getByRole('button', { name: 'Snippet 31', exact: true }))
     .toBeInTheDocument()
   expect(requestedPages()).toEqual([1, 2])
+})
+
+it('starts a new search from the top instead of loading pages under the old scroll position', async () => {
+  await render(<SearchableSnippets />)
+  const lastOfFirstPage = page.getByRole('button', { name: 'Snippet 30', exact: true })
+  await expect.element(lastOfFirstPage).toBeInTheDocument()
+  lastOfFirstPage.element().scrollIntoView({ block: 'end' })
+  const lastSnippet = page.getByRole('button', { name: 'Snippet 31', exact: true })
+  await expect.element(lastSnippet).toBeInTheDocument()
+  lastSnippet.element().scrollIntoView({ block: 'end' })
+
+  await userEvent.type(page.getByRole('searchbox'), 'Snippet')
+
+  await expect.poll(() => requestedPages('Snippet')).toEqual([1])
+  await expect.element(page.getByRole('button', { name: 'Snippet 1', exact: true })).toBeVisible()
+  await nextFrames()
+  expect(requestedPages('Snippet')).toEqual([1])
 })

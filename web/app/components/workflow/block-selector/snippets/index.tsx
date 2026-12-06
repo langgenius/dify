@@ -149,7 +149,10 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
     ) : !snippets.length ? (
       <SnippetEmptyState />
     ) : (
-      <ScrollArea className="max-h-120 max-w-125 overflow-hidden">
+      <ScrollArea
+        key={JSON.stringify([keyword, tagIds])}
+        className="max-h-120 max-w-125 overflow-hidden"
+      >
         <ScrollAreaViewport ref={viewportRef} className="max-h-120">
           <ScrollAreaContent className="p-1">
             {snippets.map((item) => {
