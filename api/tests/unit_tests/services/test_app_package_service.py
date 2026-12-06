@@ -30,6 +30,7 @@ from models import Account, App, AppMode
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentIconType,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -37,7 +38,8 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.model import UploadFile
+from models.enums import CustomizeTokenStrategy
+from models.model import IconType, Site, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
@@ -444,6 +446,62 @@ class TestWorkflowPackageServiceCases:
             assert (
                 sqlite_session.scalar(select(AgentSkillBinding).where(AgentSkillBinding.agent_id == agent.id)) is None
             )
+
+    @staticmethod
+    @pytest.mark.parametrize("share_site_icon_with_agent", [False, True])
+    def test_workflow_export_collects_app_and_site_icons(
+        sqlite_session: Session, storage: _MemoryStorage, share_site_icon_with_agent: bool
+    ) -> None:
+        """Export every referenced image once, including Site images already collected for an Agent."""
+        app = _source(sqlite_session, storage)
+
+        def add_icon(name: str) -> str:
+            payload = name.encode()
+            key = f"uploads/{name}.png"
+            storage.files[key] = payload
+            upload = make_upload_file(
+                tenant_id=app.tenant_id,
+                key=key,
+                name=f"{name}.png",
+                size=len(payload),
+                extension="png",
+                mime_type="image/png",
+            )
+            sqlite_session.add(upload)
+            return upload.id
+
+        app.icon_type, app.icon = IconType.IMAGE, add_icon("app-icon")
+        agent = sqlite_session.get(Agent, "source-agent-1")
+        assert agent is not None
+        agent.icon_type, agent.icon = AgentIconType.IMAGE, add_icon("agent-icon")
+        site_icon = agent.icon if share_site_icon_with_agent else add_icon("site-icon")
+        sqlite_session.add(
+            Site(
+                app_id=app.id,
+                title="Workflow Site",
+                default_language="en-US",
+                customize_token_strategy=CustomizeTokenStrategy.UUID,
+                icon_type=IconType.IMAGE,
+                icon=site_icon,
+            )
+        )
+        sqlite_session.commit()
+
+        with AppPackageService().export_app(may_bundle=_bundle_any_app, app_model=app) as exported:
+            with zipfile.ZipFile(exported.archive) as archive:
+                data = yaml.safe_load(archive.read("app.yaml"))
+                manifest = AppPackageManifest.model_validate(yaml.safe_load(archive.read("manifest.yaml")))
+                app_ref = data["app"]["icon"]
+                site_ref = data["site"]["icon"]
+                agent_ref = data["agent_packages"]["agent_1"]["metadata"]["icon"]
+                assert app_ref not in {site_ref, agent_ref}
+                assert (site_ref == agent_ref) is share_site_icon_with_agent
+                assert len(manifest.icons) == (2 if share_site_icon_with_agent else 3)
+                assert {icon.id: archive.read(icon.path) for icon in manifest.icons} == {
+                    app_ref: b"app-icon",
+                    agent_ref: b"agent-icon",
+                    site_ref: b"agent-icon" if share_site_icon_with_agent else b"site-icon",
+                }
 
     @staticmethod
     def test_yaml_export_still_omits_resources(sqlite_session: Session, storage: _MemoryStorage) -> None:

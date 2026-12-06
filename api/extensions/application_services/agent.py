@@ -16,7 +16,6 @@ from models.model import AppMode
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
-from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
@@ -40,6 +39,7 @@ from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.invite_options import AgentInviteOptionsService
+from services.agent.invite_options_store import AgentInviteOptionsStore
 from services.agent.knowledge_gateway import AgentKnowledgeGateway
 from services.agent.knowledge_spaces import (
     authorize_composer_knowledge,
@@ -252,11 +252,11 @@ def build_agent_version_service(*, database_client: sessionmaker[Session]) -> Ag
 
 
 def build_agent_invite_options_service(
-    *, database_client: sessionmaker[Session], rbac_members: MemberService
+    *, store: AgentInviteOptionsStore, rbac_members: MemberService
 ) -> AgentInviteOptionsService:
     """Wire the Agent directory query and its shared workspace visibility rules."""
     return AgentInviteOptionsService(
-        store=SQLAlchemyAgentRosterRepository(session_factory=database_client),
+        store=store,
         visibility=AgentListVisibilityGateway(members=rbac_members),
     )
 

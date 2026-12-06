@@ -87,7 +87,10 @@ class RosterAgentPackageStore(Protocol):
 
         Without an explicit version, use the shared draft or active snapshot.
         Reject unavailable Agents and versions, and close the read session before
-        returning detached metadata and file references. No storage reads occur.
+        returning detached metadata and file references. The upload-file mapping
+        in ``agent.files`` includes all available tenant-owned metadata for image
+        icons referenced by the App, optional Site and Agent. Missing or foreign
+        icons remain absent; no storage reads occur.
         """
         ...
 

@@ -32,6 +32,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import CustomizeTokenStrategy
 from models.model import AppModelConfig, AppModelConfigDict, IconType, Site
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.workflow import Workflow
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
@@ -1344,6 +1345,77 @@ def test_agent_app_export_uses_caller_session_and_selected_configuration(
     assert dsl.package.metadata.name == source.agent.name
     assert dsl.package.soul.config_note == expected_note
     assert dsl.package.soul.tools.dify_tools[0].max_calls_per_run == expected_max_calls
+
+
+@pytest.mark.parametrize(
+    ("has_draft_bindings", "has_active_snapshot", "expected"),
+    [
+        (True, True, [("draft-first", 1), ("draft-second", 8)]),
+        (False, True, [("active-skill", 3)]),
+        (True, False, [("draft-first", 1), ("draft-second", 8)]),
+        (False, False, []),
+    ],
+    ids=["draft-precedence", "snapshot-fallback", "draft-with-no-snapshot", "no-bindings-or-active-snapshot"],
+)
+def test_agent_app_export_selects_draft_workspace_skills(
+    sqlite_session: Session,
+    agent_app_export_source: _AgentAppExportSource,
+    has_draft_bindings: bool,
+    has_active_snapshot: bool,
+    expected: list[tuple[str, int]],
+) -> None:
+    """Export normal-draft bindings in priority order, falling back only to the active snapshot's bindings."""
+    source = agent_app_export_source
+    tenant_id = source.app.tenant_id
+    agent_id = source.agent.id
+    skills = {
+        name: Skill(
+            id=str(uuid4()),
+            tenant_id=tenant_id,
+            name=name,
+            display_name=f"{name} display",
+            description=f"{name} details",
+        )
+        for name in ("draft-first", "draft-second", "active-skill", "published-skill")
+    }
+    sqlite_session.add_all(skills.values())
+    sqlite_session.add_all(
+        [
+            AgentSkillBindingSnapshot(
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                config_snapshot_id=source.active.id,
+                skill_id=skills["active-skill"].id,
+                priority=3,
+            ),
+            AgentSkillBindingSnapshot(
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                config_snapshot_id=source.published.id,
+                skill_id=skills["published-skill"].id,
+                priority=2,
+            ),
+        ]
+    )
+    if has_draft_bindings:
+        sqlite_session.add_all(
+            [
+                AgentSkillBinding(tenant_id=tenant_id, agent_id=agent_id, skill_id=skills[name].id, priority=priority)
+                for name, priority in (("draft-second", 8), ("draft-first", 1))
+            ]
+        )
+    if not has_active_snapshot:
+        source.agent.active_config_snapshot_id = None
+    sqlite_session.flush()
+
+    prepared = AppDslService.load_export_data(source.app, session=sqlite_session)
+
+    package = AgentAppDsl.model_validate(prepared.data).package
+    assert package.soul.config_note == "draft"
+    assert [skill.model_dump(mode="json") for skill in package.workspace_skills] == [
+        {"name": name, "display_name": f"{name} display", "description": f"{name} details", "priority": priority}
+        for name, priority in expected
+    ]
 
 
 def test_agent_app_export_requires_owned_backing_agent(sqlite_session: Session) -> None:

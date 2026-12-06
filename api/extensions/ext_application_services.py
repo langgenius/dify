@@ -673,9 +673,8 @@ def build_application_services(
         trial_apps=trial_apps,
         trial_enabled=trial_app_enabled,
     )
-    agent_package_exporter = RosterAgentPackageExporter(
-        store=SQLAlchemyAgentRosterRepository(session_factory=database_client)
-    )
+    agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
+    agent_package_exporter = RosterAgentPackageExporter(store=agent_roster_repository)
     recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,
@@ -1004,7 +1003,7 @@ def build_application_services(
         agent_resource_collection=build_agent_resource_collection_service(database_client=database_client),
         agent_versions=build_agent_version_service(database_client=database_client),
         agent_invite_options=build_agent_invite_options_service(
-            database_client=database_client, rbac_members=rbac.members
+            store=agent_roster_repository, rbac_members=rbac.members
         ),
         agent_observability=agent_observability,
         agent_log_exports=LogExportTaskService(

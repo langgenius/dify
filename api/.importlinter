@@ -2145,6 +2145,7 @@ type = forbidden
 source_modules =
     repositories.agent.agent_roster_repository
     repositories.agent.agent_package_resources
+    repositories.agent.agent_skill_bindings
 forbidden_modules =
     services.agent.roster_service
     services.agent.invite_options
@@ -2166,6 +2167,7 @@ forbidden_modules =
     flask
     models.agent
     models.model
+    models.skill
     models.tools
     repositories
     sqlalchemy
