@@ -48,7 +48,7 @@ def _content(safe: JsonValue, legacy: JsonValue) -> JsonValue:
 
 def _safe_path(value: JsonValue) -> str | None:
     """Accept a credential-free, explicitly retained HTTPS route."""
-    if not isinstance(value, str) or len(value) > 2048 or "[" in value or "\\" in value:
+    if not isinstance(value, str) or len(value) > 2048 or "[redacted]" in value.lower() or "\\" in value:
         return None
     try:
         path = urlsplit(value)

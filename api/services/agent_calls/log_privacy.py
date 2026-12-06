@@ -12,7 +12,9 @@ _MAX_MEMBERS = 128
 _REDACTED = "[redacted]"
 _SECRET_NAMES = frozenset(
     {
+        "access_key_id",
         "access_token",
+        "auth_header",
         "agent_call_authority",
         "api_key",
         "auth_token",
@@ -33,12 +35,15 @@ _SECRET_NAMES = frozenset(
         "refresh_token",
         "secret",
         "secret_key",
+        "secret_access_key",
         "set_cookie",
         "signature",
         "signed_url",
         "storage_key",
         "ticket",
         "token",
+        "x_api_key",
+        "x_inner_api_key",
     }
 )
 _SECRET_ALIASES = frozenset(name.replace("_", "") for name in _SECRET_NAMES)
