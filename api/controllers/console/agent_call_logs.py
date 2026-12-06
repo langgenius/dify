@@ -11,7 +11,7 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Gone, NotFound
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, RBACPermission, enforce_rbac_checks
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.agent.external_observability import ExternalTraceResponse
+from controllers.console.agent.external_observability import ExternalTraceRawResponse, ExternalTraceResponse
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -37,6 +37,7 @@ _WORKFLOW_FULL = RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())
 class CallLogView(StrEnum):
     HANDOFF = "handoff"
     INTERNAL_TRACE = "internal_trace"
+    INTERNAL_TRACE_RAW = "internal_trace_raw"
 
 
 class CallLogSurface(StrEnum):
@@ -55,6 +56,7 @@ class CallLogQuery(BaseModel):
     view: CallLogView = CallLogView.HANDOFF
     offset: int = Field(default=0, ge=0, le=100_000)
     revision: int | None = Field(default=None, ge=0)
+    step_key: str | None = Field(default=None, min_length=1, max_length=2048)
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
@@ -106,6 +108,7 @@ class ConsoleCallLogsResponse(ResponseModel):
     target_execution: NativeCallLogResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     workflow: WorkflowCallSource | None = Field(default=None, exclude_if=lambda value: value is None)
     trace: ExternalTraceResponse | None = Field(default=None, exclude_if=lambda value: value is None)
+    raw: ExternalTraceRawResponse | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 register_schema_models(console_ns, CallLogQuery)
@@ -227,7 +230,7 @@ def _read_log(
     )
     try:
         if query.call_id is None:
-            if query.view == CallLogView.INTERNAL_TRACE:
+            if query.view != CallLogView.HANDOFF:
                 raise BadRequest("A Call is required for Internal trace.")
             response.page = services.agent_call_logs.list_direct_scopes(
                 scopes,
@@ -246,6 +249,11 @@ def _read_log(
                     TraceQuery(offset=query.offset, limit=query.limit or 50, revision=query.revision),
                 )
                 response.trace = ExternalTraceResponse.model_validate(page)
+            elif query.view == CallLogView.INTERNAL_TRACE_RAW:
+                if query.step_key is None:
+                    raise BadRequest("A trace step is required for Raw Data.")
+                raw = services.external_agents.call_internal_trace.raw_data(context, scope, call_id, query.step_key)
+                response.raw = ExternalTraceRawResponse(data=dict(raw))
             else:
                 detail = services.agent_call_logs.detail(
                     scope, call_id, after_sequence=query.after_sequence, limit=query.limit or 100
