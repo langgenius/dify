@@ -340,7 +340,7 @@
   "nodes.common.errorHandle.failBranch.inLog": "Pengecualian node, akan secara otomatis mengeksekusi cabang gagal. Output node akan mengembalikan jenis kesalahan dan pesan kesalahan dan meneruskannya ke hilir.",
   "nodes.common.errorHandle.failBranch.title": "Cabang Gagal",
   "nodes.common.errorHandle.none.desc": "Node akan berhenti berjalan jika pengecualian terjadi dan tidak ditangani",
-  "nodes.common.errorHandle.none.title": "Tidak",
+  "nodes.common.errorHandle.none.title": "Tidak ada",
   "nodes.common.errorHandle.partialSucceeded.tip": "Ada {{num}} node dalam proses yang berjalan tidak normal, silakan pergi ke <tracingLink>tracing</tracingLink> untuk memeriksa log.",
   "nodes.common.errorHandle.tip": "Strategi penanganan pengecualian, dipicu ketika simpul menemukan pengecualian.",
   "nodes.common.errorHandle.title": "Penanganan Kesalahan",
