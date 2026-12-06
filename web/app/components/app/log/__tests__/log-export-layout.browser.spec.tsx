@@ -144,10 +144,11 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   await expect.element(status).toHaveTextContent(notAnnotated)
 
   await expect.element(clearPeriod).toBeVisible()
-  const periodChevron = period.element().querySelector('.i-ri-arrow-down-s-line')!
-  expect(periodChevron.checkVisibility()).toBe(true)
+  const periodChevron = period.element().querySelector('[aria-hidden="true"]')
+  expect(periodChevron).not.toBeNull()
+  expect(periodChevron!.checkVisibility()).toBe(true)
   expect(clearPeriod.element().getBoundingClientRect().right).toBeLessThanOrEqual(
-    periodChevron.getBoundingClientRect().left,
+    periodChevron!.getBoundingClientRect().left,
   )
 
   await clearPeriod.click()
