@@ -1,6 +1,6 @@
 """Persist conversations within their end-user, installed-account, or Console app scope."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
@@ -19,7 +19,7 @@ from libs.helper import escape_like_pattern
 from libs.pagination import paginate_query
 from machinery.context import RequestContext
 from models.account import Account
-from models.enums import ConversationFromSource, CreatorUserRole, FeedbackFromSource, InvokeFrom
+from models.enums import ConversationFromSource, CreatorUserRole, FeedbackFromSource, FeedbackRating, InvokeFrom
 from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, MessageAnnotation, MessageFeedback
 from models.web import PinnedConversation
 from models.workflow import WorkflowRun
@@ -220,6 +220,7 @@ class ConversationRepository:
                 column.desc() if completion or filters.sort_by.startswith("-") else column.asc()
             )
             page = paginate_query(statement, session=session, page=filters.page, per_page=filters.limit)
+            feedback_stats = self._console_feedback_stats(session=session, conversations=page.items)
             return ConsoleConversationPage(
                 tenant_id=app.tenant_id,
                 page=page.page,
@@ -227,7 +228,12 @@ class ConversationRepository:
                 total=page.total,
                 has_next=page.has_next,
                 items=tuple(
-                    self._console_record(conversation=item, session=session, completion=completion)
+                    self._console_record(
+                        conversation=item,
+                        session=session,
+                        completion=completion,
+                        feedback_stats=feedback_stats[item.id],
+                    )
                     for item in page.items
                 ),
             )
@@ -668,6 +674,43 @@ class ConversationRepository:
         return conversation
 
     @staticmethod
+    def _console_feedback_stats(
+        *, session: Session, conversations: Sequence[Conversation]
+    ) -> dict[str, dict[FeedbackFromSource, dict[str, int]]]:
+        """Count likes and dislikes per conversation and feedback source for one console page.
+
+        Accepts the page's conversations (possibly none) and an open session. Sends one grouped query,
+        or none for an empty page, and writes nothing. Returns an entry for every given conversation id
+        and every ``FeedbackFromSource``, each ``{"like": n, "dislike": n}`` with zeros where there is no
+        feedback: the values ``Conversation.user_feedback_stats_with_session`` and
+        ``admin_feedback_stats_with_session`` return for a single conversation.
+        """
+        stats = {
+            conversation.id: {source: {"like": 0, "dislike": 0} for source in FeedbackFromSource}
+            for conversation in conversations
+        }
+        if not stats:
+            return stats
+        rows = session.execute(
+            select(
+                MessageFeedback.conversation_id,
+                MessageFeedback.from_source,
+                MessageFeedback.rating,
+                func.count(MessageFeedback.id),
+            )
+            .where(
+                MessageFeedback.conversation_id.in_(list(stats)),
+                MessageFeedback.rating.in_((FeedbackRating.LIKE, FeedbackRating.DISLIKE)),
+            )
+            .group_by(MessageFeedback.conversation_id, MessageFeedback.from_source, MessageFeedback.rating)
+        )
+        for conversation_id, from_source, rating, count in rows:
+            source_stats = stats[conversation_id].get(FeedbackFromSource(from_source))
+            if source_stats is not None:
+                source_stats["like" if rating == FeedbackRating.LIKE else "dislike"] = count
+        return stats
+
+    @staticmethod
     def _console_detail_record(*, conversation: Conversation, session: Session) -> ConsoleConversationDetail:
         return ConsoleConversationDetail(
             id=conversation.id,
@@ -681,8 +724,18 @@ class ConversationRepository:
 
     @classmethod
     def _console_record(
-        cls, *, conversation: Conversation, session: Session, completion: bool
+        cls,
+        *,
+        conversation: Conversation,
+        session: Session,
+        completion: bool,
+        feedback_stats: dict[FeedbackFromSource, dict[str, int]],
     ) -> ConsoleCompletionConversationRecord | ConsoleChatConversationRecord:
+        """Build one console list row.
+
+        ``feedback_stats`` must be this conversation's entry from ``_console_feedback_stats``, so the row
+        sends no feedback count queries of its own.
+        """
         # Keep established config/feedback/summary policies in their current
         # DB-only owners; this snapshot must not restore attachments or URLs.
         detail = cls._console_detail_record(conversation=conversation, session=session)
@@ -698,8 +751,8 @@ class ConversationRepository:
             created_at=detail.created_at,
             updated_at=conversation.updated_at,
             model_config=detail.model_config,
-            user_feedback_stats=conversation.user_feedback_stats_with_session(session=session),
-            admin_feedback_stats=conversation.admin_feedback_stats_with_session(session=session),
+            user_feedback_stats=feedback_stats[FeedbackFromSource.USER],
+            admin_feedback_stats=feedback_stats[FeedbackFromSource.ADMIN],
         )
         if completion:
             annotation = conversation.annotation_with_session(session=session)
