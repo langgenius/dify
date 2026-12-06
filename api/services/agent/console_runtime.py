@@ -74,11 +74,12 @@ class AgentConsoleRuntime:
         args: Mapping[str, object],
         draft_type: AgentConfigDraftType,
         conversation_id: str | None,
-    ) -> Mapping[str, object] | Iterable[str]:
+    ) -> tuple[str, Mapping[str, object] | Iterable[str]]:
         """Resolve the admitted editor's debug conversation and commit generation preparation.
 
         Build and new Preview mappings commit before generation. A Preview's
         prior Binding is retired in the same commit and scheduled afterward.
+        Returns the resolved debug conversation ID alongside the generation output.
         """
         tenant_id = context.active_workspace_id
         account_id = context.account_id
@@ -125,4 +126,4 @@ class AgentConsoleRuntime:
                 streaming=True,
             )
             session.commit()
-        return response
+        return resolved, response
