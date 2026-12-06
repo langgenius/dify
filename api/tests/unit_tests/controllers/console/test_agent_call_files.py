@@ -1,13 +1,15 @@
 """Read a Call file through real Console admission, SQL and local object storage."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
+from typing import override
 from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
 from adapters.agent_call_launch import agent_app_call_root_id
 from constants import HEADER_NAME_CSRF_TOKEN
@@ -22,7 +24,7 @@ from models.account import Account, AccountStatus, TenantAccountJoin, TenantAcco
 from models.agent import Agent
 from models.agent_call import AgentCall, AgentCallFile, AgentCallParentRun
 from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
-from models.model import AppMode
+from models.model import AppMode, Conversation
 from models.tools import ToolFile
 from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
 from services.agent_calls.contracts import CallStatus, ParentSurface, PrincipalKind, TargetKind
@@ -32,6 +34,13 @@ from tests.helpers.unit.rbac_fakes import RBACDomain
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
+
+
+class _RemovedObjectStorage(OpenDALStorage):
+    @override
+    def load_stream(self, filename: str) -> Generator:
+        self.delete(filename)
+        raise FileNotFoundError(filename)
 
 
 def _agent_log(harness: Harness, *, source_id: str, other_source_id: str) -> tuple[str, str, str]:
@@ -238,7 +247,37 @@ def test_console_download_checks_current_log_permission_and_exact_call_file(
     with harness.sessions.begin() as session:
         session.get_one(ToolFile, file_id).user_id = harness.account_id
 
-    storage.delete(key)
+    with monkeypatch.context() as deletion:
+        deletion.setattr(storage, "storage_runner", _RemovedObjectStorage(scheme="fs", root=str(tmp_path)))
+        gone = harness.client.get(path, headers=harness.headers)
+        assert gone.status_code == HTTPStatus.NOT_FOUND
+        assert b"file_deleted" in gone.data
+
+    # The backing object may disappear independently from its metadata.
+    assert not storage.exists(key)
     gone = harness.client.get(path, headers=harness.headers)
     assert gone.status_code == HTTPStatus.NOT_FOUND
     assert b"file_deleted" in gone.data
+
+    # An orphaned blob must stay undiscoverable after file metadata is deleted.
+    storage.save(key, content)
+    with harness.sessions.begin() as session:
+        session.delete(session.get_one(ToolFile, file_id))
+    gone = harness.client.get(path, headers=harness.headers)
+    assert gone.status_code == HTTPStatus.NOT_FOUND
+    assert b"file_deleted" in gone.data
+
+    # Existing Call history cannot outlive the requesting user's log access.
+    with harness.sessions.begin() as session:
+        parent = session.get_one(AgentCallParentRun, parent_run_id)
+        if parent.conversation_id:
+            session.get_one(Conversation, parent.conversation_id).is_deleted = True
+            owner_id = parent.parent_agent_id
+        else:
+            log = session.scalars(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == source_id)).one()
+            session.delete(log)
+            owner_id = parent.app_id
+    removed_log = harness.client.get(path, headers=harness.headers)
+    assert removed_log.status_code == HTTPStatus.FORBIDDEN
+    unknown_app = harness.client.get(path.replace(owner_id, str(uuid4())), headers=harness.headers)
+    assert unknown_app.status_code == HTTPStatus.FORBIDDEN

@@ -32,6 +32,7 @@ from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.agent_call import AgentCall
 from models.agent_config_entities import AgentSoulConfig
+from models.external_agent import ExternalAgentInvocation
 from models.tools import ToolFile
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.files import AgentCallFileRepository
@@ -50,7 +51,7 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     TerminalResult,
 )
-from services.agent_calls.files import CallFileError, FileAuthority
+from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
 from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.config_override import config_overrides_context
 
@@ -65,8 +66,11 @@ def _id() -> str:
 class _Policy:
     allow_native = False
 
+    def __init__(self) -> None:
+        self.denied_parents: set[str] = set()
+
     def can_run_parent(self, scope: ParentScope) -> bool:
-        return bool(scope.parent_run_id)
+        return bool(scope.parent_run_id) and scope.parent_run_id not in self.denied_parents
 
     def can_use(self, scope: ParentScope, target: Target) -> bool:
         return bool(scope.principal_id and target.id)
@@ -603,6 +607,8 @@ def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_dele
     allocation_body = allocation.get_json()
     assert isinstance(allocation_body, dict)
     uri = allocation_body["upload_uri"]
+    altered = transport.client.post(uri, data={"file": (BytesIO(b"good"), "different.txt", "text/plain")})
+    assert altered.status_code == 403
     oversized = transport.client.post(uri, data={"file": (BytesIO(b"large"), "report.txt", "text/plain")})
     assert oversized.status_code == 413
     uploaded = transport.client.post(uri, data={"file": (BytesIO(b"good"), "report.txt", "text/plain")})
@@ -621,6 +627,10 @@ def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_dele
     assert response.get_data() == b"good"
     assert response.headers["Cache-Control"] == "private, no-store"
     assert transport.client.get("/files/agent-call/download?ticket=invalid").status_code == 403
+    transport.policy.denied_parents.add(launch.scope.parent_run_id)
+    assert transport.client.get(download_url).status_code == 403
+    transport.policy.denied_parents.remove(launch.scope.parent_run_id)
+    assert transport.client.get(download_url).status_code == 200
 
     signed_at = TimestampSigner("fixture").get_timestamp()
     with monkeypatch.context() as clock:
@@ -632,3 +642,129 @@ def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_dele
     storage.delete(key)
     assert transport.client.get(download_url).status_code == 404
     assert transport.client.post(action, headers=_HEADERS, json=args).status_code == 404
+
+
+def test_failed_or_revoked_file_upload_compensates_only_its_staged_bytes(
+    transport: _Transport,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    launch = transport.launch()
+    capabilities = launch.layer.config["capability"]
+    assert isinstance(capabilities, str)
+    files = transport.services.agent_call_files
+    parent = files.open(FileAuthority(_id(), capabilities))
+
+    def upload_ticket(owner: RunFileOwner, name: str) -> str:
+        return parse_qs(urlsplit(files.upload_uri(owner, name, "text/plain", 1024)).query)["ticket"][0]
+
+    persistent = files.upload(
+        upload_ticket(parent, "owner.txt"), BytesIO(b"keep me"), name="owner.txt", mime_type="text/plain"
+    )
+    calls = transport.services.agent_calls
+    call_id = calls.admit(launch.scope, AdmissionRequest("child", Target(TargetKind.TEMPORARY, _id()), None)).call_id
+    permit = calls.dispatch(launch.scope, call_id)
+    assert permit is not None
+    run_id = _id()
+    calls.record_started(launch.scope, call_id, permit.dispatch_token, run_id)
+    child = files.open(FileAuthority(run_id, call_id=call_id, dispatch_token=permit.dispatch_token))
+    with pytest.raises(CallFileError, match="permission_denied"):
+        files.open(FileAuthority(_id(), call_id=call_id, dispatch_token=permit.dispatch_token))
+    staged = upload_ticket(child, "failure.txt")
+    actual_save = storage.save
+    written: list[str] = []
+
+    def write_then_report_failure(key: str, content: bytes) -> None:
+        actual_save(key, content)
+        written.append(key)
+        raise OSError("Fixture storage completed the object write but lost the response")
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(storage, "save", write_then_report_failure)
+        with pytest.raises(CallFileError, match="file_storage_unavailable"):
+            files.upload(staged, BytesIO(b"remove me"), name="failure.txt", mime_type="text/plain")
+    assert len(written) == 1
+    assert not storage.exists(written[0])
+
+    def revoke_after_storage_write(key: str, content: bytes) -> None:
+        actual_save(key, content)
+        written.append(key)
+        calls.request_stop(launch.scope, call_id)
+
+    with monkeypatch.context() as revoked:
+        revoked.setattr(storage, "save", revoke_after_storage_write)
+        with pytest.raises(CallFileError, match="permission_denied"):
+            files.upload(staged, BytesIO(b"remove me"), name="failure.txt", mime_type="text/plain")
+    assert len(written) == 2
+    assert not storage.exists(written[1])
+    _, owner_url = files.download_uri(parent, persistent.reference, local_file=False)
+    owner_ticket = parse_qs(urlsplit(owner_url).query)["ticket"][0]
+    assert b"".join(files.download(owner_ticket)[1]) == b"keep me"
+
+
+def test_external_file_storage_reuses_only_the_verified_invocations_durable_receipt(
+    transport: _Transport,
+    sqlite_session_factory: sessionmaker[Session],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    transport.policy.allow_native = True
+    launch = transport.launch()
+    capability = launch.layer.config["capability"]
+    assert isinstance(capability, str)
+    files = transport.services.agent_call_files
+    owner = files.open(FileAuthority(_id(), capability))
+    calls = transport.services.agent_calls
+    target = Target(TargetKind.EXTERNAL, _id())
+    call_id = calls.admit(launch.scope, AdmissionRequest("external-file", target, "get the file")).call_id
+    permit = calls.dispatch(launch.scope, call_id)
+    assert permit is not None
+    attempt = calls.get_dispatch(launch.scope, call_id, permit.dispatch_token)
+
+    def attach(content: bytes) -> CallFile:
+        return files.deliver_external_file(
+            attempt,
+            delivery_key="provider-file-coordinate",
+            name="result.txt",
+            mime_type="text/plain",
+            content=content,
+            source_url="https://provider.example",
+        )
+
+    with pytest.raises(CallFileError, match="permission_denied"):
+        attach(b"unbound content")
+    assert files.list_delivered(launch.scope, call_id) == ()
+
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            ExternalAgentInvocation(
+                id=call_id,
+                tenant_id=launch.scope.tenant_id,
+                app_id=launch.scope.app_id,
+                initiator_id=launch.scope.principal_id,
+                agent_id=target.id,
+                origin="agent_call",
+                request_key=call_id,
+                execution_key=call_id,
+                binding_epoch=permit.context_id,
+                connection_revision_id=permit.snapshot_id,
+                runtime_snapshot={"scope": {"actor_role": launch.scope.principal_kind.value}},
+                remote_state="completed",
+                submission_state="accepted",
+            )
+        )
+    delivered = attach(b"verified content")
+    assert attach(b"verified content") == delivered
+    with pytest.raises(CallFileError, match="file_receipt_conflict"):
+        attach(b"different content at the same coordinate")
+    assert files.list_delivered(launch.scope, call_id) == (delivered,)
+    assert delivered.source_url == "https://provider.example"
+    _, location = files.download_uri(owner, delivered.reference, local_file=False)
+    ticket = parse_qs(urlsplit(location).query)["ticket"][0]
+    assert b"".join(files.download(ticket)[1]) == b"verified content"
+    with sqlite_session_factory() as session:
+        rows = list(session.scalars(select(ToolFile).where(ToolFile.agent_run_id == call_id)))
+        assert len(rows) == 1
+        assert storage.exists(rows[0].file_key)

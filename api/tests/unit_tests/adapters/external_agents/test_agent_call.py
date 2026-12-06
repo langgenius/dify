@@ -43,8 +43,9 @@ from services.agent_calls.contracts import (
     TerminalResult,
 )
 from services.agent_calls.external_contracts import ExternalCallState, ExternalCallUnavailableError
-from services.agent_calls.files import CallFile
+from services.agent_calls.files import CallFile, CallFileError
 from services.agent_calls.service import AgentCallService
+from services.external_agents.file_profile import FileLimits
 from services.external_agents.runtime_contracts import RuntimeSettings, SubmissionState
 from tests.unit_tests.adapters.external_agents.test_gateway import RecordingRequester, response, task
 
@@ -600,6 +601,7 @@ class _FileWriter:
     delivered: list[tuple[str, str, str, bytes, str | None]] = field(default_factory=list)
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
     interrupt: bool = False
+    rejected_filename: str | None = None
 
     def deliver_external_file(
         self,
@@ -619,6 +621,8 @@ class _FileWriter:
             assert "download.example" not in json.dumps(row.response_payload)
         if self.interrupt:
             raise OSError("fixture interrupted file storage")
+        if name == self.rejected_filename:
+            raise CallFileError("private storage locator")
         self.delivered.append((delivery_key, name, mime_type, content, source_url))
         file_id = _id()
         return CallFile(file_id, f"agent-call:{file_id}", name, mime_type, len(content), source_url)
@@ -626,6 +630,12 @@ class _FileWriter:
 
 @pytest.fixture
 def handoff(harness: _Harness) -> tuple[ExternalAgentCallAdapter, _FileWriter, RecordingRequester]:
+    return _handoff(harness, FileLimits())
+
+
+def _handoff(
+    harness: _Harness, file_limits: FileLimits
+) -> tuple[ExternalAgentCallAdapter, _FileWriter, RecordingRequester]:
     writer = _FileWriter(harness.sessions)
     downloads = RecordingRequester([])
     adapter = ExternalAgentCallAdapter(
@@ -636,6 +646,7 @@ def handoff(harness: _Harness) -> tuple[ExternalAgentCallAdapter, _FileWriter, R
         sse_window_seconds=20,
         call_files=writer,
         file_transport=BoundedTransport(downloads),
+        file_limits=file_limits,
     )
     return adapter, writer, downloads
 
@@ -832,3 +843,132 @@ def test_supplement_terminal_file_is_delivered_on_its_original_exact_task(
     assert terminal == adapter.recover(harness.scope, attempt.permit.call_id)
     assert [item[1] for item in writer.delivered] == ["inline.pdf"]
     assert [method for method, _, _ in harness.requester.requests] == ["POST", "POST"]
+
+
+@pytest.mark.parametrize(
+    ("parts", "limits", "delivered", "reason"),
+    [
+        (({"raw": _PDF_RAW["raw"]},), FileLimits(), [], "invalid_file_part"),
+        (({**_PDF_RAW, "raw": "not base64"},), FileLimits(), [], "invalid_file_part"),
+        ((_PDF_RAW,), FileLimits(max_document_bytes=2), [], "file_too_large"),
+        (({**_PDF_RAW, "raw": "AAAA"},), FileLimits(max_document_bytes=2), [], "file_too_large"),
+        ((_PDF_RAW, _PDF_URL), FileLimits(max_files=1), [], "too_many_files"),
+        ((_PDF_RAW, _PDF_URL), FileLimits(max_total_bytes=len(_PDF)), ["inline.pdf"], "file_total_too_large"),
+    ],
+)
+def test_malformed_or_over_budget_artifacts_keep_safe_terminal_facts(
+    harness: _Harness,
+    parts: tuple[dict[str, str], ...],
+    limits: FileLimits,
+    delivered: list[str],
+    reason: str,
+) -> None:
+    adapter, writer, downloads = _handoff(harness, limits)
+    attempt = harness.prepare()
+    harness.requester.responses.append(response({"task": _completed_with_files(*parts)}))
+
+    result = adapter.submit(attempt)
+
+    assert result.state == ExternalCallState.FAILED
+    assert result.execution_state == "completed"
+    assert result.output == "safe result"
+    assert result.reason == reason
+    assert result == adapter.recover(harness.scope, attempt.permit.call_id)
+    assert [item[1] for item in writer.delivered] == delivered
+    assert downloads.requests == []
+    assert [method for method, _, _ in harness.requester.requests] == ["POST"]
+
+
+@pytest.mark.parametrize(
+    ("url", "download_status", "response_bytes", "reason"),
+    [
+        (f"{_FILE_URL}#private-fragment", None, b"", "invalid_file_url"),
+        (_FILE_URL, 303, b"", "file_fetch_failed"),
+        (_FILE_URL, 200, b"x" * 128, "file_fetch_failed"),
+    ],
+)
+def test_url_validation_redirect_and_read_budget_never_reach_file_storage(
+    harness: _Harness, url: str, download_status: int | None, response_bytes: bytes, reason: str
+) -> None:
+    adapter, writer, downloads = _handoff(harness, FileLimits(max_document_bytes=len(_PDF)))
+    attempt = harness.prepare()
+    harness.requester.responses.append(response({"task": _completed_with_files(_PDF_RAW, {**_PDF_URL, "url": url})}))
+    if download_status is not None:
+        downloads.responses.append(
+            httpx.Response(
+                download_status,
+                content=response_bytes,
+                headers={"content-type": "application/pdf", "location": "https://never-follow.example/private"},
+            )
+        )
+
+    result = adapter.submit(attempt)
+
+    assert result.state == ExternalCallState.FAILED
+    assert result.execution_state == "completed"
+    assert result.output == "safe result"
+    assert result.reason == reason
+    assert [item[1] for item in writer.delivered] == ["inline.pdf"]
+    assert len(downloads.requests) == int(download_status is not None)
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert url not in json.dumps(row.response_payload)
+
+
+def test_verified_status_message_hands_off_file_and_records_storage_failure_safely(
+    harness: _Harness, handoff: tuple[ExternalAgentCallAdapter, _FileWriter, RecordingRequester]
+) -> None:
+    adapter, writer, downloads = handoff
+    returned = _part_message("available status output", task_id=_TASK)
+    returned["parts"] = [
+        *_part_list_for_test(returned),
+        _PDF_RAW,
+        {**_PDF_RAW, "filename": "unavailable.pdf"},
+    ]
+    writer.rejected_filename = "unavailable.pdf"
+    attempt = harness.prepare()
+    harness.requester.responses.append(
+        response({"task": task(status={"state": "TASK_STATE_COMPLETED", "message": returned})})
+    )
+
+    result = adapter.submit(attempt)
+
+    assert result.state == ExternalCallState.FAILED
+    assert result.execution_state == "completed"
+    assert result.output == "available status output"
+    assert result.reason == "external_file_store_failed"
+    assert result == adapter.recover(harness.scope, attempt.permit.call_id)
+    assert [item[1] for item in writer.delivered] == ["inline.pdf"]
+    assert downloads.requests == []
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert "private storage locator" not in json.dumps((row.response_payload, row.runtime_snapshot))
+
+
+def test_pinned_credential_reflection_falls_back_to_safe_original_task_facts(
+    harness: _Harness, handoff: tuple[ExternalAgentCallAdapter, _FileWriter, RecordingRequester]
+) -> None:
+    adapter, writer, downloads = handoff
+    attempt = harness.prepare()
+    reflected = {**_PDF_URL, "url": _FILE_URL + "&credential=" + quote(_TOKEN, safe="")}
+    harness.requester.responses.append(response({"task": _completed_with_files(reflected)}))
+
+    completed = adapter.submit(attempt)
+
+    assert completed.execution_state == "completed"
+    assert completed.task_id == _TASK
+    assert completed.context_id == _CONTEXT
+    assert completed.reason == "credential_reflection"
+    assert completed.output is None
+    assert completed == adapter.recover(harness.scope, attempt.permit.call_id)
+    assert completed == adapter.submit(attempt)
+    assert [method for method, _, _ in harness.requester.requests] == ["POST"]
+    assert writer.delivered == []
+    assert downloads.requests == []
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert row.connection_revision_id == attempt.permit.snapshot_id
+        stored = json.dumps((row.response_payload, row.runtime_snapshot))
+        assert _FILE_URL not in stored
+        assert _TOKEN not in stored
+        assert quote(_TOKEN, safe="") not in stored
