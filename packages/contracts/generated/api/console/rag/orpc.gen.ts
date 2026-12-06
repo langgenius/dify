@@ -9,6 +9,7 @@ import {
   zDraftWorkflowNotSyncError,
   zPipelineNotFoundError,
   zRateLimitError,
+  zSecretVariableResetUnsupportedError,
 } from './zod.gen.ts'
 import {
   zDeleteRagPipelineCustomizedTemplatesByTemplateIdPath,
@@ -925,7 +926,10 @@ export const put = oc
     z.object({ params: zPutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetPath }),
   )
   .output(zPutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetResponse)
-  .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
+  .errors({
+    pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+    secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+  })
 
 export const reset = {
   put,

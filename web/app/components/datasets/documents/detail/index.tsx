@@ -37,12 +37,14 @@ import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { documentRenameFilter } from '@/service/datasets'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { isSegmentImportStatus, segmentImportStatus } from '@/types/dataset'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -209,11 +211,11 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
   const queryClient = useQueryClient()
   const invalidDocumentList = useCallback(
     () =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.datasets.byDatasetId.documents.get.key({
           input: { params: { dataset_id: datasetId } },
         }),
-      }),
+      ]),
     [datasetId, queryClient],
   )
 
@@ -221,7 +223,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
   const handleOperate = useCallback(
     (operateName?: string) => {
       // Syncs run through read endpoints, which the invalidation fallback skips.
-      if (operateName === 'sync') invalidDocumentList()
+      if (operateName === 'sync') void invalidDocumentList()
       if (operateName === 'delete') {
         backToPrev()
       } else {
@@ -230,17 +232,14 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
         if (operateName) {
           setTimeout(() => {
             const params = { dataset_id: datasetId, document_id: documentId }
-            queryClient.invalidateQueries({
-              queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+            void invalidateQueryKeys(queryClient, [
+              consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
                 input: { params },
               }),
-            })
-            queryClient.invalidateQueries({
-              queryKey:
-                consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-                  { input: { params } },
-                ),
-            })
+              consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+                { input: { params } },
+              ),
+            ])
           }, 5000)
         }
       }
@@ -332,8 +331,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
   } ${t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}`
 
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts are not React 19 context components.
-    <DocumentContext.Provider value={contextValue}>
+    <ContextSelectorProvider context={DocumentContext} value={contextValue}>
       <div className="flex h-full flex-col bg-background-default">
         <div className="flex min-h-16 flex-wrap items-center justify-between border-b border-b-divider-subtle py-2.5 ps-3 pe-4">
           <button
@@ -341,7 +339,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
             aria-label={backButtonLabel}
             title={backButtonLabel}
             onClick={backToPrev}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           >
             <span
               aria-hidden="true"
@@ -476,7 +474,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
               (isBelowSm ? (
                 metadataPanel
               ) : (
-                <ScrollArea className="relative mt-3 min-h-0 shrink-0 overflow-hidden">
+                <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
                   <ScrollAreaViewport className="overscroll-contain">
                     {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
                     <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>
@@ -549,7 +547,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </DocumentContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

@@ -8,6 +8,7 @@ import { apiBasedExtensionPolicies } from './policies/api-based-extensions'
 import { appPolicies } from './policies/apps'
 import { dataSourceAuthPolicies } from './policies/data-source-auth'
 import { datasetPolicies } from './policies/datasets'
+import { difyBuilderPolicies } from './policies/dify-builder'
 import { enterprisePolicies } from './policies/enterprise'
 import { evaluationPolicies } from './policies/evaluation'
 import { externalAgentPolicies } from './policies/external-agents'
@@ -39,6 +40,7 @@ export function createConsolePolicies(query: RouterUtils<ConsoleClient>) {
       byEvaluateTargetType: evaluationPolicies(query),
       knowledgeFs: knowledgeFsPolicies(query),
       datasets: datasetPolicies(query),
+      difyBuilder: difyBuilderPolicies(query),
       snippets: snippetPolicies(query),
       installedApps: installedAppPolicies(query),
       onboarding: onboardingPolicies(query),

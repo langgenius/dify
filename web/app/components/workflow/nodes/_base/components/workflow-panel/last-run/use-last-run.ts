@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { Params as OneStepRunParams } from '@/app/components/workflow/nodes/_base/hooks/use-one-step-run'
 // import
@@ -28,13 +29,14 @@ import useToolGetDataForCheckMore from '@/app/components/workflow/nodes/tool/hoo
 import useToolSingleRunFormParams from '@/app/components/workflow/nodes/tool/hooks/use-single-run-form-params'
 import useTriggerPluginGetDataForCheckMore from '@/app/components/workflow/nodes/trigger-plugin/use-check-params'
 import useVariableAggregatorSingleRunFormParams from '@/app/components/workflow/nodes/variable-assigner/use-single-run-form-params'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
-import { isSupportCustomRunForm } from '@/app/components/workflow/utils'
+import { isSupportCustomRunForm } from '@/app/components/workflow/utils/workflow'
 import { toast } from '@/app/notifications'
 import { VALUE_SELECTOR_DELIMITER as DELIMITER } from '@/config'
 import { getExternalAgentSingleRunFormParams } from '@/features/agent-v2/external-agent/workflow-preview/single-run-form-params'
 import { getExternalAgentSingleRunScope } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { useWorkflowRunValidation } from '../../../../../hooks/use-checklist'
 import useInspectVarsCrud from '../../../../../hooks/use-inspect-vars-crud'
@@ -154,13 +156,25 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     oneStepRunParams.id,
     oneStepRunParams.data,
   )
-  const [isRunAfterSingleRun, setIsRunAfterSingleRun] = useState(false)
 
   const { id, resource, data } = oneStepRunParams
   const flowStore = useStoreApi()
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const externalSubmissionRef = useRef<string | undefined>(undefined)
   const externalScope = getExternalAgentSingleRunScope(resource, id, data)
+  const currentSingleRunScope = externalScope ?? null
+  const [singleRunTabScope, setSingleRunTabScope] = useState<string | null>()
+  const isRunAfterSingleRun = singleRunTabScope === currentSingleRunScope
+  const setIsRunAfterSingleRun = useCallback<Dispatch<SetStateAction<boolean>>>(
+    (action) => {
+      setSingleRunTabScope((previousScope) => {
+        const show =
+          typeof action === 'function' ? action(previousScope === currentSingleRunScope) : action
+        return show ? currentSingleRunScope : undefined
+      })
+    },
+    [currentSingleRunScope],
+  )
   const getCurrentData = () =>
     flowStore
       .getState()
@@ -296,14 +310,18 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const [tabType, setTabType] = useState<TabType>(
     initShowLastRunTab ? TabType.lastRun : TabType.settings,
   )
-  useEffect(() => {
+  const [prevInitShowLastRunTab, setPrevInitShowLastRunTab] = useState(initShowLastRunTab)
+  if (prevInitShowLastRunTab !== initShowLastRunTab) {
+    setPrevInitShowLastRunTab(initShowLastRunTab)
     if (initShowLastRunTab) setTabType(TabType.lastRun)
+  }
 
-    setInitShowLastRunTab(false)
+  useEffect(() => {
+    if (initShowLastRunTab) setInitShowLastRunTab(false)
   }, [initShowLastRunTab, setInitShowLastRunTab])
   const queryClient = useQueryClient()
   const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, id) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, id)]),
     [queryClient, id, resource],
   )
 
@@ -322,7 +340,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   }
 
   const handleTabClicked = useCallback((type: TabType) => {
-    setIsRunAfterSingleRun(false)
+    setSingleRunTabScope(undefined)
     setTabType(type)
   }, [])
 

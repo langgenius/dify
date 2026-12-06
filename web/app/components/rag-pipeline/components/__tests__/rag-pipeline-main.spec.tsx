@@ -1,4 +1,3 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { RAGPipelineVariables } from '@/models/pipeline'
@@ -133,64 +132,55 @@ function renderMain(
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: { isWorkflowDataLoaded: true, knowledgeName: 'Documentation' },
     },
   )
   return { ...view, eventEmitter }
 }
 
-it.each([
-  {
-    name: 'full access',
-    permissions: Object.values(DatasetACLPermission),
-    canEdit: true,
-    canRunAndRelease: true,
-  },
-  {
-    name: 'edit only',
-    permissions: [DatasetACLPermission.Edit],
-    canEdit: true,
-    canRunAndRelease: false,
-  },
-  {
-    name: 'read only',
-    permissions: [DatasetACLPermission.Readonly],
-    canEdit: false,
-    canRunAndRelease: false,
-  },
-])(
-  'respects $name for execution, publishing and saving on exit',
-  async ({ permissions, canEdit, canRunAndRelease }) => {
-    const { unmount } = renderMain(permissions)
-    expect(screen.getByText('Transform documents')).toBeInTheDocument()
-    const publish = screen.getByRole('button', { name: 'workflow.common.publish' })
-    if (canRunAndRelease) {
-      expect(publish).toBeEnabled()
-      expect(screen.getByRole('button', { name: /pipeline.common.testRun/ })).toBeEnabled()
-    } else {
-      expect(publish).toBeDisabled()
-      expect(
-        screen.queryByRole('button', { name: /pipeline.common.testRun/ }),
-      ).not.toBeInTheDocument()
-    }
-    await act(async () => unmount())
-    if (canEdit) {
-      expect(api.saveDraft).toHaveBeenCalledWith(
-        expect.objectContaining({
-          params: { pipeline_id: 'pipeline-1' },
-          body: expect.objectContaining({
-            graph: expect.objectContaining({
-              nodes: expect.arrayContaining([expect.objectContaining({ id: 'code' })]),
-            }),
-          }),
+function renderPipelineForPermissions(permissions: Parameters<typeof renderMain>[0]) {
+  const { unmount } = renderMain(permissions)
+  expect(screen.getByText('Transform documents')).toBeInTheDocument()
+  const publish = screen.getByRole('button', { name: 'workflow.common.publish' })
+  return { unmount, publish }
+}
+
+async function expectDraftSavedOnUnmount(unmount: () => void) {
+  await act(async () => unmount())
+  expect(api.saveDraft).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: { pipeline_id: 'pipeline-1' },
+      body: expect.objectContaining({
+        graph: expect.objectContaining({
+          nodes: expect.arrayContaining([expect.objectContaining({ id: 'code' })]),
         }),
-      )
-    } else {
-      expect(api.saveDraft).not.toHaveBeenCalled()
-    }
-  },
-)
+      }),
+    }),
+  )
+}
+
+it('enables execution, publishing, and saving on exit with full access', async () => {
+  const { unmount, publish } = renderPipelineForPermissions(Object.values(DatasetACLPermission))
+  expect(publish).toBeEnabled()
+  expect(screen.getByRole('button', { name: /pipeline.common.testRun/ })).toBeEnabled()
+  await expectDraftSavedOnUnmount(unmount)
+})
+
+it('allows saving on exit while withholding execution and publishing with edit-only access', async () => {
+  const { unmount, publish } = renderPipelineForPermissions([DatasetACLPermission.Edit])
+  expect(publish).toBeDisabled()
+  expect(screen.queryByRole('button', { name: /pipeline.common.testRun/ })).not.toBeInTheDocument()
+  await expectDraftSavedOnUnmount(unmount)
+})
+
+it('withholds execution, publishing, and saving on exit with read-only access', async () => {
+  const { unmount, publish } = renderPipelineForPermissions([DatasetACLPermission.Readonly])
+  expect(publish).toBeDisabled()
+  expect(screen.queryByRole('button', { name: /pipeline.common.testRun/ })).not.toBeInTheDocument()
+  await act(async () => unmount())
+  expect(api.saveDraft).not.toHaveBeenCalled()
+})
 
 it('applies graph and variables from the workflow update event to the real pipeline', async () => {
   const user = userEvent.setup()

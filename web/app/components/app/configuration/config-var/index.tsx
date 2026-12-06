@@ -2,6 +2,7 @@
 
 import type { FC } from 'react'
 import type { InputVar } from '@/app/components/workflow/types'
+import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
 import {
   AlertDialog,
@@ -133,17 +134,17 @@ const ConfigVar: FC<IConfigVarProps> = ({ promptVariables, readonly, onPromptVar
     [toolDialog, onPromptVariablesChange, promptVariables],
   )
 
-  // oxlint-disable-next-line typescript/no-explicit-any
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === ADD_EXTERNAL_DATA_TOOL) {
-      const payload = v.payload
+  eventEmitter?.useSubscription((v) => {
+    if (typeof v === 'object' && v !== null && v.type === ADD_EXTERNAL_DATA_TOOL) {
+      const payload = v.payload as ExternalDataTool | undefined
+      if (!payload) return
       onPromptVariablesChange?.([
         ...promptVariables,
         {
-          key: payload.variable as string,
-          name: payload.label as string,
+          key: payload.variable ?? '',
+          name: payload.label ?? '',
           enabled: payload.enabled,
-          type: payload.type as string,
+          type: payload.type ?? '',
           config: payload.config,
           required: true,
           icon: payload.icon,

@@ -8,7 +8,6 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Suspense, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import StepByStepTourMount from '@/app/components/step-by-step-tour/mount'
 import {
@@ -44,7 +43,7 @@ export function MainNavLogo() {
   return (
     <Link
       href="/"
-      className="flex h-8 shrink-0 items-center overflow-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex h-8 shrink-0 items-center overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       aria-label={appTitle}
     >
       {branding.enabled && branding.workspace_logo ? (
@@ -125,16 +124,7 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
         className="isolate flex flex-col gap-px p-2"
       >
         {navItems.map((item) => (
-          <MainNavLink key={item.href} item={item} pathname={pathname}>
-            {item.href === '/agents' && (
-              <Badge
-                size="xs"
-                variant="dimm"
-                text={t(($) => $['menus.status'], { ns: 'navigation' })}
-                className="ms-auto shrink-0"
-              />
-            )}
-          </MainNavLink>
+          <MainNavLink key={item.href} item={item} pathname={pathname} />
         ))}
         {!isCurrentWorkspaceDatasetOperator && (
           <Suspense fallback={null}>

@@ -191,7 +191,7 @@ it('inserts the clicked snippet graph into the real canvas', async () => {
   renderSnippets()
   await user.click(await screen.findByRole('button', { name: /Customer Review/ }))
   const graph = (): { nodes: Node[]; edges: Edge[] } =>
-    JSON.parse(screen.getByLabelText('Canvas graph').textContent!)
+    JSON.parse(screen.getByLabelText('Canvas graph').textContent)
   await waitFor(() => expect(graph().nodes).toHaveLength(3))
   const { nodes, edges } = graph()
   const first = nodes.find((node) => node.data.title === 'Review input')!

@@ -360,7 +360,7 @@ async function handleRun(
     body = json
     if (state !== undefined) state.lastRunParts = parts
   } else {
-    body = (await c.req.json()) as Record<string, unknown>
+    body = await c.req.json<Record<string, unknown>>()
     if (state !== undefined) state.lastRunParts = null
   }
   if (state !== undefined) state.lastRunBody = body
@@ -693,7 +693,7 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
   })
 
   app.post('/openapi/v1/workspaces/:wsId/apps/imports', async (c) => {
-    const body = (await c.req.json()) as Record<string, unknown>
+    const body = await c.req.json<Record<string, unknown>>()
     if (state !== undefined) state.lastImportBody = body
     const scenario = getScenario()
     if (scenario === 'import-failed')

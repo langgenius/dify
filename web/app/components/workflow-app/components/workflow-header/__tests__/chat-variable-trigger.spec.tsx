@@ -14,20 +14,29 @@ describe('ChatVariableTrigger', () => {
     ).not.toBeInTheDocument()
   })
 
-  it.each([true, false])(
-    'opens the chat variable panel only when editing is allowed (canEdit=%s)',
-    async (canEdit) => {
-      const user = userEvent.setup()
-      const { store } = renderWorkflowComponent(<ChatVariableTrigger />, {
-        resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
-        hooksStoreProps: { accessControl: { ...fullWorkflowAccessControl, canEdit } },
-      })
-      const button = screen.getByRole('button', { name: 'workflow.chatVariable.panelTitle' })
-      if (canEdit) expect(button).toBeEnabled()
-      else expect(button).toBeDisabled()
-      await user.click(button)
-      expect(store.getState().showChatVariablePanel).toBe(canEdit)
-      expect(button).toHaveAttribute('aria-expanded', String(canEdit))
-    },
-  )
+  function renderTrigger(canEdit: boolean) {
+    const user = userEvent.setup()
+    const { store } = renderWorkflowComponent(<ChatVariableTrigger />, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+      hooksStoreProps: { accessControl: { ...fullWorkflowAccessControl, canEdit } },
+    })
+    const button = screen.getByRole('button', { name: 'workflow.chatVariable.panelTitle' })
+    return { user, store, button }
+  }
+
+  it('opens the chat variable panel when editing is allowed', async () => {
+    const { user, store, button } = renderTrigger(true)
+    expect(button).toBeEnabled()
+    await user.click(button)
+    expect(store.getState().showChatVariablePanel).toBe(true)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('keeps the chat variable panel closed when editing is disallowed', async () => {
+    const { user, store, button } = renderTrigger(false)
+    expect(button).toBeDisabled()
+    await user.click(button)
+    expect(store.getState().showChatVariablePanel).toBe(false)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+  })
 })

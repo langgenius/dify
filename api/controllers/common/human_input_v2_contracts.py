@@ -514,6 +514,12 @@ class MessageTemplateTestResponse(ResponseModel):
     """Response body returned after one message-template test send."""
 
 
+class FormAccessRequestPayload(_RequestModel):
+    """Optional approval-page preference for the verification email."""
+
+    language: str | None = Field(default=None, description="Locale selected by the page. When omitted, use English.")
+
+
 class FormAccessRequestResponse(ResponseModel):
     """Response body returned after creating one OTP challenge."""
 
@@ -671,6 +677,7 @@ __all__ = [
     "CreateIMSyncRunResponse",
     "ExternalContactCreateRequest",
     "ExternalContactUpdateRequest",
+    "FormAccessRequestPayload",
     "FormAccessRequestResponse",
     "FormDefinitionResponse",
     "FormSubmitResponse",

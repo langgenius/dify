@@ -73,7 +73,7 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
                 aria-label={name}
                 aria-expanded={!fold}
                 className={cn(
-                  'absolute -inset-s-4.5 top-[50%] flex h-4 w-4 translate-y-[-50%] bg-components-panel-bg text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                  'absolute -inset-s-4.5 top-[50%] flex h-4 w-4 translate-y-[-50%] bg-components-panel-bg text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   fold && 'text-text-accent',
                 )}
                 onClick={() => setFold((isFolded) => !isFolded)}

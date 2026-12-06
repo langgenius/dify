@@ -7,6 +7,7 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import Split from '@/app/(auth)/signin/split'
+import { TextLink } from '@/app/components/base/text-link'
 import { emailRegex } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
@@ -78,9 +79,9 @@ export default function SignupEmailForm({ onSuccess }: Props) {
 
       <div className="text-[13px] leading-4 font-medium text-text-secondary">
         <span>{t(($) => $['signup.haveAccount'], { ns: 'login' })}</span>
-        <Link className="text-text-accent" href={signinHref}>
+        <TextLink render={<Link href={signinHref} />}>
           {t(($) => $['signup.signIn'], { ns: 'login' })}
-        </Link>
+        </TextLink>
       </div>
 
       {!systemFeatures.branding.enabled && (

@@ -3,7 +3,7 @@ import { RiAddCircleFill } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMittContext } from './context'
+import { useMittContext } from './mitt-context'
 import { useVisualEditorStore } from './store'
 
 const AddField = () => {

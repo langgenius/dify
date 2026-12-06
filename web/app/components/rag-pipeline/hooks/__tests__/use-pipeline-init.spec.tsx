@@ -1,6 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse as DataSet } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ReactNode } from 'react'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -68,7 +67,7 @@ const knowledgeDataset = {
 const renderPipelineInit = ({ dataset }: { dataset?: DataSet } = { dataset: knowledgeDataset }) =>
   renderWorkflowCanvasHook(() => usePipelineInit(), {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     wrapper: ({ children }: { children: ReactNode }) => (
       <DatasetDetailContext.Provider value={{ dataset }}>{children}</DatasetDetailContext.Provider>
     ),

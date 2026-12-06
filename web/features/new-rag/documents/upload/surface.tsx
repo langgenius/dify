@@ -4,16 +4,17 @@ import type { ReactNode } from 'react'
 import type { DocumentUploadFormHandle } from '../../upload/form'
 import type { UploadExclusionReasonKey } from './model'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { knowledgeFsRequestFailureMessageKey } from '../../knowledge-fs-task-error'
 import { DocumentUploadForm } from '../../upload/form'
@@ -107,22 +108,21 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
 
   const refreshDocuments = useCallback(() => {
     void Promise.allSettled([
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
-      }),
+      invalidateQueryKeys(
+        queryClient,
+        [
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
+        ],
+        {
+          predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
+        },
+      ),
       ...(deploymentEdition === 'CLOUD'
         ? [
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.get.key() },
-              { cancelRefetch: false },
-            ),
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.vectorSpace.get.key() },
+            invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
               { cancelRefetch: false },
             ),
           ]

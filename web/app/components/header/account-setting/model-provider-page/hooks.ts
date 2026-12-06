@@ -149,20 +149,6 @@ export const useUpdateModelList = () => {
   return updateModelList
 }
 
-export const useInvalidateDefaultModel = () => {
-  const queryClient = useQueryClient()
-
-  return useCallback(
-    (type: ModelTypeEnum) => {
-      void invalidateQueryKeys(queryClient, [
-        consoleQuery.workspaces.current.defaultModel.get.queryKey({
-          input: { query: { model_type: type } },
-        }),
-      ])
-    },
-    [queryClient],
-  )
-}
 export const useUpdateModelProviders = () => {
   const queryClient = useQueryClient()
 
@@ -306,8 +292,7 @@ export const useRefreshModel = () => {
             },
           },
         })
-      queryClient.invalidateQueries({
-        queryKey: modelProviderModelListQueryKey,
+      void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
         exact: true,
         refetchType: 'none',
       })
@@ -323,8 +308,7 @@ export const useRefreshModel = () => {
         provider.custom_configuration.status === CustomConfigurationStatusEnum.active
       ) {
         expandModelProviderList(provider.provider)
-        queryClient.invalidateQueries({
-          queryKey: modelProviderModelListQueryKey,
+        void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
           exact: true,
           refetchType: 'active',
         })

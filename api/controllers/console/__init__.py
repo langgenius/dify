@@ -143,6 +143,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     # Import other controllers
     from . import (
         apikey,
+        dify_builder,
+        dify_builder_policy,
         evaluation,
         extension,
         feature,
@@ -162,6 +164,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .agent import composer as agent_composer
     from .agent import external as external_agents
     from .agent import external_observability, external_tests, external_workflow_bindings
+    from .agent import log_export as agent_log_export
     from .agent import roster as agent_roster
     from .agent import tracing as agent_tracing
     from .agent import tracing_runs as agent_tracing_runs
@@ -179,6 +182,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         audio,
         completion,
         conversation,
+        conversation_log_export,
         conversation_variables,
         generator,
         mcp_server,
@@ -192,6 +196,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_comment,
         workflow_draft_variable,
         workflow_human_input_v2,
+        workflow_log_export,
         workflow_node_output_inspector,
         workflow_run,
         workflow_statistic,
@@ -276,6 +281,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     return (
         apikey,
+        dify_builder,
+        dify_builder_policy,
         evaluation,
         extension,
         file_scan,
@@ -298,6 +305,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         external_observability,
         external_tests,
         external_workflow_bindings,
+        agent_log_export,
         agent_roster,
         agent_tracing,
         agent_tracing_runs,
@@ -312,6 +320,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         audio,
         completion,
         conversation,
+        conversation_log_export,
         conversation_variables,
         generator,
         mcp_server,
@@ -325,6 +334,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_comment,
         workflow_draft_variable,
         workflow_human_input_v2,
+        workflow_log_export,
         workflow_node_output_inspector,
         workflow_run,
         workflow_statistic,
@@ -388,6 +398,8 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 (
     apikey,
+    dify_builder,
+    dify_builder_policy,
     evaluation,
     extension,
     file_scan,
@@ -410,6 +422,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     external_observability,
     external_tests,
     external_workflow_bindings,
+    agent_log_export,
     agent_roster,
     agent_tracing,
     agent_tracing_runs,
@@ -424,6 +437,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     audio,
     completion,
     conversation,
+    conversation_log_export,
     conversation_variables,
     generator,
     mcp_server,
@@ -437,6 +451,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     workflow_comment,
     workflow_draft_variable,
     workflow_human_input_v2,
+    workflow_log_export,
     workflow_node_output_inspector,
     workflow_run,
     workflow_statistic,
@@ -510,6 +525,7 @@ __all__ = [
     "agent_app_sandbox",
     "agent_composer",
     "agent_config_inspector",
+    "agent_log_export",
     "agent_providers",
     "agent_roster",
     "agent_tracing",
@@ -526,6 +542,7 @@ __all__ = [
     "compliance",
     "console_ns",
     "conversation",
+    "conversation_log_export",
     "conversation_variables",
     "data_source",
     "data_source_bearer_auth",
@@ -535,6 +552,8 @@ __all__ = [
     "datasets_segments",
     "datasource_auth",
     "datasource_content_preview",
+    "dify_builder",
+    "dify_builder_policy",
     "email_register",
     "endpoint",
     "evaluation",
@@ -605,6 +624,7 @@ __all__ = [
     "workflow_comment",
     "workflow_draft_variable",
     "workflow_human_input_v2",
+    "workflow_log_export",
     "workflow_node_output_inspector",
     "workflow_run",
     "workflow_run_archive",

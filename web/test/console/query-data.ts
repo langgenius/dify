@@ -154,6 +154,7 @@ const communityFeatures = {
   documents_upload_quota: { size: 0, limit: 0 },
   trigger_event: { usage: 0, limit: -1, reset_date: -1 },
   api_rate_limit: { usage: 0, limit: -1, reset_date: -1 },
+  app_runs: { usage: 0, limit: -1, reset_date: -1 },
 } satisfies DeepPartial<GetFeaturesResponse>
 
 export const seedFeatures = (
@@ -266,12 +267,37 @@ export const createConsoleQueryWrapper = (
       seedAccountProfileQuery(queryClient, options.accountProfile, options.accountProfileMeta)
     else ensureAccountProfileQuery(queryClient, { timezone: 'UTC' }, options.accountProfileMeta)
   }
-  if (options.features) seedFeatures(queryClient, options.features)
-  else if (
+  const systemFeatures =
+    options.systemFeatures === null
+      ? null
+      : options.systemFeatures
+        ? seedSystemFeatures(queryClient, options.systemFeatures)
+        : ensureSystemFeatures(queryClient)
+  if (options.systemFeatures === null) seedPendingSystemFeatures(queryClient)
+  const cloudWorkflowMaxTreeDepth =
+    systemFeatures?.deployment_edition === 'CLOUD'
+      ? (options.features?.billing?.subscription?.plan ?? 'sandbox') === 'sandbox'
+        ? 30
+        : 100
+      : undefined
+  if (options.features) {
+    seedFeatures(
+      queryClient,
+      cloudWorkflowMaxTreeDepth !== undefined
+        ? { workflow_max_tree_depth: cloudWorkflowMaxTreeDepth, ...options.features }
+        : options.features,
+    )
+  } else if (
     options.features === undefined &&
     queryClient.getQueryState(consoleQuery.features.get.queryKey()) === undefined
-  )
-    seedFeatures(queryClient, communityFeatures)
+  ) {
+    seedFeatures(
+      queryClient,
+      cloudWorkflowMaxTreeDepth !== undefined
+        ? { ...communityFeatures, workflow_max_tree_depth: cloudWorkflowMaxTreeDepth }
+        : communityFeatures,
+    )
+  }
   if (options.knowledgeFsFeatures !== null) {
     const queryKey = getKnowledgeFsFeaturesQueryKey()
     if (options.knowledgeFsFeatures)
@@ -290,13 +316,6 @@ export const createConsoleQueryWrapper = (
       seedWorkspacePermissionsQuery(queryClient, options.workspacePermissionKeys)
     else ensureWorkspacePermissionsQuery(queryClient)
   }
-  const systemFeatures =
-    options.systemFeatures === null
-      ? null
-      : options.systemFeatures
-        ? seedSystemFeatures(queryClient, options.systemFeatures)
-        : ensureSystemFeatures(queryClient)
-  if (options.systemFeatures === null) seedPendingSystemFeatures(queryClient)
   if (options.trialModels !== null) {
     if (options.trialModels) seedTrialModels(queryClient, options.trialModels)
     else ensureTrialModels(queryClient)

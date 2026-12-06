@@ -394,7 +394,7 @@ function readImageDataURL(file: File): Promise<string> {
       if (typeof reader.result === 'string') resolve(reader.result)
       else reject(new Error('Invalid image preview'))
     }
-    reader.onerror = () => reject(reader.error)
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read image'))
     reader.onabort = () => reject(new DOMException('Image read aborted', 'AbortError'))
     reader.readAsDataURL(file)
   })

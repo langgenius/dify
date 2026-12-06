@@ -58,6 +58,17 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
+from .dify_builder import (
+    DifyBuilderCheckpoint,
+    DifyBuilderConversationItem,
+    DifyBuilderRun,
+    DifyBuilderSession,
+    DifyBuilderSessionCommit,
+    DifyBuilderSnapshot,
+    DifyBuilderTestInput,
+)
+from .dify_builder_cognition_policy import DifyBuilderCognitionPolicy
+from .dify_builder_material import DifyBuilderMaterial
 from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .enums import (
     AppTriggerStatus,
@@ -104,6 +115,7 @@ from .file_scan import (
     FileScanRecord,
     FileScanRecordStatus,
 )
+from .file_transfer import FileTransfer
 from .human_input import HumanInputForm, HumanInputFormUploadFile, HumanInputFormUploadToken
 from .human_input_v2 import (
     ContactSubjectType,
@@ -346,6 +358,15 @@ __all__ = [
     "DatasetRetrieverResource",
     "DatasourceOauthParamConfig",
     "DatasourceProvider",
+    "DifyBuilderCheckpoint",
+    "DifyBuilderCognitionPolicy",
+    "DifyBuilderConversationItem",
+    "DifyBuilderMaterial",
+    "DifyBuilderRun",
+    "DifyBuilderSession",
+    "DifyBuilderSessionCommit",
+    "DifyBuilderSnapshot",
+    "DifyBuilderTestInput",
     "DifySetup",
     "Document",
     "DocumentSegment",
@@ -385,6 +406,7 @@ __all__ = [
     "FileScanProviderStatus",
     "FileScanRecord",
     "FileScanRecordStatus",
+    "FileTransfer",
     "HumanInputContactIdentity",
     "HumanInputContent",
     "HumanInputEmailProvider",

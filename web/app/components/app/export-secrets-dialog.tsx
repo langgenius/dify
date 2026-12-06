@@ -53,10 +53,10 @@ export function ExportSecretsSession({
           <table className="w-full border-separate border-spacing-0 rounded-lg border border-divider-regular shadow-xs">
             <thead className="system-xs-medium-uppercase text-text-tertiary">
               <tr>
-                <th className="h-7 w-55 border-e border-b border-divider-regular ps-3 font-[weight:inherit]">
+                <th className="h-7 w-55 border-e border-b border-divider-regular ps-3">
                   {t(($) => $['env.export.name'], { ns: 'workflow' })}
                 </th>
-                <th className="h-7 border-b border-divider-regular ps-3 font-[weight:inherit]">
+                <th className="h-7 border-b border-divider-regular ps-3">
                   {t(($) => $['env.export.value'], { ns: 'workflow' })}
                 </th>
               </tr>
@@ -92,9 +92,11 @@ export function ExportSecretsSession({
                     )}
                   >
                     <div className="truncate system-xs-regular text-text-secondary">
-                      {typeof env.value === 'object'
-                        ? JSON.stringify(env.value)
-                        : String(env.value)}
+                      {typeof env.value === 'string' ||
+                      typeof env.value === 'number' ||
+                      typeof env.value === 'boolean'
+                        ? String(env.value)
+                        : JSON.stringify(env.value)}
                     </div>
                   </td>
                 </tr>

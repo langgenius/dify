@@ -60,7 +60,7 @@ const RangeSelector: FC<Props> = ({ isCustomRange, ranges, onSelect }) => {
           end: today.endOf('day'),
         }
       }
-      onSelect({ query: period!, name })
+      onSelect({ query: period, name })
     },
     [onSelect],
   )

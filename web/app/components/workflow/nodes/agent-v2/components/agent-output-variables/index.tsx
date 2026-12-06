@@ -7,6 +7,7 @@ import type {
   EditingState,
 } from './utils'
 import { Button } from '@langgenius/dify-ui/button'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -141,9 +142,10 @@ function ChildOutputFrame({ children, depth }: { children: ReactNode; depth: num
 export function AgentOutputVariables({
   outputs,
   onChange,
+  isOutputDefaultValid,
   collapsed,
   onCollapse,
-  compact = false,
+  disabled,
   reservedOutputNames = AGENT_V2_RESERVED_OUTPUT_NAMES,
 }: AgentOutputVariablesProps) {
   const { t } = useTranslation(['workflowAgent'])
@@ -181,33 +183,22 @@ export function AgentOutputVariables({
     )
   }
   function handleConfirm(output: DeclaredOutputConfig, state: EditingState) {
-    if (typeof state.outputIndex === 'number' && state.parentPath) {
-      const parent = outputs[state.outputIndex]
+    const { outputIndex, parentPath, childPath } = state
+    if (outputIndex == null) {
+      onChange([...outputs, output])
+    } else {
+      const parent = outputs[outputIndex]
       if (!parent) return
 
-      const childOutput = toDeclaredOutputChild(output)
-      onChange(
-        outputs.map((item, outputIndex) =>
-          outputIndex === state.outputIndex
-            ? insertOutputChildAtPath(item, state.parentPath!, childOutput)
-            : item,
-        ),
-      )
-    } else if (typeof state.outputIndex === 'number' && state.childPath) {
-      const childOutput = toDeclaredOutputChild(output)
-      onChange(
-        outputs.map((item, outputIndex) =>
-          outputIndex === state.outputIndex
-            ? updateOutputChildAtPath(item, state.childPath!, childOutput)
-            : item,
-        ),
-      )
-    } else if (typeof state.outputIndex === 'number') {
-      onChange(
-        outputs.map((item, outputIndex) => (outputIndex === state.outputIndex ? output : item)),
-      )
-    } else {
-      onChange([...outputs, output])
+      let nextOutput = output
+      if (parentPath)
+        nextOutput = insertOutputChildAtPath(parent, parentPath, toDeclaredOutputChild(output))
+      else if (childPath)
+        nextOutput = updateOutputChildAtPath(parent, childPath, toDeclaredOutputChild(output))
+
+      if ((parentPath || childPath) && isOutputDefaultValid?.(nextOutput) === false) return false
+
+      onChange(outputs.map((item, index) => (index === outputIndex ? nextOutput : item)))
     }
     setEditingState(null)
   }
@@ -238,6 +229,10 @@ export function AgentOutputVariables({
                     allowDefaultValue={false}
                     editingIndex={childIndex}
                     existingOutputs={getOutputChildrenAtPath(output, parentPath)}
+                    parentOutput={{
+                      name: output.name,
+                      onEdit: () => handleEditOutput(outputIndex),
+                    }}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
                     onConfirm={handleConfirm}
@@ -265,6 +260,10 @@ export function AgentOutputVariables({
                     <OutputEditCard
                       allowDefaultValue={false}
                       existingOutputs={nestedChildren}
+                      parentOutput={{
+                        name: output.name,
+                        onEdit: () => handleEditOutput(outputIndex),
+                      }}
                       state={editingState}
                       onCancel={() => setEditingState(null)}
                       onConfirm={handleConfirm}
@@ -278,25 +277,8 @@ export function AgentOutputVariables({
     )
   }
   return (
-    <OutputVars
-      collapsed={isCollapsed}
-      onCollapse={handleCollapseChange}
-      operations={
-        compact ? (
-          <IconButton
-            aria-label={t(($) => $['nodes.agent.outputVars.newOutput'], { ns: 'workflowAgent' })}
-            className="me-4"
-            onClick={() => {
-              handleCollapseChange(false)
-              handleNewOutput()
-            }}
-          >
-            <span aria-hidden className="i-ri-add-line size-4" />
-          </IconButton>
-        ) : undefined
-      }
-    >
-      <div className="pb-2">
+    <OutputVars collapsed={isCollapsed} onCollapse={handleCollapseChange}>
+      <Fieldset disabled={disabled} className="pb-2">
         <div className="flex flex-col">
           {outputs.map((output, index) => {
             const editable = !reservedOutputNames.has(output.name)
@@ -315,6 +297,7 @@ export function AgentOutputVariables({
                     key={`${output.name}-editing`}
                     editingIndex={index}
                     existingOutputs={outputs}
+                    isOutputDefaultValid={isOutputDefaultValid}
                     reservedNames={reservedOutputNames}
                     state={editingState}
                     onCancel={() => setEditingState(null)}
@@ -341,6 +324,7 @@ export function AgentOutputVariables({
                       <OutputEditCard
                         allowDefaultValue={false}
                         existingOutputs={children}
+                        parentOutput={{ name: output.name, onEdit: () => handleEditOutput(index) }}
                         state={editingState}
                         onCancel={() => setEditingState(null)}
                         onConfirm={handleConfirm}
@@ -350,20 +334,19 @@ export function AgentOutputVariables({
               </div>
             )
           })}
-          {!compact && (
-            <div className="py-1">
-              <Separator decorative orientation="horizontal" className="my-2 bg-divider-subtle" />
-            </div>
-          )}
+          <div className="py-1">
+            <Separator decorative orientation="horizontal" className="my-2 bg-divider-subtle" />
+          </div>
           {editingState && editingState.outputIndex == null ? (
             <OutputEditCard
               existingOutputs={outputs}
+              isOutputDefaultValid={isOutputDefaultValid}
               reservedNames={reservedOutputNames}
               state={editingState}
               onCancel={() => setEditingState(null)}
               onConfirm={handleConfirm}
             />
-          ) : !compact ? (
+          ) : (
             <div className="pt-1">
               <Button
                 size="small"
@@ -375,9 +358,9 @@ export function AgentOutputVariables({
                 {t(($) => $['nodes.agent.outputVars.newOutput'], { ns: 'workflowAgent' })}
               </Button>
             </div>
-          ) : null}
+          )}
         </div>
-      </div>
+      </Fieldset>
     </OutputVars>
   )
 }

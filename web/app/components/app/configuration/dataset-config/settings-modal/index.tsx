@@ -17,7 +17,6 @@ import {
   isReRankModelSelected,
   normalizeRetrievalConfigForSave,
 } from '@/app/components/datasets/common/check-rerank-model'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { toRetrievalConfig } from '@/app/components/datasets/dataset-fields'
 import IndexMethod from '@/app/components/datasets/settings/index-method'
 import PermissionSelector from '@/app/components/datasets/settings/permission-selector'
@@ -29,6 +28,7 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { useDocLink } from '@/context/i18n'
+import { IndexingType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { updateDatasetSetting } from '@/service/datasets'
@@ -243,7 +243,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={onCancel}
-            className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <RiCloseLine className="size-4 text-text-tertiary" />
           </button>
@@ -339,7 +339,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
                 {t(($) => $['form.embeddingModelTip'], { ns: 'datasetSettings' })}
                 <button
                   type="button"
-                  className="border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="border-none bg-transparent p-0 text-start text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={() => setSettingsDestination('provider')}
                 >
                   {t(($) => $['form.embeddingModelTipLink'], { ns: 'datasetSettings' })}

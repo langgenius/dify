@@ -1,6 +1,5 @@
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -41,6 +40,7 @@ from core.workflow.system_variables import (
 )
 from core.workflow.variable_pool_initializer import add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
+from domain.rag_pipeline.datasource_parameters import get_input_variable_name
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
 from extensions.ext_database import db
 from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunSucceededEvent
@@ -782,7 +782,12 @@ class RagPipelineService:
         datasource_providers: DatasourceProviderService,
     ) -> Generator[Mapping[str, Any]]:
         """
-        Run published workflow datasource
+        Run the selected datasource with its bound user inputs.
+
+        The selected draft or published workflow must contain the node. Resolve
+        configured bindings, preserving literal and missing-input values, then
+        stream the datasource result without changing the stored configuration.
+        Configuration and provider failures produce a datasource error event.
         """
         try:
             if is_published:
@@ -809,27 +814,8 @@ class RagPipelineService:
             for key, value in datasource_parameters.items():
                 param_value = value.get("value")
 
-                match param_value:
-                    case None | "" | [] | {}:
-                        variables_map[key] = param_value
-                    case str():
-                        # handle string type parameter value, check if it contains variable reference pattern
-                        pattern = r"\{\{#([a-zA-Z0-9_]{1,50}(?:\.[a-zA-Z0-9_][a-zA-Z0-9_]{0,29}){1,10})#\}\}"
-                        match_result = re.match(pattern, param_value)
-                        if match_result:
-                            # extract variable path and try to get value from user inputs
-                            full_path = match_result.group(1)
-                            last_part = full_path.split(".")[-1]
-                            variables_map[key] = user_inputs.get(last_part, param_value)
-                        else:
-                            variables_map[key] = param_value
-                    case list() if param_value:
-                        # handle list type parameter value, check if the last element is in user inputs
-                        last_part = param_value[-1]
-                        variables_map[key] = user_inputs.get(last_part, param_value)
-                    case _:
-                        # other type directly use original value
-                        variables_map[key] = param_value
+                input_name = get_input_variable_name(param_value)
+                variables_map[key] = user_inputs.get(input_name, param_value) if input_name is not None else param_value
 
             datasource_runtime = DatasourceManager.get_datasource_runtime(
                 provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
@@ -1234,7 +1220,10 @@ class RagPipelineService:
 
     def get_first_step_parameters(self, pipeline: Pipeline, node_id: str, is_draft: bool = False) -> list[dict]:
         """
-        Get first step parameters of rag pipeline
+        Return configured inputs referenced by the selected datasource.
+
+        Require an initialized workflow and existing datasource node, raising
+        ValueError otherwise. Preserve input order and the stored configuration.
         """
 
         workflow = (
@@ -1260,17 +1249,10 @@ class RagPipelineService:
         user_input_variables_keys = []
         user_input_variables = []
 
-        for _, value in datasource_parameters.items():
-            if value.get("value") and isinstance(value.get("value"), str):
-                pattern = r"\{\{#([a-zA-Z0-9_]{1,50}(?:\.[a-zA-Z0-9_][a-zA-Z0-9_]{0,29}){1,10})#\}\}"
-                match = re.match(pattern, value["value"])
-                if match:
-                    full_path = match.group(1)
-                    last_part = full_path.split(".")[-1]
-                    user_input_variables_keys.append(last_part)
-            elif value.get("value") and isinstance(value.get("value"), list):
-                last_part = value.get("value")[-1]
-                user_input_variables_keys.append(last_part)
+        for value in datasource_parameters.values():
+            input_name = get_input_variable_name(value.get("value"))
+            if input_name is not None:
+                user_input_variables_keys.append(input_name)
         for key, value in variables_map.items():
             if key in user_input_variables_keys:
                 user_input_variables.append(value)
@@ -1279,7 +1261,10 @@ class RagPipelineService:
 
     def get_second_step_parameters(self, pipeline: Pipeline, node_id: str, is_draft: bool = False) -> list[dict]:
         """
-        Get second step parameters of rag pipeline
+        Return inputs owned by this node or shared, excluding datasource bindings.
+
+        Require an initialized workflow, raising ValueError otherwise. Preserve
+        input order and the stored configuration; absent variables yield [].
         """
 
         workflow = (
@@ -1304,17 +1289,10 @@ class RagPipelineService:
         if datasource_node_data:
             datasource_parameters = datasource_node_data.get("datasource_parameters", {})
 
-            for _, value in datasource_parameters.items():
-                if value.get("value") and isinstance(value.get("value"), str):
-                    pattern = r"\{\{#([a-zA-Z0-9_]{1,50}(?:\.[a-zA-Z0-9_][a-zA-Z0-9_]{0,29}){1,10})#\}\}"
-                    match = re.match(pattern, value["value"])
-                    if match:
-                        full_path = match.group(1)
-                        last_part = full_path.split(".")[-1]
-                        variables_map.pop(last_part, None)
-                elif value.get("value") and isinstance(value.get("value"), list):
-                    last_part = value.get("value")[-1]
-                    variables_map.pop(last_part, None)
+            for value in datasource_parameters.values():
+                input_name = get_input_variable_name(value.get("value"))
+                if input_name is not None:
+                    variables_map.pop(input_name, None)
         all_second_step_variables = list(variables_map.values())
         datasource_provider_variables = [
             item
@@ -1681,7 +1659,10 @@ class RagPipelineService:
         datasource_providers: DatasourceProviderService,
     ) -> list[dict]:
         """
-        Get datasource plugins
+        Return datasource plugins, their bound input fields, and credential summaries.
+
+        Require the tenant's dataset, pipeline and selected workflow, raising
+        ValueError if any is missing. Preserve stored variables and their order.
         """
         dataset: Dataset | None = self._session.scalar(
             select(Dataset)
@@ -1727,17 +1708,10 @@ class RagPipelineService:
                 user_input_variables_keys = []
                 user_input_variables = []
 
-                for _, value in datasource_parameters.items():
-                    if value.get("value") and isinstance(value.get("value"), str):
-                        pattern = r"\{\{#([a-zA-Z0-9_]{1,50}(?:\.[a-zA-Z0-9_][a-zA-Z0-9_]{0,29}){1,10})#\}\}"
-                        match = re.match(pattern, value["value"])
-                        if match:
-                            full_path = match.group(1)
-                            last_part = full_path.split(".")[-1]
-                            user_input_variables_keys.append(last_part)
-                    elif value.get("value") and isinstance(value.get("value"), list):
-                        last_part = value.get("value")[-1]
-                        user_input_variables_keys.append(last_part)
+                for value in datasource_parameters.values():
+                    input_name = get_input_variable_name(value.get("value"))
+                    if input_name is not None:
+                        user_input_variables_keys.append(input_name)
                 for key, value in variables_map.items():
                     if key in user_input_variables_keys:
                         user_input_variables.append(value)

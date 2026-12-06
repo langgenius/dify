@@ -103,7 +103,7 @@ from graphon.engine_events.graph import (
 from graphon.engine_events.node import NodeRunPauseRequestedEvent
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.base_node_data import BaseNodeData, DefaultValue, DefaultValueType
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -1117,6 +1117,7 @@ class TestWorkflowToolContainerCases:
         assert isinstance(paused, GraphRunPausedEvent)
         assert len(paused.reasons) == 1
         reason = paused.reasons[0]
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         assert isinstance(reason, HitlRequired)
         assert reason.node_id == "source-human"
         assert reason.node_title == "Approval"

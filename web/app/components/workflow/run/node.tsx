@@ -19,8 +19,9 @@ import {
   RiLoader2Line,
   RiPauseCircleFill,
 } from '@remixicon/react'
-import { use, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { use, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import {
@@ -31,7 +32,7 @@ import {
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { localizeKnowledgeRetrievalV2Error } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/error-message'
 import StatusContainer from '@/app/components/workflow/run/status-container'
-import { hasRetryNode } from '@/app/components/workflow/utils'
+import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { useDocLink } from '@/context/i18n'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import BlockIcon from '../block-icon'
@@ -39,10 +40,10 @@ import { BlockEnum } from '../types'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
 import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalTraceRow } from './external-trace-row'
-import { IterationLogTrigger } from './iteration-log'
-import { LoopLogTrigger } from './loop-log'
+import IterationLogTrigger from './iteration-log/iteration-log-trigger'
+import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
-import { RetryLogTrigger } from './retry-log'
+import RetryLogTrigger from './retry-log/retry-log-trigger'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
@@ -91,14 +92,20 @@ const NodePanel: FC<Props> = ({
     pauseReasons !== undefined &&
     isExternalWaitExecution(pauseReasons, nodeInfo.id, nodeInfo.node_execution_id)
   const displayStatus = externalWaiting ? 'running' : nodeInfo.status
-  const [collapseState, doSetCollapseState] = useState<boolean>(true)
-  const setCollapseState = useCallback(
-    (state: boolean) => {
-      if (hideProcessDetail) return
-      doSetCollapseState(state)
-    },
-    [hideProcessDetail],
+  const [collapseState, doSetCollapseState] = useState<boolean>(() =>
+    hideProcessDetail ? true : !nodeInfo.expand,
   )
+  const [prevExpand, setPrevExpand] = useState(nodeInfo.expand)
+  const [prevHideProcessDetail, setPrevHideProcessDetail] = useState(hideProcessDetail)
+  if (prevExpand !== nodeInfo.expand || prevHideProcessDetail !== hideProcessDetail) {
+    setPrevExpand(nodeInfo.expand)
+    setPrevHideProcessDetail(hideProcessDetail)
+    if (!hideProcessDetail) doSetCollapseState(!nodeInfo.expand)
+  }
+  const setCollapseState = (state: boolean) => {
+    if (hideProcessDetail) return
+    doSetCollapseState(state)
+  }
   const { t } = useTranslation([
     'workflow',
     'workflowLogic',
@@ -131,10 +138,6 @@ const NodePanel: FC<Props> = ({
       return `${Number.parseFloat((tokens / 1000).toFixed(3))}K`
     if (tokens >= 1000000) return `${Number.parseFloat((tokens / 1000000).toFixed(3))}M`
   }
-
-  useEffect(() => {
-    setCollapseState(!nodeInfo.expand)
-  }, [nodeInfo.expand, setCollapseState])
 
   const isIterationNode = nodeInfo.node_type === BlockEnum.Iteration && !!nodeInfo.details?.length
   const isLoopNode = nodeInfo.node_type === BlockEnum.Loop && !!nodeInfo.details?.length
@@ -173,7 +176,7 @@ const NodePanel: FC<Props> = ({
                 className={cn(
                   'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
                   !hideProcessDetail &&
-                    'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   hideInfo ? 'py-2 ps-2' : 'py-1.5',
                   !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
                 )}
@@ -334,14 +337,9 @@ const NodePanel: FC<Props> = ({
                   {displayStatus === 'exception' && (
                     <StatusContainer status="stopped">
                       {localizedError}
-                      <a
-                        href={docLink('/use-dify/debug/error-type')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-text-accent"
-                      >
+                      <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
                         {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-                      </a>
+                      </TextLink>
                     </StatusContainer>
                   )}
                   {displayStatus === 'failed' && (

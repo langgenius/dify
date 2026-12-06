@@ -1,12 +1,12 @@
 'use client'
-import type { FileDropRejection } from '@/app/components/base/file-drop'
+import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { CustomFile as File } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { LanguagesSupported } from '@/i18n/language'
@@ -109,7 +109,7 @@ const UploadDropzone = ({
             ? t(($) => $['stepOne.uploader.button'], { ns: 'datasetCreation' })
             : t(($) => $['stepOne.uploader.buttonSingleFile'], { ns: 'datasetCreation' })}
           {acceptTypes.length > 0 && (
-            <FileDropTrigger className="font-inherit ms-1 inline appearance-none rounded-sm border-0 bg-transparent p-0 text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+            <FileDropTrigger className="ms-1 inline appearance-none rounded-sm border-0 bg-transparent p-0 text-text-accent">
               {t(($) => $['stepOne.uploader.browse'], { ns: 'datasetCreation' })}
             </FileDropTrigger>
           )}

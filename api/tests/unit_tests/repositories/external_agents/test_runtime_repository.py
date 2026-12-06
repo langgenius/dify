@@ -44,11 +44,11 @@ from models.workflow import (
 )
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
-from services.external_agents.contracts import ExternalOrigin
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg
 from services.external_agents.invocation_service import ExternalInvocationService
 from services.external_agents.io_contracts import FileScope, JsonObject, OutputField, OutputFieldKind
-from services.external_agents.output_mapping import map_output
+from services.external_agents.output_mapping import DEFAULT_OVERVIEW_TEST_OUTPUTS, map_output
 from services.external_agents.protocol import (
     ConnectionSpec,
     GatewayError,
@@ -61,6 +61,7 @@ from services.external_agents.protocol import (
     VerificationResult,
 )
 from services.external_agents.runtime_contracts import (
+    OVERVIEW_TEST_FILE_RESULTS,
     CancelState,
     CommandDraft,
     CommandKind,
@@ -216,6 +217,21 @@ def test_intent_idempotency_and_snapshot_does_not_contain_wire_bytes(domain: Dom
         repo.create(scope, draft(agent, parts=({"raw": "secret"},)), now=NOW)
     with pytest.raises(RuntimeError):
         repo.get(replace(scope, tenant_id=uid()), first.id)
+
+
+def test_legacy_overview_intent_is_replayed_without_upgrading_its_file_results(domain: Domain) -> None:
+    repo, sessions, scope, agent, _ = domain
+    request = draft(agent, declared_outputs=DEFAULT_OVERVIEW_TEST_OUTPUTS)
+    original = repo.create(scope, request, now=NOW)
+    current_job = {**request.job, OVERVIEW_TEST_FILE_RESULTS: True}
+
+    replayed = repo.create(scope, replace(request, job=current_job), now=NOW)
+
+    assert replayed == original
+    assert OVERVIEW_TEST_FILE_RESULTS not in replayed.job
+    with sessions() as session:
+        assert len(session.scalars(select(ExternalAgentInvocation)).all()) == 1
+        assert len(session.scalars(select(ExternalAgentCommand)).all()) == 2
 
 
 def test_permit_freezes_latest_revision_once_and_queue_does_not_start_node_wait(domain: Domain) -> None:
@@ -1581,6 +1597,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     from core.app.entities.app_invoke_entities import InvokeFrom
     from graphon.engine import Engine
     from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
+    from graphon.entities.pause_reason import ExternalWait
     from graphon.runtime import RuntimeState, VariablePool
     from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -1624,13 +1641,15 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
 
     events = list(Engine(graph=graph(state), runtime_state=state, workers=1).run())
     assert isinstance(events[-1], GraphRunPausedEvent)
-    from graphon.entities.pause_reason import ExternalWaitReason
-
-    assert isinstance(events[-1].reasons[0], ExternalWaitReason)
-    assert events[-1].reasons[0].execution_id == identity.execution_id
+    (reason,) = events[-1].reasons
+    assert isinstance(reason, ExternalWait)
+    assert reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE
+    assert reason.node_execution_id == identity.execution_id
+    assert reason.node_id == identity.node_id
+    assert reason.frame_id == identity.frame_id
     snapshot = state.dumps()
     value = present(repo.for_execution(scope, identity))
-    assert value is not None
+    assert reason.wait_id == value.id
     resumed_ids = []
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
@@ -1745,6 +1764,7 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from graphon.enums import WorkflowNodeExecutionMetadataKey
     from graphon.runtime import VariablePool
     from services.workflow_service import WorkflowService
     from tests.workflow_test_utils import build_test_graph_init_params
@@ -1804,6 +1824,13 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
     assert result.status == "paused"
     assert result.finished_at is None
     value = present(repo.for_execution(scope, replace(identity, workflow_run_id=None)))
+    assert result.process_data == {"external_invocation_id": value.id}
+    assert result.metadata is not None
+    assert result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG] == {
+        "invocation_id": value.id,
+        "external_wait": True,
+        "frame_id": value.identity.frame_id,
+    }
     assert value.scope.origin == "node_debug"
     assert value.identity.workflow_run_id is None
     assert value.caller_execution_id == caller_pk

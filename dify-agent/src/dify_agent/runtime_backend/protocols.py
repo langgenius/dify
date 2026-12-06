@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dify_agent.adapters.shell.protocols import ShellCommandProtocol
+from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,10 @@ class RuntimeLease(Protocol):
 
     @property
     def commands(self) -> ShellCommandProtocol: ...
+
+    @property
+    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
