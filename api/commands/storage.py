@@ -1,4 +1,5 @@
 import json
+import re
 from typing import cast
 
 import click
@@ -18,6 +19,7 @@ from repositories.file.upload_file_reclamation import find_referenced_upload_fil
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_adapters import build_upload_file_reclaimer, upload_file_reference_queries
+from services.retention.workflow_run.bundle_archive_maintenance import WorkflowRunBundleArchiveMaintenance
 
 _STORAGE_FILE_TABLES = (
     ("upload_files", "key"),
@@ -62,7 +64,11 @@ def _delete_orphaned_upload_files(
     files = UploadFileRepository(session_factory=session_factory)
     reclaimer = build_upload_file_reclaimer(session_factory=session_factory, files=files, scan_full_chat_history=True)
     deleted_ids: list[str] = []
+    archives = WorkflowRunBundleArchiveMaintenance(session_factory=session_factory)
     for tenant_id, candidates in orphaned.items():
+        node_json_ids = {candidate.id for candidate in candidates if candidate.key.endswith(".json")}
+        if node_json_ids:
+            archives.secure_orphaned_files(tenant_id, node_json_ids)
         for batch in candidate_batches(candidates):
             deleted_ids.extend(
                 reclaimer.delete_unreferenced_files(
@@ -199,8 +205,7 @@ def clear_orphaned_file_records(force: bool):
         else:
             click.echo(click.style("No orphaned upload_files records found.", fg="green"))
     except Exception as error:
-        click.echo(click.style(f"Error deleting orphaned upload_files records: {error}", fg="red"))
-        return
+        raise click.ClickException(f"Error deleting orphaned upload_files records: {error}") from error
 
 
 @click.option("-f", "--force", is_flag=True, help="Skip user confirmation and force the command to execute.")
@@ -326,6 +331,26 @@ def remove_orphaned_files_on_storage(force: bool, writers_stopped: bool) -> None
         click.echo(click.style("No unowned files remain after the current-owner recheck.", fg="green"))
         return
 
+    # Old cleanup may already have removed the only file_id -> storage key mapping.
+    # Until those rows are recovered, any orphan node JSON in that tenant could be the last copy.
+    json_keys_by_tenant: dict[str, set[str]] = {}
+    for key in orphaned_files:
+        match = re.fullmatch(r"upload_files/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})/[\w-]+\.json", key)
+        if match:
+            json_keys_by_tenant.setdefault(match[1], set()).add(key)
+    retained: set[str] = set()
+    if json_keys_by_tenant:
+        archives = WorkflowRunBundleArchiveMaintenance()
+        for tenant_id, keys in json_keys_by_tenant.items():
+            missing = archives.missing_legacy_uploads(tenant_id)
+            if missing:
+                retained.update(keys)
+                click.echo(
+                    f"Keeping {len(keys)} orphan JSON objects for tenant {tenant_id}. "
+                    f"Recover UploadFile metadata for archived IDs: {', '.join(sorted(missing))}"
+                )
+        orphaned_files = [key for key in orphaned_files if key not in retained]
+
     # delete orphaned files
     removed_files = 0
     error_files = 0
@@ -342,6 +367,8 @@ def remove_orphaned_files_on_storage(force: bool, writers_stopped: bool) -> None
         click.echo(click.style(f"Removed {removed_files} orphaned files without errors.", fg="green"))
     else:
         click.echo(click.style(f"Removed {removed_files} orphaned files, with {error_files} errors.", fg="yellow"))
+    if retained:
+        raise click.ClickException(f"Retained {len(retained)} objects pending legacy archive recovery.")
 
 
 @click.command("file-usage", help="Query file usages and show where files are referenced.")

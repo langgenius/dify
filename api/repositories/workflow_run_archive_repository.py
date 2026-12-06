@@ -28,7 +28,9 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
                 WorkflowRunArchiveBundle.bundle_id,
                 WorkflowRunArchiveBundle.workflow_run_count,
                 WorkflowRunArchiveBundle.row_count,
-                WorkflowRunArchiveBundle.archive_bytes,
+                (WorkflowRunArchiveBundle.archive_bytes + WorkflowRunArchiveBundle.supplement_bytes).label(
+                    "archive_bytes"
+                ),
                 WorkflowRunArchiveBundle.archived_at,
                 WorkflowRunArchiveBundle.deletion_status,
                 WorkflowRunArchiveBundle.id,
@@ -76,7 +78,9 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
                 WorkflowRunArchiveBundle.bundle_id,
                 WorkflowRunArchiveBundle.workflow_run_count,
                 WorkflowRunArchiveBundle.row_count,
-                WorkflowRunArchiveBundle.archive_bytes,
+                (WorkflowRunArchiveBundle.archive_bytes + WorkflowRunArchiveBundle.supplement_bytes).label(
+                    "archive_bytes"
+                ),
                 WorkflowRunArchiveBundle.archived_at,
                 WorkflowRunArchiveBundle.deletion_status,
                 WorkflowRunArchiveBundle.id,

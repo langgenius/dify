@@ -8,11 +8,14 @@ upserted by immutable bundle identity.
 """
 
 import datetime
+import hashlib
 import json
 import logging
 import time
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TypedDict, cast
 
 from sqlalchemy import select
@@ -25,6 +28,7 @@ from services.retention.workflow_run.constants import (
     ARCHIVE_BUNDLE_FORMAT,
     ARCHIVE_BUNDLE_MANIFEST_NAME,
     ARCHIVE_BUNDLE_SCHEMA_VERSION,
+    OFFLOAD_FILES_TABLE,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,6 +41,36 @@ class ArchiveBundleTableManifestEntry(TypedDict):
     checksum: str
     size_bytes: int
     object_key: str
+
+
+def legacy_file_entry(archive: ArchiveStorage, prefix: str) -> ArchiveBundleTableManifestEntry | None:
+    """Return the published supplement for this bundle, rejecting a reference outside its prefix."""
+    marker = f"{prefix}/{OFFLOAD_FILES_TABLE}.json"
+    if not archive.object_exists(marker):
+        return None
+    entry = json.loads(archive.get_object(marker))
+    if entry["object_key"] != f"{prefix}/{OFFLOAD_FILES_TABLE}.parquet":
+        raise ValueError(f"Invalid offload supplement key for {prefix}")
+    return entry
+
+
+def download_verified_parquet(storage: ArchiveStorage, entry: ArchiveBundleTableManifestEntry, path: Path) -> None:
+    """Stream one indexed object to disk and verify its size and checksum before decoding; raise on corruption."""
+    checksum = hashlib.md5()
+    size = 0
+    key = entry["object_key"]
+    stream = storage.get_object_stream(key)
+    with path.open("wb") as output, closing(stream) as chunks:
+        for chunk in chunks:
+            size += len(chunk)
+            if size > entry["size_bytes"]:
+                raise ValueError(f"archive object size mismatch for {entry['object_key']}")
+            checksum.update(chunk)
+            output.write(chunk)
+    if size != entry["size_bytes"]:
+        raise ValueError(f"archive object size mismatch for {entry['object_key']}")
+    if checksum.hexdigest() != entry["checksum"]:
+        raise ValueError(f"archive object checksum mismatch for {entry['object_key']}")
 
 
 class ArchiveBundleManifest(TypedDict):
@@ -214,15 +248,23 @@ class WorkflowRunArchiveBundleIndexBackfill:
                     month=month,
                 )
                 values = calculate_archive_bundle_index_values(manifest, len(manifest_data))
+                supplement_bytes = 0
+                offloads = manifest["tables"].get("workflow_node_execution_offload")
+                if offloads and offloads["row_count"] and OFFLOAD_FILES_TABLE not in manifest["tables"]:
+                    supplement = legacy_file_entry(storage, manifest["object_prefix"])
+                    if supplement is not None:
+                        supplement_bytes = supplement["size_bytes"]
                 summary.bundles_processed += 1
                 summary.workflow_run_count += manifest["workflow_run_count"]
                 summary.row_count += values.row_count
-                summary.archive_bytes += values.archive_bytes
+                summary.archive_bytes += values.archive_bytes + supplement_bytes
                 if dry_run:
                     continue
 
                 with self.session_factory() as session:
-                    upsert_archive_bundle_index_from_manifest(session, manifest, len(manifest_data))
+                    bundle = upsert_archive_bundle_index_from_manifest(session, manifest, len(manifest_data))
+                    if supplement_bytes:
+                        bundle.supplement_bytes = supplement_bytes
                     session.commit()
                 summary.bundles_upserted += 1
             except Exception as exc:
