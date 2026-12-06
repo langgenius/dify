@@ -1,80 +1,67 @@
-import logging
-from collections.abc import Callable
-from functools import wraps
-from typing import Any, Concatenate, Self
+"""Console endpoints of the draft-variable inspector for chatflow and workflow apps.
+
+The conversation-variable and environment-variable routes also carry the operations that edit
+those definitions on the draft workflow.
+"""
+
+from typing import Any, Self
 from uuid import UUID
 
 from flask import Response
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Conflict
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import PlainApp, RBACCheck
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
-from controllers.common.session import with_session
+from controllers.common.schema import query_params_from_model, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
+    AppNotFoundError,
     DraftWorkflowNotExist,
     SecretVariableResetUnsupportedHTTPError,
 )
-from controllers.console.app.wraps import get_app_model
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_user,
+from controllers.console.draft_variable_transport import (
+    DraftVariableChangedHTTPError,
+    WorkflowDraftVariableListQuery,
+    WorkflowDraftVariableUpdatePayload,
+    draft_variable_admission,
+    dump_environment_variables,
+    dump_page,
+    dump_reset,
+    dump_variable,
+    dump_variables,
+    no_content,
 )
-from core.app.file_access import DatabaseFileAccessController
-from core.workflow.llm_environment_variable import environment_variable_value_type
-from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, SYSTEM_VARIABLE_NODE_ID
-from extensions.ext_database import db
-from factories import variable_factory
-from factories.file_factory import build_from_mapping, build_from_mappings
-from factories.variable_factory import build_segment_with_type
-from fields.base import ResponseModel
+from controllers.console.wraps import RBACPermission, model_validate
+from extensions.ext_application_services import application_services
 from fields.workflow_draft_variable_fields import (
-    WorkflowDraftVariableFullContentResponse,
+    EnvironmentVariableListResponse,
     WorkflowDraftVariableListResponse,
     WorkflowDraftVariableListWithoutValueResponse,
     WorkflowDraftVariableResponse,
-    WorkflowDraftVariableWithoutValueResponse,
-    draft_variable_list_response_source,
-    draft_variable_response_source,
 )
-from graphon.variables import Segment
-from graphon.variables.types import SegmentType
 from libs.external_api import error_responses
-from libs.helper import dump_response
-from libs.login import login_required
-from models import Account, App, AppMode
-from models.workflow import Workflow, WorkflowDraftVariable
-from services.workflow_draft_variable_service import (
-    DraftVariableTypeChangedError,
-    SecretVariableResetError,
-    VariableResetError,
-    WorkflowDraftVariableList,
-    WorkflowDraftVariableService,
+from machinery.context import RequestContext
+from services.app.console_service import ConsoleAppNotFoundError
+from services.app.draft_definition_contracts import DraftDefinitionRejectedError
+from services.app.draft_definitions import AppDraftDefinitions
+from services.app.draft_variables import AppDraftVariables
+from services.workflow.draft_variables.errors import DraftWorkflowMissingError
+
+app_draft_variable_editor = draft_variable_admission(
+    rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
+    owner_not_found=ConsoleAppNotFoundError,
+    owner_http_error=lambda error: AppNotFoundError(str(error)),
+    documented_owner_error=AppNotFoundError,
 )
-from services.workflow_service import WorkflowService
 
-logger = logging.getLogger(__name__)
-_file_access_controller = DatabaseFileAccessController()
-
-
-class WorkflowDraftVariableListQuery(BaseModel):
-    page: int = Field(default=1, ge=1, le=100_000, description="Page number")
-    limit: int = Field(default=20, ge=1, le=100, description="Items per page")
-
-
-class WorkflowDraftVariableUpdatePayload(BaseModel):
-    name: str | None = Field(default=None, description="Variable name")
-    value: Any | None = Field(default=None, description="Variable value")
+_app_definition_editor = draft_variable_admission(
+    rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
+    owner_not_found=ConsoleAppNotFoundError,
+    owner_http_error=lambda error: AppNotFoundError(str(error)),
+    documented_owner_error=AppNotFoundError,
+)
 
 
 class WorkflowVariableItemPayload(BaseModel):
@@ -138,81 +125,21 @@ class EnvironmentVariableUpdatePayload(BaseModel):
         return self
 
 
-class EnvironmentVariableItemResponse(ResponseModel):
-    id: str
-    type: str
-    name: str
-    description: str | None = None
-    selector: list[str]
-    value_type: str
-    value: Any
-    edited: bool
-    visible: bool
-    editable: bool
-
-
-class EnvironmentVariableListResponse(ResponseModel):
-    items: list[EnvironmentVariableItemResponse]
-
-
 register_schema_models(
     console_ns,
-    WorkflowDraftVariableListQuery,
-    WorkflowDraftVariableUpdatePayload,
     ConversationVariableItemPayload,
     ConversationVariableUpdatePayload,
     EnvironmentVariableItemPayload,
     EnvironmentVariableUpdatePayload,
 )
-register_response_schema_models(console_ns, SimpleResultResponse, EnvironmentVariableListResponse)
-register_response_schema_models(
-    console_ns,
-    WorkflowDraftVariableFullContentResponse,
-    WorkflowDraftVariableWithoutValueResponse,
-    WorkflowDraftVariableResponse,
-    WorkflowDraftVariableListWithoutValueResponse,
-    WorkflowDraftVariableListResponse,
-)
 
 
-def ensure_variable_access(
-    variable: WorkflowDraftVariable | None,
-    app_id: str,
-    variable_id: str,
-    current_user_id: str,
-) -> WorkflowDraftVariable:
-    if variable is None:
-        raise NotFoundError(description=f"variable not found, id={variable_id}")
-    if variable.app_id != app_id or variable.user_id != current_user_id:
-        raise NotFoundError(description=f"variable not found, id={variable_id}")
-    return variable
+def _draft_variables() -> AppDraftVariables:
+    return application_services().draft_variables.apps
 
 
-def _api_prerequisite[T, **P, R](
-    f: Callable[Concatenate[T, Account, P], R],
-) -> Callable[Concatenate[T, P], R | Response]:
-    """Common prerequisites for all draft workflow variable APIs.
-
-    It ensures the following conditions are satisfied:
-
-    - Dify has been property setup.
-    - The request user has logged in and initialized.
-    - The requested app is a workflow or a chat flow.
-    - The request user has the edit permission for the app.
-    """
-
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    @with_current_user
-    @wraps(f)
-    def wrapper(self: T, current_user: Account, *args: P.args, **kwargs: P.kwargs) -> R | Response:
-        return f(self, current_user, *args, **kwargs)
-
-    return wrapper
+def _draft_definitions() -> AppDraftDefinitions:
+    return application_services().draft_variables.app_definitions
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/variables")
@@ -228,66 +155,24 @@ class WorkflowVariableCollectionApi(Resource):
         "Workflow variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListWithoutValueResponse.__name__],
     )
-    @_api_prerequisite
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
+    @app_draft_variable_editor
     @model_validate(WorkflowDraftVariableListQuery)
-    def get(self, req_data: WorkflowDraftVariableListQuery, current_user: Account, app_model: App):
-        """
-        Get draft workflow
-        """
-
-        # fetch draft workflow by app_model
-        workflow_service = WorkflowService()
-        workflow_exist = workflow_service.is_workflow_exist(app_model=app_model, session=db.session())
-        if not workflow_exist:
-            raise DraftWorkflowNotExist()
-
-        # fetch draft workflow by app_model
-        with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
-            draft_var_srv = WorkflowDraftVariableService(
-                session=session,
-            )
-            workflow_vars = draft_var_srv.list_variables_without_values(
-                app_id=app_model.id,
-                page=req_data.page,
-                limit=req_data.limit,
-                user_id=current_user.id,
-            )
-
-        return dump_response(WorkflowDraftVariableListWithoutValueResponse, workflow_vars)
+    def get(self, req_data: WorkflowDraftVariableListQuery, context: RequestContext, app_id: UUID) -> dict[str, Any]:
+        """List the member's draft variables without values."""
+        return dump_page(_draft_variables().page(context, str(app_id), page=req_data.page, limit=req_data.limit))
 
     @console_ns.doc("delete_workflow_variables")
     @console_ns.doc(description="Delete all draft workflow variables")
     @console_ns.response(204, "Workflow variables deleted successfully")
-    @_api_prerequisite
-    @with_session
-    def delete(self, session: Session, current_user: Account, app_model: App):
-        draft_var_srv = WorkflowDraftVariableService(
-            session=session,
-        )
-        draft_var_srv.delete_user_workflow_variables(app_model.id, user_id=current_user.id)
-        return Response("", 204)
-
-
-def validate_node_id(node_id: str) -> None:
-    if node_id in [
-        CONVERSATION_VARIABLE_NODE_ID,
-        SYSTEM_VARIABLE_NODE_ID,
-    ]:
-        # NOTE(QuantumGhost): While we store the system and conversation variables as node variables
-        # with specific `node_id` in database, we still want to make the API separated. By disallowing
-        # accessing system and conversation variables in `WorkflowDraftNodeVariableListApi`,
-        # we mitigate the risk that user of the API depending on the implementation detail of the API.
-        #
-        # ref: [Hyrum's Law](https://www.hyrumslaw.com/)
-
-        raise InvalidArgumentError(
-            f"invalid node_id, please use correspond api for conversation and system variables, node_id={node_id}",
-        )
+    @app_draft_variable_editor
+    def delete(self, context: RequestContext, app_id: UUID) -> Response:
+        _draft_variables().delete_all(context, str(app_id))
+        return no_content()
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/variables")
 class NodeVariableCollectionApi(Resource):
+    @error_responses(InvalidArgumentError)
     @console_ns.doc("get_node_variables")
     @console_ns.doc(description="Get variables for a specific node")
     @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
@@ -296,37 +181,23 @@ class NodeVariableCollectionApi(Resource):
         "Node variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @_api_prerequisite
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @with_session(write=False)
-    def get(self, session: Session, current_user: Account, app_model: App, node_id: str):
-        validate_node_id(node_id)
-        draft_var_srv = WorkflowDraftVariableService(
-            session=session,
-        )
-        node_vars = draft_var_srv.list_node_variables(app_model.id, node_id, user_id=current_user.id)
-        return dump_response(
-            WorkflowDraftVariableListResponse,
-            draft_variable_list_response_source(node_vars, session=session),
-        )
+    @app_draft_variable_editor
+    def get(self, context: RequestContext, app_id: UUID, node_id: str) -> dict[str, Any]:
+        return dump_variables(_draft_variables().list_node(context, str(app_id), node_id))
 
+    @error_responses(InvalidArgumentError)
     @console_ns.doc("delete_node_variables")
     @console_ns.doc(description="Delete all variables for a specific node")
     @console_ns.response(204, "Node variables deleted successfully")
-    @_api_prerequisite
-    @with_session
-    def delete(self, session: Session, current_user: Account, app_model: App, node_id: str):
-        validate_node_id(node_id)
-        srv = WorkflowDraftVariableService(session)
-        srv.delete_node_variables(app_model.id, node_id, user_id=current_user.id)
-        return Response("", 204)
+    @app_draft_variable_editor
+    def delete(self, context: RequestContext, app_id: UUID, node_id: str) -> Response:
+        _draft_variables().delete_node(context, str(app_id), node_id)
+        return no_content()
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/variables/<uuid:variable_id>")
 class VariableApi(Resource):
-    _PATCH_NAME_FIELD = "name"
-    _PATCH_VALUE_FIELD = "value"
-
+    @error_responses(NotFoundError)
     @console_ns.doc("get_variable")
     @console_ns.doc(description="Get a specific workflow variable")
     @console_ns.doc(params={"app_id": "Application ID", "variable_id": "Variable ID"})
@@ -336,22 +207,11 @@ class VariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @_api_prerequisite
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @with_session(write=False)
-    def get(self, session: Session, current_user: Account, app_model: App, variable_id: UUID):
-        draft_var_srv = WorkflowDraftVariableService(
-            session=session,
-        )
-        variable_id_str = str(variable_id)
-        variable = ensure_variable_access(
-            variable=draft_var_srv.get_variable(variable_id=variable_id_str),
-            app_id=app_model.id,
-            variable_id=variable_id_str,
-            current_user_id=current_user.id,
-        )
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session))
+    @app_draft_variable_editor
+    def get(self, context: RequestContext, app_id: UUID, variable_id: UUID) -> dict[str, Any]:
+        return dump_variable(_draft_variables().get(context, str(app_id), str(variable_id)))
 
+    @error_responses(NotFoundError, InvalidArgumentError, DraftVariableChangedHTTPError)
     @console_ns.doc("update_variable")
     @console_ns.doc(description="Update a workflow variable")
     @console_ns.expect(console_ns.models[WorkflowDraftVariableUpdatePayload.__name__])
@@ -361,108 +221,33 @@ class VariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @_api_prerequisite
+    @app_draft_variable_editor
     @model_validate(WorkflowDraftVariableUpdatePayload)
-    @with_session
     def patch(
-        self,
-        session: Session,
-        req_data: WorkflowDraftVariableUpdatePayload,
-        current_user: Account,
-        app_model: App,
-        variable_id: UUID,
-    ):
-        # Request payload for file types:
-        #
-        # Local File:
-        #
-        #     {
-        #         "type": "image",
-        #         "transfer_method": "local_file",
-        #         "url": "",
-        #         "upload_file_id": "daded54f-72c7-4f8e-9d18-9b0abdd9f190"
-        #     }
-        #
-        # Remote File:
-        #
-        #
-        #     {
-        #         "type": "image",
-        #         "transfer_method": "remote_url",
-        #         "url": "http://127.0.0.1:5001/files/1602650a-4fe4-423c-85a2-af76c083e3c4/file-preview?timestamp=1750041099&nonce=...&sign=...=",
-        #         "upload_file_id": "1602650a-4fe4-423c-85a2-af76c083e3c4"
-        #     }
+        self, req_data: WorkflowDraftVariableUpdatePayload, context: RequestContext, app_id: UUID, variable_id: UUID
+    ) -> dict[str, Any]:
+        """Rename a draft variable or replace its value.
 
-        draft_var_srv = WorkflowDraftVariableService(
-            session=session,
-        )
+        A file value is a file description, for example
+        ``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;
+        a file-list variable takes a list of them.
+        """
+        return dump_variable(_draft_variables().update(context, str(app_id), str(variable_id), req_data.to_patch()))
 
-        variable_id_str = str(variable_id)
-        variable = ensure_variable_access(
-            variable=draft_var_srv.get_variable(variable_id=variable_id_str),
-            app_id=app_model.id,
-            variable_id=variable_id_str,
-            current_user_id=current_user.id,
-        )
-
-        new_name = req_data.name
-        raw_value = req_data.value
-        if new_name is None and raw_value is None:
-            return dump_response(
-                WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session)
-            )
-
-        new_value = None
-        if raw_value is not None:
-            match variable.value_type:
-                case SegmentType.FILE:
-                    if not isinstance(raw_value, dict):
-                        raise InvalidArgumentError(description=f"expected dict for file, got {type(raw_value)}")
-                    raw_value = build_from_mapping(
-                        mapping=raw_value,
-                        tenant_id=app_model.tenant_id,
-                        access_controller=_file_access_controller,
-                    )
-                case SegmentType.ARRAY_FILE:
-                    if not isinstance(raw_value, list):
-                        raise InvalidArgumentError(description=f"expected list for files, got {type(raw_value)}")
-                    if len(raw_value) > 0 and not isinstance(raw_value[0], dict):
-                        raise InvalidArgumentError(description=f"expected dict for files[0], got {type(raw_value)}")
-                    raw_value = build_from_mappings(
-                        mappings=raw_value,
-                        tenant_id=app_model.tenant_id,
-                        access_controller=_file_access_controller,
-                    )
-                case _:
-                    pass
-            new_value = build_segment_with_type(variable.value_type, raw_value)
-        updated = update_draft_variable(draft_var_srv, variable, name=new_name, value=new_value)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(updated, session=session))
-
+    @error_responses(NotFoundError)
     @console_ns.doc("delete_variable")
     @console_ns.doc(description="Delete a workflow variable")
     @console_ns.response(204, "Variable deleted successfully")
     @console_ns.response(404, "Variable not found")
-    @_api_prerequisite
-    @with_session
-    def delete(self, session: Session, current_user: Account, app_model: App, variable_id: UUID):
-        draft_var_srv = WorkflowDraftVariableService(
-            session=session,
-        )
-        variable_id_str = str(variable_id)
-        variable = ensure_variable_access(
-            variable=draft_var_srv.get_variable(variable_id=variable_id_str),
-            app_id=app_model.id,
-            variable_id=variable_id_str,
-            current_user_id=current_user.id,
-        )
-        draft_var_srv.delete_variable(variable)
-        return Response("", 204)
+    @app_draft_variable_editor
+    def delete(self, context: RequestContext, app_id: UUID, variable_id: UUID) -> Response:
+        _draft_variables().delete(context, str(app_id), str(variable_id))
+        return no_content()
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/variables/<uuid:variable_id>/reset")
 class VariableResetApi(Resource):
-    @error_responses(SecretVariableResetUnsupportedHTTPError)
+    @error_responses(NotFoundError, InvalidArgumentError, SecretVariableResetUnsupportedHTTPError)
     @console_ns.doc("reset_variable")
     @console_ns.doc(description="Reset a workflow variable to its default value")
     @console_ns.doc(params={"app_id": "Application ID", "variable_id": "Variable ID"})
@@ -473,147 +258,12 @@ class VariableResetApi(Resource):
     )
     @console_ns.response(204, "Variable reset (no content)")
     @console_ns.response(404, "Variable not found")
-    @_api_prerequisite
-    @with_session
-    def put(self, session: Session, current_user: Account, app_model: App, variable_id: UUID):
-        draft_var_srv = WorkflowDraftVariableService(
-            session=session,
-        )
-
-        workflow_srv = WorkflowService()
-        draft_workflow = workflow_srv.get_draft_workflow(app_model, session=session)
-        if draft_workflow is None:
-            raise NotFoundError(
-                f"Draft workflow not found, app_id={app_model.id}",
-            )
-        variable_id_str = str(variable_id)
-        variable = ensure_variable_access(
-            variable=draft_var_srv.get_variable(variable_id=variable_id_str),
-            app_id=app_model.id,
-            variable_id=variable_id_str,
-            current_user_id=current_user.id,
-        )
-
-        return reset_draft_variable(session, draft_var_srv, draft_workflow, variable)
-
-
-def update_draft_variable(
-    service: WorkflowDraftVariableService,
-    variable: WorkflowDraftVariable,
-    *,
-    name: str | None,
-    value: Segment | None,
-) -> WorkflowDraftVariable:
-    """Apply an authorized edit, reporting a conflict if a rerun changed the variable type."""
-    try:
-        return service.update_variable(variable, name=name, value=value)
-    except DraftVariableTypeChangedError as exc:
-        raise Conflict("The variable type changed while you were editing. Refresh and try again.") from exc
-
-
-def reset_draft_variable(
-    session: Session, service: WorkflowDraftVariableService, workflow: Workflow, variable: WorkflowDraftVariable
-) -> Response | dict[str, Any]:
-    """Reset an authorized draft variable and serialize its current value, or return 204 if removed.
-
-    A rejected reset raises a client error so the request session rolls back.
-    """
-    try:
-        result = service.reset_variable(workflow, variable)
-    except SecretVariableResetError as exc:
-        raise SecretVariableResetUnsupportedHTTPError() from exc
-    except VariableResetError as exc:
-        raise InvalidArgumentError(str(exc)) from exc
-    if result is None:
-        return Response("", 204)
-    return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(result, session=session))
-
-
-def _get_variable_list(
-    app_model: App, node_id: str, current_user_id: str, *, session: Session
-) -> WorkflowDraftVariableList:
-    draft_var_srv = WorkflowDraftVariableService(
-        session=session,
-    )
-    if node_id == CONVERSATION_VARIABLE_NODE_ID:
-        draft_vars = draft_var_srv.list_conversation_variables(app_model.id, user_id=current_user_id)
-    elif node_id == SYSTEM_VARIABLE_NODE_ID:
-        draft_vars = draft_var_srv.list_system_variables(app_model.id, user_id=current_user_id)
-    else:
-        draft_vars = draft_var_srv.list_node_variables(
-            app_id=app_model.id,
-            node_id=node_id,
-            user_id=current_user_id,
-        )
-    return draft_vars
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/conversation-variables")
-class ConversationVariableCollectionApi(Resource):
-    @console_ns.doc("get_conversation_variables")
-    @console_ns.doc(description="Get conversation variables for workflow")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Conversation variables retrieved successfully",
-        console_ns.models[WorkflowDraftVariableListResponse.__name__],
-    )
-    @console_ns.response(404, "Draft workflow not found")
-    @_api_prerequisite
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @with_session
-    def get(self, session: Session, current_user: Account, app_model: App):
-        # NOTE(QuantumGhost): Prefill conversation variables into the draft variables table
-        # so their IDs can be returned to the caller.
-        workflow_srv = WorkflowService()
-        draft_workflow = workflow_srv.get_draft_workflow(app_model, session=session)
-        if draft_workflow is None:
-            raise NotFoundError(description=f"draft workflow not found, id={app_model.id}")
-        draft_var_srv = WorkflowDraftVariableService(session)
-        draft_var_srv.prefill_conversation_variable_default_values(draft_workflow, user_id=current_user.id)
-        return dump_response(
-            WorkflowDraftVariableListResponse,
-            draft_variable_list_response_source(
-                _get_variable_list(app_model, CONVERSATION_VARIABLE_NODE_ID, current_user.id, session=session),
-                session=session,
-            ),
-        )
-
-    @console_ns.expect(console_ns.models[ConversationVariableUpdatePayload.__name__])
-    @console_ns.doc("update_conversation_variables")
-    @console_ns.doc(description="Update conversation variables for workflow draft")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Conversation variables updated successfully",
-        console_ns.models[SimpleResultResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
-    @with_current_user
-    @get_app_model(mode=AppMode.ADVANCED_CHAT)
-    @model_validate(ConversationVariableUpdatePayload)
-    def post(self, req_data: ConversationVariableUpdatePayload, current_user: Account, app_model: App):
-        workflow_service = WorkflowService()
-
-        conversation_variables_list = [
-            variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.conversation_variables
-        ]
-        conversation_variables = [
-            variable_factory.build_conversation_variable_from_mapping(obj) for obj in conversation_variables_list
-        ]
-
-        workflow_service.update_draft_workflow_conversation_variables(
-            app_model=app_model,
-            account=current_user,
-            conversation_variables=conversation_variables,
-            session=db.session(),
-        )
-
-        return {"result": "success"}
+    @app_draft_variable_editor
+    def put(self, context: RequestContext, app_id: UUID, variable_id: UUID) -> dict[str, Any] | Response:
+        try:
+            return dump_reset(_draft_variables().reset(context, str(app_id), str(variable_id)))
+        except DraftWorkflowMissingError as error:
+            raise NotFoundError(f"Draft workflow not found, app_id={app_id}") from error
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/system-variables")
@@ -626,17 +276,56 @@ class SystemVariableCollectionApi(Resource):
         "System variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @_api_prerequisite
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @with_session(write=False)
-    def get(self, session: Session, current_user: Account, app_model: App):
-        return dump_response(
-            WorkflowDraftVariableListResponse,
-            draft_variable_list_response_source(
-                _get_variable_list(app_model, SYSTEM_VARIABLE_NODE_ID, current_user.id, session=session),
-                session=session,
-            ),
-        )
+    @app_draft_variable_editor
+    def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
+        return dump_variables(_draft_variables().list_system(context, str(app_id)))
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflows/draft/conversation-variables")
+class ConversationVariableCollectionApi(Resource):
+    @error_responses(NotFoundError)
+    @console_ns.doc("get_conversation_variables")
+    @console_ns.doc(description="Get conversation variables for workflow")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(
+        200,
+        "Conversation variables retrieved successfully",
+        console_ns.models[WorkflowDraftVariableListResponse.__name__],
+    )
+    @console_ns.response(404, "Draft workflow not found")
+    @app_draft_variable_editor
+    def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
+        """List the member's conversation draft variables, creating missing ones from the defined defaults."""
+        try:
+            return dump_variables(_draft_variables().list_conversation(context, str(app_id)))
+        except DraftWorkflowMissingError as error:
+            raise NotFoundError(description=f"draft workflow not found, id={app_id}") from error
+
+    @error_responses(InvalidArgumentError)
+    @console_ns.expect(console_ns.models[ConversationVariableUpdatePayload.__name__])
+    @console_ns.doc("update_conversation_variables")
+    @console_ns.doc(description="Update conversation variables for workflow draft")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(
+        200,
+        "Conversation variables updated successfully",
+        console_ns.models[SimpleResultResponse.__name__],
+    )
+    @_app_definition_editor
+    @model_validate(ConversationVariableUpdatePayload)
+    def post(
+        self, req_data: ConversationVariableUpdatePayload, context: RequestContext, app_id: UUID
+    ) -> dict[str, str]:
+        """Replace the conversation variables defined on a chatflow draft."""
+        try:
+            _draft_definitions().replace_conversation_variables(
+                context,
+                str(app_id),
+                [variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.conversation_variables],
+            )
+        except DraftDefinitionRejectedError as error:
+            raise InvalidArgumentError(description=str(error)) from error
+        return {"result": "success"}
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/environment-variables")
@@ -651,39 +340,11 @@ class EnvironmentVariableCollectionApi(Resource):
         console_ns.models[EnvironmentVariableListResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
-    @_api_prerequisite
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    def get(self, _current_user: Account, app_model: App):
-        """
-        Get draft workflow
-        """
-        # fetch draft workflow by app_model
-        workflow_service = WorkflowService()
-        workflow = workflow_service.get_draft_workflow(app_model=app_model, session=db.session())
-        if workflow is None:
-            raise DraftWorkflowNotExist()
+    @app_draft_variable_editor
+    def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
+        return dump_environment_variables(_draft_variables().environment_variables(context, str(app_id)))
 
-        env_vars = workflow.environment_variables
-        env_vars_list = []
-        for v in env_vars:
-            env_vars_list.append(
-                {
-                    "id": v.id,
-                    "type": "env",
-                    "name": v.name,
-                    "description": v.description,
-                    "selector": v.selector,
-                    "value_type": environment_variable_value_type(v),
-                    "value": v.value,
-                    # Do not track edited for env vars.
-                    "edited": False,
-                    "visible": True,
-                    "editable": True,
-                }
-            )
-
-        return {"items": env_vars_list}
-
+    @error_responses(InvalidArgumentError)
     @console_ns.expect(console_ns.models[EnvironmentVariableUpdatePayload.__name__])
     @console_ns.doc("update_environment_variables")
     @console_ns.doc(description="Update environment variables for workflow draft")
@@ -693,38 +354,23 @@ class EnvironmentVariableCollectionApi(Resource):
         "Environment variables updated successfully",
         console_ns.models[SimpleResultResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
-    @with_current_user
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+    @_app_definition_editor
     @model_validate(EnvironmentVariableUpdatePayload)
-    def post(self, req_data: EnvironmentVariableUpdatePayload, current_user: Account, app_model: App):
-        workflow_service = WorkflowService()
-
-        environment_variables_list = [
+    def post(self, req_data: EnvironmentVariableUpdatePayload, context: RequestContext, app_id: UUID) -> dict[str, str]:
+        """Replace the environment variables of a draft, or patch them by identifier when ``patch`` is set."""
+        definitions = [
             variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.environment_variables
         ]
-        environment_variables = [
-            variable_factory.build_environment_variable_from_mapping(obj) for obj in environment_variables_list
-        ]
-
-        if req_data.patch:
-            workflow_service.patch_draft_workflow_environment_variables(
-                app_model=app_model,
-                account=current_user,
-                environment_variables=environment_variables,
-                deleted_environment_variable_ids=req_data.deleted_environment_variable_ids,
-                session=db.session(),
-            )
-        else:
-            workflow_service.update_draft_workflow_environment_variables(
-                app_model=app_model,
-                account=current_user,
-                environment_variables=environment_variables,
-                session=db.session(),
-            )
-
+        try:
+            if req_data.patch:
+                _draft_definitions().patch_environment_variables(
+                    context,
+                    str(app_id),
+                    upserts=definitions,
+                    deleted_ids=req_data.deleted_environment_variable_ids,
+                )
+            else:
+                _draft_definitions().replace_environment_variables(context, str(app_id), definitions)
+        except DraftDefinitionRejectedError as error:
+            raise InvalidArgumentError(description=str(error)) from error
         return {"result": "success"}

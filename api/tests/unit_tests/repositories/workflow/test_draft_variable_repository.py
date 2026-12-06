@@ -1,0 +1,580 @@
+"""Scope, row-lock rules and post-commit effects of the draft-variable store on SQLite."""
+
+import json
+from dataclasses import dataclass, field
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from core.app.file_access import DatabaseFileAccessController
+from domain.workflow.draft_variables import DraftVariableGroup
+from enums import WorkflowKind
+from enums.creator import CreatorUserRole
+from extensions.ext_storage import storage
+from factories import variable_factory
+from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.variables.segments import IntegerSegment, NoneSegment, SecretSegment, Segment, StringSegment
+from graphon.variables.types import SegmentType
+from models.model import UploadFile
+from models.workflow import (
+    Workflow,
+    WorkflowDraftVariable,
+    WorkflowDraftVariableFile,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionTriggeredFrom,
+)
+from repositories.workflow.draft_variable_repository import SQLAlchemyDraftVariableStore, find_draft_workflow_id
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.workflow.draft_variables.contracts import DraftVariablePatch, DraftVariableScope
+from services.workflow.draft_variables.errors import (
+    DraftVariableNotEditableError,
+    DraftVariableNotFoundError,
+    DraftVariableResetError,
+    DraftVariableTypeChangedError,
+    DraftWorkflowMissingError,
+    InvalidDraftVariableValueError,
+    SecretDraftVariableResetError,
+)
+from tests.helpers.unit.model_factories import make_upload_file, make_workflow
+
+SCOPE = DraftVariableScope(tenant_id="tenant-1", owner_id="owner-1", user_id="account-1")
+_GRAPH: dict[str, list[dict[str, object]]] = {
+    "nodes": [
+        {"id": "llm", "data": {"type": "llm", "title": "LLM"}},
+        {"id": "assigner", "data": {"type": "assigner", "title": "Assigner"}},
+    ],
+    "edges": [],
+}
+
+
+@dataclass
+class _Database:
+    session_factory: sessionmaker[Session]
+    store: SQLAlchemyDraftVariableStore
+    removed_files: list[str] = field(default_factory=list)
+
+    def add_node_variable(
+        self,
+        value: Segment,
+        *,
+        name: str = "text",
+        node_id: str = "llm",
+        owner_id: str = SCOPE.owner_id,
+        user_id: str = SCOPE.user_id,
+        execution_id: str = "execution-1",
+        editable: bool = True,
+        file_id: str | None = None,
+    ) -> str:
+        variable = WorkflowDraftVariable.new_node_variable(
+            app_id=owner_id,
+            user_id=user_id,
+            node_id=node_id,
+            name=name,
+            value=value,
+            node_execution_id=execution_id,
+            editable=editable,
+            file_id=file_id,
+        )
+        return self._add(variable)
+
+    def add_system_variable(self, name: str, value: Segment, *, editable: bool = True) -> str:
+        return self._add(
+            WorkflowDraftVariable.new_sys_variable(
+                app_id=SCOPE.owner_id,
+                user_id=SCOPE.user_id,
+                name=name,
+                value=value,
+                node_execution_id="execution-1",
+                editable=editable,
+            )
+        )
+
+    def add_conversation_variable(self, name: str, value: Segment) -> str:
+        return self._add(
+            WorkflowDraftVariable.new_conversation_variable(
+                app_id=SCOPE.owner_id, user_id=SCOPE.user_id, name=name, value=value
+            )
+        )
+
+    def add_workflow(self, *, conversation_default: str | None = "default") -> str:
+        defaults = (
+            []
+            if conversation_default is None
+            else [
+                variable_factory.build_conversation_variable_from_mapping(
+                    {"id": "conversation-1", "name": "topic", "value_type": "string", "value": conversation_default}
+                )
+            ]
+        )
+        workflow = make_workflow(
+            tenant_id=SCOPE.tenant_id,
+            app_id=SCOPE.owner_id,
+            graph=_GRAPH,
+            conversation_variables=defaults,
+            environment_variables=[
+                variable_factory.build_environment_variable_from_mapping(
+                    {"id": "environment-1", "name": "region", "value_type": "string", "value": "eu"}
+                )
+            ],
+        )
+        with self.session_factory.begin() as session:
+            session.add(workflow)
+            session.flush()
+            return workflow.id
+
+    def add_execution(self, outputs: dict[str, object], *, execution_id: str = "execution-1") -> None:
+        with self.session_factory.begin() as session:
+            session.add(
+                WorkflowNodeExecutionModel(
+                    id=execution_id,
+                    tenant_id=SCOPE.tenant_id,
+                    app_id=SCOPE.owner_id,
+                    workflow_id="workflow-1",
+                    triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                    index=1,
+                    node_id="llm",
+                    node_type="llm",
+                    title="LLM",
+                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by=SCOPE.user_id,
+                    outputs=json.dumps(outputs),
+                )
+            )
+
+    def add_offloaded_value(self, *, with_upload_file: bool = True) -> str:
+        """Create the rows that hold a truncated variable's complete value; return the variable-file id."""
+        with self.session_factory.begin() as session:
+            upload_file = make_upload_file(tenant_id=SCOPE.tenant_id, key="draft/full-value.json")
+            if with_upload_file:
+                session.add(upload_file)
+                session.flush()
+            variable_file = WorkflowDraftVariableFile(
+                tenant_id=SCOPE.tenant_id,
+                app_id=SCOPE.owner_id,
+                user_id=SCOPE.user_id,
+                upload_file_id=upload_file.id if with_upload_file else "00000000-0000-0000-0000-000000000000",
+                size=2048,
+                length=None,
+                value_type=StringSegment(value="").value_type,
+            )
+            session.add(variable_file)
+            session.flush()
+            return variable_file.id
+
+    def variable(self, variable_id: str) -> WorkflowDraftVariable | None:
+        with self.session_factory() as session:
+            return session.get(WorkflowDraftVariable, variable_id)
+
+    def _add(self, variable: WorkflowDraftVariable) -> str:
+        with self.session_factory.begin() as session:
+            session.add(variable)
+            session.flush()
+            return variable.id
+
+
+@pytest.fixture
+def database(sqlite_session_factory: sessionmaker[Session]) -> _Database:
+    removed_files: list[str] = []
+    store = SQLAlchemyDraftVariableStore(
+        session_factory=sqlite_session_factory,
+        node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory),
+        file_access=DatabaseFileAccessController(),
+        storage=storage,
+        delete_stored_file=removed_files.append,
+    )
+    return _Database(session_factory=sqlite_session_factory, store=store, removed_files=removed_files)
+
+
+def test_group_vocabulary_matches_the_reserved_node_ids_of_the_runtime() -> None:
+    from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, SYSTEM_VARIABLE_NODE_ID
+
+    assert DraftVariableGroup.SYSTEM.reserved_node_id == SYSTEM_VARIABLE_NODE_ID
+    assert DraftVariableGroup.CONVERSATION.reserved_node_id == CONVERSATION_VARIABLE_NODE_ID
+
+
+def test_page_is_scoped_to_owner_and_member_and_counts_only_the_first_page(database: _Database) -> None:
+    mine = [database.add_node_variable(StringSegment(value=str(index)), name=f"v{index}") for index in range(3)]
+    database.add_node_variable(StringSegment(value="x"), owner_id="owner-2")
+    database.add_node_variable(StringSegment(value="x"), user_id="account-2")
+
+    first = database.store.page(SCOPE, page=1, limit=2)
+    second = database.store.page(SCOPE, page=2, limit=2)
+
+    assert first.total == 3
+    assert second.total is None
+    assert {item.id for item in first.items + second.items} == set(mine)
+    assert all(item.type is DraftVariableGroup.NODE for item in first.items)
+
+
+def test_hidden_groups_are_left_out_of_lists_and_not_found_by_identifier(database: _Database) -> None:
+    node_variable = database.add_node_variable(StringSegment(value="kept"))
+    system_variable = database.add_system_variable("query", StringSegment(value="hidden"))
+    scope = DraftVariableScope(
+        tenant_id=SCOPE.tenant_id,
+        owner_id=SCOPE.owner_id,
+        user_id=SCOPE.user_id,
+        hidden_groups=frozenset({DraftVariableGroup.SYSTEM, DraftVariableGroup.CONVERSATION}),
+    )
+
+    assert [item.id for item in database.store.page(scope, page=1, limit=20).items] == [node_variable]
+    assert database.store.list_node(scope, "sys") == ()
+    with pytest.raises(DraftVariableNotFoundError):
+        database.store.get(scope, system_variable)
+    with pytest.raises(DraftVariableNotFoundError):
+        database.store.delete(scope, system_variable)
+    assert database.variable(system_variable) is not None
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        DraftVariableScope(tenant_id="tenant-1", owner_id="owner-2", user_id="account-1"),
+        DraftVariableScope(tenant_id="tenant-1", owner_id="owner-1", user_id="account-2"),
+    ],
+    ids=["other-owner", "other-member"],
+)
+def test_a_variable_outside_the_scope_is_not_found(database: _Database, scope: DraftVariableScope) -> None:
+    variable_id = database.add_node_variable(StringSegment(value="mine"))
+
+    for operation in (
+        lambda: database.store.get(scope, variable_id),
+        lambda: database.store.update(
+            scope, variable_id, DraftVariablePatch(name="renamed", value=None), expected_value_type="string"
+        ),
+        lambda: database.store.delete(scope, variable_id),
+    ):
+        with pytest.raises(DraftVariableNotFoundError, match=f"variable not found, id={variable_id}"):
+            operation()
+    assert database.variable(variable_id) is not None
+
+
+def test_get_decodes_the_value_and_reports_the_stored_type(database: _Database) -> None:
+    variable_id = database.add_node_variable(IntegerSegment(value=7), name="count")
+
+    detail = database.store.get(SCOPE, variable_id)
+
+    assert (detail.name, detail.value, detail.value_type, detail.stored_value_type) == ("count", 7, "number", "integer")
+    assert detail.selector == ("llm", "count")
+    assert (detail.edited, detail.is_truncated, detail.full_content) == (False, False, None)
+
+
+def test_get_describes_the_offloaded_full_content(database: _Database) -> None:
+    variable_id = database.add_node_variable(StringSegment(value="tr..."), file_id=database.add_offloaded_value())
+
+    detail = database.store.get(SCOPE, variable_id)
+
+    assert detail.is_truncated
+    assert detail.full_content is not None
+    assert (detail.full_content.size_bytes, detail.full_content.value_type) == (2048, "string")
+
+
+def test_update_changes_name_and_value_and_marks_the_variable_edited(database: _Database) -> None:
+    variable_id = database.add_node_variable(StringSegment(value="old"))
+
+    detail = database.store.update(
+        SCOPE, variable_id, DraftVariablePatch(name="answer", value="new"), expected_value_type="string"
+    )
+
+    assert (detail.name, detail.value, detail.edited, detail.selector) == ("answer", "new", True, ("llm", "answer"))
+    assert database.store.get(SCOPE, variable_id).value == "new"
+
+
+def test_update_rejects_a_read_only_variable(database: _Database) -> None:
+    variable_id = database.add_node_variable(StringSegment(value="old"), editable=False)
+
+    with pytest.raises(DraftVariableNotEditableError, match=f"variable not support updating, id={variable_id}"):
+        database.store.update(
+            SCOPE, variable_id, DraftVariablePatch(name=None, value="new"), expected_value_type="string"
+        )
+    assert database.store.get(SCOPE, variable_id).value == "old"
+
+
+def test_update_rejects_a_value_that_does_not_fit_the_stored_type(database: _Database) -> None:
+    variable_id = database.add_node_variable(IntegerSegment(value=1))
+
+    with pytest.raises(InvalidDraftVariableValueError):
+        database.store.update(
+            SCOPE, variable_id, DraftVariablePatch(name=None, value="text"), expected_value_type="integer"
+        )
+    assert database.store.get(SCOPE, variable_id).value == 1
+
+
+def test_update_accepts_an_uploaded_file_of_the_workspace_for_an_owner_that_is_not_an_app(database: _Database) -> None:
+    """Pipelines and snippets have no ``apps`` row; the file is checked against the workspace only."""
+    with database.session_factory.begin() as session:
+        upload_file = make_upload_file(tenant_id=SCOPE.tenant_id, name="notes.txt")
+        session.add(upload_file)
+        session.flush()
+        upload_file_id = upload_file.id
+    variable_id = database.add_node_variable(NoneSegment(), name="attachment")
+    with database.session_factory.begin() as session:
+        stored = session.get_one(WorkflowDraftVariable, variable_id)
+        stored.value_type = SegmentType.FILE
+
+    updated = database.store.update(
+        SCOPE,
+        variable_id,
+        DraftVariablePatch(
+            name=None, value={"transfer_method": "local_file", "upload_file_id": upload_file_id, "type": "document"}
+        ),
+        expected_value_type="file",
+    )
+
+    assert updated.edited is True
+    assert isinstance(updated.value, dict)
+    assert upload_file_id in json.dumps(updated.value)
+
+
+def test_update_rejects_an_uploaded_file_of_another_workspace(database: _Database) -> None:
+    with database.session_factory.begin() as session:
+        upload_file = make_upload_file(tenant_id="tenant-2")
+        session.add(upload_file)
+        session.flush()
+        upload_file_id = upload_file.id
+    variable_id = database.add_node_variable(NoneSegment(), name="attachment")
+    with database.session_factory.begin() as session:
+        stored = session.get_one(WorkflowDraftVariable, variable_id)
+        stored.value_type = SegmentType.FILE
+
+    with pytest.raises(InvalidDraftVariableValueError):
+        database.store.update(
+            SCOPE,
+            variable_id,
+            DraftVariablePatch(
+                name=None,
+                value={"transfer_method": "local_file", "upload_file_id": upload_file_id, "type": "document"},
+            ),
+            expected_value_type="file",
+        )
+
+
+def test_update_reports_a_type_changed_by_a_rerun_since_the_member_read_it(database: _Database) -> None:
+    variable_id = database.add_node_variable(IntegerSegment(value=1))
+
+    with pytest.raises(DraftVariableTypeChangedError):
+        database.store.update(
+            SCOPE, variable_id, DraftVariablePatch(name=None, value="1"), expected_value_type="string"
+        )
+    # A rename does not depend on the type the member saw.
+    renamed = database.store.update(
+        SCOPE, variable_id, DraftVariablePatch(name="renamed", value=None), expected_value_type="string"
+    )
+    assert renamed.name == "renamed"
+
+
+def test_reset_restores_a_conversation_variable_to_the_default_defined_on_the_draft(database: _Database) -> None:
+    workflow_id = database.add_workflow(conversation_default="default")
+    variable_id = database.add_conversation_variable("topic", StringSegment(value="edited"))
+    database.store.update(
+        SCOPE, variable_id, DraftVariablePatch(name=None, value="again"), expected_value_type="string"
+    )
+
+    detail = database.store.reset(SCOPE, variable_id, workflow_id=workflow_id)
+
+    assert detail is not None
+    assert (detail.value, detail.edited) == ("default", False)
+
+
+def test_reset_removes_a_conversation_variable_that_is_no_longer_defined(database: _Database) -> None:
+    workflow_id = database.add_workflow(conversation_default=None)
+    variable_id = database.add_conversation_variable("topic", StringSegment(value="edited"))
+
+    assert database.store.reset(SCOPE, variable_id, workflow_id=workflow_id) is None
+    assert database.variable(variable_id) is None
+
+
+def test_reset_restores_a_node_variable_from_the_execution_that_produced_it(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    database.add_execution({"text": "from the run"})
+    variable_id = database.add_node_variable(StringSegment(value="original"))
+    database.store.update(
+        SCOPE, variable_id, DraftVariablePatch(name=None, value="edited"), expected_value_type="string"
+    )
+
+    detail = database.store.reset(SCOPE, variable_id, workflow_id=workflow_id)
+
+    assert detail is not None
+    assert (detail.value, detail.edited) == ("from the run", False)
+
+
+@pytest.mark.parametrize("outputs", [None, {"other": "value"}], ids=["no-execution", "output-absent"])
+def test_reset_removes_a_node_variable_without_a_source(database: _Database, outputs: dict[str, object] | None) -> None:
+    workflow_id = database.add_workflow()
+    if outputs is not None:
+        database.add_execution(outputs)
+    variable_id = database.add_node_variable(StringSegment(value="orphan"))
+
+    assert database.store.reset(SCOPE, variable_id, workflow_id=workflow_id) is None
+    assert database.variable(variable_id) is None
+
+
+def test_reset_leaves_read_only_and_assigner_variables_unchanged(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    database.add_execution({"text": "from the run"})
+    read_only = database.add_node_variable(StringSegment(value="kept"), editable=False)
+    assigned = database.add_node_variable(StringSegment(value="assigned"), node_id="assigner")
+
+    for variable_id, expected in ((read_only, "kept"), (assigned, "assigned")):
+        detail = database.store.reset(SCOPE, variable_id, workflow_id=workflow_id)
+        assert detail is not None
+        assert detail.value == expected
+
+
+def test_reset_rejects_a_read_only_system_variable(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    variable_id = database.add_system_variable("workflow_id", StringSegment(value="w"))
+
+    with pytest.raises(DraftVariableResetError, match="cannot reset system variable"):
+        database.store.reset(SCOPE, variable_id, workflow_id=workflow_id)
+
+
+def test_reset_rejects_a_secret_output_before_loading_it(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    database.add_execution({"text": "secret"})
+    variable_id = database.add_node_variable(SecretSegment(value="secret"))
+
+    with pytest.raises(SecretDraftVariableResetError):
+        database.store.reset(SCOPE, variable_id, workflow_id=workflow_id)
+    assert database.variable(variable_id) is not None
+
+
+def test_reset_rejects_a_variable_whose_node_left_the_draft(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    database.add_execution({"text": "from the run"})
+    variable_id = database.add_node_variable(StringSegment(value="stale"), node_id="removed-node")
+
+    with pytest.raises(DraftVariableResetError, match="removed-node"):
+        database.store.reset(SCOPE, variable_id, workflow_id=workflow_id)
+
+
+def test_reset_and_environment_variables_need_the_draft_workflow(database: _Database) -> None:
+    variable_id = database.add_node_variable(StringSegment(value="value"))
+
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.reset(SCOPE, variable_id, workflow_id="missing")
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.environment_variables(tenant_id=SCOPE.tenant_id, workflow_id="missing")
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.environment_variables(tenant_id="tenant-2", workflow_id=database.add_workflow())
+
+
+def test_delete_removes_the_stored_file_only_after_the_rows_are_committed(database: _Database) -> None:
+    variable_id = database.add_node_variable(StringSegment(value="tr..."), file_id=database.add_offloaded_value())
+    seen_while_removing: list[WorkflowDraftVariable | None] = []
+    database.store = SQLAlchemyDraftVariableStore(
+        session_factory=database.session_factory,
+        node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
+            database.session_factory
+        ),
+        file_access=DatabaseFileAccessController(),
+        storage=storage,
+        delete_stored_file=lambda _key: seen_while_removing.append(database.variable(variable_id)),
+    )
+
+    database.store.delete(SCOPE, variable_id)
+
+    assert seen_while_removing == [None]
+    with database.session_factory() as session:
+        assert session.scalar(select(UploadFile.id).where(UploadFile.key == "draft/full-value.json")) is None
+
+
+def test_delete_of_an_offloaded_variable_reports_its_storage_key(database: _Database) -> None:
+    variable_id = database.add_node_variable(StringSegment(value="tr..."), file_id=database.add_offloaded_value())
+
+    database.store.delete(SCOPE, variable_id)
+
+    assert database.removed_files == ["draft/full-value.json"]
+    assert database.variable(variable_id) is None
+
+
+def test_delete_tolerates_an_offloaded_value_whose_upload_file_is_gone(database: _Database) -> None:
+    file_id = database.add_offloaded_value(with_upload_file=False)
+    variable_id = database.add_node_variable(StringSegment(value="tr..."), file_id=file_id)
+
+    database.store.delete(SCOPE, variable_id)
+
+    assert database.removed_files == []
+    with database.session_factory() as session:
+        assert session.get(WorkflowDraftVariableFile, file_id) is None
+
+
+def test_delete_node_and_delete_all_stay_inside_the_member_scope(database: _Database) -> None:
+    llm = database.add_node_variable(StringSegment(value="a"))
+    other_node = database.add_node_variable(StringSegment(value="b"), node_id="code", name="result")
+    system = database.add_system_variable("query", StringSegment(value="q"))
+    foreign = database.add_node_variable(StringSegment(value="c"), user_id="account-2")
+
+    database.store.delete_node(SCOPE, "llm")
+    assert database.variable(llm) is None
+    assert database.variable(other_node) is not None
+
+    hidden_scope = DraftVariableScope(
+        tenant_id=SCOPE.tenant_id,
+        owner_id=SCOPE.owner_id,
+        user_id=SCOPE.user_id,
+        hidden_groups=frozenset({DraftVariableGroup.SYSTEM}),
+    )
+    database.store.delete_all(hidden_scope)
+    assert database.variable(other_node) is None
+    assert database.variable(system) is None
+    assert database.variable(foreign) is not None
+
+
+def test_conversation_defaults_fill_missing_variables_and_keep_existing_values(database: _Database) -> None:
+    workflow_id = database.add_workflow(conversation_default="default")
+    database.store.fill_conversation_defaults(SCOPE, workflow_id=workflow_id)
+    [created] = database.store.list_node(SCOPE, DraftVariableGroup.CONVERSATION.value)
+    database.store.update(
+        SCOPE, created.id, DraftVariablePatch(name=None, value="edited"), expected_value_type=created.stored_value_type
+    )
+
+    database.store.fill_conversation_defaults(SCOPE, workflow_id=workflow_id)
+
+    [kept] = database.store.list_node(SCOPE, DraftVariableGroup.CONVERSATION.value)
+    assert (created.name, created.value) == ("topic", "default")
+    assert (kept.id, kept.value) == (created.id, "edited")
+
+
+def test_conversation_defaults_need_the_draft_workflow_of_the_owner(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    other_owner = DraftVariableScope(tenant_id=SCOPE.tenant_id, owner_id="owner-2", user_id=SCOPE.user_id)
+
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.fill_conversation_defaults(other_owner, workflow_id=workflow_id)
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.fill_conversation_defaults(SCOPE, workflow_id="missing")
+
+
+def test_environment_variables_are_listed_in_the_inspector_shape(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+
+    (variable,) = database.store.environment_variables(tenant_id=SCOPE.tenant_id, workflow_id=workflow_id)
+
+    assert (variable.id, variable.type, variable.name, variable.value, variable.value_type) == (
+        "environment-1",
+        "env",
+        "region",
+        "eu",
+        "string",
+    )
+    assert variable.selector == ("env", "region")
+    assert (variable.edited, variable.visible, variable.editable) == (False, True, True)
+
+
+def test_find_draft_workflow_id_matches_owner_tenant_version_and_kind(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    with database.session_factory.begin() as session:
+        session.add(make_workflow(tenant_id=SCOPE.tenant_id, app_id=SCOPE.owner_id, version="2026-01-01"))
+
+    with database.session_factory() as session:
+        assert find_draft_workflow_id(session, tenant_id=SCOPE.tenant_id, owner_id=SCOPE.owner_id) == workflow_id
+        assert find_draft_workflow_id(session, tenant_id="tenant-2", owner_id=SCOPE.owner_id) is None
+        assert (
+            find_draft_workflow_id(
+                session, tenant_id=SCOPE.tenant_id, owner_id=SCOPE.owner_id, kind=WorkflowKind.SNIPPET
+            )
+            is None
+        )
+        assert session.get(Workflow, workflow_id) is not None
