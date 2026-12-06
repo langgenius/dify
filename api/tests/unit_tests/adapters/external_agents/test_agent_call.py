@@ -543,3 +543,50 @@ def test_recoverable_text_and_structured_artifacts_never_include_file_refs_or_se
     assert accepted.reason == "unowned_file_output"
     assert accepted.output == {"text": "Safe text", "data": [{"count": 3, "details": [{"zone": "east"}]}]}
     assert harness.adapter.recover(attempt.scope, attempt.permit.call_id) == accepted
+
+
+def test_reflected_auth_response_keeps_scoped_reason_but_not_unsafe_path_or_data(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    waiting = _input_required()
+    untrusted = _part_message(f"Consent is required. Bearer {_TOKEN}", task_id=_TASK)
+    untrusted["parts"] = [
+        {"text": f"Consent is required. Bearer {_TOKEN}"},
+        {"data": {"url": f"https://other.example.invalid/auth/{quote(_TOKEN, safe='')}"}},
+    ]
+    reflected = task(status={"state": "TASK_STATE_AUTH_REQUIRED", "message": untrusted})
+    mismatched = {**reflected, "contextId": "other-context"}
+    reflected_cancelled = task(
+        "TASK_STATE_CANCELED",
+        artifacts=[{"artifactId": "foreign", "parts": [{"url": f"https://other.example.invalid/files/{_TOKEN}"}]}],
+    )
+    harness.requester.responses.extend(
+        (response({"task": waiting}), response(mismatched), response(reflected), response(reflected_cancelled))
+    )
+    started = harness.adapter.submit(attempt)
+
+    wrong = harness.adapter.query(attempt)
+    assert wrong.state == ExternalCallState.UNKNOWN
+    assert wrong.execution_state == started.execution_state
+    assert wrong.context_id == started.context_id
+
+    requires_auth = harness.adapter.query(attempt)
+    assert requires_auth.state == ExternalCallState.AUTH_REQUIRED
+    assert requires_auth.task_id == started.task_id
+    assert requires_auth.context_id == started.context_id
+    assert requires_auth.output == "safe partial"
+    assert requires_auth.action == {"question": "Consent is required. Bearer [REDACTED]", "path_available": False}
+    assert requires_auth.reason == "credential_reflection"
+    assert not requires_auth.can_supplement
+
+    canceled = harness.adapter.cancel(attempt)
+    assert canceled.accepted
+    assert canceled.observation is not None
+    assert canceled.observation.state == ExternalCallState.CANCELLED
+    assert canceled.observation.output == "safe partial"
+    assert canceled.observation.task_id == started.task_id
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        stored = json.dumps(row.response_payload)
+        assert _TOKEN not in stored
+        assert quote(_TOKEN, safe="") not in stored
+        assert "other.example.invalid" not in stored
