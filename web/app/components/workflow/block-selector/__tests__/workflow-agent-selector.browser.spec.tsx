@@ -456,6 +456,33 @@ it('retains the search when clearing a tag filter', async () => {
   await expect.element(search).toHaveValue('review')
 })
 
+it('clears every selected tag from the clear button and returns focus to the tag trigger', async () => {
+  const { picker } = await setup()
+  await picker.getByRole('tab', { name: 'External', exact: true }).click()
+  const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
+  await search.fill('review')
+
+  await picker.getByRole('combobox', { name: 'Tags', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Tags' }).getByRole('option', { name: 'Finance' }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect
+    .poll(() => mocks.fetchExternal.mock.lastCall?.[0])
+    .toMatchObject({ query: { keyword: 'review', tag_ids: [financeTag.id] } })
+
+  const selectedTrigger = picker.getByRole('combobox', { name: 'Finance Tags', exact: true })
+  await page
+    .elementLocator(selectedTrigger.element().parentElement!)
+    .getByRole('button', { name: 'Clear', exact: true })
+    .click()
+  await expect
+    .poll(() => mocks.fetchExternal.mock.lastCall?.[0]?.query)
+    .not.toHaveProperty('tag_ids')
+  expect(mocks.fetchExternal.mock.lastCall?.[0]?.query).toMatchObject({ keyword: 'review' })
+  await expect.element(picker.getByRole('combobox', { name: 'Tags', exact: true })).toHaveFocus()
+  await expect.element(search).toHaveValue('review')
+  await expect.element(picker.getByRole('button', { name: /Contract Review Agent/ })).toBeVisible()
+})
+
 it('keeps deleted tag selections pruned across subsequent catalog refreshes and errors', async () => {
   const { picker, queryClient } = await setup()
   await picker.getByRole('combobox', { name: 'Tags', exact: true }).click()
