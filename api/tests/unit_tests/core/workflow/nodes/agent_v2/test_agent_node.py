@@ -115,17 +115,24 @@ from models.agent_config_entities import (
 )
 from models.tools import ToolFile
 from models.workflow import WorkflowRun
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
+    CallStatus,
+    MessageKind,
     ParentRegistration,
     ParentScope,
     ParentSurface,
     PolicyDecision,
     PrincipalKind,
     QueuedCall,
+    Target,
+    TargetKind,
+    TerminalResult,
 )
 from services.agent_calls.files import RunFileOwner
+from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.service import AgentCallService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -677,6 +684,11 @@ def _node(
     file_validator: FileTenantValidator | None = None,
     output_adapter: WorkflowAgentOutputAdapter | None = None,
     output_file_authority: WorkflowOutputFileAuthority | None = None,
+    app_id: str = "app-1",
+    user_id: str = "user-1",
+    user_from: UserFrom = UserFrom.ACCOUNT,
+    invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
+    execution_id: str | None = None,
 ) -> DifyAgentNode:
     graph_init_params = InitParams(
         workflow_id="workflow-1",
@@ -684,10 +696,10 @@ def _node(
         run_context={
             DIFY_RUN_CONTEXT_KEY: DifyRunContext(
                 tenant_id=tenant_id,
-                app_id="app-1",
-                user_id="user-1",
-                user_from=UserFrom.ACCOUNT,
-                invoke_from=InvokeFrom.DEBUGGER,
+                app_id=app_id,
+                user_id=user_id,
+                user_from=user_from,
+                invoke_from=invoke_from,
                 workflow_tool_invocation_id=workflow_tool_invocation_id,
                 capture_agent_evaluation_trace=capture_agent_evaluation_trace,
             )
@@ -746,7 +758,7 @@ def _node(
         failure_orchestrator=OutputFailureOrchestrator(),
         session_store=cast(WorkflowAgentWorkspaceStore, session_store or FakeSessionStore()),
     )
-    node.bind_execution_id(str(uuid4()))
+    node.bind_execution_id(execution_id or str(uuid4()))
     return node
 
 
@@ -2177,3 +2189,200 @@ def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
         with bind_file_access_scope(FileAccessScope(tenant_id, "user-1", UserFrom.ACCOUNT, InvokeFrom.DEBUGGER)):
             with pytest.raises(ValueError, match="Tool file"):
                 runtime.load_file_bytes(file=forwarded)
+
+
+class _WorkflowStreamCallPolicy:
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        assert scope.surface == ParentSurface.WORKFLOW
+        assert request.target.kind == TargetKind.DIFY
+        return PolicyDecision(True, pinned_snapshot_id)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        assert scope.surface == ParentSurface.WORKFLOW
+        return PolicyDecision(True, queued.pinned_snapshot_id or str(uuid4()))
+
+
+class _WorkflowCallStreamingClient(FakeAgentBackendRunClient):
+    """Commit real ledger transitions between public backend SSE tool events."""
+
+    def __init__(self, service: AgentCallService, scope: ParentScope, target: Target) -> None:
+        super().__init__(run_id=str(uuid4()))
+        self.service = service
+        self.scope = scope
+        self.target = target
+        self.call_id: str | None = None
+
+    @override
+    def stream_events(
+        self,
+        run_id: str,
+        *,
+        after: str | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Iterator[RunEvent]:
+        assert after is None
+        assert should_stop is not None
+        assert not should_stop()
+        now = datetime.now(UTC)
+        yield RunStartedEvent(id="1-0", run_id=run_id, created_at=now)
+        receipt = self.service.admit(
+            self.scope, AdmissionRequest(str(uuid4()), self.target, {"task": "approved handoff"})
+        )
+        self.call_id = receipt.call_id
+        yield PydanticAIStreamRunEvent(
+            id="2-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolCallEvent(
+                part=ToolCallPart(
+                    tool_name="call_agent",
+                    tool_call_id="legacy-handoff",
+                    args={"input": "duplicate transport payload"},
+                )
+            ),
+        )
+
+        permit = self.service.dispatch(self.scope, receipt.call_id)
+        assert permit is not None
+        self.service.record_started(self.scope, receipt.call_id, permit.dispatch_token, str(uuid4()))
+        self.service.append_child_message(
+            self.scope,
+            receipt.call_id,
+            permit.dispatch_token,
+            "one-progress",
+            MessageKind.PROGRESS,
+            {"message": "actual child progress"},
+        )
+        yield PydanticAIStreamRunEvent(
+            id="3-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="call_agent",
+                    tool_call_id="legacy-handoff",
+                    content="duplicate transport result",
+                    outcome="success",
+                )
+            ),
+        )
+
+        yield PydanticAIStreamRunEvent(
+            id="4-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolCallEvent(
+                part=ToolCallPart(tool_name="shell_run", tool_call_id="ordinary-tool", args={"command": "ls"})
+            ),
+        )
+        yield PydanticAIStreamRunEvent(
+            id="5-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="shell_run", tool_call_id="ordinary-tool", content="file.txt", outcome="success"
+                )
+            ),
+        )
+
+        self.service.finish_call(
+            self.scope,
+            receipt.call_id,
+            permit.dispatch_token,
+            TerminalResult("actual-result", CallStatus.SUCCEEDED, {"response": "child reply"}),
+        )
+        yield RunSucceededEvent(
+            id="6-0",
+            run_id=run_id,
+            created_at=now,
+            data=RunSucceededEventData(output="workflow reply", session_snapshot=SessionSnapshot()),
+        )
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "user_from", "can_show"),
+    [
+        (InvokeFrom.DEBUGGER, UserFrom.ACCOUNT, True),
+        (InvokeFrom.SERVICE_API, UserFrom.END_USER, False),
+        (InvokeFrom.SERVICE_API, UserFrom.ACCOUNT, False),
+        (InvokeFrom.DEBUGGER, UserFrom.END_USER, False),
+    ],
+)
+def test_workflow_stream_projects_direct_calls_only_for_the_authenticated_debugger(
+    sqlite_session_factory: sessionmaker[Session],
+    invoke_from: InvokeFrom,
+    user_from: UserFrom,
+    can_show: bool,
+) -> None:
+    tenant_id, app_id, user_id, root_run_id, parent_run_id, parent_agent_id, target_id = [
+        str(uuid4()) for _ in range(7)
+    ]
+    node_execution_id = str(uuid4())
+    scope = ParentScope(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        root_run_id=root_run_id,
+        parent_run_id=parent_run_id,
+        parent_agent_id=parent_agent_id,
+        principal_kind=PrincipalKind.ACCOUNT if user_from == UserFrom.ACCOUNT else PrincipalKind.END_USER,
+        principal_id=user_id,
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=root_run_id,
+        parent_node_execution_id=node_execution_id,
+    )
+    service = AgentCallService(SqlAlchemyAgentCallRepository(sqlite_session_factory), _WorkflowStreamCallPolicy())
+    service.register_parent(ParentRegistration(scope, datetime.now(UTC) + timedelta(minutes=5)))
+    launch = AgentCallLaunch(
+        scope=scope,
+        calls=service,
+        layer=RunLayerSpec(name="agent_call", config={}),
+        names={target_id: "Child"},
+        logs=AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)),
+    )
+    client = _WorkflowCallStreamingClient(service, scope, Target(TargetKind.DIFY, target_id))
+    node = _node(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        user_id=user_id,
+        user_from=user_from,
+        invoke_from=invoke_from,
+        execution_id=node_execution_id,
+        runtime_request_builder=_WorkflowFileRunRequestBuilder(launch),
+        agent_backend_client=client,
+    )
+
+    payloads = list(node._run())
+
+    completed = payloads[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    assert completed.node_run_result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert completed.node_run_result.outputs == {"text": "workflow reply"}
+    assert client.call_id is not None
+    wire_logs: list[NodeRunAgentLogEvent] = []
+    for payload in payloads:
+        if isinstance(payload, AgentLogEvent):
+            dispatched = node._dispatch(payload)
+            assert isinstance(dispatched, NodeRunAgentLogEvent)
+            wire_logs.append(dispatched)
+    handoffs = [event for event in wire_logs if event.metadata.get("type") == "agent_call"]
+    tools = [event for event in wire_logs if event.metadata.get("kind") == "tool"]
+    assert [event.data["tool_call_id"] for event in tools] == ["ordinary-tool", "ordinary-tool"]
+    assert [event.status for event in tools] == ["running", "succeeded"]
+    assert all("duplicate transport" not in json.dumps(event.data) for event in wire_logs)
+    if not can_show:
+        assert handoffs == []
+        assert wire_logs == tools
+        return
+
+    assert [event.status for event in handoffs] == ["queued", "running", "succeeded"]
+    assert all(event.message_id == client.call_id for event in handoffs)
+    assert all(event.node_execution_id == node.execution_id for event in handoffs)
+    assert all(event.data["target_id"] == target_id for event in handoffs)
+    assert handoffs[0].data["input"] == {"task": "approved handoff"}
+    assert handoffs[0].data["reply_state"] == "pending"
+    assert [item["payload"] for item in handoffs[1].data["messages"]] == [{"message": "actual child progress"}]
+    assert handoffs[-1].data["output"] == {"response": "child reply"}
+    assert handoffs[-1].data["reply_state"] == "received"

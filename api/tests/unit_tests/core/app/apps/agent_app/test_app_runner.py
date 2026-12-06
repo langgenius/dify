@@ -79,11 +79,13 @@ from core.app.apps.agent_app.session_store import (
     AgentAppWorkspaceStore,
     StoredAgentAppSession,
 )
+from core.app.apps.agent_chat.generate_response_converter import AgentChatAppGenerateResponseConverter
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueLLMChunkEvent,
@@ -104,6 +106,7 @@ from models.agent_config_entities import (
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageAgentThought
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
@@ -120,7 +123,12 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     TerminalResult,
 )
+from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.service import AgentCallService
+from tests.unit_tests.core.app.task_pipeline.test_easy_ui_based_generate_task_pipeline import (
+    _make_pipeline,
+    queue_message,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -2457,6 +2465,114 @@ class _CheckpointedDelegationClient(FakeAgentBackendRunClient):
                 )
                 frame = frame.model_copy(update={"data": frame.data.model_copy(update={"session_snapshot": snapshot})})
             yield frame
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_agent_app_sse_uses_own_call_ledger_without_repeating_delegation_tool_data(
+    delegated_app_turn: tuple[AgentCallLaunch, ResultOffer, str],
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session: Session,
+) -> None:
+    launch, _, _ = delegated_app_turn
+    launch = replace(launch, logs=AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)))
+    scope, writer = launch.scope, launch.calls
+    own = writer.admit(
+        scope,
+        AdmissionRequest(
+            "sse-proof",
+            Target(TargetKind.DIFY, str(uuid4())),
+            {"task": "check delivery", "Authorization": "private-ledger-input"},
+        ),
+    )
+    other_root = str(uuid4())
+    other = replace(scope, parent_run_id=other_root, root_run_id=other_root)
+    writer.register_parent(ParentRegistration(other, naive_utc_now() + timedelta(minutes=1)))
+    foreign = writer.admit(
+        other, AdmissionRequest("other-run", Target(TargetKind.DIFY, str(uuid4())), "other turn only")
+    )
+
+    class CallStream(FakeAgentBackendRunClient):
+        @override
+        def stream_events(
+            self, run_id: str, *, after: str | None = None, should_stop: Callable[[], bool] | None = None
+        ) -> Iterator[RunEvent]:
+            yield RunStartedEvent(run_id=run_id)
+            yield PydanticAIStreamRunEvent(
+                run_id=run_id,
+                data=PartDeltaEvent(index=0, delta=ToolCallPartDelta(args_delta="private-native-delta")),
+            )
+            permit = writer.dispatch(scope, own.call_id)
+            assert permit is not None
+            writer.record_started(scope, own.call_id, permit.dispatch_token, str(uuid4()))
+            yield PydanticAIStreamRunEvent(
+                run_id=run_id,
+                data=FunctionToolCallEvent(
+                    part=ToolCallPart(
+                        tool_name="call_agent", args={"input": "private-native-args"}, tool_call_id="delegation"
+                    )
+                ),
+            )
+            writer.finish_call(
+                scope,
+                own.call_id,
+                permit.dispatch_token,
+                TerminalResult(
+                    "completed", CallStatus.SUCCEEDED, {"result": "delivered", "cookie": "private-ledger-output"}
+                ),
+            )
+            yield PydanticAIStreamRunEvent(
+                run_id=run_id,
+                data=FunctionToolResultEvent(
+                    part=ToolReturnPart(
+                        tool_name="call_agent", content="private-native-result", tool_call_id="delegation"
+                    )
+                ),
+            )
+            yield _activity_call("normal-search")
+            yield _activity_result("normal-search")
+            yield RunSucceededEvent(
+                run_id=run_id, data=RunSucceededEventData(output="done", session_snapshot=SessionSnapshot(layers={}))
+            )
+
+    queue = _FakeQueueManager()
+    runner = AgentAppRunner(
+        request_builder=_DelegatingRequestBuilder(launch),
+        agent_backend_client=CallStream(run_id=_ACTIVITY_RUN_ID),
+        event_adapter=AgentBackendRunEventAdapter(),
+        session_store=_FakeSessionStore(),
+        text_delta_debounce_seconds=0,
+    )
+    _run(runner, queue)
+
+    pipeline, sse_queue = _make_pipeline(app_mode=AppMode.AGENT)
+    sse_queue.set_events(
+        [
+            queue_message(event)
+            for event in queue.events
+            if isinstance(event, (QueueAgentCallEvent, QueueAgentThoughtEvent))
+        ]
+    )
+    output = list(
+        AgentChatAppGenerateResponseConverter.convert_stream_full_response(
+            pipeline._to_stream_response(pipeline._process_stream_events(publisher=None))
+        )
+    )
+    transport = json.dumps(output)
+    assert "private-" not in transport
+    assert foreign.call_id not in transport
+    assert "other turn only" not in transport
+    own_updates = [
+        update["data"]
+        for update in output
+        if isinstance(update, dict) and update["event"] == "agent_call" and update["data"]["call_id"] == own.call_id
+    ]
+    assert [update["status"] for update in own_updates] == ["queued", "running", "succeeded"]
+    assert own_updates[0]["input"] == {"task": "check delivery", "Authorization": "[redacted]"}
+    assert own_updates[-1]["output"] == {"result": "delivered", "cookie": "[redacted]"}
+    thoughts = [update for update in output if isinstance(update, dict) and update["event"] == "agent_thought"]
+    assert thoughts
+    assert {thought["tool"] for thought in thoughts} == {"search"}
+    assert {row.tool for row in _thought_rows(sqlite_session)} == {"search"}
 
 
 @pytest.mark.parametrize("when", ["terminal-publication", "before-submit", "terminal-flush-race"])
