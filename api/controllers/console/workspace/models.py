@@ -251,6 +251,18 @@ class DefaultModelApi(Resource):
 
 @console_ns.route("/workspaces/current/model-providers/<path:provider>/models")
 class ModelProviderModelApi(Resource):
+    def __init__(
+        self,
+        api: Any = None,
+        *args: Any,
+        model_provider_service: ModelProviderService | None = None,
+        model_load_balancing_service: ModelLoadBalancingService | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(api, *args, **kwargs)
+        self._model_provider_service = model_provider_service
+        self._model_load_balancing_service = model_load_balancing_service
+
     @console_ns.response(
         200, "Provider models retrieved successfully", console_ns.models[ProviderModelListResponse.__name__]
     )
@@ -280,7 +292,7 @@ class ModelProviderModelApi(Resource):
         if req_data.config_from == "custom-model":
             if not req_data.credential_id:
                 raise ValueError("credential_id is required when configuring a custom-model")
-            service = ModelProviderService()
+            service = self._model_provider_service or ModelProviderService()
             service.switch_active_custom_model_credential(
                 tenant_id=tenant_id,
                 provider=provider,
@@ -289,7 +301,7 @@ class ModelProviderModelApi(Resource):
                 credential_id=req_data.credential_id,
             )
 
-        model_load_balancing_service = ModelLoadBalancingService()
+        model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
 
         if req_data.load_balancing and req_data.load_balancing.configs:
             # save load balancing configs
@@ -334,6 +346,18 @@ class ModelProviderModelApi(Resource):
 
 @console_ns.route("/workspaces/current/model-providers/<path:provider>/models/credentials")
 class ModelProviderModelCredentialApi(Resource):
+    def __init__(
+        self,
+        api: Any = None,
+        *args: Any,
+        model_provider_service: ModelProviderService | None = None,
+        model_load_balancing_service: ModelLoadBalancingService | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(api, *args, **kwargs)
+        self._model_provider_service = model_provider_service
+        self._model_load_balancing_service = model_load_balancing_service
+
     @console_ns.doc(params=query_params_from_model(ParserGetCredentials))
     @console_ns.response(
         200,
@@ -350,7 +374,7 @@ class ModelProviderModelCredentialApi(Resource):
     @model_validate(ParserGetCredentials)
     @with_session
     def get(self, session: Session, req_data: ParserGetCredentials, tenant_id: str, user: Account, provider: str):
-        model_provider_service = ModelProviderService()
+        model_provider_service = self._model_provider_service or ModelProviderService()
         current_credential = model_provider_service.get_model_credential(
             tenant_id=tenant_id,
             provider=provider,
@@ -359,7 +383,7 @@ class ModelProviderModelCredentialApi(Resource):
             credential_id=req_data.credential_id,
         )
 
-        model_load_balancing_service = ModelLoadBalancingService()
+        model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
         is_load_balancing_enabled, load_balancing_configs = model_load_balancing_service.get_load_balancing_configs(
             tenant_id=tenant_id,
             provider=provider,
