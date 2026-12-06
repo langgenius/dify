@@ -91,41 +91,29 @@ function LastLogExport({
       aria-labelledby={headingId}
       className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 rounded-xl bg-background-section p-3"
     >
-      <div className={cn('min-w-0 flex-1', processing ? 'space-y-0.5' : 'space-y-1')}>
-        <p
-          id={headingId}
-          className={
-            processing
-              ? 'system-xs-regular text-text-tertiary'
-              : 'system-sm-medium text-text-primary'
-          }
-        >
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p id={headingId} className="system-xs-regular text-text-tertiary">
           {processing ? t(($) => $['export.inProgress'], { ns: 'appLog' }) : title}
         </p>
         {(summaryParts.length > 0 || (identities.length === 0 && sources.length === 0)) && (
-          <p
-            className={cn(
-              'wrap-anywhere text-text-secondary',
-              processing ? 'system-sm-semibold' : 'system-sm-regular',
-            )}
-          >
+          <p className="system-sm-semibold wrap-anywhere text-text-secondary">
             {summaryParts.length > 0
               ? formatList(summaryParts, intlLocale)
               : t(($) => $['export.all'], { ns: 'appLog' })}
           </p>
         )}
         {sources.length > 0 && (
-          <p className="system-sm-regular wrap-anywhere text-text-secondary">
+          <p className="system-xs-regular wrap-anywhere text-text-secondary">
             {formatList(sources, intlLocale)}
           </p>
         )}
         {identities.length > 0 && (
-          <p className="system-sm-regular wrap-anywhere text-text-secondary">
+          <p className="system-xs-regular wrap-anywhere text-text-secondary">
             {formatList(identities, intlLocale)}
           </p>
         )}
         {status === 'ready' && (writtenRows != null || expiresAt) && (
-          <p className="system-sm-regular text-text-tertiary">
+          <p className="system-xs-regular text-text-tertiary">
             {writtenRows != null && (
               <span>
                 {t(($) => $['export.previewRowCount'], { ns: 'appLog', count: writtenRows })}
@@ -143,7 +131,7 @@ function LastLogExport({
           </p>
         )}
         {status === 'pending' && (
-          <p className="system-sm-regular text-text-secondary">
+          <p className="system-xs-regular text-text-tertiary">
             {t(($) => $['export.progressQueued'], { ns: 'appLog' })}
           </p>
         )}
@@ -151,12 +139,12 @@ function LastLogExport({
           <p className="system-xs-regular text-text-tertiary">{progressSummary}</p>
         )}
         {status === 'failed' && (
-          <p className="system-sm-regular text-text-destructive">
+          <p className="system-xs-regular text-text-destructive">
             {t(($) => $['export.lastFailed'], { ns: 'appLog' })}
           </p>
         )}
         {status === 'canceled' && (
-          <p className="system-sm-regular text-text-secondary">
+          <p className="system-xs-regular text-text-tertiary">
             {t(($) => $['export.canceled'], { ns: 'appLog' })}
           </p>
         )}

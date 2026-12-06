@@ -103,7 +103,7 @@ export function AgentLogSourcePicker({
       inputValue={inputValue}
       onInputValueChange={setInputValue}
     >
-      <div className={showLabel ? 'relative flex flex-col gap-1.5' : 'max-w-full min-w-0'}>
+      <div className={showLabel ? 'relative flex flex-col gap-1' : 'max-w-full min-w-0'}>
         {showLabel && <ComboboxLabel>{label}</ComboboxLabel>}
         <ComboboxTrigger
           ref={triggerRef}

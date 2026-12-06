@@ -38,7 +38,7 @@ export function LogSelectField<T extends string>({
       onValueChange={(nextValue) => nextValue && onChange(nextValue)}
       disabled={disabled}
     >
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1">
         <SelectLabel>{label}</SelectLabel>
         <div className="relative">
           <SelectTrigger ref={triggerRef} className={canClear ? 'gap-6' : undefined}>

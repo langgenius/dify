@@ -213,7 +213,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
     >
       <div
         className={cn(
-          isField ? 'flex flex-col gap-1.5' : 'w-fit max-w-full',
+          isField ? 'flex flex-col gap-1' : 'w-fit max-w-full',
           !isField && hasSelection && 'max-w-58',
         )}
       >
