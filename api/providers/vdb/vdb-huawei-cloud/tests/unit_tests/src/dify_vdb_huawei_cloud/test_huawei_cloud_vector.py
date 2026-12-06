@@ -2,7 +2,7 @@ import importlib
 import json
 import sys
 from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -222,6 +222,9 @@ def test_create_and_create_collection_paths(huawei_module: ModuleType, monkeypat
     kwargs = vector._client.indices.create.call_args.kwargs
     mappings = kwargs["mappings"]
     assert mappings["properties"][huawei_module.Field.VECTOR]["dimension"] == 2
+    metadata_props = mappings["properties"][huawei_module.Field.METADATA_KEY]["properties"]
+    assert metadata_props["doc_id"] == {"type": "keyword"}
+    assert metadata_props["document_id"] == {"type": "keyword"}
     assert kwargs["settings"] == {"index.vector": True}
     huawei_module.redis_client.set.assert_called_once()
 
@@ -247,3 +250,195 @@ def test_huawei_factory_branches(huawei_module: ModuleType, monkeypatch: pytest.
     assert vector_cls.call_args_list[0].kwargs["index_name"] == "existing_collection"
     assert vector_cls.call_args_list[1].kwargs["index_name"] == "auto_collection"
     assert dataset_without_index.index_struct is not None
+
+
+def _matches_document_id_filter(doc_id: str, filter_clause: dict[str, Any], *, legacy_dynamic_mapping: bool) -> bool:
+    """Simulate ES/CSS terms matching on explicit keyword mapping vs legacy dynamic text+.keyword mapping."""
+    bool_clause = filter_clause["bool"]
+    assert isinstance(bool_clause, dict)
+    should_clauses = bool_clause["should"]
+    assert isinstance(should_clauses, list)
+
+    matched = 0
+    for clause in should_clauses:
+        terms = clause["terms"]
+        if "metadata.document_id" in terms:
+            # Legacy dynamic text mapping tokenizes hyphenated UUIDs, so exact full-UUID terms fails.
+            if not legacy_dynamic_mapping and doc_id in terms["metadata.document_id"]:
+                matched += 1
+        if "metadata.document_id.keyword" in terms:
+            # Only legacy dynamic mapping exposes the .keyword subfield; explicit keyword mapping has none.
+            if legacy_dynamic_mapping and doc_id in terms["metadata.document_id.keyword"]:
+                matched += 1
+
+    return matched >= int(bool_clause.get("minimum_should_match", 1))
+
+
+@pytest.mark.parametrize(
+    "filter_kwargs",
+    [{}, {"document_ids_filter": None}, {"document_ids_filter": []}],
+    ids=["omitted", "none", "empty_list"],
+)
+def test_search_without_document_ids_filter_preserves_query_shape(
+    huawei_module: ModuleType, filter_kwargs: dict[str, Any]
+) -> None:
+    vector = huawei_module.HuaweiCloudVector("collection", _config(huawei_module))
+
+    vector.search_by_vector([0.1, 0.2], top_k=3, **filter_kwargs)
+    vector_body = vector._client.search.call_args.kwargs["body"]
+    assert vector_body["size"] == 3
+    vector_clause = vector_body["query"]["vector"][huawei_module.Field.VECTOR]
+    assert vector_clause == {"vector": [0.1, 0.2], "topk": 3}
+    assert "filter" not in vector_clause
+
+    vector.search_by_full_text("hello", top_k=3, **filter_kwargs)
+    ft_query = vector._client.search.call_args.kwargs["query"]
+    assert ft_query == {"match": {huawei_module.Field.CONTENT_KEY: "hello"}}
+
+
+def test_search_normalizes_tuple_document_ids_filter_to_list(huawei_module: ModuleType) -> None:
+    vector = huawei_module.HuaweiCloudVector("collection", _config(huawei_module))
+    doc_ids = ("doc-1", "doc-2")
+    expected_filter = {
+        "bool": {
+            "should": [
+                {"terms": {"metadata.document_id": ["doc-1", "doc-2"]}},
+                {"terms": {"metadata.document_id.keyword": ["doc-1", "doc-2"]}},
+            ],
+            "minimum_should_match": 1,
+        }
+    }
+
+    vector.search_by_vector([0.1, 0.2], top_k=2, document_ids_filter=doc_ids)
+    sent_body = vector._client.search.call_args.kwargs["body"]
+    assert sent_body["query"]["vector"][huawei_module.Field.VECTOR]["filter"] == expected_filter
+
+    vector.search_by_full_text("hello", top_k=2, document_ids_filter=doc_ids)
+    sent_query = vector._client.search.call_args.kwargs["query"]
+    assert sent_query == {
+        "bool": {
+            "must": {"match": {huawei_module.Field.CONTENT_KEY: "hello"}},
+            "filter": expected_filter,
+        }
+    }
+
+
+@pytest.mark.parametrize("legacy_dynamic_mapping", [False, True], ids=["explicit_keyword", "legacy_dynamic_keyword"])
+def test_search_by_vector_honors_document_ids_filter(huawei_module: ModuleType, legacy_dynamic_mapping: bool) -> None:
+    vector = huawei_module.HuaweiCloudVector("collection", _config(huawei_module))
+    selected_doc_id = "11111111-1111-1111-1111-111111111111"
+    other_doc_id = "22222222-2222-2222-2222-222222222222"
+
+    # Unselected doc has a stronger vector score (0.98) than the selected doc (0.82).
+    indexed_hits: list[dict[str, Any]] = [
+        {
+            "_score": 0.98,
+            "_source": {
+                huawei_module.Field.CONTENT_KEY: "unselected stronger hit",
+                huawei_module.Field.VECTOR: [0.9, 0.1],
+                huawei_module.Field.METADATA_KEY: {"doc_id": "chunk-2", "document_id": other_doc_id},
+            },
+        },
+        {
+            "_score": 0.82,
+            "_source": {
+                huawei_module.Field.CONTENT_KEY: "selected doc hit",
+                huawei_module.Field.VECTOR: [0.8, 0.2],
+                huawei_module.Field.METADATA_KEY: {"doc_id": "chunk-1", "document_id": selected_doc_id},
+            },
+        },
+    ]
+
+    def fake_search(*, index: str, body: dict[str, Any]) -> dict[str, Any]:
+        vector_clause = body["query"]["vector"][huawei_module.Field.VECTOR]
+        filter_clause = vector_clause.get("filter")
+        hits = [
+            h
+            for h in indexed_hits
+            if filter_clause is None
+            or _matches_document_id_filter(
+                h["_source"][huawei_module.Field.METADATA_KEY]["document_id"],
+                filter_clause,
+                legacy_dynamic_mapping=legacy_dynamic_mapping,
+            )
+        ]
+        return {"hits": {"hits": hits}}
+
+    vector._client.search.side_effect = fake_search
+
+    docs = vector.search_by_vector([0.9, 0.1], top_k=2, document_ids_filter=[selected_doc_id])
+
+    assert [d.page_content for d in docs] == ["selected doc hit"]
+    assert docs[0].metadata["document_id"] == selected_doc_id
+    sent_body = vector._client.search.call_args.kwargs["body"]
+    assert sent_body["query"]["vector"][huawei_module.Field.VECTOR]["filter"] == {
+        "bool": {
+            "should": [
+                {"terms": {"metadata.document_id": [selected_doc_id]}},
+                {"terms": {"metadata.document_id.keyword": [selected_doc_id]}},
+            ],
+            "minimum_should_match": 1,
+        }
+    }
+
+
+@pytest.mark.parametrize("legacy_dynamic_mapping", [False, True], ids=["explicit_keyword", "legacy_dynamic_keyword"])
+def test_search_by_full_text_honors_document_ids_filter(
+    huawei_module: ModuleType, legacy_dynamic_mapping: bool
+) -> None:
+    vector = huawei_module.HuaweiCloudVector("collection", _config(huawei_module))
+    selected_doc_id = "11111111-1111-1111-1111-111111111111"
+    other_doc_id = "22222222-2222-2222-2222-222222222222"
+
+    indexed_hits: list[dict[str, Any]] = [
+        {
+            "_source": {
+                huawei_module.Field.CONTENT_KEY: "exact strong text match in unselected doc",
+                huawei_module.Field.VECTOR: [0.9, 0.1],
+                huawei_module.Field.METADATA_KEY: {"doc_id": "chunk-2", "document_id": other_doc_id},
+            },
+        },
+        {
+            "_source": {
+                huawei_module.Field.CONTENT_KEY: "text match in selected doc",
+                huawei_module.Field.VECTOR: [0.8, 0.2],
+                huawei_module.Field.METADATA_KEY: {"doc_id": "chunk-1", "document_id": selected_doc_id},
+            },
+        },
+    ]
+
+    def fake_search(*, index: str, query: dict[str, Any], size: int) -> dict[str, Any]:
+        filter_clause = query.get("bool", {}).get("filter") if "bool" in query else None
+        hits = [
+            h
+            for h in indexed_hits
+            if filter_clause is None
+            or _matches_document_id_filter(
+                h["_source"][huawei_module.Field.METADATA_KEY]["document_id"],
+                filter_clause,
+                legacy_dynamic_mapping=legacy_dynamic_mapping,
+            )
+        ]
+        return {"hits": {"hits": hits[:size]}}
+
+    vector._client.search.side_effect = fake_search
+
+    docs = vector.search_by_full_text("match", top_k=2, document_ids_filter=[selected_doc_id])
+
+    assert [d.page_content for d in docs] == ["text match in selected doc"]
+    assert docs[0].metadata["document_id"] == selected_doc_id
+    sent_query = vector._client.search.call_args.kwargs["query"]
+    assert sent_query == {
+        "bool": {
+            "must": {"match": {huawei_module.Field.CONTENT_KEY: "match"}},
+            "filter": {
+                "bool": {
+                    "should": [
+                        {"terms": {"metadata.document_id": [selected_doc_id]}},
+                        {"terms": {"metadata.document_id.keyword": [selected_doc_id]}},
+                    ],
+                    "minimum_should_match": 1,
+                }
+            },
+        }
+    }
