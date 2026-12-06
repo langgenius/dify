@@ -25,7 +25,6 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { useCallback, useId, useState } from 'react'
-import { SecretInput } from '@/app/components/base/secret-input'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
 import MultipleToolSelector from '@/app/components/plugins/plugin-detail-panel/multiple-tool-selector'
@@ -207,14 +206,6 @@ function Form<
       const disabled =
         readonly || (isEditMode && (variable === '__model_type' || variable === '__model_name'))
       const inputId = `${formId}-${variable}`
-      const fieldValue =
-        isShowDefaultValue &&
-        ((value[variable] as string) === '' ||
-          value[variable] === undefined ||
-          value[variable] === null)
-          ? formSchema.default
-          : value[variable]
-      const fieldPlaceholder = placeholder?.[language] || placeholder?.en_US
       return (
         <div key={variable} className={cn(itemClassName, 'py-3')}>
           <div
@@ -233,41 +224,35 @@ function Form<
             </label>
             {infotipContent}
           </div>
-          {formSchema.type === FormTypeEnum.secretInput ? (
-            <SecretInput
-              id={inputId}
-              className={cn(inputClassName, disabled && 'cursor-not-allowed opacity-60')}
-              value={fieldValue}
-              onValueChange={(val) => handleFormChange(variable, val)}
-              placeholder={fieldPlaceholder}
-              disabled={disabled}
-              endAddon={
-                validatedSuccess && (
-                  <span
-                    aria-hidden
-                    className="i-custom-vender-solid-general-check-circle h-4 w-4 text-[#039855]"
-                  />
-                )
-              }
-            />
-          ) : (
-            <Input
-              id={inputId}
-              className={cn(inputClassName, `${disabled && 'cursor-not-allowed opacity-60'}`)}
-              value={fieldValue}
-              onChange={(val) => handleFormChange(variable, val)}
-              validated={validatedSuccess}
-              placeholder={fieldPlaceholder}
-              disabled={disabled}
-              type={formSchema.type === FormTypeEnum.textNumber ? 'number' : 'text'}
-              {...(formSchema.type === FormTypeEnum.textNumber
-                ? {
-                    min: (formSchema as CredentialFormSchemaNumberInput).min,
-                    max: (formSchema as CredentialFormSchemaNumberInput).max,
-                  }
-                : {})}
-            />
-          )}
+          <Input
+            id={inputId}
+            className={cn(inputClassName, `${disabled && 'cursor-not-allowed opacity-60'}`)}
+            value={
+              isShowDefaultValue &&
+              ((value[variable] as string) === '' ||
+                value[variable] === undefined ||
+                value[variable] === null)
+                ? formSchema.default
+                : value[variable]
+            }
+            onChange={(val) => handleFormChange(variable, val)}
+            validated={validatedSuccess}
+            placeholder={placeholder?.[language] || placeholder?.en_US}
+            disabled={disabled}
+            type={
+              formSchema.type === FormTypeEnum.secretInput
+                ? 'secret'
+                : formSchema.type === FormTypeEnum.textNumber
+                  ? 'number'
+                  : 'text'
+            }
+            {...(formSchema.type === FormTypeEnum.textNumber
+              ? {
+                  min: (formSchema as CredentialFormSchemaNumberInput).min,
+                  max: (formSchema as CredentialFormSchemaNumberInput).max,
+                }
+              : {})}
+          />
           {fieldMoreInfo?.(formSchema)}
           {validating && changeKey === variable && <ValidatingTip />}
         </div>

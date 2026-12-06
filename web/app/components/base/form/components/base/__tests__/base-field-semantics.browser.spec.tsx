@@ -97,21 +97,25 @@ describe('BaseField semantics and guidance', () => {
       .toHaveAttribute('href', 'https://example.com/help')
   })
 
-  it('uses a masked third-party secret input for a secret field', async () => {
+  it.each([
+    { name: 'without a copy action', showCopy: false },
+    { name: 'with a copy action', showCopy: true },
+  ])('masks a secret field and keeps it out of password managers $name', async ({ showCopy }) => {
     await renderBaseField({
       formSchema: {
         type: FormTypeEnum.secretInput,
         name: 'token',
         label: 'Token',
         required: false,
+        showCopy,
       },
       defaultValues: { token: 'abc' },
     })
 
-    await expect.element(page.getByLabelText('Token')).toHaveAttribute('type', 'password')
-    await expect
-      .element(page.getByLabelText('Token'))
-      .toHaveAttribute('autocomplete', 'new-password')
+    const input = page.getByLabelText('Token')
+    await expect.element(input).toHaveAttribute('type', 'password')
+    await expect.element(input).toHaveAttribute('autocomplete', 'new-password')
+    await expect.element(input).toHaveAttribute('data-1p-ignore', 'true')
   })
 
   it('renders the current locale from a translated label object', async () => {

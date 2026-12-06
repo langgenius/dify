@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
-import { SecretInput } from '@/app/components/base/secret-input'
+import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
 import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
@@ -283,6 +283,7 @@ const BaseField = ({
     onBlur: field.handleBlur,
     disabled,
     placeholder: translatedPlaceholder,
+    ...(formItemType === FormTypeEnum.secretInput ? secretInputProps : {}),
   }
 
   const content = (
@@ -328,21 +329,7 @@ const BaseField = ({
               className="contents"
               invalid={validateStatus === FormItemValidateStatusEnum.Error}
             >
-              {formItemType === FormTypeEnum.secretInput ? (
-                <SecretInput
-                  {...textInputProps}
-                  className={cn(
-                    inputClassName,
-                    VALIDATE_STATUS_STYLE_MAP[validateStatus as FormItemValidateStatusEnum]
-                      ?.componentClassName,
-                  )}
-                  endAddon={
-                    showCopy ? (
-                      <CopyFeedback content={stringValue ?? ''} className="hover:bg-transparent" />
-                    ) : undefined
-                  }
-                />
-              ) : showCopy ? (
+              {showCopy ? (
                 <InputGroup
                   className={cn(
                     inputClassName,

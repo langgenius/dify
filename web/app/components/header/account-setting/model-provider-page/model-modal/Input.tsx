@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
 
 type InputProps = {
   id?: string
@@ -9,7 +10,7 @@ type InputProps = {
   validated?: boolean
   className?: string
   disabled?: boolean
-  type?: 'text' | 'number'
+  type?: 'text' | 'number' | 'secret'
   min?: number
   max?: number
 }
@@ -49,9 +50,9 @@ const Input: FC<InputProps> = ({
         onFocus={onFocus}
         value={value}
         disabled={disabled}
-        type={type}
         min={min}
         max={max}
+        {...(type === 'secret' ? secretInputProps : { type })}
       />
       {validated && (
         <div className="absolute inset-e-2.5 top-2.5">
