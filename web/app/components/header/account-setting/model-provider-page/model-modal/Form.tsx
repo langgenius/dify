@@ -14,7 +14,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
@@ -27,7 +27,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { useCallback, useId, useState } from 'react'
-import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
 import MultipleToolSelector from '@/app/components/plugins/plugin-detail-panel/multiple-tool-selector'
@@ -68,7 +68,6 @@ type FormProps<
   onChange: (val: FormValue) => void
   formSchemas: Array<CredentialFormSchema | CustomFormSchema>
   validating: boolean
-  validatedSuccess?: boolean
   showOnVariableMap: Record<string, string[]>
   isEditMode: boolean
   readonly?: boolean
@@ -102,7 +101,6 @@ function Form<
   onChange,
   formSchemas,
   validating,
-  validatedSuccess,
   showOnVariableMap,
   isEditMode,
   readonly,
@@ -126,7 +124,6 @@ function Form<
     onChange,
     formSchemas,
     validating,
-    validatedSuccess,
     showOnVariableMap,
     isEditMode,
     readonly,
@@ -216,12 +213,7 @@ function Form<
           ? formSchema.default
           : value[variable]
       const fieldPlaceholder = placeholder?.[language] || placeholder?.en_US
-      const validatedIcon = validatedSuccess && (
-        <span
-          aria-hidden
-          className="i-custom-vender-solid-general-check-circle size-4 text-[#039855]"
-        />
-      )
+      const TextInput = formSchema.type === FormTypeEnum.secretInput ? SecretInput : Input
       return (
         <div key={variable} className={cn(itemClassName, 'py-3')}>
           <div
@@ -251,25 +243,17 @@ function Form<
             >
               <NumberFieldGroup className={inputClassName}>
                 <NumberFieldInput id={inputId} placeholder={fieldPlaceholder} />
-                {validatedIcon && (
-                  <span className="me-2 flex shrink-0 self-center">{validatedIcon}</span>
-                )}
               </NumberFieldGroup>
             </NumberField>
           ) : (
-            <InputGroup className={inputClassName}>
-              <InputGroupInput
-                id={inputId}
-                value={fieldValue == null ? '' : String(fieldValue)}
-                onValueChange={(val) => handleFormChange(variable, val)}
-                placeholder={fieldPlaceholder}
-                disabled={disabled}
-                {...(formSchema.type === FormTypeEnum.secretInput ? secretInputProps : {})}
-              />
-              {validatedIcon && (
-                <InputGroupAddon align="inline-end">{validatedIcon}</InputGroupAddon>
-              )}
-            </InputGroup>
+            <TextInput
+              id={inputId}
+              className={inputClassName}
+              value={fieldValue == null ? '' : String(fieldValue)}
+              onValueChange={(val) => handleFormChange(variable, val)}
+              placeholder={fieldPlaceholder}
+              disabled={disabled}
+            />
           )}
           {fieldMoreInfo?.(formSchema)}
           {validating && changeKey === variable && <ValidatingTip />}
