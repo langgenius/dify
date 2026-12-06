@@ -1939,6 +1939,70 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.tool_calls[0].tool_name, "weather")
         self.assertEqual(cast(TextPart, response.parts[2]).content, "world")
 
+    async def test_request_stream_maps_provider_native_finish_reasons(self) -> None:
+        cases = {
+            "end_turn": "stop",
+            "stop_sequence": "stop",
+            "max_tokens": "length",
+            "MAX_TOKENS": "length",
+            "model_context_window_exceeded": "length",
+            "tool_use": "tool_call",
+            "refusal": "content_filter",
+            "SAFETY": "content_filter",
+            "stop": "stop",
+            "tool_calls": "tool_call",
+            "something_else": "error",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(finish_reason=raw):
+
+                def handler(_request: httpx.Request, raw: str = raw) -> httpx.Response:
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="hi", tool_calls=[]),
+                                finish_reason=raw,
+                            ),
+                        )
+                    )
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="anthropic")
+                    async with adapter.request_stream(
+                        [ModelRequest(parts=[UserPromptPart("hello")])],
+                        model_settings=None,
+                        model_request_parameters=ModelRequestParameters(),
+                    ) as stream:
+                        _ = [event async for event in stream]
+                        response = stream.get()
+
+                self.assertEqual(response.finish_reason, expected)
+
+    async def test_agent_does_not_retry_an_empty_max_tokens_response(self) -> None:
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return build_stream_response(
+                LLMResultChunk(
+                    model="demo-model",
+                    delta=LLMResultChunkDelta(
+                        index=0,
+                        message=AssistantPromptMessage(content="", tool_calls=[]),
+                        finish_reason="max_tokens",
+                    ),
+                )
+            )
+
+        async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+            adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="anthropic")
+            with self.assertRaisesRegex(UnexpectedModelBehavior, "Model token limit"):
+                await Agent(adapter).run("hello")
+
+        self.assertEqual(len(requests), 1)
+
     async def test_request_stream_assigns_fallback_ids_to_tool_calls_without_ids(self) -> None:
         def handler(_request: httpx.Request) -> httpx.Response:
             return build_stream_response(

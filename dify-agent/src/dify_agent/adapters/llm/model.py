@@ -1040,8 +1040,15 @@ def _normalize_finish_reason(finish_reason: str) -> FinishReason:
     lowered = finish_reason.lower()
     if lowered in {"stop", "length", "content_filter", "error", "tool_call"}:
         return cast(FinishReason, lowered)
-    if lowered in {"tool_calls", "function_call", "function_calls"}:
+    if lowered in {"tool_calls", "function_call", "function_calls", "tool_use"}:
         return "tool_call"
+    # Model plugins forward the provider's own stop reason, e.g. Anthropic's or Gemini's spelling.
+    if lowered in {"end_turn", "stop_sequence"}:
+        return "stop"
+    if lowered in {"max_tokens", "model_context_window_exceeded"}:
+        return "length"
+    if lowered in {"refusal", "safety"}:
+        return "content_filter"
     return "error"
 
 
