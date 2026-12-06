@@ -7,7 +7,7 @@ from uuid import UUID
 from flask import Response
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.rbac import DatasetByPipeline, RBACCheck
@@ -38,7 +38,6 @@ from core.app.file_access import DatabaseFileAccessController
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
 from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, SYSTEM_VARIABLE_NODE_ID
 from extensions.application_services.rag_pipeline import build_rag_pipeline_service
-from extensions.ext_database import db
 from factories.file_factory import build_from_mapping, build_from_mappings
 from factories.variable_factory import build_segment_with_type
 from fields.workflow_draft_variable_fields import (
@@ -111,22 +110,21 @@ class RagPipelineVariableCollectionApi(Resource):
     )
     @_api_prerequisite
     @model_validate(PaginationQuery)
-    def get(self, req_data: PaginationQuery, current_user: Account, pipeline: Pipeline):
+    @with_session(write=False)
+    def get(self, session: Session, req_data: PaginationQuery, current_user: Account, pipeline: Pipeline):
         """
         Get draft workflow
         """
 
         # fetch draft workflow by app_model
-        rag_pipeline_service = build_rag_pipeline_service(session=db.session())
+        rag_pipeline_service = build_rag_pipeline_service(session=session)
         workflow_exist = rag_pipeline_service.is_workflow_exist(pipeline=pipeline)
         if not workflow_exist:
             raise DraftWorkflowNotExist()
 
-        # fetch draft workflow by app_model
-        with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
-            draft_var_srv = WorkflowDraftVariableService(
-                session=session,
-            )
+        draft_var_srv = WorkflowDraftVariableService(
+            session=session,
+        )
         workflow_vars = draft_var_srv.list_variables_without_values(
             app_id=pipeline.id,
             page=req_data.page,
@@ -399,12 +397,13 @@ class RagPipelineEnvironmentVariableCollectionApi(Resource):
         console_ns.models[EnvironmentVariableListResponse.__name__],
     )
     @_api_prerequisite
-    def get(self, _current_user: Account, pipeline: Pipeline):
+    @with_session(write=False)
+    def get(self, session: Session, _current_user: Account, pipeline: Pipeline):
         """
         Get draft workflow
         """
         # fetch draft workflow by app_model
-        rag_pipeline_service = build_rag_pipeline_service(session=db.session())
+        rag_pipeline_service = build_rag_pipeline_service(session=session)
         workflow = rag_pipeline_service.get_draft_workflow(pipeline=pipeline)
         if workflow is None:
             raise DraftWorkflowNotExist()
