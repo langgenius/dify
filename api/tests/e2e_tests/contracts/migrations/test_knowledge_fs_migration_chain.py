@@ -24,6 +24,7 @@ _TEMPORARY_CHECKPOINT_REVISION = "c7086temp1204"
 _CALL_SCHEDULING_REVISION = "d7089be81204"
 _EXTERNAL_CALL_REVISION = "e3090ba12106"
 _CALL_FILE_REVISION = "e3092fd61106"
+_CALL_LOG_REVISION = "f3091ab12106"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
 _KNOWLEDGE_FS_CHAIN = [
     "a4e7c2f91b30",
@@ -50,7 +51,10 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [_CALL_FILE_REVISION]
+    assert scripts.get_heads() == [_CALL_LOG_REVISION]
+    logs = scripts.get_revision(_CALL_LOG_REVISION)
+    assert logs is not None
+    assert logs.down_revision == _CALL_FILE_REVISION
     files = scripts.get_revision(_CALL_FILE_REVISION)
     assert files is not None
     assert files.down_revision == _EXTERNAL_CALL_REVISION
@@ -94,7 +98,7 @@ def test_call_scheduling_applies_the_missing_branch_from_either_previous_head() 
         ),
         (FINAL_MERGE_REVISION, ["a684d8c71f20", "c3082comp1202", _CALL_CONFIG_REVISION]),
     ):
-        plan = scripts.iterate_revisions(_CALL_FILE_REVISION, starting, implicit_base=True)
+        plan = scripts.iterate_revisions(_CALL_LOG_REVISION, starting, implicit_base=True)
         assert [revision.revision for revision in reversed(list(plan))] == [
             *pending,
             _CALL_DELIVERY_REVISION,
@@ -102,6 +106,7 @@ def test_call_scheduling_applies_the_missing_branch_from_either_previous_head() 
             _CALL_SCHEDULING_REVISION,
             _EXTERNAL_CALL_REVISION,
             _CALL_FILE_REVISION,
+            _CALL_LOG_REVISION,
         ]
 
 

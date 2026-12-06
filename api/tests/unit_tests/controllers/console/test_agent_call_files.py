@@ -11,7 +11,6 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from adapters.agent_call_launch import agent_app_call_root_id
 from constants import HEADER_NAME_CSRF_TOKEN
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
@@ -27,6 +26,7 @@ from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.model import AppMode, Conversation
 from models.tools import ToolFile
 from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
+from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from services.agent_calls.contracts import CallStatus, ParentSurface, PrincipalKind, TargetKind
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_message

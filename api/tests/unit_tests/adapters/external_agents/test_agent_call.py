@@ -20,13 +20,20 @@ from adapters.external_agents.agent_call import ExternalAgentCallAdapter
 from adapters.external_agents.gateway import A2AGateway
 from adapters.external_agents.transport import BoundedTransport
 from libs.datetime_utils import naive_utc_now
+from machinery.context import RequestContext
 from models.external_agent import (
     ExternalAgentCommand,
     ExternalAgentConnectionRevision,
     ExternalAgentHead,
     ExternalAgentInvocation,
 )
+from models.external_agent_trace import ExternalAgentTraceStep, ExternalAgentTraceUsageSummary
+from models.model import App, AppMode
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.external_agents.observability_repository import (
+    DatabaseExternalObservationAccess,
+    ExternalObservabilityRepository,
+)
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
@@ -45,8 +52,19 @@ from services.agent_calls.contracts import (
 from services.agent_calls.external_contracts import ExternalCallState, ExternalCallUnavailableError
 from services.agent_calls.files import CallFile, CallFileError
 from services.agent_calls.service import AgentCallService
+from services.external_agents.agent_call_trace import ExternalCallInternalTrace, InternalTraceCapabilityState
 from services.external_agents.file_profile import FileLimits
+from services.external_agents.observability import (
+    ExternalObservabilityService,
+    ObservationAccessDeniedError,
+    ObservationConflictError,
+    ObservationNotFoundError,
+    TraceQuery,
+)
+from services.external_agents.protocol import TRACEABILITY_URI
 from services.external_agents.runtime_contracts import RuntimeSettings, SubmissionState
+from services.external_agents.traceability import TraceabilityNormalizer, TraceLimits, TraceState
+from services.rbac.contracts import MyPermissionsResponse, ResourcePermissionSnapshot
 from tests.unit_tests.adapters.external_agents.test_gateway import RecordingRequester, response, task
 
 _OLD = "https://old.example"
@@ -972,3 +990,261 @@ def test_pinned_credential_reflection_falls_back_to_safe_original_task_facts(
         assert _FILE_URL not in stored
         assert _TOKEN not in stored
         assert quote(_TOKEN, safe="") not in stored
+
+
+@dataclass
+class _TraceViewer:
+    agent_id: str
+    can_read: bool = True
+
+    def role(self, context: RequestContext) -> str:
+        assert context.account_id
+        return "editor"
+
+    def visible_agent_ids(self, context: RequestContext) -> frozenset[str]:
+        assert context.active_workspace_id
+        return frozenset({self.agent_id})
+
+    def permissions(
+        self,
+        workspace_id: str,
+        account_id: str | None,
+        *,
+        app_id: str | None = None,
+        dataset_id: str | None = None,
+        agent_id: str | None = None,
+        language: str | None = None,
+    ) -> MyPermissionsResponse:
+        assert workspace_id
+        assert account_id
+        assert agent_id == self.agent_id
+        del app_id, dataset_id, language
+        return MyPermissionsResponse(
+            agent=ResourcePermissionSnapshot(
+                default_permission_keys=["agent.acl.log_manage"] if self.can_read else ["agent.acl.preview"]
+            )
+        )
+
+
+@dataclass
+class _PinnedTraceSecrets:
+    sessions: sessionmaker[Session]
+    revisions: list[str] = field(default_factory=list)
+
+    def values(self, *, tenant_id: str, connection_revision_id: str) -> tuple[str, ...]:
+        self.revisions.append(connection_revision_id)
+        with self.sessions() as session:
+            row = session.get_one(ExternalAgentConnectionRevision, connection_revision_id)
+            assert row.tenant_id == tenant_id
+            if row.credential_ciphertext is None:
+                return ()
+            return (_Cipher().decrypt(tenant_id, row.credential_ciphertext),)
+
+
+@dataclass
+class _TraceHarness:
+    adapter: ExternalAgentCallAdapter
+    trace: ExternalCallInternalTrace
+    observations: ExternalObservabilityService
+    store: ExternalObservabilityRepository
+    viewer: _TraceViewer
+    viewer_context: RequestContext
+    secrets: _PinnedTraceSecrets
+
+
+def _trace_harness(
+    harness: _Harness, *, enabled: bool = True, capture_agent: bool = True, capture_content: bool = True
+) -> _TraceHarness:
+    with harness.sessions.begin() as session:
+        session.add(
+            App(
+                id=harness.scope.app_id,
+                tenant_id=harness.scope.tenant_id,
+                name="Agent App root",
+                mode=AppMode.AGENT,
+                enable_site=False,
+                enable_api=False,
+                tracing=json.dumps(
+                    {"enabled": enabled, "capture_agent": capture_agent, "capture_content": capture_content}
+                ),
+            )
+        )
+    viewer = _TraceViewer(harness.target.id)
+    access = DatabaseExternalObservationAccess(sessions=harness.sessions, assets=viewer, permissions=viewer)
+    limits = TraceLimits()
+    store = ExternalObservabilityRepository(sessions=harness.sessions, limits=limits)
+    secrets = _PinnedTraceSecrets(harness.sessions)
+    observations = ExternalObservabilityService(
+        store=store, access=access, normalizer=TraceabilityNormalizer(limits), secrets=secrets
+    )
+    adapter = ExternalAgentCallAdapter(
+        repository=ExternalRuntimeRepository(harness.sessions, RuntimeSettings()),
+        gateway=A2AGateway(BoundedTransport(harness.requester), credential_decoder=_Cipher()),
+        now=lambda: datetime.now(UTC),
+        io_timeout_seconds=10,
+        sse_window_seconds=20,
+        observations=observations,
+    )
+    return _TraceHarness(
+        adapter,
+        ExternalCallInternalTrace(store=store, access=access),
+        observations,
+        store,
+        viewer,
+        RequestContext("request", None, _id(), harness.scope.tenant_id),
+        secrets,
+    )
+
+
+def _task_with_internal_trace(state: str, *, step_id: str = "step-1") -> dict[str, object]:
+    return task(
+        state,
+        artifacts=[
+            {"artifactId": "business", "parts": [{"text": "presented business result"}]},
+            {
+                "artifactId": "reported-trace",
+                "extensions": [TRACEABILITY_URI],
+                "parts": [
+                    {
+                        "data": {
+                            "trace_id": "remote trace",
+                            "steps": [
+                                {
+                                    "step_id": step_id,
+                                    "call_type": "TOOL",
+                                    "name": "document search",
+                                    "parameters": {
+                                        "Authorization": _TOKEN,
+                                        "query": "reported internal content",
+                                        "file_url": "https://files.example/result?token=private-file",
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ],
+            },
+        ],
+    )
+
+
+@pytest.mark.parametrize("capture_content", [False, True])
+def test_internal_trace_is_scoped_to_bound_call_and_live_target_log_permission(
+    harness: _Harness, capture_content: bool
+) -> None:
+    tracing = _trace_harness(harness, capture_content=capture_content)
+    ctx, scope = tracing.viewer_context, harness.scope
+    attempt = harness.prepare()
+    call_id = attempt.permit.call_id
+    harness.requester.responses.extend(
+        (
+            response({"task": _task_with_internal_trace("TASK_STATE_WORKING")}),
+            response(_task_with_internal_trace("TASK_STATE_COMPLETED", step_id="step-2")),
+        )
+    )
+
+    working = tracing.adapter.submit(attempt)
+    assert working.output == "presented business result"
+    assert tracing.trace.status(ctx, scope, call_id).state == InternalTraceCapabilityState.UNAVAILABLE
+    harness.calls.record_external_started(scope, call_id, attempt.permit.dispatch_token, call_id)
+
+    assert tracing.trace.status(ctx, scope, call_id).state == InternalTraceCapabilityState.AVAILABLE
+    first = tracing.trace.trace(ctx, scope, call_id, TraceQuery(limit=1))
+    assert first.invocation_id == call_id
+    assert first.state == TraceState.RECEIVED
+    assert [step.name for step in first.steps] == ["document search"]
+    assert first.next_offset is None
+    assert first.received_steps == 1
+    step = first.steps[0]
+    if capture_content:
+        raw = tracing.trace.raw_data(ctx, scope, call_id, step.key)
+        assert "reported internal content" in json.dumps(raw)
+        assert _TOKEN not in json.dumps(raw)
+        assert "private-file" not in json.dumps(raw)
+    else:
+        assert step.raw_data == {}
+        with pytest.raises(ObservationAccessDeniedError, match="trace_content_not_captured"):
+            tracing.trace.raw_data(ctx, scope, call_id, step.key)
+    with pytest.raises(ObservationAccessDeniedError, match="agent_call_trace_read_unavailable"):
+        tracing.observations.trace(ctx, call_id, TraceQuery(), now=datetime.now(UTC))
+    with pytest.raises(ObservationNotFoundError, match="trace_invocation_unavailable"):
+        tracing.trace.trace(ctx, replace(scope, parent_run_id=_id()), call_id, TraceQuery())
+
+    original_revision = attempt.permit.snapshot_id
+    assert harness.rotate() != original_revision
+    with harness.sessions.begin() as session:
+        session.get_one(App, scope.app_id).tracing = json.dumps({"enabled": False})
+    completed = tracing.adapter.query(attempt)
+    assert completed.output == "presented business result"
+    assert completed.execution_state == "completed"
+
+    assert tracing.secrets.revisions == [original_revision, original_revision]
+    assert all(options["headers"]["A2A-Extensions"] == TRACEABILITY_URI for _, _, options in harness.requester.requests)
+    latest = tracing.trace.trace(ctx, scope, call_id, TraceQuery(limit=1))
+    assert latest.received_steps == 2
+    assert latest.next_offset == 1
+    with pytest.raises(ObservationConflictError, match="trace_revision_changed"):
+        tracing.trace.trace(ctx, scope, call_id, TraceQuery(revision=first.revision))
+    with harness.sessions() as session:
+        steps = tuple(session.scalars(select(ExternalAgentTraceStep)))
+        assert len(steps) == 2
+        assert all("private-file" not in json.dumps(item.raw_data) for item in steps)
+        if not capture_content:
+            assert all(item.raw_data == {} for item in steps)
+        assert not tuple(session.scalars(select(ExternalAgentTraceUsageSummary.invocation_id)))
+
+    tracing.viewer.can_read = False
+    assert tracing.trace.status(ctx, scope, call_id).state == InternalTraceCapabilityState.PERMISSION_DENIED
+    with pytest.raises(ObservationAccessDeniedError, match="trace_permission_denied"):
+        tracing.trace.trace(ctx, scope, call_id, TraceQuery())
+    with pytest.raises(ObservationAccessDeniedError, match="trace_permission_denied"):
+        tracing.trace.raw_data(ctx, scope, call_id, step.key)
+    tracing.viewer.can_read = True
+    with harness.sessions.begin() as session:
+        session.get_one(ExternalAgentInvocation, call_id).retention_expires_at = naive_utc_now() - timedelta(seconds=1)
+    assert tracing.trace.status(ctx, scope, call_id).reason == "trace_expired"
+
+
+@pytest.mark.parametrize(("enabled", "capture_agent"), [(False, True), (True, False)])
+def test_disabled_root_excludes_unsolicited_trace_from_business_result_and_trace_store(
+    harness: _Harness, enabled: bool, capture_agent: bool
+) -> None:
+    tracing = _trace_harness(harness, enabled=enabled, capture_agent=capture_agent)
+    attempt = harness.prepare()
+    permit = attempt.permit
+    harness.requester.responses.append(response({"task": _task_with_internal_trace("TASK_STATE_COMPLETED")}))
+
+    completed = tracing.adapter.submit(attempt)
+    harness.calls.record_external_started(attempt.scope, permit.call_id, permit.dispatch_token, permit.call_id)
+
+    assert completed.state == ExternalCallState.SUCCEEDED
+    assert completed.output == "presented business result"
+    assert not tracing.secrets.revisions
+    assert "A2A-Extensions" not in harness.requester.requests[0][2]["headers"]
+    assert tracing.trace.status(tracing.viewer_context, attempt.scope, permit.call_id).reason == "trace_not_requested"
+    assert tracing.store.snapshot(tenant_id=attempt.scope.tenant_id, invocation_id=permit.call_id) is None
+
+
+def test_reused_external_task_cannot_publish_internal_steps_for_second_call(harness: _Harness) -> None:
+    tracing = _trace_harness(harness)
+    initial, competing = harness.prepare(), harness.prepare()
+    harness.requester.responses.extend(
+        (
+            response({"task": _task_with_internal_trace("TASK_STATE_WORKING")}),
+            response({"task": _task_with_internal_trace("TASK_STATE_COMPLETED", step_id="foreign-step")}),
+        )
+    )
+
+    assert tracing.adapter.submit(initial).state == ExternalCallState.WORKING
+    assert tracing.adapter.submit(competing).reason == "task_correlation_failed"
+
+    for attempt in (initial, competing):
+        permit = attempt.permit
+        harness.calls.record_external_started(attempt.scope, permit.call_id, permit.dispatch_token, permit.call_id)
+    first = tracing.trace.trace(tracing.viewer_context, initial.scope, initial.permit.call_id, TraceQuery())
+    assert [step.step_id for step in first.steps] == ["step-1"]
+    assert (
+        tracing.trace.status(tracing.viewer_context, competing.scope, competing.permit.call_id).state
+        == InternalTraceCapabilityState.NOT_COLLECTED
+    )
+    assert tracing.store.snapshot(tenant_id=competing.scope.tenant_id, invocation_id=competing.permit.call_id) is None

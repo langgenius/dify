@@ -28,6 +28,7 @@ from werkzeug.test import TestResponse
 from yarl import URL
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
+from controllers.console import console_ns
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.build_session import (
@@ -85,7 +86,13 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
-from controllers.console.agent_call_files import AgentLogCallFileApi, WorkflowLogCallFileApi
+from controllers.console.agent_call_files import AgentLogCallFileApi, NativeTargetCallFileApi, WorkflowLogCallFileApi
+from controllers.console.agent_call_logs import (
+    AgentAppCallLogsApi,
+    NativeTargetCallLogsApi,
+    WorkflowLastRunCallLogsApi,
+    WorkflowNodeCallLogsApi,
+)
 from controllers.console.app.agent_config_inspector import (
     AgentConfigFilesUploadApi,
     AgentConfigFilesUploadByAgentApi,
@@ -347,6 +354,16 @@ def harness(
             WorkflowLogCallFileApi,
             "/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
         )
+        call_log_routes = {
+            AgentAppCallLogsApi,
+            NativeTargetCallLogsApi,
+            NativeTargetCallFileApi,
+            WorkflowLastRunCallLogsApi,
+            WorkflowNodeCallLogsApi,
+        }
+        for resource in console_ns.resources:
+            if resource.resource in call_log_routes:
+                api.add_resource(resource.resource, *resource.urls)
         api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
         api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
         api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
