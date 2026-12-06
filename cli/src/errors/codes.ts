@@ -14,6 +14,8 @@ export const ErrorCode = {
   ServerError: 'server_error',
   KeyringUnavailable: 'keyring_unavailable',
   SkillMissing: 'skill_missing',
+  UpgradeUnavailable: 'upgrade_unavailable',
+  UpgradeIntegrity: 'upgrade_integrity',
   Unknown: 'unknown',
 } as const
 
@@ -47,6 +49,8 @@ const CODE_TO_EXIT: Readonly<Record<ErrorCodeValue, ExitCodeValue>> = {
   server_error: ExitCode.Generic,
   keyring_unavailable: ExitCode.Generic,
   skill_missing: ExitCode.Generic,
+  upgrade_unavailable: ExitCode.Generic,
+  upgrade_integrity: ExitCode.Generic,
   unknown: ExitCode.Generic,
 }
 

@@ -13,11 +13,12 @@ export const CONFIG_FILE_NAME = 'config.yml'
 
 const CONFIG_SCHEMA = z.object({
   http: z.object({ timeout: z.number().int().positive().default(30_000) }).prefault({}),
+  upgrade: z.object({ notice: z.boolean().default(true) }).prefault({}),
 })
 
 export type ConfigDoc = z.infer<typeof CONFIG_SCHEMA>
 
-export const CONFIG_KEYS = ['http.timeout'] as const
+export const CONFIG_KEYS = ['http.timeout', 'upgrade.notice'] as const
 export type ConfigKey = (typeof CONFIG_KEYS)[number]
 
 export type ConfigService = {
