@@ -10,7 +10,7 @@ import { mergeValidCompletionParams } from '@/utils/completion-params'
 import { supportFunctionCall } from '@/utils/tool-call'
 
 type ModelNodeData = LLMNodeType | ParameterExtractorNodeType | QuestionClassifierNodeType
-export type ModelIdentity = Pick<ModelConfig, 'provider' | 'name'>
+type ModelIdentity = Pick<ModelConfig, 'provider' | 'name'>
 export type ReplacementModel = ModelIdentity & {
   mode: 'chat' | 'completion'
   features?: readonly string[] | null
