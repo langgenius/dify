@@ -14,6 +14,8 @@ WEBSITE_CRAWL_RECEIPT_SUFFIX = ".receipt.json"
 _DEFAULT_BASE_URLS = {
     "firecrawl": "https://api.firecrawl.dev",
     "watercrawl": "https://app.watercrawl.dev",
+    # Keep the historical Jina default URL so provider_instance_id hashes for
+    # persisted single-page Jina sources remain stable across upgrades.
     "jinareader": "https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
 }
 
