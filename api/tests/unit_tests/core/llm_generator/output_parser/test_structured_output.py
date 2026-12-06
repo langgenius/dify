@@ -670,17 +670,18 @@ class TestStructuredOutput:
 
     @staticmethod
     def _stream_with_finish_reason(deltas: Sequence[str], finish_reason: str) -> list[LLMResultChunk]:
+        # As in the OpenAI and Anthropic plugins, the finish reason arrives on a last chunk with no text.
         return [
             LLMResultChunk(
                 model="gpt-4",
                 delta=LLMResultChunkDelta(
                     index=index,
                     message=AssistantPromptMessage(content=delta),
-                    finish_reason=finish_reason if index == len(deltas) - 1 else None,
+                    finish_reason=finish_reason if index == len(deltas) else None,
                 ),
                 prompt_messages=[UserPromptMessage(content="hi")],
             )
-            for index, delta in enumerate(deltas)
+            for index, delta in enumerate([*deltas, ""])
         ]
 
     @pytest.mark.parametrize("finish_reason", ["length", "max_tokens", "MAX_TOKENS"])

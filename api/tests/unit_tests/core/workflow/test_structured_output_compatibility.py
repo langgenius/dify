@@ -247,6 +247,7 @@ def test_output_cut_by_token_limit_fails_instead_of_dropping_data(
     ) -> Generator[LLMResultChunk]:
         assert stream is True
         usage = LLMUsage.empty_usage()
+        # As in the OpenAI and Anthropic plugins, the finish reason arrives on a last chunk with no text.
         return (
             LLMResultChunk(
                 model=_MODEL,
@@ -254,11 +255,11 @@ def test_output_cut_by_token_limit_fails_instead_of_dropping_data(
                 delta=LLMResultChunkDelta(
                     index=index,
                     message=AssistantPromptMessage(content=part),
-                    usage=usage if index == 1 else None,
-                    finish_reason=finish_reason if index == 1 else None,
+                    usage=usage if index == 2 else None,
+                    finish_reason=finish_reason if index == 2 else None,
                 ),
             )
-            for index, part in enumerate((text[:20], text[20:]))
+            for index, part in enumerate((text[:20], text[20:], ""))
         )
 
     monkeypatch.setattr(model_instance, "invoke_llm", invoke_model)
