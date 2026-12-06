@@ -1,7 +1,7 @@
 import logging
 from typing import Any, cast
 
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -253,13 +253,12 @@ class DefaultModelApi(Resource):
 class ModelProviderModelApi(Resource):
     def __init__(
         self,
-        api: Any = None,
-        *args: Any,
+        api: Api | None = None,
+        *,
         model_provider_service: ModelProviderService | None = None,
         model_load_balancing_service: ModelLoadBalancingService | None = None,
-        **kwargs: Any,
     ) -> None:
-        super().__init__(api, *args, **kwargs)
+        super().__init__(api=api)
         self._model_provider_service = model_provider_service
         self._model_load_balancing_service = model_load_balancing_service
 
@@ -348,13 +347,12 @@ class ModelProviderModelApi(Resource):
 class ModelProviderModelCredentialApi(Resource):
     def __init__(
         self,
-        api: Any = None,
-        *args: Any,
+        api: Api | None = None,
+        *,
         model_provider_service: ModelProviderService | None = None,
         model_load_balancing_service: ModelLoadBalancingService | None = None,
-        **kwargs: Any,
     ) -> None:
-        super().__init__(api, *args, **kwargs)
+        super().__init__(api=api)
         self._model_provider_service = model_provider_service
         self._model_load_balancing_service = model_load_balancing_service
 

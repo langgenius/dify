@@ -12,9 +12,11 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
+from controllers.common.fields import SimpleResultResponse
 from controllers.console.workspace.models import (
     DefaultModelApi,
     LoadBalancingPayload,
+    ModelCredentialResponse,
     ModelProviderAvailableModelApi,
     ModelProviderModelApi,
     ModelProviderModelCredentialApi,
@@ -398,7 +400,7 @@ class TestModelProviderModelApi:
             result, status = method(api, sqlite_session, req_data, lb_fixture.tenant.id, "openai")
 
         assert status == 200
-        assert result == {"result": "success"}
+        assert SimpleResultResponse.model_validate(result).result == "success"
         persisted = sqlite_session.scalar(
             select(LoadBalancingModelConfig).where(
                 LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id,
@@ -489,9 +491,10 @@ class TestModelProviderModelCredentialApi:
                 "openai",
             )
 
-        assert "credentials" in result
-        assert result["load_balancing"]["enabled"] is False
-        assert [config["name"] for config in result["load_balancing"]["configs"]] == ["primary"]
+        response = ModelCredentialResponse.model_validate(result)
+        assert response.credentials == {}
+        assert response.load_balancing.enabled is False
+        assert [config.name for config in response.load_balancing.configs] == ["primary"]
 
     def test_create_credential_success(self, app: Flask) -> None:
         api = ModelProviderModelCredentialApi()
@@ -528,8 +531,10 @@ class TestModelProviderModelCredentialApi:
                 "openai",
             )
 
-        assert result["credentials"] == {}
-        assert result["load_balancing"] == {"enabled": False, "configs": []}
+        response = ModelCredentialResponse.model_validate(result)
+        assert response.credentials == {}
+        assert response.load_balancing.enabled is False
+        assert response.load_balancing.configs == []
 
     def test_delete_success(self, app: Flask) -> None:
         api = ModelProviderModelCredentialApi()
@@ -862,7 +867,7 @@ class TestModelLoadBalancingSessionBoundary:
         assert isinstance(response, tuple)
         result, status = response
         assert status == 200
-        assert result == {"result": "success"}
+        assert SimpleResultResponse.model_validate(result).result == "success"
         with lb_fixture.session_factory() as verify_session:
             row = verify_session.scalar(
                 select(LoadBalancingModelConfig).where(
@@ -934,10 +939,10 @@ class TestModelLoadBalancingSessionBoundary:
                 model_load_balancing_service=lb_fixture.lb_service,
             ).get(provider="openai")
 
-        assert isinstance(result, dict)
-        assert result["credentials"] == {}
-        assert result["load_balancing"]["enabled"] is False
-        assert [config["name"] for config in result["load_balancing"]["configs"]] == ["__inherit__"]
+        response = ModelCredentialResponse.model_validate(result)
+        assert response.credentials == {}
+        assert response.load_balancing.enabled is False
+        assert [config.name for config in response.load_balancing.configs] == ["__inherit__"]
         with lb_fixture.session_factory() as verify_session:
             row = verify_session.scalar(
                 select(LoadBalancingModelConfig).where(
