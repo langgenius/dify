@@ -649,6 +649,30 @@ class A2AGateway:
             return {key: A2AGateway._scrub(item, secret) for key, item in value.items()}
         return value
 
+    @staticmethod
+    def _safe_task_status(receipt: GatewayReceipt, secret: str | None) -> JsonObject:
+        """Retain only authoritative state and correlated, scrubbed authorization text."""
+        status: JsonObject = {"state": receipt.state}
+        raw_status = receipt.payload.get("status")
+        message = raw_status.get("message") if isinstance(raw_status, dict) else None
+        if (
+            receipt.state != "TASK_STATE_AUTH_REQUIRED"
+            or not isinstance(message, dict)
+            or message.get("role") != "ROLE_AGENT"
+            or message.get("taskId") not in (None, receipt.task_id)
+            or message.get("contextId") not in (None, receipt.context_id)
+            or not isinstance(parts := message.get("parts"), list)
+        ):
+            return status
+        texts: list[JsonValue] = [
+            {"text": A2AGateway._scrub(value, secret)}
+            for part in parts
+            if isinstance(part, dict) and isinstance(value := part.get("text"), str) and value.strip()
+        ]
+        if texts:
+            status["message"] = {"role": "ROLE_AGENT", "parts": texts}
+        return status
+
     def _scrub_receipt(self, receipt: GatewayReceipt, connection: ConnectionSpec) -> GatewayReceipt:
         secret = self._secret(connection)
         if secret and any(
@@ -675,7 +699,7 @@ class A2AGateway:
                     payload={
                         "id": receipt.task_id,
                         "contextId": receipt.context_id,
-                        "status": {"state": receipt.state},
+                        "status": self._safe_task_status(receipt, secret),
                     },
                     usage_carrier=None,
                 )

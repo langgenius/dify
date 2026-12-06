@@ -218,14 +218,27 @@ class ExternalAgentCallAdapter:
             snapshot = replace(owned.observation, state=ExternalCallState.FAILED, reason=str(error))
         return self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
 
+    def _known_observation(
+        self, owned: AgentCallInvocation, connection: ConnectionSpec | None, error: GatewayError
+    ) -> ExternalCallSnapshot | None:
+        """Keep scrubbed provider facts only after authenticating their Task and context."""
+        if error.known_receipt is None or connection is None:
+            return None
+        try:
+            known = self._observation(owned, connection, error.known_receipt)
+        except GatewayError:
+            return None
+        if error.code == "credential_reflection":
+            # This receipt can prove state but cannot establish a safe supplement action.
+            return replace(known, reason=error.code, can_supplement=False)
+        return known
+
     def _send_error(
         self, owned: AgentCallInvocation, connection: ConnectionSpec | None, error: GatewayError
     ) -> ExternalCallSnapshot:
-        if error.known_receipt is not None and connection is not None:
-            try:
-                return self._observation(owned, connection, error.known_receipt)
-            except GatewayError:
-                pass
+        known = self._known_observation(owned, connection, error)
+        if known is not None:
+            return known
         state = (
             ExternalCallState.UNKNOWN
             if error.submission_unknown or error.known_receipt is not None
@@ -239,11 +252,16 @@ class ExternalAgentCallAdapter:
         current = owned.observation
         if current.task_id is None or current.state in _FINAL:
             return current
+        connection: ConnectionSpec | None = None
         try:
             connection = self._repository.read_agent_call_connection(attempt)
             response = self._gateway.get_task(connection, current.task_id, timeout_seconds=self._io_timeout)
             snapshot = self._observation(owned, connection, response)
-        except (GatewayError, RuntimeError) as error:
+        except GatewayError as error:
+            snapshot = self._known_observation(owned, connection, error) or replace(
+                current, state=ExternalCallState.UNKNOWN, reason=error.code
+            )
+        except RuntimeError as error:
             snapshot = replace(current, state=ExternalCallState.UNKNOWN, reason=error.code)
         return self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
 
@@ -289,16 +307,24 @@ class ExternalAgentCallAdapter:
             return ExternalCancelReceipt(
                 False, current, "external_task_unavailable" if current.task_id is None else None
             )
+        connection: ConnectionSpec | None = None
+        failure: str | None = None
         try:
             connection = self._repository.read_agent_call_connection(attempt)
             response = self._gateway.cancel_task(connection, current.task_id, timeout_seconds=self._io_timeout)
             snapshot = self._observation(owned, connection, response)
-        except (GatewayError, RuntimeError) as error:
-            snapshot = replace(current, reason=error.code, can_supplement=False)
-            saved = self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
-            return ExternalCancelReceipt(False, saved, error.code)
+        except GatewayError as error:
+            known = self._known_observation(owned, connection, error)
+            if known is not None:
+                snapshot = known
+            else:
+                failure = error.code
+                snapshot = replace(current, reason=failure, can_supplement=False)
+        except RuntimeError as error:
+            failure = error.code
+            snapshot = replace(current, reason=failure, can_supplement=False)
         saved = self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
-        return ExternalCancelReceipt(True, saved)
+        return ExternalCancelReceipt(failure is None, saved, failure)
 
     @staticmethod
     def _assert_identity(owned: AgentCallInvocation, receipt: GatewayReceipt) -> None:
