@@ -44,19 +44,19 @@ api/domain/website_crawl/
   provider.py   WebsiteCrawlProvider (StrEnum); each member carries its WebsiteCrawlProviderTraits
                 (plugin_id, credential_key, default_base_url, retains_completed_results, ...);
                 instance_id(base_url)
-  job_ref.py    WebsiteJobRef (frozen value), parse_job_id(), StoredWebsiteSource.parse(info),
+  job_ref.py    WebsiteJobRef (frozen value), parse_job_id(), single_page_ref(),
                 claim policy: decide_claim(evidence) -> Claimed | NeedsRemoteProof | Refused,
-                require_same_instance(ref, current_instance_id)
-  errors.py     WebsiteCrawlDomainError + InvalidCrawlJobId, UnclaimableCrawlJob,
-                ProviderEndpointChanged, StoredSourceNotRecorded, ...
+                StoredWebsiteSource.may_reference(ref)
+  errors.py     WebsiteCrawlDomainError + the violated invariants only: invalid provider,
+                endpoint, provider instance, job id, and an unclaimable job
 api/services/data_source/website_crawl/
   contracts.py  records + Protocol ports (Decision 3)
   errors.py     WebsiteCrawlError base; WebsiteCrawlInputError, WebsiteCrawlCredentialError,
                 WebsiteCrawlJobError, WebsiteCrawlProviderError, WebsiteCrawlStorageError;
                 domain_rules() translates domain rule violations into these
   crawling.py   WebsiteCrawlService.start_crawl / get_crawl_status          (console)
-  jobs.py       WebsiteJobService.resolve_job_ref / resolve_stored_job_ref / stored_job_ref /
-                validate_stored_source / read_source_page                    (knowledge, extraction, task)
+  jobs.py       WebsiteJobService.resolve_job_ref / stored_job_ref / validate_stored_source /
+                read_source_page                                             (knowledge, extraction, task)
   retention.py  WebsiteCrawlRetentionService.cleanup_after_crawl_start /
                 cleanup_dataset                                              (crawl start, dataset deletion)
   gateways/firecrawl.py, gateways/watercrawl.py, gateways/jina_reader.py
@@ -90,14 +90,16 @@ The domain returns decisions. The application service performs the reads, writes
 
 | Port (in `contracts.py`)       | Methods                                                                                                                                                                                                                                                                                                      | Implemented by                                                                                                                                                                |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WebsiteCrawlCredentialReader` | `read_credential(tenant_id, provider) -> Mapping[str, object]`; raises `WebsiteCrawlCredentialError`                                                                                                                                                                                                         | `DatasourceCredentialGateway` over `DatasourceProviderService`. It picks the provider's plugin and translates `DatasourceCredentialUnavailableError`                          |
+| `WebsiteCrawlCredentialReader` | `read_credential(tenant_id, provider) -> StoredProviderCredential(api_key, base_url)`; raises `WebsiteCrawlCredentialError`                                                                                                                                                                                  | `DatasourceCredentialGateway` over `DatasourceProviderService`. It picks the provider's plugin and credential field and translates `DatasourceCredentialUnavailableError`     |
 | `WebsiteCrawlGateway`          | `start_crawl(credential, url, options) -> ProviderCrawlStart`; `get_progress(credential, job_id) -> ProviderCrawlProgress`; `read_page(credential, job_id, url) -> CrawledPage \| None`; `scrape(credential, url, only_main_content) -> CrawledPage`; `verify_job(credential, job_id) -> None`               | None`; `scrape(credential, url, only_main_content) -> ProviderPage`; `verify_job(credential, job_id) -> None`                                                                 |
 | `WebsiteCrawlJobStore`         | `find_evidence` (receipt, or a start marker or retained results; raises on a mismatched receipt), `save_receipt`, `mark_started`/`started_at` (Redis timer), `save_retained_results`/`load_retained_results` (Firecrawl results), `claim_cleanup_turn`, `list_receipts_created_before`, `delete_job_records` | `WebsiteCrawlJobRepository` (object storage + Redis, both injected)                                                                                                           |
 | `WebsiteSourceReferenceQuery`  | `list_website_source_refs(tenant_id, *, dataset_id=None, excluding_dataset_id=None) -> frozenset[StoredWebsiteSource]`. Rows are streamed and deduplicated, so memory holds one entry per referenced job                                                                                                     | existing `SQLAlchemyDocumentRepository`, with one new short-session read filtered by tenant. This reuses the repository for the `documents` table instead of adding a new one |
 
-`ProviderCredential` (provider, api_key, base_url, instance_id) is built in the application layer from the raw mapping using `WebsiteCrawlProvider.credential_key`. That replaces today's `tuple[Any, Any]`. Every layer uses one page record, `CrawledPage(title, description, source_url, markdown)`. The repository writes Firecrawl's results from it with the same field names and order, so the cache file stays byte-identical, and a stored page without `markdown` still reads as empty.
+`ProviderCredential` (provider, api_key, base_url, instance_id) is built in the application layer from the `StoredProviderCredential` the credential port returns; only the credential gateway knows the stored field names. That replaces today's `tuple[Any, Any]`. Every layer uses one page record, `CrawledPage(title, description, source_url, markdown)`. The repository writes Firecrawl's results from it with the same field names and order, so the cache file stays byte-identical, and a stored page without `markdown` still reads as empty.
 
-Other slices (knowledge, extraction, the composition root) import crawl types only from `services.data_source.website_crawl.contracts`, which re-exports `WebsiteJobRef`, `WebsiteCrawlProvider`, and `StoredWebsiteSource`. `domain.website_crawl` stays private to the slice.
+Every class has one home. `contracts.py` defines the slice's commands, results, and ports and re-exports nothing; other slices (knowledge, extraction, the composition root) import `WebsiteJobRef`, `WebsiteCrawlProvider`, and `StoredWebsiteSource` from `domain.website_crawl`.
+
+The domain holds only what is true with no request, database, or caller. Checks that need the workspace's current credential (endpoint changed, job not found), the fail-closed rule for a source stored without a provider instance, and the reading of a document's stored source fields (`StoredSourceIdentity.from_source_info`) are application code and raise `WebsiteCrawlJobError` directly. The job repository stores and deletes what it is told and does not branch on provider traits.
 
 ### 4. Error model and the public contract
 
@@ -140,10 +142,9 @@ Runtime check: `model_validate` turns a Pydantic failure into 422 `Unprocessable
 
 ### 8. Boundary contracts
 
-Three contracts go into `api/.importlinter`:
+Two contracts go into `api/.importlinter`:
 
 - `data-source-website-crawl-application-boundary`: sources `domain.website_crawl`, `services.data_source.website_crawl.{contracts,errors,crawling,jobs,retention}`. Forbidden: `flask`, `flask_login`, `werkzeug`, `sqlalchemy`, `httpx`, `redis`, `celery`, `models`, `repositories`, `extensions`, `configs`, `controllers`, `tasks`, `core`, `services.data_source.provider_service`, `services.data_source.website_crawl.gateways`.
-- `website-crawl-domain-privacy`: controllers, core, extensions, repositories, services, and tasks may not import `domain.website_crawl`. Only the slice's own application package and its job repository may.
 - `console-website-crawl-transport-boundary`: source `controllers.console.datasets.website`. Forbidden: `models`, `repositories`, `sqlalchemy`, `services.data_source.website_crawl.gateways`.
 
 The `domain-boundary` contract already covers `domain.website_crawl`. I'll check the legacy layering baseline for any exception naming deleted modules and remove it.
@@ -170,7 +171,7 @@ Wire schemas, stored JSON, and storage keys do not change.
 - Frozen records in `contracts.py`: `StartCrawlCommand`, `CrawlOptions` (include and exclude paths parsed once into tuples; the other option values are forwarded to the provider exactly as the caller sent them, so they are typed `object` instead of being cast), `ProviderCredential`, `ProviderCrawlStart`, `ProviderCrawlProgress`, `CrawledPage(title, description, source_url, markdown)`, `CrawlStarted`, `PageCrawled`, `CrawlProgress`, `WebsiteJobSelection`.
 - Enums in `contracts.py`: `CrawlStatus` (`active`, `completed`, `error`) for the states the slice itself writes or compares, while any other provider state is passed through as the provider's own word; and `WebsiteSourceMode` (`crawl`, `scrape`) for how a knowledge source reads its page. `WebsiteJobService.read_source_page` owns the rule that picks between the job's copy, a fresh scrape, and Jina's direct read, so extraction no longer branches on the provider.
 - `CrawledPage` is normalized by each gateway, so `extraction/processor.py` drops its per-provider key switch. The extracted document text and metadata are unchanged.
-- Domain values: `WebsiteCrawlProvider`, `WebsiteJobRef` (frozen dataclass, same field names), `StoredWebsiteSource(provider, job_id, provider_instance_id | None)`, and `ClaimDecision`. `StoredWebsiteSource` keeps the lenient stored job-ID check (no `/`, `\`, NUL) that cleanup uses today. The strict format applies to claims.
+- Domain values: `WebsiteCrawlProvider`, `WebsiteJobRef` (frozen dataclass, same field names), `StoredWebsiteSource(provider, job_id, provider_instance_id | None)`, and `ClaimDecision`. The document repository builds `StoredWebsiteSource` from its stored JSON and accepts any non-empty stored job ID, because job records are keyed by a digest of the ID. The strict format applies to claims.
 - `WebsiteCrawlReceipt` keeps its exact JSON shape and becomes the repository's private storage schema.
 - The Pydantic response schemas `CrawledPage` and `ScrapedPage` move to the controller under the same names, so the generated schema is identical. The service returns the frozen `CrawledPage` record and passes a Jina single page through as a mapping.
 - Provider wire TypedDicts become private to their gateway.

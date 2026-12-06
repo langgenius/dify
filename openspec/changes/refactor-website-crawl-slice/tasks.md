@@ -59,6 +59,12 @@ Verification commands run from the repository root unless noted. "Targeted tests
 - [x] 2.21 Remove `_LEGACY_WEBSITE_PLUGIN_IDS`; add `build_website_crawl_retention_for_worker` and use the worker builders from `execution.py` and `clean_dataset_task.py`. Verify: `extensions/test_ext_application_services.py`, `tasks/test_clean_dataset_task.py`.
 - [x] 2.22 Regenerate the Markdown reference and `packages/contracts/generated/api/console/website/*` with the repository's generators. Verify: the diff is limited to the named `WebsiteCrawlProvider` schema.
 
+### Layer boundary audit
+
+- [x] 2.23 Import crawl domain types from `domain.website_crawl`, stop re-exporting them from `contracts.py`, and remove the `website-crawl-domain-privacy` contract. Verify: `lint-imports`.
+- [x] 2.24 Move the endpoint-changed and job-not-found checks, the instance-less stored-source rule, and stored-source parsing out of the domain; give `stored_job_ref` an optional provider instance and drop `resolve_stored_job_ref`. Verify: `domain/website_crawl/test_job_ref.py`, `test_jobs.py`, `repositories/knowledge/test_document_repository.py`, `services/knowledge/indexing/adapters/test_sources.py`.
+- [x] 2.25 Express the retention reference rule once as `StoredWebsiteSource.may_reference`; stop branching on provider traits in the job repository; return `StoredProviderCredential` from the credential port. Verify: `test_retention.py`, `repositories/data_source/test_website_crawl_job_repository.py`, `gateways/test_credentials.py`.
+
 ## Scenario-to-test map
 
 Paths are relative to `api/tests/unit_tests/`.
