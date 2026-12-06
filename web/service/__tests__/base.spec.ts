@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-restricted-imports -- This spec directly tests redirect helpers exported by the base transport module.
 import {
   buildSigninUrlWithRedirect,
   buildWebAppSigninUrlWithRedirect,

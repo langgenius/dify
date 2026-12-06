@@ -1,5 +1,4 @@
 import type { InputFieldConfiguration } from '../types'
-import { useMemo } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -40,11 +39,10 @@ it('notifies a field listener with the edited value and reveals dependent config
   ]
   function Form() {
     const form = useAppForm({ defaultValues: initialData })
-    const fields = useMemo(() => configs.map((config) => InputField({ initialData, config })), [])
     return (
       <>
-        {fields.map((Field, index) => (
-          <Field key={configs[index]!.variable} form={form} />
+        {configs.map((config) => (
+          <InputField key={config.variable} form={form} config={config} />
         ))}
         <form.Subscribe selector={(state) => state.values}>
           {(values) => <output aria-label="Form values">{JSON.stringify(values)}</output>}

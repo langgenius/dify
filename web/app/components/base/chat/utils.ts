@@ -1,5 +1,9 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { IChatItem } from './chat/type'
 import type { ChatItem, ChatItemInTree } from './types'
+import type { AppConversationData, ConversationItem } from '@/models/share'
+import type { shareConversationsQueryOptions } from '@/service/share-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { UUID_NIL } from './constants'
 
 async function decodeBase64AndDecompress(base64String: string) {
@@ -179,9 +183,9 @@ function buildChatItemTree(allMessages: IChatItem[]): ChatItemInTree[] {
         rootNodes.push(questionNode)
       } else if (!map[parentMessageId]) {
         pendingChildren[parentMessageId] = pendingChildren[parentMessageId] || []
-        pendingChildren[parentMessageId]!.push(questionNode)
+        pendingChildren[parentMessageId].push(questionNode)
       } else {
-        map[parentMessageId]!.children!.push(questionNode)
+        map[parentMessageId].children!.push(questionNode)
       }
     }
   }
@@ -260,8 +264,92 @@ function getThreadMessages(tree: ChatItemInTree[], targetMessageId?: string): Ch
   return ret
 }
 
+/**
+ * Puts a new conversation with its generated name into the conversation list,
+ * starting one when the list has not loaded (for example after its request failed).
+ */
+function withGeneratedConversation(
+  data: AppConversationData | undefined,
+  conversation: ConversationItem,
+): AppConversationData {
+  if (!data) return { data: [conversation], has_more: false, limit: 100 }
+  const list = data.data.slice()
+  const index = list.findIndex((item) => item.id === conversation.id)
+  if (index > -1) list[index] = conversation
+  else list.unshift(conversation)
+  return { ...data, data: list }
+}
+
+type ConversationListQueryKey = ReturnType<typeof shareConversationsQueryOptions>['queryKey']
+
+/**
+ * Edits the conversation list cache. A list that has no data or whose last request failed stays
+ * stale after the edit, so the next mount still loads the full list.
+ */
+function updateConversationList(
+  queryClient: QueryClient,
+  queryKey: ConversationListQueryKey,
+  updater: (data: AppConversationData | undefined) => AppConversationData | undefined,
+) {
+  const state = queryClient.getQueryState(queryKey)
+  const keepStale = state?.data === undefined || state.isInvalidated
+  queryClient.setQueryData(queryKey, updater)
+  if (keepStale)
+    void invalidateQueryKeys(queryClient, [queryKey], { exact: true, refetchType: 'none' })
+}
+
+/**
+ * Writes a generated conversation into the conversation list cache, updating an
+ * already-pinned conversation in place instead of reinserting it into the unpinned list.
+ */
+function writeGeneratedConversation(
+  queryClient: QueryClient,
+  queryKey: ConversationListQueryKey,
+  conversation: ConversationItem,
+  pinnedQueryKey?: ConversationListQueryKey,
+) {
+  const inPinned = Boolean(
+    pinnedQueryKey &&
+    queryClient.getQueryData(pinnedQueryKey)?.data.some((item) => item.id === conversation.id),
+  )
+  const inUnpinned = Boolean(
+    queryClient.getQueryData(queryKey)?.data.some((item) => item.id === conversation.id),
+  )
+  if (inPinned && pinnedQueryKey) {
+    updateConversationList(
+      queryClient,
+      pinnedQueryKey,
+      (data) =>
+        data && {
+          ...data,
+          data: data.data.map((item) =>
+            item.id === conversation.id ? { ...item, ...conversation } : item,
+          ),
+        },
+    )
+  }
+  if (!inPinned || inUnpinned) {
+    updateConversationList(queryClient, queryKey, (data) =>
+      withGeneratedConversation(data, conversation),
+    )
+  }
+}
+
+/**
+ * Marks a history answer the server recorded as failed. Agent errors can carry provider
+ * details, so their answers omit the server's reason and show the generic one.
+ */
+function getHistoryAnswerError(
+  message: { status?: string | null; error?: string | null },
+  { withReason = true }: { withReason?: boolean } = {},
+): Pick<ChatItem, 'isError' | 'errorMessage'> {
+  if (message.status !== 'error') return {}
+  return { isError: true, errorMessage: (withReason && message.error) || undefined }
+}
+
 export {
   buildChatItemTree,
+  getHistoryAnswerError,
   getLastAnswer,
   getProcessedInputsFromUrlParams,
   getProcessedSystemVariablesFromUrlParams,
@@ -270,4 +358,6 @@ export {
   getRawUserVariablesFromUrlParams,
   getThreadMessages,
   isValidGeneratedAnswer,
+  updateConversationList,
+  writeGeneratedConversation,
 }

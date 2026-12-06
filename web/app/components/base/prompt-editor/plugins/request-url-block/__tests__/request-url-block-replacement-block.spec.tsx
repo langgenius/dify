@@ -8,7 +8,7 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import { RequestURLBlockNode } from '../index'
+import { RequestURLBlockNode } from '../node'
 import RequestURLBlockReplacementBlock from '../request-url-block-replacement-block'
 
 const renderReplacementPlugin = (

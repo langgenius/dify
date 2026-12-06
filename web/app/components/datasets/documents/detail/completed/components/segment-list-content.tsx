@@ -14,6 +14,7 @@ type FullDocModeContentProps = {
   childSegments: ChildChunkResponse[]
   isLoadingSegmentList: boolean
   isLoadingChildSegmentList: boolean
+  isPlaceholderChildSegmentList?: boolean
   currSegmentId?: string
   onClickCard: (detail: SegmentResponse, isEditMode?: boolean) => void
   onDeleteChildChunk: (segmentId: string, childChunkId: string) => Promise<void>
@@ -31,6 +32,7 @@ export const FullDocModeContent: FC<FullDocModeContentProps> = ({
   childSegments,
   isLoadingSegmentList,
   isLoadingChildSegmentList,
+  isPlaceholderChildSegmentList,
   currSegmentId,
   onClickCard,
   onDeleteChildChunk,
@@ -61,7 +63,7 @@ export const FullDocModeContent: FC<FullDocModeContentProps> = ({
         }}
       />
       <ChildSegmentList
-        parentChunkId={firstSegment?.id!}
+        parentChunkId={firstSegment?.id ?? ''}
         onDelete={onDeleteChildChunk}
         childChunks={childSegments}
         handleInputChange={handleInputChange}
@@ -72,6 +74,7 @@ export const FullDocModeContent: FC<FullDocModeContentProps> = ({
         inputValue={inputValue}
         onClearFilter={onClearFilter}
         isLoading={isLoadingSegmentList || isLoadingChildSegmentList}
+        isPlaceholderData={isPlaceholderChildSegmentList}
       />
     </div>
   )
@@ -81,6 +84,7 @@ type GeneralModeContentProps = {
   segmentListRef: React.RefObject<HTMLDivElement | null>
   embeddingAvailable: boolean
   isLoadingSegmentList: boolean
+  isPlaceholderSegmentList?: boolean
   segments: SegmentResponse[]
   onChangeSwitch: (enable: boolean, segId?: string) => Promise<void>
   onDelete: (segId?: string) => Promise<void>
@@ -96,6 +100,7 @@ export const GeneralModeContent: FC<GeneralModeContentProps> = ({
   segmentListRef,
   embeddingAvailable,
   isLoadingSegmentList,
+  isPlaceholderSegmentList,
   segments,
   onChangeSwitch,
   onDelete,
@@ -111,6 +116,7 @@ export const GeneralModeContent: FC<GeneralModeContentProps> = ({
       ref={segmentListRef}
       embeddingAvailable={embeddingAvailable}
       isLoading={isLoadingSegmentList}
+      isPlaceholderData={isPlaceholderSegmentList}
       items={segments}
       onChangeSwitch={onChangeSwitch}
       onDelete={onDelete}

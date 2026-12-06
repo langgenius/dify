@@ -3,8 +3,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useEffect } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
-import { CurrentBlockNode, DELETE_CURRENT_BLOCK_COMMAND } from '.'
 import { useSelectOrDelete } from '../../hooks'
+import { hasRegisteredNodeType } from '../../utils'
+import { CURRENT_BLOCK_NODE_TYPE, DELETE_CURRENT_BLOCK_COMMAND } from './commands'
 
 type CurrentBlockComponentProps = {
   nodeKey: string
@@ -20,14 +21,15 @@ const CurrentBlockComponent: FC<CurrentBlockComponentProps> = ({ nodeKey, genera
       ? 'i-custom-vender-line-general-magic-edit'
       : 'i-custom-vender-line-general-code-assistant'
   useEffect(() => {
-    if (!editor.hasNodes([CurrentBlockNode]))
+    if (!hasRegisteredNodeType(editor, CURRENT_BLOCK_NODE_TYPE))
       throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
   }, [editor])
 
   return (
     <div
+      role="presentation"
       className={cn(
-        'group/wrap relative mx-0.5 flex h-4.5 items-center rounded-[5px] border pr-0.75 pl-0.5 text-util-colors-violet-violet-600 select-none hover:border-state-accent-solid hover:bg-state-accent-hover',
+        'group/wrap relative mx-0.5 flex h-4.5 items-center rounded-[5px] border ps-0.5 pe-0.75 text-util-colors-violet-violet-600 select-none hover:border-state-accent-solid hover:bg-state-accent-hover',
         isSelected
           ? 'border-state-accent-solid bg-state-accent-hover'
           : 'border-components-panel-border-subtle bg-components-badge-white-to-dark',
@@ -37,7 +39,7 @@ const CurrentBlockComponent: FC<CurrentBlockComponentProps> = ({ nodeKey, genera
       }}
       ref={ref}
     >
-      <span aria-hidden className={cn(iconClassName, 'mr-0.5 size-3.5')} />
+      <span aria-hidden className={cn(iconClassName, 'me-0.5 size-3.5')} />
       <div className="text-xs font-medium">
         {generatorType === GeneratorType.prompt ? 'current_prompt' : 'current_code'}
       </div>

@@ -13,12 +13,9 @@ const { mockSetUserId, mockSetUserProperties, mockTrackEvent } = vi.hoisted(() =
   })),
 }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   setUserId: (...args: unknown[]) => mockSetUserId(...args),
   setUserProperties: (...args: unknown[]) => mockSetUserProperties(...args),
-}))
-
-vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: (...args: unknown[]) => mockTrackEvent(...args),
 }))
 

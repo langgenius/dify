@@ -75,20 +75,26 @@ describe('CRDTProvider', () => {
     expect(emit).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('honors the current snapshot fallback decision (%s)', (accept) => {
+  function deliverSnapshotFallback(accept: boolean) {
     const doc = new LoroDoc()
     const { socket, receive } = createSocket('provider')
     const source = sourceDocument()
     const onSnapshotImported = vi.fn()
     connect(socket, doc, onSnapshotImported, () => accept)
     receive('graph_update', source.export({ mode: 'snapshot' }))
-    if (accept) {
-      expect(onSnapshotImported).toHaveBeenCalledOnce()
-      expect(doc.toJSON()).toEqual(source.toJSON())
-    } else {
-      expect(doc.getMap('nodes').toJSON()).toEqual({})
-      expect(onSnapshotImported).not.toHaveBeenCalled()
-    }
+    return { doc, source, onSnapshotImported }
+  }
+
+  it('imports a snapshot fallback when accepted', () => {
+    const { doc, source, onSnapshotImported } = deliverSnapshotFallback(true)
+    expect(onSnapshotImported).toHaveBeenCalledOnce()
+    expect(doc.toJSON()).toEqual(source.toJSON())
+  })
+
+  it('ignores a snapshot fallback when declined', () => {
+    const { doc, onSnapshotImported } = deliverSnapshotFallback(false)
+    expect(doc.getMap('nodes').toJSON()).toEqual({})
+    expect(onSnapshotImported).not.toHaveBeenCalled()
   })
 
   it('continues applying valid updates after a corrupt message', () => {

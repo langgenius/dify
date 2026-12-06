@@ -1,10 +1,8 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
-import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { memo, useMemo } from 'react'
-import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import Panel from '@/app/components/workflow/panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
   ssr: false,
@@ -58,13 +56,11 @@ const RagPipelinePanelOnLeft = () => {
 }
 
 const RagPipelinePanel = () => {
-  const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
   const versionHistoryPanelProps = useMemo(() => {
     return {
-      getVersionListUrl: `/rag/pipelines/${pipelineId}/workflows`,
       latestVersionId: '',
     }
-  }, [pipelineId])
+  }, [])
 
   const panelProps: PanelProps = useMemo(() => {
     return {

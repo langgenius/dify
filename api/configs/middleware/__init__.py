@@ -300,6 +300,14 @@ class CeleryConfig(DatabaseConfig):
         ),
     )
 
+    CELERY_BROKER_SOCKET_TIMEOUT: PositiveFloat | None = Field(
+        default=None,
+        description=(
+            "Redis/Sentinel broker socket timeout in seconds. Unset waits forever, so publishing a task on a "
+            "connection the broker dropped without closing can block for minutes."
+        ),
+    )
+
     CELERY_USE_SENTINEL: bool | None = Field(
         description="Whether to use Redis Sentinel for high availability.",
         default=False,

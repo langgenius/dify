@@ -1,0 +1,108 @@
+---
+title: Number Field
+description: A numeric input with stepper buttons, units, bounds and locale formatting.
+---
+
+import { NumberFieldHeroDemo } from './demos/hero'
+import { NumberFieldSizesDemo } from './demos/sizes'
+import { NumberFieldStatesDemo } from './demos/states'
+import { NumberFieldStepsDemo } from './demos/steps'
+import { NumberFieldValidationDemo } from './demos/validation'
+
+<Demo preview={<NumberFieldHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `NumberField` for a precise number the user types or nudges, such as Top K, a timeout or a token limit. Use `Slider` when an approximate value within a range is enough, and `Input` for numeric identifiers such as codes or phone numbers.
+- Put the number field in a [`Field`](/components/field) with a `FieldLabel`; the label names the input. Without a `Field`, give `NumberFieldInput` an accessible name of its own.
+- Set `min` and `max` whenever the value has bounds. Stepping stops at them, and an out-of-range typed value is clamped when the input loses focus.
+- For whole numbers such as counts and limits, set `smallStep` to the `step` value. The default `smallStep` of 0.1 lets `Alt` + arrow keys produce decimals.
+- Show the unit with `NumberFieldUnit` instead of putting it in the label or the value. The unit is visual only and is not part of the input's name or description, so state the unit and the bounds in a `FieldDescription` as well. Use `format` for locale formatting such as decimals, percentages or currency.
+- Pass the same `size` to `NumberFieldGroup`, `NumberFieldInput`, `NumberFieldUnit` and the stepper buttons. `medium` is the default; `large` matches large inputs.
+- The stepper buttons are named "Increment value" and "Decrement value" by default. Pass a localized `aria-label` or `aria-labelledby` in translated products.
+- Number fields that save together belong in a real form boundary: [`Form`](/components/form) or a native `<form>`, with a `Button` of `type="submit"`.
+
+## Anatomy
+
+```tsx
+import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import {
+  NumberField,
+  NumberFieldControls,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+  NumberFieldUnit,
+} from '@langgenius/dify-ui/number-field'
+```
+
+```tsx
+<Field>
+  <FieldLabel />
+  <NumberField>
+    <NumberFieldGroup>
+      <NumberFieldInput />
+      <NumberFieldUnit />
+      <NumberFieldControls>
+        <NumberFieldIncrement />
+        <NumberFieldDecrement />
+      </NumberFieldControls>
+    </NumberFieldGroup>
+  </NumberField>
+  <FieldDescription />
+  <FieldError />
+</Field>
+```
+
+`NumberFieldGroup` draws the input surface. `NumberFieldUnit` and `NumberFieldControls` are optional.
+
+## Examples
+
+### Sizes and units
+
+`NumberFieldUnit` sits between the value and the steppers. Each `FieldDescription` repeats the unit and range for assistive technology. The large size uses more padding and a larger value text.
+
+<Demo preview={<NumberFieldSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### States
+
+Set `invalid` on the `Field` when application code owns the validity, and render `<FieldError match>` while it is invalid; bringing the value back into range clears the error. Set `disabled` on `Field` to disable the label, input and steppers together, and `readOnly` on `NumberField` so the value stays focusable while the steppers stop.
+
+<Demo preview={<NumberFieldStatesDemo />}>
+  <include meta='title="states.tsx"'>./demos/states.tsx</include>
+</Demo>
+
+### Step sizes and formatting
+
+`step` sets the amount for the buttons and arrow keys. `smallStep` and `largeStep` set the amounts used with modifier keys. `format` takes `Intl.NumberFormat` options. The mouse wheel does not change the value unless `allowWheelScrub` is set, and then only while the input has focus.
+
+<Demo preview={<NumberFieldStepsDemo />}>
+  <include meta='title="steps.tsx"'>./demos/steps.tsx</include>
+</Demo>
+
+### Validation in a form
+
+A `required` number field shows its `valueMissing` message when the form is submitted empty. A typed value outside `min` and `max` is clamped when the input loses focus, so the field needs no range messages.
+
+<Demo preview={<NumberFieldValidationDemo />}>
+  <include meta='title="validation.tsx"'>./demos/validation.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                                        | Action                                                                                                                       |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ArrowUp`, `ArrowDown`                     | Increases or decreases the value by `step`, stopping at `min` and `max`.                                                     |
+| `Shift` + `ArrowUp`, `Shift` + `ArrowDown` | Steps by `largeStep` (10 by default).                                                                                        |
+| `Alt` + `ArrowUp`, `Alt` + `ArrowDown`     | Steps by `smallStep` (0.1 by default).                                                                                       |
+| `Home`, `End`                              | Sets the value to `min` or `max`, when that bound is set.                                                                    |
+| `Tab`                                      | Moves focus out of the input and commits a typed value, clamped to the bounds. The stepper buttons are not in the tab order. |
+
+## API reference
+
+<ApiReference module="number-field" />

@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { RiGlobalLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { useSelectOrDelete } from '../../hooks'
-import { DELETE_REQUEST_URL_BLOCK_COMMAND } from './index'
+import { DELETE_REQUEST_URL_BLOCK_COMMAND } from './commands'
 
 type RequestURLBlockComponentProps = {
   nodeKey: string
@@ -21,7 +21,7 @@ const RequestURLBlockComponent: FC<RequestURLBlockComponentProps> = ({ nodeKey }
       )}
       ref={ref}
     >
-      <RiGlobalLine className="mr-0.5 size-3.5 text-util-colors-violet-violet-600" />
+      <RiGlobalLine className="me-0.5 size-3.5 text-util-colors-violet-violet-600" />
       <div className="system-xs-medium text-util-colors-violet-violet-600">
         {t(($) => $['promptEditor.requestURL.item.title'], { ns: 'common' })}
       </div>

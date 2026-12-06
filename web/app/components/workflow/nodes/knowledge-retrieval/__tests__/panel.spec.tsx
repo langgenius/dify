@@ -10,8 +10,10 @@ import {
   createNode,
   createStartNode,
 } from '@/app/components/workflow/__tests__/fixtures'
-import { DatasetsDetailContext } from '@/app/components/workflow/datasets-detail-store/provider'
-import { createDatasetsDetailStore } from '@/app/components/workflow/datasets-detail-store/store'
+import {
+  createDatasetsDetailStore,
+  DatasetsDetailContext,
+} from '@/app/components/workflow/datasets-detail-store/store'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { DATASET_DEFAULT } from '@/config'
 import { consoleQuery } from '@/service/console'

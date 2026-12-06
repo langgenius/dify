@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
 import ExamplePrompts from '../example-prompts'
 
@@ -158,5 +159,64 @@ describe('ExamplePrompts', () => {
       expect(await screen.findByRole('button', { name: 'second set' })).toBeInTheDocument()
       expect(mockFetch).toHaveBeenCalledTimes(2)
     })
+
+    it('uses the latest language on refresh without auto-refetching when language changes', async () => {
+      const { i18n } = useTranslation()
+      const previousLanguage = i18n.language
+      mockFetch.mockResolvedValue({ suggestions: ['initial idea'] })
+      const user = userEvent.setup()
+
+      try {
+        const { rerender } = render(<ExamplePrompts mode="workflow" onSelect={vi.fn()} />)
+        await screen.findByRole('button', { name: 'initial idea' })
+        expect(mockFetch).toHaveBeenCalledTimes(1)
+        expect(mockFetch).toHaveBeenLastCalledWith(
+          { mode: 'workflow', language: 'en-US', count: 4 },
+          expect.any(Object),
+        )
+
+        i18n.language = 'ja-JP'
+        rerender(<ExamplePrompts mode="workflow" onSelect={vi.fn()} />)
+        expect(mockFetch).toHaveBeenCalledTimes(1)
+
+        mockFetch.mockResolvedValue({ suggestions: ['updated idea'] })
+        await user.click(
+          screen.getByRole('button', { name: /workflowGenerator\.examples\.refresh/i }),
+        )
+
+        expect(await screen.findByRole('button', { name: 'updated idea' })).toBeInTheDocument()
+        expect(mockFetch).toHaveBeenCalledTimes(2)
+        expect(mockFetch).toHaveBeenLastCalledWith(
+          { mode: 'workflow', language: 'ja-JP', count: 4 },
+          expect.any(Object),
+        )
+      } finally {
+        i18n.language = previousLanguage
+      }
+    })
+  })
+
+  it('fetches once for a newly selected uncached mode when switching modes while mounted', async () => {
+    mockFetch
+      .mockResolvedValueOnce({ suggestions: ['workflow idea'] })
+      .mockResolvedValueOnce({ suggestions: ['chatflow idea'] })
+
+    const { rerender } = render(<ExamplePrompts mode="workflow" onSelect={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: 'workflow idea' })).toBeInTheDocument()
+
+    rerender(<ExamplePrompts mode="advanced-chat" onSelect={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: 'chatflow idea' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'workflow idea' })).not.toBeInTheDocument()
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      { mode: 'workflow', language: 'en-US', count: 4 },
+      expect.any(Object),
+    )
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      2,
+      { mode: 'advanced-chat', language: 'en-US', count: 4 },
+      expect.any(Object),
+    )
   })
 })
