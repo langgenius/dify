@@ -4,7 +4,7 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import SelectDataSet from '../index'
 
@@ -186,6 +186,19 @@ it('keeps loading when the first page has no selectable knowledge', async () => 
   await expect
     .element(dialog.getByText('appDebug.feature.dataSet.noDataSet'))
     .not.toBeInTheDocument()
+})
+
+it('shows the empty state when the next page fails before any knowledge is selectable', async () => {
+  fake.console.datasets.get
+    .mockResolvedValueOnce(response([dataset('Unindexed', { indexing_technique: null })], 1, true))
+    .mockRejectedValueOnce(apiError({ status: 503, message: 'datasets unavailable' }))
+  const screen = await setup()
+  const dialog = screen.getByRole('dialog')
+  await expect.element(dialog.getByText('appDebug.feature.dataSet.noDataSet')).toBeVisible()
+  await expect
+    .element(dialog.getByRole('button', { name: 'common.operation.add', exact: true }))
+    .toBeDisabled()
+  expect(fake.console.datasets.get).toHaveBeenCalledTimes(2)
 })
 
 it('does not request knowledge until the user opens the selector', async () => {

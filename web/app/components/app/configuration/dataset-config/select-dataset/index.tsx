@@ -81,7 +81,8 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
       (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
     )
   }, [datasetMap, selectedIdsInModal])
-  const hasNoData = !isLoading && datasets.length === 0 && !hasNextPage
+  const hasLoadableNextPage = hasNextPage && !isFetchNextPageError
+  const hasNoData = !isLoading && datasets.length === 0 && !hasLoadableNextPage
 
   const listRef = useRef<HTMLDivElement>(null)
 
@@ -139,7 +140,7 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
             </div>
           )}
 
-          {(datasets.length > 0 || hasNextPage) && (
+          {(datasets.length > 0 || hasLoadableNextPage) && (
             <>
               <div ref={listRef} className="max-h-71.5 space-y-1 overflow-y-auto">
                 {datasets.map((item) => (
@@ -197,9 +198,9 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                   </button>
                 ))}
                 {isFetchingNextPage && <LoadingPlaceholder />}
-                {hasNextPage && (
+                {hasLoadableNextPage && (
                   <InfiniteScrollSentinel
-                    canLoadMore={!isFetching && !isFetchNextPageError}
+                    canLoadMore={!isFetching}
                     onLoadMore={() => {
                       void fetchNextPage({ cancelRefetch: false })
                     }}
@@ -220,7 +221,7 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
             <Button onClick={handleClose}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </Button>
-            <Button variant="primary" onClick={handleSelect} disabled={hasNoData}>
+            <Button variant="primary" onClick={handleSelect} disabled={datasets.length === 0}>
               {t(($) => $['operation.add'], { ns: 'common' })}
             </Button>
           </DialogFooter>
