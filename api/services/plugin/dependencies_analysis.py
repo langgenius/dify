@@ -7,14 +7,24 @@ from werkzeug.exceptions import NotFound
 
 from configs import dify_config
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
+from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.helper import marketplace
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
 from core.plugin.impl.plugin import PluginInstaller
+from core.rag.rerank.rerank_type import RerankMode
+from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from graphon.enums import BuiltinNodeTypes
+from graphon.nodes.llm.entities import LLMNodeData
+from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
+from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from models.provider_ids import GenericProviderID, ModelProviderID, ToolProviderID
 
 # Compile regex pattern for version extraction at module level for better performance
 _VERSION_REGEX = re.compile(r":(?P<version>[0-9]+(?:\.[0-9]+){2}(?:[+-][0-9A-Za-z.-]+)?)(?:@|$)")
+
+
+class MissingProviderError(ValueError):
+    """A workflow node names no provider where it needs one."""
 
 
 class DependenciesAnalysisService:
@@ -74,6 +84,29 @@ class DependenciesAnalysisService:
                 with contextlib.suppress(ValueError, NotFound):
                     dependencies.append(cls.analyze_tool_provider_reference(provider))
         return dependencies
+
+    @classmethod
+    def extract_model_node_dependencies(cls, node_data: Mapping[str, Any]) -> list[str]:
+        """Extract the model provider plugins of a workflow node that runs or retrieves with models.
+
+        Covers LLM, question classifier, parameter extractor and knowledge retrieval nodes; any other node
+        yields nothing. Node data its model rejects raises ``pydantic.ValidationError``, a node without a
+        provider ``MissingProviderError``, and a malformed provider id ``ValueError``.
+        """
+        match node_data.get("type"):
+            case BuiltinNodeTypes.LLM:
+                providers = [LLMNodeData.model_validate(node_data).model.provider]
+            case BuiltinNodeTypes.QUESTION_CLASSIFIER:
+                providers = [QuestionClassifierNodeData.model_validate(node_data).model.provider]
+            case BuiltinNodeTypes.PARAMETER_EXTRACTOR:
+                providers = [ParameterExtractorNodeData.model_validate(node_data).model.provider]
+            case BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
+                providers = _knowledge_retrieval_providers(KnowledgeRetrievalNodeData.model_validate(node_data))
+            case _:
+                providers = []
+        if not all(providers):
+            raise MissingProviderError("The node names no model provider")
+        return [cls.analyze_model_provider_dependency(provider) for provider in providers]
 
     @classmethod
     def analyze_tool_dependency(cls, tool_id: str) -> str:
@@ -212,3 +245,18 @@ class DependenciesAnalysisService:
             )
             for dep in deps
         ]
+
+
+def _knowledge_retrieval_providers(node: KnowledgeRetrievalNodeData) -> list[str]:
+    match node.retrieval_mode:
+        case DatasetRetrieveConfigEntity.RetrieveStrategy.MULTIPLE if node.multiple_retrieval_config:
+            config = node.multiple_retrieval_config
+            if config.reranking_mode == RerankMode.RERANKING_MODEL and config.reranking_model:
+                return [config.reranking_model.provider]
+            if config.reranking_mode == RerankMode.WEIGHTED_SCORE and config.weights:
+                return [config.weights.vector_setting.embedding_provider_name]
+            return []
+        case DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE if node.single_retrieval_config:
+            return [node.single_retrieval_config.model.provider]
+        case _:
+            return []

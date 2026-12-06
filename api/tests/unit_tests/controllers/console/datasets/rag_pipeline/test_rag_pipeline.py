@@ -11,6 +11,7 @@ from sqlalchemy import Engine, Table
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
+from controllers.common.errors import InvalidArgumentError
 from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline import rag_pipeline as module
 from controllers.console.datasets.rag_pipeline.rag_pipeline import (
@@ -29,6 +30,7 @@ from models.engine import db
 from services.entities.knowledge_entities.rag_pipeline_entities import PipelineTemplateInfoEntity
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError
+from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 from tests.helpers.unit.model_factories import make_account
@@ -92,9 +94,19 @@ class _DatasetAccessRecorder:
             raise self.error
 
 
+class _DslExporter:
+    """Stands for the exporter the handler hands on; the publish service is replaced, so nothing is exported."""
+
+
+@dataclass(frozen=True)
+class _PipelineDslServices:
+    template_dsl: _DslExporter
+
+
 @dataclass(frozen=True)
 class _KnowledgeServices:
     datasets: _DatasetAccessRecorder
+    pipeline_dsl: _PipelineDslServices
 
 
 @dataclass(frozen=True)
@@ -102,8 +114,16 @@ class _ApplicationServices:
     knowledge: _KnowledgeServices
 
 
-def _services_with_datasets(datasets: _DatasetAccessRecorder) -> _ApplicationServices:
-    return _ApplicationServices(knowledge=_KnowledgeServices(datasets=datasets))
+_DSL_EXPORTER = _DslExporter()
+
+
+def _services_with_datasets(datasets: _DatasetAccessRecorder | None = None) -> _ApplicationServices:
+    return _ApplicationServices(
+        knowledge=_KnowledgeServices(
+            datasets=datasets or _DatasetAccessRecorder(),
+            pipeline_dsl=_PipelineDslServices(template_dsl=_DSL_EXPORTER),
+        ),
+    )
 
 
 @pytest.fixture
@@ -440,7 +460,11 @@ class TestPublishCustomizedPipelineTemplateApi:
             )
 
         assert (response, status) == ("", 204)
-        publish.assert_called_once_with(pipeline, dataset, payload, account, session=unbound_session)
+        publish.assert_called_once_with(
+            pipeline, dataset, payload, account, session=unbound_session, context=ANY, dsl_export=_DSL_EXPORTER
+        )
+        context = publish.call_args.kwargs["context"]
+        assert (context.account_id, context.active_workspace_id) == (account.id, pipeline.tenant_id)
         assert datasets.calls == []
 
     @pytest.mark.parametrize(
@@ -468,6 +492,7 @@ class TestPublishCustomizedPipelineTemplateApi:
         with (
             config_overrides_context(RBAC_ENABLED=True),
             patch.object(module, "get_pipeline_dataset", return_value=dataset),
+            patch.object(module, "application_services", return_value=_services_with_datasets()),
             patch.object(module.RagPipelineService, "publish_customized_pipeline_template") as publish,
         ):
             response, status = method(
@@ -475,27 +500,60 @@ class TestPublishCustomizedPipelineTemplateApi:
             )
 
         assert (response, status) == ("", 204)
-        publish.assert_called_once_with(pipeline, dataset, ANY, account, session=unbound_session)
+        publish.assert_called_once_with(
+            pipeline, dataset, ANY, account, session=unbound_session, context=ANY, dsl_export=_DSL_EXPORTER
+        )
         assert publish.call_args.args[2]["icon_info"] == expected_icon_info
 
-    def test_post_translates_missing_owned_resource_to_not_found(self, unbound_session: Session) -> None:
+    @pytest.mark.parametrize(
+        "failure",
+        [RagPipelineResourceNotFoundError("Workflow not found"), PipelineNotFoundError("Workflow not found")],
+        ids=["workflow", "pipeline"],
+    )
+    def test_post_translates_missing_owned_resource_to_not_found(
+        self, unbound_session: Session, failure: Exception
+    ) -> None:
         api = PublishCustomizedPipelineTemplateApi()
         method = unwrap(api.post)
         payload = _payload()
 
         with (
             config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "get_pipeline_dataset", return_value=object()),
-            patch.object(
-                module.RagPipelineService,
-                "publish_customized_pipeline_template",
-                side_effect=RagPipelineResourceNotFoundError("Workflow not found"),
-            ),
+            patch.object(module, "get_pipeline_dataset", return_value=_dataset()),
+            patch.object(module, "application_services", return_value=_services_with_datasets()),
+            patch.object(module.RagPipelineService, "publish_customized_pipeline_template", side_effect=failure),
             pytest.raises(NotFound, match="Workflow not found"),
         ):
             method(
                 api, CustomizedPipelineTemplatePayload.model_validate(payload), unbound_session, _account(), _pipeline()
             )
+
+    def test_post_reports_a_pipeline_that_cannot_be_exported_as_an_invalid_argument(
+        self, unbound_session: Session
+    ) -> None:
+        api = PublishCustomizedPipelineTemplateApi()
+        method = unwrap(api.post)
+
+        with (
+            config_overrides_context(RBAC_ENABLED=True),
+            patch.object(module, "get_pipeline_dataset", return_value=_dataset()),
+            patch.object(module, "application_services", return_value=_services_with_datasets()),
+            patch.object(
+                module.RagPipelineService,
+                "publish_customized_pipeline_template",
+                side_effect=PipelineExportError("Missing draft workflow configuration, please check."),
+            ),
+            pytest.raises(InvalidArgumentError) as error,
+        ):
+            method(
+                api,
+                CustomizedPipelineTemplatePayload.model_validate(_payload()),
+                unbound_session,
+                _account(),
+                _pipeline(),
+            )
+
+        assert error.value.description == "Missing draft workflow configuration, please check."
 
     def test_post_allows_legacy_dataset_operator_after_dataset_acl(self, unbound_session: Session) -> None:
         api = PublishCustomizedPipelineTemplateApi()
@@ -528,7 +586,11 @@ class TestPublishCustomizedPipelineTemplateApi:
             pipeline.tenant_id,
             dataset.id,
         )
-        publish.assert_called_once_with(pipeline, dataset, payload, account, session=unbound_session)
+        publish.assert_called_once_with(
+            pipeline, dataset, payload, account, session=unbound_session, context=ANY, dsl_export=_DSL_EXPORTER
+        )
+        context = publish.call_args.kwargs["context"]
+        assert (context.account_id, context.active_workspace_id) == (account.id, pipeline.tenant_id)
 
     def test_post_rejects_legacy_non_editor_before_dataset_acl(self, unbound_session: Session) -> None:
         api = PublishCustomizedPipelineTemplateApi()

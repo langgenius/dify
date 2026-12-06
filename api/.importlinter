@@ -138,7 +138,7 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.app_model_config
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
-    core.app.apps.pipeline.pipeline_generator -> services
+    core.app.apps.pipeline.pipeline_generator -> services.rag_pipeline.rag_pipeline_task_proxy
     core.app.apps.pipeline.pipeline_generator -> services.data_source.provider_service
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
     core.app.apps.workflow.app_generator -> controllers.console.app.workflow
@@ -2439,4 +2439,39 @@ forbidden_modules =
     flask
     repositories
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:rag-pipeline-dsl-application-boundary]
+name = Pipeline DSL use cases and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.rag_pipeline.dsl.contracts
+    services.rag_pipeline.dsl.errors
+    services.rag_pipeline.dsl.exporting
+    services.rag_pipeline.dsl.importing
+    services.rag_pipeline.dataset_from_dsl
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-rag-pipeline-dsl-controller-boundary]
+name = Console pipeline DSL import and export reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    sqlalchemy
 allow_indirect_imports = True
