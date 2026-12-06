@@ -249,7 +249,6 @@ class ExternalAgentCallAdapter:
 
     def supplement(self, attempt: DispatchInput, sequence: int, payload: JsonValue) -> ExternalCallSnapshot:
         """Send each committed supplement once to its exact active Task; GetTask confirms progress."""
-        parts = self._parts(payload)
         try:
             owned = self._repository.reserve_agent_call_supplement(attempt, sequence)
         except RuntimeError as error:
@@ -260,6 +259,7 @@ class ExternalAgentCallAdapter:
         if current.task_id is None or current.context_id is None:
             raise ExternalCallUnavailableError("external_task_unavailable")
         try:
+            parts = self._parts(payload)
             connection = self._repository.read_agent_call_connection(attempt)
             response = self._gateway.send(
                 connection,
