@@ -321,7 +321,7 @@ it('resumes progress after a page remount and retries with the original export r
   await screen.unmount()
   const reopened = await renderLogs()
   await reopened.trigger.click()
-  await reopened.lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
+  await reopened.activeExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '75')
 
   current = { status: 'failed' }

@@ -363,7 +363,7 @@ it('can select identities beyond the visible Logs page and restores the last exp
 })
 
 async function submitFilteredExport(initialStatus: 'processing' | 'failed') {
-  const { trigger, dialog, lastExport } = await renderLogs()
+  const { trigger, dialog, lastExport, activeExport } = await renderLogs()
   const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
   let originalStatus = initialStatus
   byTaskId.get.mockImplementation(({ params }) => {
@@ -383,6 +383,7 @@ async function submitFilteredExport(initialStatus: 'processing' | 'failed') {
   return {
     trigger,
     lastExport,
+    activeExport,
     failOriginalTask: () => {
       originalStatus = 'failed'
     },
@@ -432,14 +433,14 @@ it('checks latest without creating another export when the retry response is los
 })
 
 it('keeps the reopened failed export retriable when a retry request fails', async () => {
-  const { trigger, lastExport, failOriginalTask } = await submitFilteredExport('processing')
+  const { trigger, activeExport, failOriginalTask } = await submitFilteredExport('processing')
   const { byTaskId, post } = fake.console.apps.byAppId.conversationLogExports
   const preparing = progressDialog.getByText('appLog.export.progressPreparing')
   await expect.element(preparing).toBeVisible()
   await progressClose.click()
   await expect.element(progressDialog).not.toBeInTheDocument()
   await trigger.click()
-  await lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
+  await activeExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
   await expect.element(preparing).toBeVisible()
   failOriginalTask()
   await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')

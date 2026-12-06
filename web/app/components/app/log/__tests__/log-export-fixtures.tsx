@@ -49,8 +49,9 @@ export async function renderConversationLogExport({
   const trigger = screen.getByRole('button', { name: 'appLog.export.title' })
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
   const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
+  const activeExport = dialog.getByRole('group', { name: 'appLog.export.inProgress' })
   await expect.element(trigger).toBeEnabled()
-  return { screen, trigger, dialog, lastExport }
+  return { screen, trigger, dialog, lastExport, activeExport }
 }
 
 export function captureLogExportDownloads() {

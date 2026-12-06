@@ -148,28 +148,30 @@ it('updates active export progress in the form and offers Download when ready', 
     expires_at: expiresAt,
   })
 
-  const { trigger, dialog, lastExport } = await renderLogs({ timezone: 'Asia/Shanghai' })
+  const { trigger, dialog, lastExport, activeExport } = await renderLogs({
+    timezone: 'Asia/Shanghai',
+  })
   const { conversationLogExports } = fake.console.apps.byAppId
   await trigger.click()
 
   const submit = dialog.getByRole('button', { name: 'appLog.export.submit' })
   await expect
-    .element(lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }))
+    .element(activeExport.getByRole('button', { name: 'appLog.export.viewProgress' }))
     .toBeVisible()
   const nextPoll = hold(conversationLogExports.latest.get)
-  const progress = lastExport.getByRole('progressbar', { name: 'appLog.export.title' })
+  const progress = activeExport.getByRole('progressbar', { name: 'appLog.export.title' })
   await expect.element(submit).toBeDisabled()
-  await expect.element(lastExport.getByText('appLog.export.inProgress')).toBeVisible()
-  await expect.element(lastExport.getByText(/^35%/)).toBeVisible()
+  await expect.element(activeExport.getByText('appLog.export.inProgress')).toBeVisible()
+  await expect.element(activeExport.getByText(/^35%/)).toBeVisible()
   await expect.element(progress).toHaveAttribute('aria-valuenow', '35')
-  await expect.element(lastExport.getByRole('status')).not.toBeInTheDocument()
-  await expect.element(lastExport.getByText(/^Expires /)).not.toBeInTheDocument()
+  await expect.element(activeExport.getByRole('status')).not.toBeInTheDocument()
+  await expect.element(activeExport.getByText(/^Expires /)).not.toBeInTheDocument()
 
   await nextPoll.arrived
   const readyPoll = hold(conversationLogExports.latest.get)
   latestTask = { ...latestTask, progress: { stage: 'writing', rows_written: 70 } }
   nextPoll.resolve({ task: latestTask })
-  await expect.element(lastExport.getByText(/^70%/)).toBeVisible()
+  await expect.element(activeExport.getByText(/^70%/)).toBeVisible()
   await expect.element(progress).toHaveAttribute('aria-valuenow', '70')
   await expect.element(submit).toBeDisabled()
 
@@ -234,7 +236,7 @@ it('waits for both status and count refreshes when reopening with cached export 
 it.each(['response-lost', 'active-export'] as const)(
   'recovers an existing export after a %s submission failure',
   async (failure) => {
-    const { trigger, dialog, lastExport } = await renderLogs()
+    const { trigger, dialog, lastExport, activeExport } = await renderLogs()
     const { conversationLogExports } = fake.console.apps.byAppId
     await trigger.click()
     const submit = dialog.getByRole('button', { name: 'appLog.export.submit' })
@@ -262,7 +264,7 @@ it.each(['response-lost', 'active-export'] as const)(
       })
     })
     await submit.click()
-    await expect.element(lastExport.getByText(/appLog\.export\.progressPreparing/)).toBeVisible()
+    await expect.element(activeExport.getByText(/appLog\.export\.progressPreparing/)).toBeVisible()
     const nextPoll = hold(conversationLogExports.latest.get)
     await expect.element(submit).toBeDisabled()
     await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
@@ -328,12 +330,12 @@ it('lets the user retry when checking the latest export status fails', async () 
 
 it('offers a status retry when polling an active export fails', async () => {
   latestTask = createLatestTask({ status: 'processing' })
-  const { trigger, dialog, lastExport } = await renderLogs()
+  const { trigger, dialog, lastExport, activeExport } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
 
   await trigger.click()
   await expect
-    .element(lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }))
+    .element(activeExport.getByRole('button', { name: 'appLog.export.viewProgress' }))
     .toBeVisible()
   conversationLogExports.latest.get
     .mockImplementationOnce(() => {
@@ -354,11 +356,11 @@ it('offers a status retry when polling an active export fails', async () => {
 
 it('reopens a finished export without automatically downloading after progress was closed', async () => {
   latestTask = createLatestTask({ status: 'processing' })
-  const { trigger, dialog, lastExport } = await renderLogs()
+  const { trigger, dialog, lastExport, activeExport } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
 
   await trigger.click()
-  const viewProgress = lastExport.getByRole('button', { name: 'appLog.export.viewProgress' })
+  const viewProgress = activeExport.getByRole('button', { name: 'appLog.export.viewProgress' })
   await expect.element(viewProgress).toBeVisible()
   conversationLogExports.byTaskId.get.mockResolvedValueOnce({
     task_id: previousTaskId,

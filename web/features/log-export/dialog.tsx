@@ -13,6 +13,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
@@ -48,6 +49,7 @@ function LastLogExport({
 }: LastLogExportDetails & { timezone: string }) {
   const { t } = useTranslation(['appLog', 'common'])
   const intlLocale = useLocale()
+  const headingId = useId()
   const { status, expires_at: expiresAt } = task
   const writtenRows = task.progress?.rows_written
   const processing = status === 'processing'
@@ -86,7 +88,7 @@ function LastLogExport({
   return (
     <div
       role="group"
-      aria-label={title}
+      aria-labelledby={headingId}
       className={cn(
         'flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5',
         processing
@@ -96,6 +98,7 @@ function LastLogExport({
     >
       <div className={cn('min-w-0 flex-1', processing ? 'space-y-0.5' : 'space-y-1')}>
         <p
+          id={headingId}
           className={
             processing
               ? 'system-xs-regular text-text-tertiary'
