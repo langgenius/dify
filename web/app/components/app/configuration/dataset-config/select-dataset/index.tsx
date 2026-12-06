@@ -13,13 +13,13 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useInfiniteScroll } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import Badge from '@/app/components/base/badge'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -51,7 +51,15 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateDataset = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
-  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage } = useInfiniteQuery(
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    hasNextPage,
+  } = useInfiniteQuery(
     consoleQuery.datasets.get.infiniteOptions({
       input: (page: number) => ({ query: { page } }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
@@ -73,23 +81,9 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
       (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
     )
   }, [datasetMap, selectedIdsInModal])
-  const hasNoData = !isLoading && datasets.length === 0
+  const hasNoData = !isLoading && datasets.length === 0 && !hasNextPage
 
   const listRef = useRef<HTMLDivElement>(null)
-  const isNoMore = hasNextPage === false
-
-  useInfiniteScroll(
-    async () => {
-      if (!hasNextPage || isFetchingNextPage) return { list: [] }
-      await fetchNextPage()
-      return { list: [] }
-    },
-    {
-      target: listRef,
-      isNoMore: () => isNoMore,
-      reloadDeps: [isNoMore, isFetchingNextPage],
-    },
-  )
 
   const toggleSelect = (dataSet: DatasetDetailWithPartialMembersResponse) => {
     setSelectedIdsInModal((prev) => {
@@ -145,7 +139,7 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
             </div>
           )}
 
-          {datasets.length > 0 && (
+          {(datasets.length > 0 || hasNextPage) && (
             <>
               <div ref={listRef} className="max-h-71.5 space-y-1 overflow-y-auto">
                 {datasets.map((item) => (
@@ -203,6 +197,16 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                   </button>
                 ))}
                 {isFetchingNextPage && <LoadingPlaceholder />}
+                {hasNextPage && (
+                  <InfiniteScrollSentinel
+                    canLoadMore={!isFetching && !isFetchNextPageError}
+                    onLoadMore={() => {
+                      void fetchNextPage({ cancelRefetch: false })
+                    }}
+                    preloadDistance={100}
+                    scrollContainerRef={listRef}
+                  />
+                )}
               </div>
             </>
           )}

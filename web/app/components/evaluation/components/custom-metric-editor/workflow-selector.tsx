@@ -11,12 +11,12 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Spinner } from '@langgenius/dify-ui/spinner'
-import { useInfiniteScroll } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createWorkflowAppHref } from '@/app/components/apps/query-params'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { SearchInput } from '@/app/components/base/search-input'
 import { TextLink } from '@/app/components/base/text-link'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -53,15 +53,22 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
 
   const keyword = deferredSearchText.trim() || undefined
 
-  const { data, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isLoading } =
-    useAvailableEvaluationWorkflows(
-      {
-        page: 1,
-        limit: PAGE_SIZE,
-        keyword,
-      },
-      { enabled: isOpen },
-    )
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchNextPageError,
+    isFetching,
+    isFetchingNextPage,
+    isLoading,
+  } = useAvailableEvaluationWorkflows(
+    {
+      page: 1,
+      limit: PAGE_SIZE,
+      keyword,
+    },
+    { enabled: isOpen },
+  )
 
   const workflows = useMemo(() => {
     return (data?.pages ?? []).flatMap((page) => page.items)
@@ -75,22 +82,6 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
 
     return selectedWorkflowName ?? null
   }, [selectedWorkflowName, value, workflows])
-
-  const isNoMore = hasNextPage === false
-
-  useInfiniteScroll(
-    async () => {
-      if (!hasNextPage || isFetchingNextPage) return { list: [] }
-
-      await fetchNextPage()
-      return { list: [] }
-    },
-    {
-      target: viewportRef,
-      isNoMore: () => isNoMore,
-      reloadDeps: [isFetchingNextPage, isNoMore, keyword],
-    },
-  )
 
   const handleOpenChange = (nextOpen: boolean) => {
     setIsOpen(nextOpen)
@@ -173,7 +164,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
             </div>
           ) : (
             <ScrollArea className="max-h-[240px] overflow-hidden">
-              <ScrollAreaViewport ref={viewportRef}>
+              <ScrollAreaViewport ref={viewportRef} className="max-h-[240px]">
                 <ScrollAreaContent
                   className="p-1"
                   role="listbox"
@@ -216,6 +207,16 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
                     <div className="flex justify-center px-3 py-2">
                       <Spinner size="small" aria-label={tCommon(($) => $.loading)} />
                     </div>
+                  )}
+                  {hasNextPage && (
+                    <InfiniteScrollSentinel
+                      canLoadMore={!isFetching && !isFetchNextPageError}
+                      onLoadMore={() => {
+                        void fetchNextPage({ cancelRefetch: false })
+                      }}
+                      preloadDistance={100}
+                      scrollContainerRef={viewportRef}
+                    />
                   )}
                 </ScrollAreaContent>
               </ScrollAreaViewport>
