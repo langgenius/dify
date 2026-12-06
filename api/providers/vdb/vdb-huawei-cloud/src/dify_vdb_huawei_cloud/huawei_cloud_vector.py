@@ -1,6 +1,7 @@
 import json
 import logging
 import ssl
+from collections.abc import Sequence
 from typing import Any, override
 
 from elasticsearch import Elasticsearch
@@ -112,18 +113,35 @@ class HuaweiCloudVector(BaseVector):
     def delete(self):
         self._client.indices.delete(index=self._collection_name)
 
+    @staticmethod
+    def _build_document_ids_filter(document_ids_filter: Sequence[str]) -> dict[str, Any]:
+        document_ids = list(document_ids_filter)
+        return {
+            "bool": {
+                "should": [
+                    {"terms": {"metadata.document_id": document_ids}},
+                    {"terms": {"metadata.document_id.keyword": document_ids}},
+                ],
+                "minimum_should_match": 1,
+            }
+        }
+
     @override
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
         top_k = kwargs.get("top_k", 4)
+        vector_query: dict[str, Any] = {
+            "vector": query_vector,
+            "topk": top_k,
+        }
+        document_ids_filter = kwargs.get("document_ids_filter")
+        if document_ids_filter:
+            vector_query["filter"] = self._build_document_ids_filter(document_ids_filter)
 
         query = {
             "size": top_k,
             "query": {
                 "vector": {
-                    Field.VECTOR: {
-                        "vector": query_vector,
-                        "topk": top_k,
-                    }
+                    Field.VECTOR: vector_query,
                 }
             },
         }
@@ -155,7 +173,15 @@ class HuaweiCloudVector(BaseVector):
 
     @override
     def search_by_full_text(self, query: str, **kwargs: Any) -> list[Document]:
-        query_str = {"match": {Field.CONTENT_KEY: query}}
+        query_str: dict[str, Any] = {"match": {Field.CONTENT_KEY: query}}
+        document_ids_filter = kwargs.get("document_ids_filter")
+        if document_ids_filter:
+            query_str = {
+                "bool": {
+                    "must": {"match": {Field.CONTENT_KEY: query}},
+                    "filter": self._build_document_ids_filter(document_ids_filter),
+                }
+            }
         results = self._client.search(index=self._collection_name, query=query_str, size=kwargs.get("top_k", 4))
         docs = []
         for hit in results["hits"]["hits"]:
@@ -205,7 +231,8 @@ class HuaweiCloudVector(BaseVector):
                         Field.METADATA_KEY: {
                             "type": "object",
                             "properties": {
-                                "doc_id": {"type": "keyword"}  # Map doc_id to keyword type
+                                "doc_id": {"type": "keyword"},  # Map doc_id to keyword type
+                                "document_id": {"type": "keyword"},  # Map document_id to keyword type
                             },
                         },
                     }
