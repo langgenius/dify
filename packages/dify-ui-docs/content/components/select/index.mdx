@@ -96,7 +96,7 @@ Group related items under a `SelectGroupLabel` and divide groups with `SelectSep
 
 ### Clearable selection
 
-Wrap `SelectTrigger` and `SelectClear` inside `SelectTriggerGroup` when users can clear the current choice. By default `SelectClear` hides while the value is empty (`null` or `[]`) and clears back to that empty value. Pass `clearedValue` for filters with a non-null default such as `'all'`. `SelectTrigger` automatically hides its trailing chevron while `SelectClear` is shown, and clearing returns focus to `SelectTrigger`.
+Wrap `SelectTrigger` and `SelectClear` inside `SelectTriggerGroup` when users can clear the current choice. Set `size` on `SelectTriggerGroup` so the trigger padding and clear button stay aligned. By default `SelectClear` hides while the value is empty (`null` or `[]`) and clears back to that empty value. Pass `clearedValue` on single-value selects for filters with a non-null default such as `'all'` (`multiple` selects always clear to `[]`). `SelectTrigger` automatically hides its trailing chevron while `SelectClear` is shown, and clearing returns focus to `SelectTrigger`.
 
 <Demo preview={<SelectClearableDemo />}>
   <include meta='title="clearable.tsx"'>./demos/clearable.tsx</include>
@@ -112,14 +112,14 @@ Control the value with `value` and `onValueChange` when another part of the page
 
 ## Keyboard
 
-| Key                                      | Action                                                              |
-| ---------------------------------------- | ------------------------------------------------------------------- |
-| `Enter`, `Space`, `ArrowDown`, `ArrowUp` | Opens the popup from the trigger and highlights the selected item.  |
-| `ArrowDown`, `ArrowUp`                   | Moves the highlight between items.                                  |
-| `Home`, `End`                            | Highlights the first or last item.                                  |
-| Printable characters                     | Highlights the next matching item; on a closed trigger, selects it. |
-| `Enter`, `Space`                         | Selects the highlighted item and closes the popup.                  |
-| `Escape`                                 | Closes the popup and returns focus to the trigger.                  |
+| Key                                      | Action                                                                             |
+| ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| `Enter`, `Space`, `ArrowDown`, `ArrowUp` | Opens the popup from the trigger and highlights the selected item.                 |
+| `ArrowDown`, `ArrowUp`                   | Moves the highlight between items.                                                 |
+| `Home`, `End`                            | Highlights the first or last item.                                                 |
+| Printable characters                     | Highlights the next matching item; on a closed trigger, selects it.                |
+| `Enter`, `Space`                         | Selects the highlighted item and closes the popup.                                 |
+| `Escape`                                 | Closes the popup and returns focus to the trigger.                                 |
 | `Tab` (when `SelectClear` is visible)    | Moves focus to `SelectClear`; `Enter` or `Space` clears and refocuses the trigger. |
 
 ## API reference

@@ -10,6 +10,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Button } from '../../button'
 import { Field, FieldError } from '../../field'
+import { Fieldset } from '../../fieldset'
 import { Form } from '../../form'
 import { expectA11yThemes } from '../../internal/a11y-test'
 import {
@@ -709,11 +710,21 @@ describe('Select wrappers', () => {
       expect(new FormData(form).get('city')).toBe('')
     })
 
-    it('clears a multiple select to an empty array', async () => {
+    it('always clears a multiple select to an empty array even when clearedValue is passed', async () => {
+      const onChangeSpy = vi.fn((next: string[]) => next.map((item) => item.toUpperCase()))
+
       function MultipleClearableSelect() {
         const [value, setValue] = React.useState<string[]>(['seattle', 'new-york'])
         return (
-          <Select<string, true> multiple items={cityItems} value={value} onValueChange={setValue}>
+          <Select<string, true>
+            multiple
+            items={cityItems}
+            value={value}
+            onValueChange={(nextValue) => {
+              onChangeSpy(nextValue)
+              setValue(nextValue)
+            }}
+          >
             <SelectLabel>Cities</SelectLabel>
             <SelectTriggerGroup>
               <SelectTrigger>
@@ -721,7 +732,7 @@ describe('Select wrappers', () => {
                   {(selected) => (selected?.length ? selected.join(', ') : 'No cities')}
                 </SelectValue>
               </SelectTrigger>
-              <SelectClear aria-label="Clear Cities" />
+              <SelectClear clearedValue={null} aria-label="Clear Cities" />
             </SelectTriggerGroup>
             <SelectContent>
               {cityItems.map((item) => (
@@ -740,9 +751,86 @@ describe('Select wrappers', () => {
 
       await expect.element(trigger).toHaveTextContent('seattle, new-york')
       await clearButton.click()
+      expect(onChangeSpy).toHaveBeenCalledWith([])
       await expect.element(trigger).toHaveTextContent('No cities')
       await expect.element(clearButton).not.toBeInTheDocument()
       await expect.element(trigger).toHaveFocus()
+    })
+
+    it('normalizes uncontrolled multiple defaultValue={null} to an empty array', async () => {
+      const onValueChange = vi.fn()
+      const screen = await render(
+        <Select<string, true>
+          multiple
+          items={cityItems}
+          defaultValue={null}
+          onValueChange={onValueChange}
+        >
+          <SelectLabel>Uncontrolled cities</SelectLabel>
+          <SelectTriggerGroup>
+            <SelectTrigger>
+              <SelectValue<string, true>>
+                {(selected) =>
+                  Array.isArray(selected) && selected.length > 0 ? selected.join(', ') : 'None'
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectClear aria-label="Clear Uncontrolled cities" />
+          </SelectTriggerGroup>
+          <SelectContent>
+            {cityItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                <SelectItemText>{item.label}</SelectItemText>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>,
+      )
+
+      const trigger = screen.getByRole('combobox', { name: 'Uncontrolled cities' })
+      const clearButton = screen.getByRole('button', { name: 'Clear Uncontrolled cities' })
+
+      await expect.element(trigger).toHaveTextContent('None')
+      await expect.element(clearButton).not.toBeInTheDocument()
+
+      await trigger.click()
+      await screen.getByRole('option', { name: 'Seattle' }).click()
+      expect(onValueChange).toHaveBeenLastCalledWith(['seattle'], expect.any(Object))
+      await expect.element(clearButton).toBeVisible()
+    })
+
+    it('preserves React 19 callback ref cleanup on SelectTrigger without re-binding on value changes', async () => {
+      const cleanup = vi.fn()
+      const triggerRefCallback = vi.fn(() => cleanup)
+
+      const screen = await render(
+        <Select items={cityItems} defaultValue="seattle">
+          <SelectLabel>City ref</SelectLabel>
+          <SelectTriggerGroup>
+            <SelectTrigger ref={triggerRefCallback}>
+              <SelectValue placeholder="Choose a city" />
+            </SelectTrigger>
+            <SelectClear aria-label="Clear City ref" />
+          </SelectTriggerGroup>
+          <SelectContent>
+            {cityItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                <SelectItemText>{item.label}</SelectItemText>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>,
+      )
+
+      expect(triggerRefCallback).toHaveBeenCalledTimes(1)
+      expect(cleanup).not.toHaveBeenCalled()
+
+      await screen.getByRole('button', { name: 'Clear City ref' }).click()
+      expect(triggerRefCallback).toHaveBeenCalledTimes(1)
+      expect(cleanup).not.toHaveBeenCalled()
+
+      await screen.unmount()
+      expect(cleanup).toHaveBeenCalledTimes(1)
     })
 
     it('supports a non-null clearedValue baseline and keyboard clearing via Tab and Enter', async () => {
@@ -835,6 +923,27 @@ describe('Select wrappers', () => {
             </SelectContent>
           </Select>
 
+          <Fieldset disabled>
+            <Field>
+              <Select items={cityItems} defaultValue="seattle">
+                <SelectLabel>Fieldset disabled</SelectLabel>
+                <SelectTriggerGroup>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectClear aria-label="Clear Fieldset disabled" />
+                </SelectTriggerGroup>
+                <SelectContent>
+                  {cityItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      <SelectItemText>{item.label}</SelectItemText>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </Fieldset>
+
           <Select items={cityItems} defaultValue="seattle" readOnly>
             <SelectLabel>Select readonly</SelectLabel>
             <SelectTriggerGroup>
@@ -858,6 +967,9 @@ describe('Select wrappers', () => {
         .element(screen.getByRole('button', { name: 'Clear Field disabled' }))
         .toBeDisabled()
       await expect
+        .element(screen.getByRole('button', { name: 'Clear Fieldset disabled' }))
+        .toBeDisabled()
+      await expect
         .element(screen.getByRole('button', { name: 'Clear Select disabled' }))
         .toBeDisabled()
       await expect
@@ -865,10 +977,11 @@ describe('Select wrappers', () => {
         .not.toBeInTheDocument()
       const readonlyTrigger = screen.getByRole('combobox', { name: 'Select readonly' })
       expect(
-        getComputedStyle(
-          readonlyTrigger.element().querySelector('.i-dify-ui-ri-arrow-down-s-line')!,
-        ).display,
-      ).not.toBe('none')
+        readonlyTrigger
+          .element()
+          .querySelector('.i-dify-ui-ri-arrow-down-s-line')!
+          .checkVisibility(),
+      ).toBe(true)
     })
   })
 

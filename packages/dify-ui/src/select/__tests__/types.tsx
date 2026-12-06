@@ -368,8 +368,11 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
     </Select>
   )
 
-  // @ts-expect-error SelectClear<Region> rejects clearedValue outside Region | null.
+  // @ts-expect-error SelectClear<Region> rejects clearedValue outside Region.
   const invalidClearedValue = <SelectClear<Region> clearedValue="cn-north" />
+
+  // @ts-expect-error SelectClear<Region> rejects null when Value is non-nullable (omit clearedValue instead).
+  const nullClearedValue = <SelectClear<Region> clearedValue={null} />
 
   // @ts-expect-error SelectTriggerGroup size only accepts small, medium, or large.
   const invalidGroupSize = <SelectTriggerGroup size="xl" />
@@ -390,6 +393,7 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
     emptyContent,
     clearableSelect,
     invalidClearedValue,
+    nullClearedValue,
     invalidGroupSize,
   }
 }

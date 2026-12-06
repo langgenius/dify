@@ -2,7 +2,6 @@
 
 import { Field as BaseField } from '@base-ui/react/field'
 import { cn } from '../cn'
-import { FieldDisabledContext, useFieldDisabled } from '../internal/field-disabled'
 import { formLabelClassName } from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
@@ -16,22 +15,14 @@ type FieldProps = BaseField.Root.Props
  *
  * Upstream: [Base UI Field](https://base-ui.com/react/components/field)
  */
-function Field({ className, disabled, children, ...props }: FieldProps) {
-  const inheritedDisabled = useFieldDisabled()
-  const isDisabled = inheritedDisabled || Boolean(disabled)
-
+function Field({ className, ...props }: FieldProps) {
   return (
-    <FieldDisabledContext.Provider value={isDisabled}>
-      <BaseField.Root
-        disabled={disabled}
-        className={(state) =>
-          cn('group/field grid min-w-0 gap-1', resolveClassName(className, state))
-        }
-        {...props}
-      >
-        {children}
-      </BaseField.Root>
-    </FieldDisabledContext.Provider>
+    <BaseField.Root
+      className={(state) =>
+        cn('group/field grid min-w-0 gap-1', resolveClassName(className, state))
+      }
+      {...props}
+    />
   )
 }
 
