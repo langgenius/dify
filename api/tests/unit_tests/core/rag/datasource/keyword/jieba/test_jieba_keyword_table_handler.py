@@ -166,3 +166,18 @@ def test_protect_multilingual_tokens_replaces_hangul_runs_with_bigram_placeholde
     assert set(replacements.values()) == {"예산", "산을", "확정", "정했", "했다"}
     assert "예산을" not in protected
     assert "확정했다" not in protected
+
+
+def test_protect_multilingual_tokens_reuses_placeholder_for_repeated_bigrams() -> None:
+    protected, replacements = JiebaKeywordTableHandler._protect_multilingual_tokens("예산 예산")
+
+    assert replacements == {"zzdifykeyword0zz": "예산"}
+    assert protected.count("zzdifykeyword0zz") == 2
+
+
+def test_protect_multilingual_tokens_avoids_placeholder_collision_in_text() -> None:
+    protected, replacements = JiebaKeywordTableHandler._protect_multilingual_tokens("zzdifykeyword0zz 예산")
+
+    assert replacements == {"zzdifykeyword0zzz": "예산"}
+    assert "zzdifykeyword0zz" in protected.split()
+    assert "zzdifykeyword0zzz" in protected.split()
