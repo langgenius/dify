@@ -559,12 +559,36 @@ def run_surface(
     assert api.get_call(scope, racing.call_id).status == CallStatus.SUCCEEDED
     assert len(api.list_messages(scope, racing.call_id)) == (1 if "fed" in kinds else 0)
 
-    external = api.admit(scope, AdmissionRequest(uid(), Target(TargetKind.EXTERNAL, uid()), {"task": "external ref"}))
-    assert external.context_id is None
-    external_permit = api.dispatch(scope, external.call_id)
+    from models.external_agent import ExternalAgentInvocation
+
+    external_policy = Policy()
+    external_policy.snapshot = uid()
+    external_api = service(engine, external_policy)
+    external = external_api.admit(
+        scope, AdmissionRequest(uid(), Target(TargetKind.EXTERNAL, uid()), {"task": "external ref"})
+    )
+    assert external.context_id is not None
+    external_permit = external_api.dispatch(scope, external.call_id)
     assert external_permit is not None
-    invocation_ref = "synthetic-invocation-" + uid()
-    api.record_started(scope, external.call_id, external_permit.dispatch_token, invocation_ref)
+    invocation_ref = external.call_id
+    with sessionmaker(bind=engine).begin() as session:
+        session.add(
+            ExternalAgentInvocation(
+                id=invocation_ref,
+                tenant_id=scope.tenant_id,
+                agent_id=external_permit.target.id,
+                origin="agent_call",
+                request_key=invocation_ref,
+                execution_key=invocation_ref,
+                initiator_id=scope.principal_id,
+                app_id=scope.app_id,
+                binding_epoch=external.context_id,
+                connection_revision_id=external_permit.snapshot_id,
+                remote_state="completed",
+                runtime_snapshot={"scope": {"actor_role": scope.principal_kind.value}},
+            )
+        )
+    api.record_external_started(scope, external.call_id, external_permit.dispatch_token, invocation_ref)
     assert api.get_call(scope, external.call_id).execution_ref == invocation_ref
     api.finish_call(
         scope,

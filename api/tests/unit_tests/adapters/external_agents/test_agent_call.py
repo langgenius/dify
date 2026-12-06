@@ -1,0 +1,500 @@
+"""Exercise the exact Agent Call Invocation fence with real SQL and the A2A gateway."""
+
+import json
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from typing import override
+from urllib.parse import quote
+from uuid import uuid4
+
+import httpx
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from adapters.external_agents.agent_call import ExternalAgentCallAdapter
+from adapters.external_agents.gateway import A2AGateway
+from adapters.external_agents.transport import BoundedTransport
+from libs.datetime_utils import naive_utc_now
+from models.external_agent import (
+    ExternalAgentCommand,
+    ExternalAgentConnectionRevision,
+    ExternalAgentHead,
+    ExternalAgentInvocation,
+)
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    DispatchInput,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    Target,
+    TargetKind,
+    TerminalResult,
+)
+from services.agent_calls.external_contracts import ExternalCallState
+from services.agent_calls.service import AgentCallService
+from services.external_agents.runtime_contracts import RuntimeSettings, SubmissionState
+from tests.unit_tests.adapters.external_agents.test_gateway import RecordingRequester, response, task
+
+_OLD = "https://old.example"
+_NEW = "https://new.example"
+_TOKEN = "old/v1+credential="
+_CONTEXT = "ctx-1"
+_TASK = "task-1"
+
+
+def _id() -> str:
+    return str(uuid4())
+
+
+@dataclass
+class _Policy:
+    revision: str
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        assert scope.tenant_id
+        assert request.target.kind == TargetKind.EXTERNAL
+        return PolicyDecision(True, snapshot_id=pinned_snapshot_id)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        assert scope.tenant_id
+        assert queued.target.kind == TargetKind.EXTERNAL
+        return PolicyDecision(True, snapshot_id=self.revision)
+
+
+class _Cipher:
+    def decrypt(self, tenant_id: str, ciphertext: str) -> str:
+        assert tenant_id
+        assert ciphertext == "opaque persisted reference"
+        return _TOKEN
+
+
+@dataclass(frozen=True)
+class _Harness:
+    sessions: sessionmaker[Session]
+    adapter: ExternalAgentCallAdapter
+    calls: AgentCallService
+    scope: ParentScope
+    target: Target
+    policy: _Policy
+    requester: RecordingRequester
+
+    def prepare(self, *, previous: str | None = None) -> DispatchInput:
+        receipt = self.calls.admit(
+            self.scope,
+            AdmissionRequest(_id(), self.target, {"task": "one business request"}, previous_call_id=previous),
+        )
+        permit = self.calls.dispatch(self.scope, receipt.call_id)
+        assert permit is not None
+        return self.calls.get_dispatch(self.scope, permit.call_id, permit.dispatch_token)
+
+    def rotate(self, *, streaming: bool = False) -> str:
+        revision = _id()
+        with self.sessions.begin() as session:
+            session.add(_revision(self.scope, self.target.id, revision, _NEW, bearer=False, streaming=streaming))
+            session.get_one(ExternalAgentHead, self.target.id).active_connection_revision_id = revision
+        self.policy.revision = revision
+        return revision
+
+
+def _revision(
+    scope: ParentScope, agent_id: str, revision_id: str, endpoint: str, *, bearer: bool, streaming: bool
+) -> ExternalAgentConnectionRevision:
+    return ExternalAgentConnectionRevision(
+        id=revision_id,
+        tenant_id=scope.tenant_id,
+        agent_id=agent_id,
+        endpoint=endpoint,
+        interface_url=endpoint + "/a2a",
+        auth_type="bearer" if bearer else "none",
+        credential_ciphertext="opaque persisted reference" if bearer else None,
+        agent_card={"capabilities": {"streaming": streaming}},
+        capabilities={},
+        fingerprint="verified",
+        auth_check="passed_for_read_endpoint",
+        created_by=scope.principal_id,
+        verified_at=naive_utc_now(),
+    )
+
+
+@pytest.fixture
+def harness(sqlite_session_factory: sessionmaker[Session]) -> _Harness:
+    run_id, tenant = _id(), _id()
+    scope = ParentScope(
+        tenant,
+        _id(),
+        run_id,
+        run_id,
+        _id(),
+        PrincipalKind.END_USER,
+        _id(),
+        ParentSurface.AGENT_APP,
+        conversation_id=_id(),
+    )
+    target = Target(TargetKind.EXTERNAL, _id())
+    policy = _Policy(_id())
+    with sqlite_session_factory.begin() as session:
+        session.add(_revision(scope, target.id, policy.revision, _OLD, bearer=True, streaming=False))
+        session.add(
+            ExternalAgentHead(agent_id=target.id, tenant_id=tenant, active_connection_revision_id=policy.revision)
+        )
+    calls = AgentCallService(SqlAlchemyAgentCallRepository(sqlite_session_factory), policy)
+    calls.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=5)))
+    recorder = RecordingRequester([])
+    adapter = ExternalAgentCallAdapter(
+        repository=ExternalRuntimeRepository(sqlite_session_factory, RuntimeSettings()),
+        gateway=A2AGateway(BoundedTransport(recorder), credential_decoder=_Cipher()),
+        now=lambda: datetime.now(UTC),
+        io_timeout_seconds=10,
+        sse_window_seconds=20,
+    )
+    return _Harness(sqlite_session_factory, adapter, calls, scope, target, policy, recorder)
+
+
+def _part_message(content: str, *, task_id: str | None = None, **metadata: str) -> dict[str, object]:
+    return {
+        "contextId": _CONTEXT,
+        "messageId": _id(),
+        "role": "ROLE_AGENT",
+        "parts": [{"text": content}],
+        **({"taskId": task_id} if task_id is not None else {}),
+        **({"metadata": metadata} if metadata else {}),
+    }
+
+
+def _input_required() -> dict[str, object]:
+    return task(
+        status={
+            "state": "TASK_STATE_INPUT_REQUIRED",
+            "message": _part_message("Which implementation?", task_id=_TASK),
+        },
+        artifacts=[{"artifactId": "partial", "parts": [{"text": "safe partial"}]}],
+    )
+
+
+def test_direct_message_is_recovered_without_second_post_and_unowned_file_is_not_persisted(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    receipt = _part_message(f"local context uses {_TOKEN}")
+    receipt["parts"] = [*_part_list_for_test(receipt), {"url": "https://other.example/private-file"}]
+    harness.requester.responses.append(response({"message": receipt}))
+
+    result = harness.adapter.submit(attempt)
+    assert result.state == ExternalCallState.SUCCEEDED
+    assert result.task_id is None
+    assert result.output == "local context uses [REDACTED]"
+    assert result.reason == "unowned_file_output"
+    assert harness.adapter.recover(harness.scope, attempt.permit.call_id) == result
+    assert harness.adapter.submit(attempt) == result
+    assert len(harness.requester.requests) == 1
+    foreign = replace(harness.scope, principal_id=_id())
+    assert harness.adapter.recover(foreign, attempt.permit.call_id) is None
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert row.connection_revision_id == attempt.permit.snapshot_id
+        assert row.origin == "agent_call"
+        assert row.remote_task_id is None
+        assert _TOKEN not in json.dumps(row.runtime_snapshot)
+        assert "other.example" not in json.dumps(row.response_payload)
+        assert session.scalar(select(ExternalAgentCommand.id).limit(1)) is None
+
+
+def _part_list_for_test(message: dict[str, object]) -> list[object]:
+    parts = message["parts"]
+    assert isinstance(parts, list)
+    return parts
+
+
+def test_rotated_connection_keeps_exact_task_query_supplement_and_cancel_pinned(harness: _Harness) -> None:
+    first = harness.prepare()
+    harness.requester.responses.append(response({"task": _input_required()}))
+    waiting = harness.adapter.submit(first)
+    assert waiting.state == ExternalCallState.INPUT_REQUIRED
+    assert waiting.can_supplement
+    assert waiting.output == "safe partial"
+    assert waiting.action == {"question": "Which implementation?"}
+
+    selected = harness.rotate()
+    harness.requester.responses.extend(
+        (
+            response(_input_required()),
+            response({"task": task()}),
+            response(task()),
+            response(task("TASK_STATE_CANCELED")),
+        )
+    )
+    same = harness.adapter.query(first)
+    assert same.version == waiting.version
+    sent = harness.adapter.supplement(first, 1, "Use the existing service")
+    assert sent.state == ExternalCallState.INPUT_REQUIRED
+    assert sent.version == waiting.version
+    assert harness.adapter.supplement(first, 1, "Do not send more than once") == sent
+    working = harness.adapter.query(first)
+    assert working.state == ExternalCallState.WORKING
+    assert working.output == "safe partial"
+    cancelled = harness.adapter.cancel(first)
+    assert cancelled.accepted
+    assert cancelled.observation is not None
+    assert cancelled.observation.state == ExternalCallState.CANCELLED
+
+    methods = [(method, url) for method, url, _ in harness.requester.requests]
+    assert methods == [
+        ("POST", _OLD + "/a2a/message:send"),
+        ("GET", _OLD + "/a2a/tasks/" + _TASK),
+        ("POST", _OLD + "/a2a/message:send"),
+        ("GET", _OLD + "/a2a/tasks/" + _TASK),
+        ("POST", _OLD + "/a2a/tasks/" + _TASK + ":cancel"),
+    ]
+    assert all(
+        options["headers"]["Authorization"] == f"Bearer {_TOKEN}" for _, _, options in harness.requester.requests
+    )
+    sent_body = harness.requester.requests[2][2]["content"]
+    assert sent_body is not None
+    sent_message = json.loads(sent_body)["message"]
+    assert sent_message["taskId"] == _TASK
+    assert sent_message["contextId"] == _CONTEXT
+    assert sent_message["parts"] == [{"text": "Use the existing service", "mediaType": "text/plain"}]
+
+    new = harness.prepare()
+    assert new.permit.snapshot_id == selected
+    harness.requester.responses.append(response({"task": task()}))
+    assert harness.adapter.submit(new).state == ExternalCallState.WORKING
+    assert harness.requester.requests[-1][1] == _NEW + "/a2a/message:send"
+    assert "Authorization" not in harness.requester.requests[-1][2]["headers"]
+
+
+def test_auth_path_and_old_credential_errors_preserve_safe_last_remote_state(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    requires_auth = task(
+        status={
+            "state": "TASK_STATE_AUTH_REQUIRED",
+            "message": _part_message(
+                f"Administrator consent needed for Bearer {_TOKEN}",
+                task_id=_TASK,
+                authorizationUrl=_OLD + "/administrator/approve",
+            ),
+        },
+        artifacts=[{"artifactId": "summary", "parts": [{"text": "safe partial"}]}],
+    )
+    unsafe_action = task(
+        status={
+            "state": "TASK_STATE_AUTH_REQUIRED",
+            "message": _part_message(
+                "Approve this", task_id=_TASK, authorizationUrl=f"{_NEW}/approve?token={quote(_TOKEN)}"
+            ),
+        }
+    )
+    harness.requester.responses.extend(
+        (response({"task": requires_auth}), response(unsafe_action), response({"private": _TOKEN}, status=401))
+    )
+    auth = harness.adapter.submit(attempt)
+    assert auth.state == ExternalCallState.AUTH_REQUIRED
+    assert not auth.can_supplement
+    assert auth.action == {
+        "question": "Administrator consent needed for Bearer [REDACTED]",
+        "path_available": True,
+        "authorization_url": _OLD + "/administrator/approve",
+    }
+
+    harness.rotate()
+    invalid_path = harness.adapter.query(attempt)
+    assert invalid_path.action == {"question": "Approve this", "path_available": False}
+    assert invalid_path.output == "safe partial"
+    rejected = harness.adapter.cancel(attempt)
+    assert not rejected.accepted
+    assert rejected.observation is not None
+    assert rejected.observation.execution_state == "auth-required"
+    assert rejected.observation.reason == "authentication_failed"
+    assert _TOKEN not in repr(rejected)
+    assert harness.requester.requests[-1][1] == _OLD + "/a2a/tasks/" + _TASK + ":cancel"
+    assert harness.requester.requests[-1][2]["headers"]["Authorization"] == f"Bearer {_TOKEN}"
+
+
+def test_wrong_context_and_task_cannot_overwrite_partial_result_or_open_new_action(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    swapped = task(contextId="other-context", artifacts=[{"artifactId": "foreign", "parts": [{"text": "foreign"}]}])
+    harness.requester.responses.extend(
+        (response({"task": _input_required()}), response(swapped), response(_input_required()))
+    )
+    waiting = harness.adapter.submit(attempt)
+    unknown = harness.adapter.query(attempt)
+    assert unknown.state == ExternalCallState.UNKNOWN
+    assert unknown.reason == "context_correlation_failed"
+    assert unknown.output == "safe partial"
+    assert unknown.context_id == _CONTEXT
+    assert unknown.execution_state == "input-required"
+    assert unknown.version == waiting.version
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert row.submission_state == SubmissionState.ACCEPTED
+        assert row.remote_state == "input-required"
+    restored = harness.adapter.query(attempt)
+    assert restored.version == waiting.version
+    assert restored.state == ExternalCallState.INPUT_REQUIRED
+
+
+def test_continuation_uses_the_owned_ended_task_context_without_resending_its_task_id(harness: _Harness) -> None:
+    first = harness.prepare()
+    harness.requester.responses.append(response({"task": task("TASK_STATE_COMPLETED")}))
+    completed = harness.adapter.submit(first)
+    harness.calls.record_external_started(
+        harness.scope, first.permit.call_id, first.permit.dispatch_token, completed.invocation_id
+    )
+    harness.calls.finish_call(
+        harness.scope,
+        first.permit.call_id,
+        first.permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED),
+    )
+    next_attempt = harness.prepare(previous=first.permit.call_id)
+    another_task = "task-2"
+    harness.requester.responses.append(response({"task": task(id=another_task)}))
+    next_result = harness.adapter.submit(next_attempt)
+    assert next_result.task_id == another_task
+    sent = harness.requester.requests[-1][2]["content"]
+    assert sent is not None
+    carried = json.loads(sent)["message"]
+    assert carried["contextId"] == _CONTEXT
+    assert "taskId" not in carried
+
+
+class _OpenStream(httpx.SyncByteStream):
+    def __init__(self, first_event: bytes) -> None:
+        self.first_event = first_event
+        self.release = threading.Event()
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        yield self.first_event
+        self.release.wait(timeout=4)
+
+
+def test_initial_sse_cutoff_keeps_actionable_owned_task_without_another_post(harness: _Harness) -> None:
+    revision_id = harness.policy.revision
+    with harness.sessions.begin() as session:
+        session.get_one(ExternalAgentConnectionRevision, revision_id).agent_card = {"capabilities": {"streaming": True}}
+    prefix = b"data: " + json.dumps({"task": _input_required()}).encode() + b"\n\n"
+    held_open = _OpenStream(prefix)
+    harness.requester.responses.append(
+        httpx.Response(200, stream=held_open, headers={"content-type": "text/event-stream"})
+    )
+    attempt = harness.prepare()
+    try:
+        result = harness.adapter.submit(attempt)
+    finally:
+        held_open.release.set()
+    assert result.state == ExternalCallState.INPUT_REQUIRED
+    assert result.task_id == _TASK
+    assert result.action == {"question": "Which implementation?"}
+    assert len(harness.requester.requests) == 1
+    assert harness.requester.requests[0][1] == _OLD + "/a2a/message:stream"
+    assert harness.requester.requests[0][2]["timeout"].read == 3
+
+
+def test_peer_reused_task_id_never_grants_another_call_authority(harness: _Harness) -> None:
+    first, second = harness.prepare(), harness.prepare()
+    different_context = task(
+        contextId="other-context",
+        artifacts=[{"artifactId": "unowned", "parts": [{"text": "unowned private output"}]}],
+    )
+    harness.requester.responses.extend((response({"task": _input_required()}), response({"task": different_context})))
+    original = harness.adapter.submit(first)
+    conflict = harness.adapter.submit(second)
+    assert conflict.state == ExternalCallState.UNKNOWN
+    assert conflict.reason == "task_correlation_failed"
+    assert conflict.task_id is None
+    assert conflict.context_id is None
+    assert conflict.output is None
+    assert not harness.adapter.cancel(second).accepted
+    assert harness.adapter.query(second) == conflict
+    assert harness.adapter.recover(harness.scope, first.permit.call_id) == original
+    assert len(harness.requester.requests) == 2
+    with harness.sessions() as session:
+        stored = session.get_one(ExternalAgentInvocation, second.permit.call_id)
+        assert stored.remote_task_id is None
+        assert "unowned private output" not in json.dumps(stored.runtime_snapshot)
+
+
+class _PeerDisconnect(httpx.SyncByteStream):
+    def __init__(self, first_event: bytes) -> None:
+        self.first_event = first_event
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        yield self.first_event
+        raise httpx.ReadError("synthetic wire disconnect")
+
+
+def test_stream_disconnect_does_not_expose_unscrubbed_task_identifier(harness: _Harness) -> None:
+    revision_id = harness.policy.revision
+    with harness.sessions.begin() as session:
+        session.get_one(ExternalAgentConnectionRevision, revision_id).agent_card = {"capabilities": {"streaming": True}}
+    reflected = quote(_TOKEN, safe="")
+    payload = {"task": task(id=reflected)}
+    prefix = b"data: " + json.dumps(payload).encode() + b"\n\n"
+    harness.requester.responses.append(
+        httpx.Response(200, stream=_PeerDisconnect(prefix), headers={"content-type": "text/event-stream"})
+    )
+    attempt = harness.prepare()
+
+    result = harness.adapter.submit(attempt)
+    assert result.state == ExternalCallState.UNKNOWN
+    assert result.task_id is None
+    assert result.context_id is None
+    assert harness.adapter.submit(attempt) == result
+    assert len(harness.requester.requests) == 1
+    with harness.sessions() as session:
+        stored = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert reflected not in json.dumps(stored.runtime_snapshot)
+        assert reflected not in json.dumps(stored.response_payload)
+
+
+def test_lost_supplement_receipt_advances_action_without_resending_same_message(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    harness.requester.responses.extend(
+        (
+            response({"task": _input_required()}),
+            response({"malformed": "after a business POST"}),
+            response(_input_required()),
+        )
+    )
+    request = harness.adapter.submit(attempt)
+    failed = harness.adapter.supplement(attempt, 7, "Use the first implementation")
+    assert failed.state == ExternalCallState.INPUT_REQUIRED
+    assert not failed.can_supplement
+    assert failed.version > request.version
+    assert failed.action == request.action
+    assert failed.reason == "invalid_response"
+
+    confirmed = harness.adapter.query(attempt)
+    assert confirmed.can_supplement
+    assert harness.adapter.supplement(attempt, 7, "Never issue a second POST") == confirmed
+    assert [method for method, _, _ in harness.requester.requests] == ["POST", "POST", "GET"]
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert row.submission_state == SubmissionState.ACCEPTED
+        assert row.job_config["agent_call_supplement_sequence"] == 7
+
+
+def test_provider_rejection_before_task_exists_remains_definitive(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    harness.requester.responses.append(response({"private": _TOKEN}, status=401))
+    rejected = harness.adapter.submit(attempt)
+    assert rejected.state == ExternalCallState.FAILED
+    assert rejected.reason == "authentication_failed"
+    assert rejected.execution_state is None
+    assert rejected.task_id is None
+    with harness.sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
+        assert row.submission_state == SubmissionState.REJECTED
+        assert _TOKEN not in json.dumps(row.response_payload)

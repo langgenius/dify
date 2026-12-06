@@ -1,0 +1,281 @@
+"""Exercise worker orchestration against the real Call and Invocation ledgers."""
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from pydantic import JsonValue, TypeAdapter
+from sqlalchemy.orm import Session, sessionmaker
+
+from libs.datetime_utils import naive_utc_now
+from models.external_agent import ExternalAgentInvocation
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    DeliveryKind,
+    DispatchInput,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    Target,
+    TargetKind,
+)
+from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState, ExternalCancelReceipt
+from services.agent_calls.external_execution import ExternalAgentCallWorker
+from services.agent_calls.service import AgentCallService
+
+
+def _id() -> str:
+    return str(uuid4())
+
+
+@dataclass
+class Clock:
+    now: datetime
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@dataclass(frozen=True)
+class ConnectedRevision:
+    revision: str
+
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        assert scope.tenant_id
+        assert request.target.id
+        assert pinned_snapshot_id in (None, self.revision)
+        return PolicyDecision(True)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        assert scope.tenant_id
+        assert queued.target.kind == TargetKind.EXTERNAL
+        return PolicyDecision(True, self.revision)
+
+
+@dataclass
+class ProviderScript:
+    """Supply scripted provider responses while retaining the actual SQL association."""
+
+    sessions: sessionmaker[Session]
+    initial: list[ExternalCallState] = field(default_factory=list)
+    next_state: ExternalCallState = ExternalCallState.INPUT_REQUIRED
+    lost_reply: bool = False
+    input_progress: JsonValue = None
+    submitted: list[str] = field(default_factory=list)
+    supplements: list[tuple[str, str | None, int, JsonValue]] = field(default_factory=list)
+    cancels: list[tuple[str, str | None]] = field(default_factory=list)
+    snapshots: dict[str, ExternalCallSnapshot] = field(default_factory=dict)
+
+    def _save(
+        self, attempt: DispatchInput, state: ExternalCallState, *, submitted: bool = False
+    ) -> ExternalCallSnapshot:
+        scope, permit = attempt.scope, attempt.permit
+        previous = self.snapshots.get(permit.call_id)
+        direct_message = submitted and state == ExternalCallState.SUCCEEDED
+        task_id = None if direct_message else previous.task_id if previous else f"task:{permit.call_id}"
+        context_id = f"context:{permit.call_id}" if task_id is not None else None
+        question = {ExternalCallState.INPUT_REQUIRED: "Which warehouse?", ExternalCallState.AUTH_REQUIRED: "Authorize"}
+        version = previous.version if previous else 0
+        if previous is None or previous.state != state:
+            version += 1
+        snapshot = ExternalCallSnapshot(
+            invocation_id=permit.call_id,
+            task_id=task_id,
+            context_id=context_id,
+            state=state,
+            action={"question": question[state]} if state in question else None,
+            output=(
+                "finished"
+                if state == ExternalCallState.SUCCEEDED
+                else self.input_progress
+                if state == ExternalCallState.INPUT_REQUIRED
+                else None
+            ),
+            can_supplement=state == ExternalCallState.INPUT_REQUIRED,
+            version=version,
+            execution_state=state.value if state != ExternalCallState.UNKNOWN else None,
+        )
+        with self.sessions.begin() as session:
+            row = session.get(ExternalAgentInvocation, permit.call_id)
+            if row is None:
+                row = ExternalAgentInvocation(
+                    id=permit.call_id,
+                    tenant_id=scope.tenant_id,
+                    app_id=scope.app_id,
+                    initiator_id=scope.principal_id,
+                    agent_id=permit.target.id,
+                    binding_epoch=permit.context_id,
+                    connection_revision_id=permit.snapshot_id,
+                    origin="agent_call",
+                    request_key=permit.call_id,
+                    execution_key=permit.call_id,
+                    runtime_snapshot={"scope": {"actor_role": scope.principal_kind.value}},
+                    submission_state="accepted",
+                )
+                session.add(row)
+            row.remote_task_id, row.remote_context_id = task_id, context_id
+            if snapshot.execution_state is not None:
+                row.remote_state = snapshot.execution_state
+            row.response_payload = TypeAdapter(ExternalCallSnapshot).dump_python(snapshot, mode="json")
+        self.snapshots[permit.call_id] = snapshot
+        return snapshot
+
+    def submit(self, attempt: DispatchInput) -> ExternalCallSnapshot:
+        self.submitted.append(attempt.permit.call_id)
+        persisted = self._save(attempt, self.initial.pop(0), submitted=True)
+        if self.lost_reply:
+            raise OSError("fixture lost the returned receipt")
+        return persisted
+
+    def recover(self, scope: ParentScope, call_id: str) -> ExternalCallSnapshot | None:
+        assert scope.tenant_id
+        return self.snapshots.get(call_id)
+
+    def query(self, attempt: DispatchInput) -> ExternalCallSnapshot:
+        return self._save(attempt, self.next_state)
+
+    def supplement(self, attempt: DispatchInput, sequence: int, payload: JsonValue) -> ExternalCallSnapshot:
+        current = self.snapshots[attempt.permit.call_id]
+        self.supplements.append((attempt.permit.call_id, current.task_id, sequence, payload))
+        # An accepted supplement can leave the actual provider Task waiting.
+        return current
+
+    def cancel(self, attempt: DispatchInput) -> ExternalCancelReceipt:
+        current = self.snapshots[attempt.permit.call_id]
+        self.cancels.append((attempt.permit.call_id, current.task_id))
+        return ExternalCancelReceipt(accepted=True)
+
+
+@dataclass(frozen=True)
+class Execution:
+    worker: ExternalAgentCallWorker
+    calls: AgentCallService
+    clock: Clock
+    provider: ProviderScript
+    scope: ParentScope
+    target: Target
+
+    def tick(self, call_id: str) -> bool:
+        self.clock.now += timedelta(seconds=6)
+        return self.worker.run_once(call_id)
+
+
+@pytest.fixture
+def execution(sqlite_session_factory: sessionmaker[Session]) -> Execution:
+    repository = SqlAlchemyAgentCallRepository(sqlite_session_factory)
+    clock = Clock(naive_utc_now())
+    calls = AgentCallService(repository, ConnectedRevision(_id()), clock=clock)
+    scope = ParentScope(
+        _id(),
+        _id(),
+        _id(),
+        _id(),
+        _id(),
+        PrincipalKind.ACCOUNT,
+        _id(),
+        ParentSurface.AGENT_APP,
+        conversation_id=_id(),
+    )
+    calls.register_parent(ParentRegistration(scope, clock.now + timedelta(minutes=5)))
+    provider = ProviderScript(sqlite_session_factory)
+    worker = ExternalAgentCallWorker(
+        calls=calls,
+        work=AgentCallRuntimeRegistration(sqlite_session_factory),
+        transport=provider,
+        scheduling=SqlAlchemyNativeCallScheduling(
+            sqlite_session_factory,
+            submission_lease=timedelta(seconds=12),
+            retry_interval=timedelta(seconds=5),
+            target_kinds=frozenset({TargetKind.EXTERNAL}),
+        ),
+        clock=clock,
+    )
+    return Execution(worker, calls, clock, provider, scope, Target(TargetKind.EXTERNAL, _id()))
+
+
+def test_matching_wait_delivers_input_before_terminal_and_answers_original_task(execution: Execution) -> None:
+    execution.provider.initial.extend([ExternalCallState.INPUT_REQUIRED, ExternalCallState.SUCCEEDED])
+    execution.provider.input_progress = {"text": "Scoped partial inventory"}
+    calls, scope = execution.calls, execution.scope
+    first = calls.admit(scope, AdmissionRequest("first", execution.target, "request")).call_id
+    second = calls.admit(scope, AdmissionRequest("second", execution.target, "independent")).call_id
+    assert set(execution.worker.due_recovery()) == {first, second}
+    assert execution.tick(first)
+    assert not execution.tick(second)
+    action = calls.peek_delivery(scope, first)
+    assert action.kind == DeliveryKind.ACTIONABLE
+    assert action.message is not None
+    assert action.message.payload == {
+        "question": "Which warehouse?",
+        "kind": "input_required",
+        "partial_output": {"text": "Scoped partial inventory"},
+    }
+    assert calls.peek_delivery(scope, second).kind == DeliveryKind.TERMINAL
+    task = execution.provider.snapshots[first].task_id
+
+    reply = calls.append_supplement(scope, first, "answer", "Shanghai")
+    assert execution.tick(first)
+    assert execution.provider.supplements == [(first, task, reply.sequence, "Shanghai")]
+    assert calls.get_call(scope, first).last_execution_state == "input-required"
+    execution.provider.input_progress = {"text": "Later progress"}
+    assert execution.tick(first)
+    assert len(execution.provider.supplements) == 1
+    assert calls.peek_delivery(scope, first).message == action.message
+    assert [event.payload for event in calls.read_events(scope, first).items][-1] == {"text": "Later progress"}
+
+    execution.provider.next_state = ExternalCallState.SUCCEEDED
+    assert not execution.tick(first)
+    result = calls.peek_delivery(scope, first, after_sequence=action.sequence)
+    assert result.offer is not None
+    assert result.offer.result.output_data == "finished"
+    assert calls.get_call(scope, first).execution_ref == first
+
+
+def test_auth_block_survives_cancel_acceptance_and_authoritative_terminal(execution: Execution) -> None:
+    execution.provider.initial.append(ExternalCallState.AUTH_REQUIRED)
+    execution.provider.next_state = ExternalCallState.AUTH_REQUIRED
+    calls, scope = execution.calls, execution.scope
+    call_id = calls.admit(scope, AdmissionRequest("auth", execution.target, "request")).call_id
+    assert execution.tick(call_id)
+    action = calls.peek_delivery(scope, call_id)
+    assert action.kind == DeliveryKind.ACTIONABLE
+    assert action.message is not None
+    assert action.message.payload == {"question": "Authorize", "kind": "authorization_required"}
+    ended = calls.peek_delivery(scope, call_id, after_sequence=action.sequence)
+    assert ended.kind == DeliveryKind.ENDED
+    assert ended.reason == "external_auth_required"
+    assert execution.tick(call_id)
+    accepted = calls.get_call(scope, call_id)
+    assert accepted.cancel_dispatched_at is not None
+    assert accepted.stop_confirmed_at is None
+    assert accepted.last_execution_state == "auth-required"
+
+    execution.provider.next_state = ExternalCallState.CANCELLED
+    assert not execution.tick(call_id)
+    settled = calls.get_call(scope, call_id)
+    assert settled.status == CallStatus.STOPPED
+    assert settled.stop_confirmed_source == "a2a_task_state"
+    assert calls.peek_delivery(scope, call_id).kind == DeliveryKind.ACTIONABLE
+    assert calls.peek_delivery(scope, call_id, after_sequence=action.sequence).kind == DeliveryKind.TERMINAL
+
+
+def test_lost_receipt_uses_original_invocation_and_never_submits_again(execution: Execution) -> None:
+    execution.provider.initial.append(ExternalCallState.WORKING)
+    execution.provider.lost_reply = True
+    calls, scope = execution.calls, execution.scope
+    call_id = calls.admit(scope, AdmissionRequest("uncertain", execution.target, "request")).call_id
+    assert not execution.tick(call_id)
+    assert calls.get_call(scope, call_id).status == CallStatus.OUTCOME_UNKNOWN
+    assert execution.tick(call_id)
+    assert calls.get_call(scope, call_id).execution_ref == call_id
+    assert execution.provider.submitted == [call_id]

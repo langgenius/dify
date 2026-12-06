@@ -407,7 +407,12 @@ class RuntimePolicyProbe(FullConfigAcceptance):
             external_permit is not None and external_permit.snapshot_id == connection,
             "First External dispatch did not pin current connection",
         )
-        require(self.calls.get_call(scope, queued_external).context_id is None, "External fabricated a native context")
+        require(
+            external_permit is not None
+            and external_permit.context_id is not None
+            and self.calls.get_call(scope, queued_external).context_id == external_permit.context_id,
+            "External dispatch did not retain its dedicated local branch",
+        )
         self.change_connection(external, self.fixture_urls[0])
         require(
             self.calls.dispatch(scope, queued_external) is None

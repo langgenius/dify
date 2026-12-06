@@ -323,6 +323,8 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             EXTERNAL_AGENTS_ENABLED=enabled,
             EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
             EXTERNAL_AGENTS_SWEEP_SECONDS=47,
+            ENABLE_AGENT_CALL_RECOVERY_TASK=True,
+            AGENT_CALL_RECOVERY_INTERVAL_SECONDS=7,
             EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
             OPS_TRACE_QUEUE="external-agents-test-export",
         ),
@@ -335,7 +337,13 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             if command_interval is None:
                 assert "external_agent_commands" not in schedule
                 assert "external_agent_maintenance" not in schedule
+                assert "external-agent-call-recovery" not in schedule
             else:
+                assert schedule["external-agent-call-recovery"] == {
+                    "task": "tasks.external_agent_call_task.recover_external_agent_calls",
+                    "schedule": timedelta(seconds=7),
+                    "options": {"queue": runtime_queue, "expires": 30},
+                }
                 assert schedule["external_agent_commands"] == {
                     "task": "tasks.external_agent_task.drain_external_commands",
                     "schedule": timedelta(seconds=command_interval),

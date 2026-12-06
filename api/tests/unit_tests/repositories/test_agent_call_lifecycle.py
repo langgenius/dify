@@ -336,7 +336,7 @@ def test_invalid_continuation_handle_cannot_create_a_call(lifecycle: _Lifecycle,
 
 
 @pytest.mark.parametrize("admission_pin", [None, "preexisting-connection"])
-def test_external_dispatch_pins_the_first_live_connection_without_replacing_a_legacy_pin(
+def test_external_admission_allocates_its_own_branch_and_defers_live_connection_pin(
     lifecycle: _Lifecycle, admission_pin: str | None
 ) -> None:
     class ExternalPolicy(_Policy):
@@ -352,27 +352,21 @@ def test_external_dispatch_pins_the_first_live_connection_without_replacing_a_le
         @override
         def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
             assert scope == lifecycle.scope
-            assert queued.pinned_snapshot_id == admission_pin
+            assert queued.pinned_snapshot_id is None
             return PolicyDecision(True, "current-connection")
 
     service = AgentCallService(lifecycle.repository, ExternalPolicy(), clock=lifecycle.service_clock)
     request = replace(lifecycle.request(), target=Target(TargetKind.EXTERNAL, _uid()))
     receipt = service.admit(lifecycle.scope, request)
-    assert receipt.context_id is None
-    assert service.get_call(lifecycle.scope, receipt.call_id).snapshot_id == admission_pin
+    assert receipt.context_id is not None
+    assert service.get_call(lifecycle.scope, receipt.call_id).snapshot_id is None
 
     grant = service.dispatch(lifecycle.scope, receipt.call_id)
     view = service.get_call(lifecycle.scope, receipt.call_id)
-
-    if admission_pin is None:
-        assert grant is not None
-        assert grant.snapshot_id == view.snapshot_id == "current-connection"
-        assert view.status == CallStatus.DISPATCHING
-    else:
-        assert grant is None
-        assert view.snapshot_id == admission_pin
-        assert view.status == CallStatus.NOT_EXECUTED
-        assert view.terminal_reason == "snapshot_unavailable"
+    assert grant is not None
+    assert grant.snapshot_id == view.snapshot_id == "current-connection"
+    assert grant.context_id == receipt.context_id
+    assert view.status == CallStatus.DISPATCHING
     assert service.dispatch(lifecycle.scope, receipt.call_id) is None
 
 

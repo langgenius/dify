@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from models.base import TypeBase
+from models.external_agent import ExternalAgentInvocation
 from models.workflow import WorkflowRun
 from repositories.agent_calls import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
@@ -89,7 +90,27 @@ class _Delivery:
         receipt = self.service.admit(self.scope, request)
         permit = self.service.dispatch(self.scope, receipt.call_id)
         assert permit is not None
-        self.service.record_started(self.scope, receipt.call_id, permit.dispatch_token, _id())
+        if kind == TargetKind.EXTERNAL:
+            with self.sessions.begin() as session:
+                session.add(
+                    ExternalAgentInvocation(
+                        id=receipt.call_id,
+                        tenant_id=self.scope.tenant_id,
+                        agent_id=request.target.id,
+                        initiator_id=self.scope.principal_id,
+                        app_id=self.scope.app_id,
+                        origin="agent_call",
+                        request_key=receipt.call_id,
+                        execution_key=receipt.call_id,
+                        binding_epoch=receipt.context_id,
+                        connection_revision_id=permit.snapshot_id,
+                        remote_state="working",
+                        runtime_snapshot={"scope": {"actor_role": self.scope.principal_kind.value}},
+                    )
+                )
+            self.service.record_external_started(self.scope, receipt.call_id, permit.dispatch_token, receipt.call_id)
+        else:
+            self.service.record_started(self.scope, receipt.call_id, permit.dispatch_token, _id())
         return _Running(request, receipt, permit)
 
     def question(self, running: _Running, key: str = "question") -> None:
@@ -108,7 +129,10 @@ def delivery(request: pytest.FixtureRequest) -> Iterator[_Delivery]:
     surface = ParentSurface(request.param)
     engine = sa.create_engine("sqlite://")
     TypeBase.metadata.create_all(
-        engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in (*_TABLES, WorkflowRun)]
+        engine,
+        tables=[
+            TypeBase.metadata.tables[model.__tablename__] for model in (*_TABLES, ExternalAgentInvocation, WorkflowRun)
+        ],
     )
     sessions = sessionmaker(engine, expire_on_commit=False)
     clock, run = _Clock(), _id()
