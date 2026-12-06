@@ -46,6 +46,7 @@ from core.helper.trace_id_helper import get_external_trace_id, get_trace_session
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError as ProviderInvokeRateLimitError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty
@@ -179,6 +180,7 @@ class CompletionApi(Resource):
     @error_responses(
         AppUnavailableError,
         CompletionRequestError,
+        InvokeRateLimitHttpError,
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
@@ -204,7 +206,11 @@ class CompletionApi(Resource):
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Text generation failed."
             ),
-            429: "`too_many_requests` : Too many concurrent requests for this app.",
+            429: (
+                "- `too_many_requests` : Too many concurrent requests for this app.\n"
+                "- `rate_limit_error` : Upstream model-provider rate limit, or the Dify Cloud workflow "
+                "execution quota for this workspace has been reached."
+            ),
             500: "`internal_server_error` : Internal server error.",
         },
     )
@@ -278,6 +284,8 @@ class CompletionApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
+            raise InvokeRateLimitHttpError(ex.description) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -376,7 +384,8 @@ class ChatApi(Resource):
             404: "`not_found` : Conversation does not exist.",
             429: (
                 "- `too_many_requests` : Too many concurrent requests for this app.\n"
-                "- `rate_limit_error` : The Dify Cloud workflow execution quota for this workspace has been reached."
+                "- `rate_limit_error` : Upstream model-provider rate limit, or the Dify Cloud workflow "
+                "execution quota for this workspace has been reached."
             ),
             500: "`internal_server_error` : Internal server error.",
         },
@@ -477,7 +486,7 @@ class ChatApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeRateLimitError as ex:
+        except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
             raise InvokeRateLimitHttpError(ex.description) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e

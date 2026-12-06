@@ -37,7 +37,6 @@ from controllers.service_api.app.completion import (
 from controllers.service_api.app.error import (
     AgentNotPublishedError,
     AppUnavailableError,
-    CompletionRequestError,
     ConversationCompletedError,
     NotChatAppError,
     WorkflowVersionExecutionNotAllowedError,
@@ -575,6 +574,40 @@ class TestCompletionApiController:
             with pytest.raises(NotFound):
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
+    @pytest.mark.parametrize(
+        "source_error",
+        [
+            pytest.param(InvokeRateLimitError, id="cloud-quota"),
+            pytest.param(ProviderInvokeRateLimitError, id="provider"),
+        ],
+    )
+    def test_maps_rate_limits_by_source(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        source_error: type[InvokeRateLimitError | ProviderInvokeRateLimitError],
+        app_generation: AppGenerateService,
+    ) -> None:
+        """Map cloud quota and upstream provider throttles to the same HTTP 429 contract."""
+        generate = Mock(side_effect=source_error("rate limit reached"))
+        monkeypatch.setattr(app_generation, "generate", generate)
+        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
+
+        api = CompletionApi()
+        handler = unwrap(api.post)
+
+        with app.test_request_context(
+            "/completion-messages", method="POST", json={"inputs": {}, "response_mode": "blocking"}
+        ):
+            with pytest.raises(InvokeRateLimitHttpError) as exc_info:
+                handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+
+        generate.assert_called_once()
+        assert exc_info.value.code == 429
+        assert exc_info.value.error_code == "rate_limit_error"
+        assert exc_info.value.description == "rate limit reached"
+
 
 class TestCompletionStopApiController:
     def test_wrong_mode(self, app: Flask, orm_session: Session) -> None:
@@ -603,12 +636,10 @@ class TestCompletionStopApiController:
 
 class TestChatApiController:
     @pytest.mark.parametrize(
-        ("source_error", "http_error", "status_code", "error_code"),
+        "source_error",
         [
-            pytest.param(InvokeRateLimitError, InvokeRateLimitHttpError, 429, "rate_limit_error", id="cloud-quota"),
-            pytest.param(
-                ProviderInvokeRateLimitError, CompletionRequestError, 400, "completion_request_error", id="provider"
-            ),
+            pytest.param(InvokeRateLimitError, id="cloud-quota"),
+            pytest.param(ProviderInvokeRateLimitError, id="provider"),
         ],
     )
     def test_maps_rate_limits_by_source(
@@ -617,12 +648,9 @@ class TestChatApiController:
         monkeypatch: pytest.MonkeyPatch,
         orm_session: Session,
         source_error: type[InvokeRateLimitError | ProviderInvokeRateLimitError],
-        http_error: type[InvokeRateLimitHttpError | CompletionRequestError],
-        status_code: int,
-        error_code: str,
         app_generation: AppGenerateService,
     ) -> None:
-        """Map injected provider/cloud throttles while retaining their distinct HTTP contracts."""
+        """Map cloud quota and upstream provider throttles to the same HTTP 429 contract."""
         generate = Mock(side_effect=source_error("rate limit reached"))
         monkeypatch.setattr(app_generation, "generate", generate)
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
@@ -633,12 +661,12 @@ class TestChatApiController:
         with app.test_request_context(
             "/chat-messages", method="POST", json={"inputs": {}, "query": "hi", "response_mode": "blocking"}
         ):
-            with pytest.raises(http_error) as exc_info:
+            with pytest.raises(InvokeRateLimitHttpError) as exc_info:
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
         generate.assert_called_once()
-        assert exc_info.value.code == status_code
-        assert exc_info.value.error_code == error_code
+        assert exc_info.value.code == 429
+        assert exc_info.value.error_code == "rate_limit_error"
         assert exc_info.value.description == "rate limit reached"
 
     def test_rejects_sandbox_plan_workflow_version(

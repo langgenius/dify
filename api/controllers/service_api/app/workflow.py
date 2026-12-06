@@ -54,6 +54,7 @@ from fields.end_user_fields import SimpleEndUser
 from fields.member_fields import SimpleAccountResponse
 from graphon.enums import WorkflowExecutionStatus
 from graphon.model_runtime.errors.invoke import InvokeError
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError as ProviderInvokeRateLimitError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
@@ -324,7 +325,8 @@ class WorkflowRunApi(Resource):
             ),
             429: (
                 "- `too_many_requests` : Too many concurrent requests for this app.\n"
-                "- `rate_limit_error` : The Dify Cloud workflow execution quota for this workspace has been reached."
+                "- `rate_limit_error` : Upstream model-provider rate limit, or the Dify Cloud workflow "
+                "execution quota for this workspace has been reached."
             ),
             500: "`internal_server_error` : Internal server error.",
         },
@@ -391,7 +393,7 @@ class WorkflowRunApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeRateLimitError as ex:
+        except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
             raise InvokeRateLimitHttpError(ex.description) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
@@ -450,7 +452,8 @@ class WorkflowRunByIdApi(Resource):
             404: "`not_found` : Workflow not found.",
             429: (
                 "- `too_many_requests` : Too many concurrent requests for this app.\n"
-                "- `rate_limit_error` : The Dify Cloud workflow execution quota for this workspace has been reached."
+                "- `rate_limit_error` : Upstream model-provider rate limit, or the Dify Cloud workflow "
+                "execution quota for this workspace has been reached."
             ),
             500: "`internal_server_error` : Internal server error.",
         },
@@ -540,7 +543,7 @@ class WorkflowRunByIdApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeRateLimitError as ex:
+        except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
             raise InvokeRateLimitHttpError(ex.description) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
