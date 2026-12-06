@@ -123,7 +123,7 @@ function renderDatasetConfig(overrides: Partial<Configuration> = {}) {
 }
 
 const savedConfiguration = (): Pick<Configuration, 'dataSets' | 'datasetConfigs' | 'modelConfig'> =>
-  JSON.parse(screen.getByLabelText('Saved configuration').textContent!)
+  JSON.parse(screen.getByLabelText('Saved configuration').textContent)
 const manualConfig = () =>
   createDatasetConfigsFixture({ metadata_filtering_mode: MetadataFilteringModeEnum.manual })
 const openConditions = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -223,7 +223,6 @@ describe('DatasetConfig', () => {
         datasetId: 'dataset-1',
         body: expect.objectContaining({ name: 'Updated dataset' }),
       }),
-      { silent: true },
     )
   })
 

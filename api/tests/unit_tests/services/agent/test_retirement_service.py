@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models.agent import (
@@ -23,7 +25,6 @@ from models.agent import (
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
 from services.agent.retirement_service import WorkflowAgentRetirementService
 
 
@@ -42,27 +43,26 @@ def test_db_phase_failure_persists_nothing_and_publishes_nothing(
 ) -> None:
     """C5: an error before commit leaves zero persisted changes and zero publications, and propagates.
 
-    The failure is injected at the last database step (home-snapshot retirement), after the
-    agent archival and workspace/binding retirements have already been flushed in the
-    service-owned session, so surviving partial writes would be visible here.
+    The database rejects the Home Snapshot update after Agent archival and Workspace
+    retirement have started. All of those changes must roll back together.
     """
     seeded = _seed_orphan_aggregate(sqlite_session)
-    error = RuntimeError("retirement failed")
-    monkeypatch.setattr(
-        AgentHomeSnapshotService,
-        "retire_all_for_agent",
-        MagicMock(side_effect=error),
+    sqlite_session.execute(
+        text(
+            "CREATE TRIGGER reject_home_snapshot_retirement BEFORE UPDATE ON agent_home_snapshots "
+            "BEGIN SELECT RAISE(ABORT, 'home snapshot retirement blocked'); END"
+        )
     )
+    sqlite_session.commit()
     cleanup_app, collect = _celery_boundary_mocks(monkeypatch)
 
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(IntegrityError, match="home snapshot retirement blocked"):
         WorkflowAgentRetirementService.retire_unowned(
             tenant_id="tenant-1",
             agent_ids=[seeded.agent_id],
             account_id="account-1",
         )
 
-    assert exc_info.value is error
     _assert_aggregate_untouched(sqlite_session, seeded)
     cleanup_app.assert_not_called()
     collect.assert_not_called()

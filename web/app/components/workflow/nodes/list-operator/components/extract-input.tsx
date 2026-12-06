@@ -47,10 +47,10 @@ const ExtractInput: FC<Props> = ({ nodeId, readOnly, value, onChange }) => {
         onFocusChange={setIsFocus}
         placeholder={
           !readOnly
-            ? t(($) => $['nodes.http.extractListPlaceholder'], { ns: 'workflowIntegrations' })!
+            ? t(($) => $['nodes.http.extractListPlaceholder'], { ns: 'workflowIntegrations' })
             : ''
         }
-        placeholderClassName="leading-[21px]!"
+        placeholderClassName="truncate leading-[21px]!"
       />
     </div>
   )

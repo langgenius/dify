@@ -12,6 +12,10 @@ import {
 } from './fixtures/mock-transport'
 
 vi.mock('@/next/navigation', () => ({ useParams: () => ({}) }))
+vi.mock('#i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#i18n')>()),
+  useLocale: () => 'ja-JP',
+}))
 
 vi.mock('@/app/components/base/chat/chat/answer/human-input-content/expiration-time', () => ({
   default: () => null,
@@ -256,6 +260,10 @@ it('keeps Send code focused while loading and moves focus to the OTP input when 
   render(<HumanInputV2Form token="retry-code" transport={createTransport({ requestAccess })} />)
   const send = await screen.findByRole('button', { name: 'share.humanInputV2.sendCode' })
   await user.click(send)
+  expect(requestAccess.mock.calls.map(([, options]) => options?.language)).toEqual([
+    'ja-JP',
+    'ja-JP',
+  ])
   expect(send).toHaveFocus()
   expect(send).toHaveAttribute('aria-disabled', 'true')
   await act(async () =>

@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} giriş kodu",
+    "logo_alt": "Dify logosu",
+    "title": "{application_title} için giriş kodunuz",
+    "description": "Bu kodu kopyalayıp yapıştırın. Kod 5 dakika geçerlidir.",
+    "tips": "Giriş isteği size ait değilse bu e-postayı güvenle yok sayabilirsiniz."
+  },
+  "invite_member": {
+    "subject": "{application_title} çalışma alanına katılın",
+    "logo_alt": "Dify logosu",
+    "greeting": "Sayın {to},",
+    "invitation": "{inviter_name}, sizi {application_title} üzerindeki çalışma alanımıza davet ediyor. LLM uygulamaları geliştirmek için tasarlanan {application_title} platformunda yapay zekâ uygulamalarını keşfedebilir, geliştirebilir ve ekip olarak yönetebilirsiniz.",
+    "instructions": "{application_title} hesabınıza giriş yapmak ve çalışma alanına katılmak için aşağıdaki düğmeye tıklayın.",
+    "button": "Giriş yap",
+    "fallback": "Düğme çalışmazsa bu bağlantıyı kopyalayıp tarayıcınıza yapıştırın:",
+    "signoff": "Saygılarımızla,",
+    "team": "{application_title} ekibi"
+  },
+  "reset_password": {
+    "subject": "{application_title} parolanızı belirleyin",
+    "logo_alt": "Dify logosu",
+    "title": "{application_title} parolanızı belirleyin",
+    "description": "Bu kodu kopyalayıp yapıştırın. Kod 5 dakika geçerlidir.",
+    "tips": "Bu isteği siz göndermediyseniz e-postayı güvenle yok sayabilirsiniz."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "{application_title} parolanızı sıfırlayın",
+    "logo_alt": "Dify logosu",
+    "title": "Kayıtlı olmayan bir e-posta adresiyle parola sıfırlamayı denediniz",
+    "greeting": "Merhaba,",
+    "description": "Parolanızı sıfırlamayı denediniz ancak bu e-posta adresine bağlı bir hesap bulunamadı.",
+    "sign_up_prompt": "Buradan kaydolabilirsiniz:",
+    "sign_up_button": "Kaydol",
+    "tips": "Bu işlemi siz istemediyseniz e-postayı güvenle yok sayabilirsiniz.",
+    "footer": "Bu e-posta sistem tarafından otomatik olarak gönderilmiştir. Lütfen yanıtlamayın."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "{application_title} parolanızı sıfırlayın",
+    "logo_alt": "Dify logosu",
+    "title": "Kayıtlı olmayan bir e-posta adresiyle parola sıfırlamayı denediniz",
+    "greeting": "Merhaba,",
+    "description": "Parolanızı sıfırlamayı denediniz ancak bu e-posta adresine bağlı bir hesap bulunamadı.",
+    "tips": "Bu işlemi siz istemediyseniz e-postayı güvenle yok sayabilirsiniz.",
+    "footer": "Bu e-posta sistem tarafından otomatik olarak gönderilmiştir. Lütfen yanıtlamayın."
+  },
+  "email_register": {
+    "subject": "{application_title} hesabınızı oluşturun",
+    "logo_alt": "Dify logosu",
+    "title": "{application_title} kayıt kodu",
+    "description": "{application_title} için kayıt kodunuz",
+    "branded_description": "Kayıt kodunuz",
+    "validity": "Bu kodu kopyalayıp yapıştırın. Kod 5 dakika geçerlidir.",
+    "tips": "Bu kodu siz istemediyseniz e-postayı güvenle yok sayabilirsiniz.",
+    "branded_tips": "Bu kodu siz istemediyseniz e-postayı güvenle yok sayabilirsiniz."
+  },
+  "email_register_when_account_exist": {
+    "subject": "{application_title} hesabınızı oluşturun",
+    "logo_alt": "Dify logosu",
+    "title": "Bu e-posta adresiyle zaten bir hesap açılmış",
+    "greeting": "Merhaba {account_name},",
+    "description": "Kaydolmayı denediniz ancak bu e-posta adresi mevcut bir hesaba bağlı. Buradan giriş yapabilirsiniz:",
+    "button": "Giriş yap",
+    "fallback": "Düğme çalışmazsa bu bağlantıyı kopyalayıp tarayıcınıza yapıştırın:",
+    "reset_prompt": "Parolanızı unuttuysanız buradan sıfırlayabilirsiniz:",
+    "reset_button": "Parolayı sıfırla",
+    "tips": "Bu işlemi siz istemediyseniz e-postayı güvenle yok sayabilirsiniz.",
+    "footer": "Bu e-posta sistem tarafından otomatik olarak gönderilmiştir. Lütfen yanıtlamayın."
+  },
+  "change_email_old": {
+    "subject": "Mevcut e-posta adresinizi doğrulayın",
+    "logo_alt": "Dify logosu",
+    "title": "E-posta adresi değişikliği isteğinizi doğrulayın",
+    "details": "{application_title} hesabınıza bağlı e-posta adresini değiştirme isteği aldık.\nİşlemi onaylamak için aşağıdaki doğrulama kodunu kullanın.",
+    "branded_details": "Hesabınıza bağlı e-posta adresini değiştirme isteği aldık.\nİşlemi onaylamak için aşağıdaki doğrulama kodunu kullanın.",
+    "validity": "Bu kod 5 dakika geçerlidir:",
+    "tips": "Bu isteği siz göndermediyseniz e-postayı yok sayın veya hemen destek ekibiyle iletişime geçin."
+  },
+  "change_email_new": {
+    "subject": "Yeni e-posta adresinizi onaylayın",
+    "logo_alt": "Dify logosu",
+    "title": "Yeni e-posta adresinizi onaylayın",
+    "details": "{application_title} hesabınıza bağlı e-posta adresini güncelliyorsunuz.\nİşlemi onaylamak için aşağıdaki doğrulama kodunu kullanın.",
+    "branded_details": "Hesabınıza bağlı e-posta adresini güncelliyorsunuz.\nİşlemi onaylamak için aşağıdaki doğrulama kodunu kullanın.",
+    "validity": "Bu kod 5 dakika geçerlidir:",
+    "tips": "Bu isteği siz göndermediyseniz e-postayı yok sayın veya hemen destek ekibiyle iletişime geçin."
+  },
+  "change_email_completed": {
+    "subject": "Giriş e-posta adresiniz değiştirildi",
+    "logo_alt": "Dify logosu",
+    "title": "Giriş e-posta adresiniz değiştirildi",
+    "description": "Artık yeni e-posta adresinizle {application_title} hesabınıza giriş yapabilirsiniz:",
+    "support_prefix": "Bu değişikliği siz yapmadıysanız şu adrese e-posta gönderin: ",
+    "support_suffix": ".",
+    "branded_tips": "Bu değişikliği siz yapmadıysanız e-postayı yok sayın veya hemen destek ekibiyle iletişime geçin."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Çalışma alanı sahipliğini devretme isteğinizi doğrulayın",
+    "title": "Çalışma alanı sahipliğini devretme isteğinizi doğrulayın",
+    "logo_alt": "Dify logosu",
+    "request": "“{WorkspaceName}” çalışma alanınızın sahipliğini devretme isteği aldık.",
+    "instructions": "İşlemi onaylamak için aşağıdaki doğrulama kodunu kullanın.",
+    "expiration": "Bu kod 5 dakika geçerlidir:",
+    "warning": "Lütfen dikkat:",
+    "immediate": "Sahiplik devri onaylanır onaylanmaz yürürlüğe girer ve geri alınamaz.",
+    "permissions": "Devir tamamlandığında bu çalışma alanındaki sahip yetkilerinizi kaybedersiniz. Devralan üye çalışma alanının yeni sahibi olur.",
+    "unexpected_request": "Bu isteği siz göndermediyseniz e-postayı yok sayın veya hemen destek ekibiyle iletişime geçin."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Çalışma alanı sahipliği devredildi",
+    "logo_alt": "Dify logosu",
+    "ownership": "“{WorkspaceName}” çalışma alanının sahipliğini {NewOwnerEmail} adresindeki kullanıcıya devrettiniz.",
+    "permissions": "Bu çalışma alanında artık sahip yetkileriniz yok.",
+    "support": "Bu devri siz başlatmadıysanız veya değişiklikle ilgili endişeniz varsa hemen support@dify.ai adresine yazın.",
+    "branded_support": "Bu devri siz başlatmadıysanız veya değişiklikle ilgili endişeniz varsa hemen destek ekibiyle iletişime geçin."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Artık “{WorkspaceName}” çalışma alanının sahibisiniz",
+    "logo_alt": "Dify logosu",
+    "ownership": "“{WorkspaceName}” çalışma alanının yeni sahibi olarak atandınız.",
+    "permissions": "Yeni sahip olarak bu çalışma alanında tüm yönetim yetkilerine sahipsiniz.",
+    "support": "Sorunuz varsa support@dify.ai adresine yazabilirsiniz.",
+    "branded_support": "Sorunuz varsa destek ekibiyle iletişime geçebilirsiniz."
+  },
+  "account_deletion_success": {
+    "subject": "Dify.AI hesabınız silindi",
+    "logo_alt": "Dify logosu",
+    "confirmation": "İsteğiniz üzerine Dify.AI hesabınızın silindiğini onaylıyoruz. Hesabınıza artık erişemez ve eski bilgilerinizle giriş yapamazsınız. Gelecekte Dify.AI hizmetlerini yeniden kullanmak isterseniz 30 gün sonra yeni bir hesap oluşturmanız gerekir. Dify.AI ile geçirdiğiniz zaman için teşekkür ederiz. Ayrılmanıza üzüldük. Silme işlemiyle ilgili bir sorunuz veya endişeniz varsa destek ekibimizle iletişime geçebilirsiniz.",
+    "thanks": "Dify.AI topluluğunun bir parçası olduğunuz için teşekkür ederiz.",
+    "signoff": "Saygılarımızla,",
+    "team": "Dify.AI ekibi"
+  },
+  "account_deletion_verification": {
+    "subject": "Dify.AI hesabı silme isteğini doğrulayın",
+    "logo_alt": "Dify logosu",
+    "instructions": "Dify hesabınızı silme isteği aldık. Hesabınızın güvenliği için bu işlemi aşağıdaki doğrulama koduyla onaylayın:",
+    "steps_title": "Hesap silme işlemini tamamlamak için:",
+    "step_return": "Web sitemizdeki hesap silme sayfasına dönün",
+    "step_enter": "Yukarıdaki doğrulama kodunu girin",
+    "step_confirm": "“Silmeyi onayla” düğmesine tıklayın",
+    "warning": "Lütfen dikkat:",
+    "expiration": "Bu kod 5 dakika geçerlidir",
+    "workspaces": "Sahibi olduğunuz çalışma alanları kalıcı olarak silinmek üzere sıraya alınacaktır.",
+    "user_data": "Tüm kullanıcı verileriniz kalıcı olarak silinmek üzere sıraya alınacaktır."
+  },
+  "workflow_comment_mention": {
+    "subject": "Bir iş akışı yorumunda sizden bahsedildi",
+    "logo_alt": "Dify logosu",
+    "greeting": "Merhaba {mentioned_name},",
+    "mention": "{commenter_name}, {app_name} uygulamasında sizden bahsetti.",
+    "reply": "Yorumu yanıtlamak için [link]{application_title} uygulamasını açın[/link]."
+  },
+  "log_export_ready": {
+    "subject": "Günlük dışa aktarımı hazır",
+    "logo_alt": "Dify logosu",
+    "ready": "Günlüklerinizi CSV dosyası olarak indirebilirsiniz.",
+    "app_ready": "«{app_name}» uygulamasının günlüklerini CSV dosyası olarak indirebilirsiniz.",
+    "button": "CSV dosyasını indir",
+    "expiration": "Dosya {expires_at} tarihine kadar indirilebilir."
+  },
+  "document_clean_notify": {
+    "subject": "Dify bilgi tabanında otomatik devre dışı bırakma bildirimi",
+    "logo_alt": "Dify logosu",
+    "document_title": "Belgelerin devre dışı bırakılmasıyla ilgili bildirim",
+    "heading": "Bilgi tabanınızdaki bazı belgeler devre dışı bırakıldı",
+    "greeting": "Sayın {userName},",
+    "reason": "Verdiğimiz rahatsızlık için üzgünüz. Performansı korumak için bilgi tabanlarınızda son 30 gündür güncellenmeyen veya erişilmeyen belgeler devre dışı bırakıldı:",
+    "knowledge_detail": "Bilgi tabanı: {{dataset_name}} · Belge sayısı: {{document_count}}",
+    "reenable_hint": "Bu belgeleri istediğiniz zaman yeniden etkinleştirebilirsiniz.",
+    "button": "Dify’da yeniden etkinleştir",
+    "signoff": "Saygılarımızla,",
+    "team": "Dify ekibi"
+  },
+  "queue_monitor_alert": {
+    "subject": "Uyarı: Veri kümesi kuyruğunda bekleyen görev sayısı sınırı aştı",
+    "logo_alt": "Dify logosu",
+    "title": "Kuyruk izleme uyarısı",
+    "summary": "Sistemimiz kuyrukta ilgilenmeniz gereken olağan dışı bir durum tespit etti:",
+    "alert_title": "Kuyruk görevi uyarısı",
+    "alert_detail": "“{queue_name}” kuyruğu · Bekleyen görev sayısı: {queue_length} (eşik: {threshold})",
+    "steps_title": "Önerilen işlemler:",
+    "step_check": "Sistem panelinden kuyruğun işlenme durumunu kontrol edin",
+    "step_verify": "İşlemede gecikmeye yol açan bir darboğaz olup olmadığını kontrol edin",
+    "step_scale": "Gerekirse işleyici sayısını artırmayı değerlendirin",
+    "additional": "Ek bilgiler:",
+    "timestamp": "Uyarı zamanı: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Onay formu gönderiminizi doğrulayın",
+    "instructions": "Onay formunuzu göndermek için bu doğrulama kodunu kullanın:",
+    "expiration": "Bu kod 10 dakika geçerlidir."
+  }
+}

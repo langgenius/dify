@@ -1,14 +1,22 @@
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ACCOUNT_SETTING_TAB as TAB } from '../constants'
 import { settingsQueryParamName, settingsQueryParser } from '../query-params'
 import { SettingsModal } from '../settings-modal'
 
 const featureFlags = vi.hoisted(() => ({ NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: true }))
+const imPlatformChunkGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
+vi.mock('@/features/contacts/im-platform/account-setting-page', async () => {
+  if (imPlatformChunkGate.wait) await imPlatformChunkGate.wait
+  return {
+    ContactsImPlatformAccountSettingPage: () => <div>IM Platform Settings</div>,
+  }
+})
 vi.mock('@/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/env')>()
   return {
@@ -27,8 +35,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const emptyPolicies = async () => ({
     items: [],
     pagination: { current_page: 1, total_pages: 1, total_count: 0, per_page: 20 },
@@ -41,6 +48,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         entitled: true,
         groups: [],
       }),
+      'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
       'workspaces.current.members.get': async () => ({ accounts: [] }),
       'features.vectorSpace.get': async () => ({ size: 0, limit: 50, usage_unknown: false }),
       'billing.invoices.get': async () => ({ url: 'https://billing.example.com' }),
@@ -58,8 +66,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       'resourceAccessTokens.get': async () => ({ data: [], total: 0, page: 1, limit: 20 }),
       'workspaces.current.tools.api.get': async () => [],
       'workspaces.current.tools.workflow.get': async () => [],
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: 'everyone',
         debug_permission: 'everyone',
@@ -117,13 +123,17 @@ function renderSettings(
   return { ...rendered, onUrlUpdate }
 }
 
-const findSettings = async () => {
-  // The settings surface is lazy; finish loading it before starting the DOM query timeout.
-  await act(async () => vi.dynamicImportSettled())
-  return screen.findByRole('dialog', { name: 'navigation.settings.settings' })
-}
+const findSettings = () => screen.findByRole('dialog', { name: 'navigation.settings.settings' })
 const expectMembers = () =>
   screen.findByRole('columnheader', { name: 'workspaceMembers.members.name' })
+
+beforeAll(async () => {
+  // Load the real dialogs before the tests so cold module transforms run during suite setup.
+  await Promise.all([
+    import('@/app/components/header/account-setting'),
+    import('@/app/components/integrations/modal'),
+  ])
+})
 
 it('exposes the Members content title as a heading', async () => {
   renderSettings()
@@ -135,6 +145,7 @@ it('exposes the Members content title as a heading', async () => {
 
 beforeEach(() => {
   featureFlags.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN = true
+  imPlatformChunkGate.wait = null
 })
 
 it('opens preferences from the URL control, switches real pages, and closes with shallow replace updates', async () => {
@@ -172,32 +183,32 @@ it('opens preferences from the URL control, switches real pages, and closes with
       tab: TAB.ACCESS_TOKEN,
       content: 'accountSettings.resourceAccessToken.empty',
     },
-    {
-      name: 'navigation.settings.billing',
-      tab: TAB.BILLING,
-      content: 'billing.plans.sandbox.name',
-    },
     { name: 'custom.custom', tab: TAB.CUSTOM, content: 'custom.webapp.changeLogo' },
     {
       name: 'appLog.archives.title',
       tab: TAB.WORKFLOW_LOG_ARCHIVES,
       content: 'appLog.archives.upgradeTip.title',
     },
+    {
+      name: 'navigation.settings.billing',
+      tab: TAB.BILLING,
+      content: 'billing.plans.sandbox.name',
+    },
   ]
   for (const { name, tab, content } of destinations) {
     await user.click(within(dialog).getByRole('button', { name }))
     expect(await within(dialog).findByText(content)).toBeInTheDocument()
-    if (tab === TAB.BILLING) {
-      expect(within(dialog).getByRole('heading', { name, level: 3 })).toBeInTheDocument()
-      expect(
-        within(dialog).getByRole('heading', { name: 'billing.plans.sandbox.name', level: 4 }),
-      ).toBeInTheDocument()
-    }
     expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(name)
     await waitFor(() =>
       expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(tab),
     )
   }
+  expect(
+    within(dialog).getByRole('heading', { name: 'navigation.settings.billing', level: 3 }),
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).getByRole('heading', { name: 'billing.plans.sandbox.name', level: 4 }),
+  ).toBeInTheDocument()
   await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   const update = onUrlUpdate.mock.lastCall?.[0]
@@ -319,29 +330,37 @@ it.each([
   expect(within(dialog).queryByText('billing.plans.sandbox.name')).not.toBeInTheDocument()
 })
 
+async function openMembersWithCustomizationConfig(
+  edition: 'CLOUD' | 'COMMUNITY',
+  canReplaceLogo: boolean,
+) {
+  renderSettings(TAB.MEMBERS, {
+    workspacePermissionKeys: [],
+    features: { can_replace_logo: canReplaceLogo },
+    systemFeatures: { deployment_edition: edition },
+  })
+  return findSettings()
+}
+
 it.each([
-  { edition: 'CLOUD' as const, canReplaceLogo: false, visible: true },
-  { edition: 'COMMUNITY' as const, canReplaceLogo: true, visible: true },
-  { edition: 'COMMUNITY' as const, canReplaceLogo: false, visible: false },
+  { edition: 'CLOUD' as const, canReplaceLogo: false },
+  { edition: 'COMMUNITY' as const, canReplaceLogo: true },
 ])(
-  'shows customization by edition and entitlement: $edition, logo=$canReplaceLogo',
-  async ({ edition, canReplaceLogo, visible }) => {
-    renderSettings(TAB.MEMBERS, {
-      workspacePermissionKeys: [],
-      features: { can_replace_logo: canReplaceLogo },
-      systemFeatures: { deployment_edition: edition },
-    })
-    const dialog = await findSettings()
-    const custom = within(dialog).queryByRole('button', { name: 'custom.custom' })
-    if (visible) expect(custom).toBeInTheDocument()
-    else expect(custom).not.toBeInTheDocument()
+  'shows customization for $edition when logo=$canReplaceLogo',
+  async ({ edition, canReplaceLogo }) => {
+    const dialog = await openMembersWithCustomizationConfig(edition, canReplaceLogo)
+    expect(within(dialog).getByRole('button', { name: 'custom.custom' })).toBeInTheDocument()
   },
 )
+
+it('hides customization for COMMUNITY when logo=false', async () => {
+  const dialog = await openMembersWithCustomizationConfig('COMMUNITY', false)
+  expect(within(dialog).queryByRole('button', { name: 'custom.custom' })).not.toBeInTheDocument()
+})
 
 it('opens an integration destination and updates the URL through its real sidebar', async () => {
   const user = userEvent.setup()
   const { onUrlUpdate } = renderSettings('custom-tool')
-  await act(async () => vi.dynamicImportSettled())
   const dialog = await screen.findByRole('dialog', { name: 'navigation.settings.integrations' })
   await user.click(within(dialog).getByRole('button', { name: 'navigation.common.workflowAsTool' }))
   await waitFor(() =>
@@ -362,31 +381,37 @@ it('ignores an invalid settings destination', () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-it.each(['owner', 'admin', 'editor'] as const)(
-  'opens IP Policies with the controls allowed for %s',
+async function openIpPoliciesForRole(role: 'owner' | 'admin' | 'editor') {
+  renderSettings(TAB.IP_POLICIES, { currentWorkspace: { role } })
+  const dialog = await findSettings()
+  expect(
+    await within(dialog).findByRole('heading', { name: 'common.settings.ipPolicyEmptyTitle' }),
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).getByRole('button', { name: 'common.settings.ipPolicies' }),
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).getByRole('heading', { name: 'common.settings.ipPolicies' }),
+  ).toBeInTheDocument()
+  return dialog
+}
+
+it.each(['owner', 'admin'] as const)(
+  'opens IP Policies with creation controls for %s',
   async (role) => {
-    renderSettings(TAB.IP_POLICIES, { currentWorkspace: { role } })
-    const dialog = await findSettings()
+    const dialog = await openIpPoliciesForRole(role)
     expect(
-      await within(dialog).findByRole('heading', { name: 'common.settings.ipPolicyEmptyTitle' }),
+      within(dialog).getByRole('button', { name: 'common.settings.ipPolicyEmptyCreate' }),
     ).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole('button', { name: 'common.settings.ipPolicies' }),
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole('heading', { name: 'common.settings.ipPolicies' }),
-    ).toBeInTheDocument()
-    if (role === 'editor') {
-      expect(
-        within(dialog).queryByRole('button', { name: 'common.settings.ipPolicyEmptyCreate' }),
-      ).not.toBeInTheDocument()
-    } else {
-      expect(
-        within(dialog).getByRole('button', { name: 'common.settings.ipPolicyEmptyCreate' }),
-      ).toBeInTheDocument()
-    }
   },
 )
+
+it('opens IP Policies without creation controls for editor', async () => {
+  const dialog = await openIpPoliciesForRole('editor')
+  expect(
+    within(dialog).queryByRole('button', { name: 'common.settings.ipPolicyEmptyCreate' }),
+  ).not.toBeInTheDocument()
+})
 
 it.each(['normal', 'dataset_operator'] as const)(
   'hides IP Policies and rejects its direct destination for %s',
@@ -400,3 +425,27 @@ it.each(['normal', 'dataset_operator'] as const)(
     expect(within(dialog).queryByText('common.settings.ipPolicyEmptyTitle')).not.toBeInTheDocument()
   },
 )
+
+it('keeps the active settings panel mounted without flashing fallback while switching to a suspending tab', async () => {
+  const user = userEvent.setup()
+  const chunkDeferred = createDeferred()
+  imPlatformChunkGate.wait = chunkDeferred.promise
+
+  const { onUrlUpdate } = renderSettings(TAB.PREFERENCES)
+  const dialog = await findSettings()
+  expect(within(dialog).getByText('common.theme.label')).toBeInTheDocument()
+
+  await user.click(within(dialog).getByRole('button', { name: 'contacts.imPlatform.title' }))
+
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(TAB.IM_PLATFORM),
+  )
+  expect(within(dialog).getByText('common.theme.label')).toBeInTheDocument()
+  expect(within(dialog).queryByRole('progressbar')).not.toBeInTheDocument()
+
+  chunkDeferred.resolve()
+  expect(await within(dialog).findByText('IM Platform Settings')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { current: 'page' })).toHaveAccessibleName(
+    'contacts.imPlatform.title',
+  )
+})

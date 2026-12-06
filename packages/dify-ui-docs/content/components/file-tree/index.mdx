@@ -1,0 +1,101 @@
+---
+title: File Tree
+description: A nested list of folders and files for browsing and previewing project files.
+---
+
+import { FileTreeControlledDemo } from './demos/controlled'
+import { FileTreeDataDrivenDemo } from './demos/data-driven'
+import { FileTreeDisabledDemo } from './demos/disabled'
+import { FileTreeHeroDemo } from './demos/hero'
+
+<Demo preview={<FileTreeHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Use it to browse and preview files**: Folders are disclosure buttons and files are buttons. The feature owns data loading, routing, renaming, drag and drop and per-item actions.
+- **It is not an ARIA tree**: `FileTree` renders a labelled `<section>` of nested lists, not `role="tree"`. Every row is a separate tab stop, and arrow keys, `Home`, `End` and typeahead do not move between rows. Keep trees short enough to tab through, or add a search or filter next to large ones.
+- **Name the tree**: Give `FileTree` an `aria-label` or `aria-labelledby` that says what the files belong to, such as "Weather plugin files".
+- **Mark the open file with `selected`**: `selected` sets `aria-current="true"` and the highlighted row style. Keep one selected file, driven by the feature's state or route.
+- **A file click previews, it does not navigate**: `FileTreeFile` renders a `<button>`. Handle `onClick` to open the preview; do not render a link through it.
+- **Use `disabled` for entries that cannot be opened**: A disabled folder keeps its open state but cannot be toggled, and a disabled file leaves the tab order.
+- **Let the context set the indent**: Nesting `FileTreeFolderPanel` raises the level and draws one guide per level. Pass `level` only when rendering a row outside its folder, such as a virtualized flat list.
+
+## Anatomy
+
+```tsx
+import {
+  FileTree,
+  FileTreeBadge,
+  FileTreeFile,
+  FileTreeFolder,
+  FileTreeFolderPanel,
+  FileTreeFolderTrigger,
+  FileTreeIcon,
+  FileTreeLabel,
+  FileTreeList,
+  FileTreeMeta,
+} from '@langgenius/dify-ui/file-tree'
+```
+
+```tsx
+<FileTree>
+  <FileTreeList>
+    <FileTreeFolder>
+      <FileTreeFolderTrigger>
+        <FileTreeIcon type="folder" />
+        <FileTreeLabel />
+      </FileTreeFolderTrigger>
+      <FileTreeFolderPanel>
+        <FileTreeFile>
+          <FileTreeIcon />
+          <FileTreeLabel />
+          <FileTreeMeta />
+          <FileTreeBadge />
+        </FileTreeFile>
+      </FileTreeFolderPanel>
+    </FileTreeFolder>
+  </FileTreeList>
+</FileTree>
+```
+
+`FileTreeFolder` is a Base UI Collapsible root rendered as `<li>`; `FileTreeFile` wraps its button in an `<li>`. `FileTreeIcon` is decorative, so the row's name comes from `FileTreeLabel` and any meta or badge text. Rows render one `FileTreeGuide` per nesting level themselves; render it directly only in a custom row.
+
+## Examples
+
+### Rendering from data
+
+Render folders and files recursively from the feature's data. `FileTreeMeta` adds a short status after the label and `FileTreeBadge` a compact value such as a size. Both become part of the row's accessible name.
+
+<Demo preview={<FileTreeDataDrivenDemo />}>
+  <include meta='title="data-driven.tsx"'>./demos/data-driven.tsx</include>
+</Demo>
+
+### Controlled folders
+
+Pass `open` and `onOpenChange` to `FileTreeFolder` when something outside the tree opens folders, such as an expand-all action or revealing the file that is open in the editor.
+
+<Demo preview={<FileTreeControlledDemo />}>
+  <include meta='title="controlled.tsx"'>./demos/controlled.tsx</include>
+</Demo>
+
+### Disabled entries
+
+A disabled folder keeps its current open or closed state and cannot be toggled, while a disabled file cannot be opened. Explain why with `FileTreeMeta` when the reason is not obvious.
+
+<Demo preview={<FileTreeDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `Tab`            | Moves focus to the next visible folder or file. Disabled folders and files are skipped. |
+| `Shift` + `Tab`  | Moves focus to the previous visible folder or file.                                     |
+| `Enter`, `Space` | On a folder, expands or collapses it. On a file, activates it.                          |
+
+## API reference
+
+<ApiReference module="file-tree" />

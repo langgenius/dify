@@ -17,14 +17,14 @@ function RetryResultPanel({ list, onBack }: Props) {
     <div>
       <button
         type="button"
-        className="flex h-8 w-full cursor-pointer items-center bg-components-panel-bg px-4 system-sm-medium text-text-accent-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-8 w-full items-center bg-components-panel-bg px-4 system-sm-medium text-text-accent-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
           onBack()
         }}
       >
-        <span aria-hidden className="mr-1 i-ri-arrow-left-line size-4" />
+        <span aria-hidden className="me-1 i-ri-arrow-left-line size-4" />
         {t(($) => $['singleRun.back'], { ns: 'workflow' })}
       </button>
       <div className="bg-background-section-burn py-2">

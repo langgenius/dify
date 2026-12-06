@@ -15,12 +15,12 @@ import type {
   InputVar,
   Node,
   Variable,
-  WorkflowRunningStatus,
 } from '@/app/components/workflow/types'
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import type { TransferMethod } from '@/types/app'
 
 export type AgentLogItem = {
+  id?: string
   node_execution_id: string
   message_id: string
   node_id: string
@@ -65,9 +65,9 @@ export type NodeTracing = {
   error?: string
   elapsed_time: number
   execution_metadata?: {
-    total_tokens: number
-    total_price: number
-    currency: string
+    total_tokens?: number
+    total_price?: number
+    currency?: string
     iteration_id?: string
     iteration_index?: number
     loop_id?: string
@@ -158,20 +158,6 @@ export type FetchWorkflowDraftResponse = {
   environments?: VersionEnvironment[]
 }
 
-export type FetchWorkflowDraftPageParams = {
-  url: string
-  initialPage: number
-  limit: number
-  userId?: string
-  namedOnly?: boolean
-}
-
-export type FetchWorkflowDraftPageResponse = {
-  items: FetchWorkflowDraftResponse[]
-  has_more: boolean
-  page: number
-}
-
 export type NodeTracingListResponse = {
   data: NodeTracing[]
 }
@@ -196,7 +182,7 @@ export type WorkflowPausedResponse = {
   data: {
     outputs: any // todo: remove any
     paused_nodes: string[]
-    reasons: any[] // todo: remove any
+    reasons: unknown[]
     workflow_run_id: string
   }
 }
@@ -359,6 +345,7 @@ export type AgentLogResponse = {
 export type HumanInputFormData = {
   form_version?: '1' | '2'
   form_id: string
+  node_execution_id?: string
   node_id: string
   node_title: string
   form_content: string
@@ -414,35 +401,6 @@ export type HumanInputFormTimeoutResponse = {
   data: HumanInputFormTimeoutData
 }
 
-export type WorkflowRunHistory = {
-  id: string
-  version: string
-  conversation_id?: string
-  message_id?: string
-  graph: {
-    nodes: Node[]
-    edges: Edge[]
-    viewport?: Viewport
-  }
-  inputs: Record<string, string>
-  status: WorkflowRunningStatus
-  outputs: Record<string, any>
-  error?: string
-  elapsed_time: number
-  total_tokens: number
-  total_steps: number
-  created_at: number
-  finished_at: number
-  created_by_account: {
-    id: string
-    name: string
-    email: string
-  }
-}
-export type WorkflowRunHistoryResponse = {
-  data: WorkflowRunHistory[]
-}
-
 export type IterationDurationMap = Record<string, number>
 export type LoopDurationMap = Record<string, number>
 export type LoopVariableMap = Record<string, any>
@@ -451,6 +409,8 @@ export type PublishWorkflowParams = {
   title: string
   releaseNotes: string
 }
+
+export type WorkflowKind = 'standard' | 'evaluation'
 
 export type PanelProps = {
   getInputVars: (textList: string[]) => InputVar[]

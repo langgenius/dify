@@ -4,7 +4,8 @@ import type { ChatWithHistoryContextValue } from '../context'
 import type { AppData, ConversationItem } from '@/models/share'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AppSourceType } from '@/service/share'
-import { shareQueryKeys } from '@/service/use-share'
+import { shareQueryKeys } from '@/service/share-queries'
+import { resolveWebAppAddress } from '@/service/webapp-address'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { CONVERSATION_ID_INFO, TAB_CONVERSATION_ID_INFO } from '../../constants'
@@ -31,6 +32,7 @@ export function createChatHistoryTestEnvironment({
   appParams = createChatConfigFixture(),
   sidebarCollapsed = true,
   ownerProps = {},
+  url = '/',
 }: {
   currentConversationId?: string
   conversations?: ConversationItem[]
@@ -40,8 +42,9 @@ export function createChatHistoryTestEnvironment({
   sidebarCollapsed?: boolean
   // These are caller-owned display inputs; all conversation commands come from the real owner.
   ownerProps?: Pick<Partial<ChatWithHistoryContextValue>, 'isBelowSm' | 'isResponding'>
+  url?: string
 } = {}) {
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', url)
   const selection = JSON.stringify({
     [appInfo.app_id]: { [appInfo.end_user_id || 'DEFAULT']: currentConversationId },
   })
@@ -51,7 +54,7 @@ export function createChatHistoryTestEnvironment({
   useWebAppStore.setState({ appInfo, appParams, appMeta: { tool_icons: {} } })
   const queryClient = createConsoleQueryClient()
   const listKey = (pinned: boolean) =>
-    shareQueryKeys.conversationList(null, {
+    shareQueryKeys.conversationList(resolveWebAppAddress(), {
       appSourceType: AppSourceType.webApp,
       appId: appInfo.app_id,
       pinned,

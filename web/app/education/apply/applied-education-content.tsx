@@ -59,7 +59,7 @@ const AppliedEducationContent = ({
             </div>
           </div>
         </div>
-        <div className="ml-7">
+        <div className="ms-7">
           <Select
             value={workspaceId ?? ''}
             onValueChange={(value) => {
@@ -67,7 +67,7 @@ const AppliedEducationContent = ({
             }}
           >
             <SelectTrigger
-              className="h-12! w-fit max-w-full min-w-70 cursor-pointer justify-between rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal px-3! py-1.5! hover:bg-state-base-hover"
+              className="h-12! w-fit max-w-full min-w-70 justify-between rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal px-3! py-1.5! hover:bg-state-base-hover"
               disabled={isSwitchingWorkspace}
             >
               <span className="flex min-w-0 items-center gap-3">
@@ -84,7 +84,7 @@ const AppliedEducationContent = ({
             </SelectTrigger>
             <WorkplaceSelectorContent workspaces={workspaces} />
           </Select>
-          <div className="mt-3 pr-5">{action}</div>
+          <div className="mt-3 pe-5">{action}</div>
         </div>
       </div>
     </div>

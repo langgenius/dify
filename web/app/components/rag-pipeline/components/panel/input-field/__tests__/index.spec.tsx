@@ -9,7 +9,7 @@ import { useNodes } from 'reactflow'
 import { createRagPipelineSliceSlice } from '@/app/components/rag-pipeline/store'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store/store'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -173,7 +173,7 @@ it('renames real downstream references while leaving another branch untouched', 
   await user.type(variableInput(), 'renamed')
   await user.click(submit())
   await waitFor(() => expect(store.getState().inputFieldEditPanelProps).toBeNull())
-  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent!)
+  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent)
   expect(graph.find((n: Node) => n.id === 'consumer').variables[0].value_selector).toEqual([
     'rag',
     'source-node',
@@ -205,7 +205,7 @@ it('requires confirmation to remove a referenced field and clears only its downs
   await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(store.getState().ragPipelineVariables).toEqual([])
-  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent!)
+  const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent)
   expect(graph.find((n: Node) => n.id === 'consumer').variables[0].value_selector).toEqual([])
   expect(graph.find((n: Node) => n.id === 'unrelated').variables[0].value_selector).toEqual([
     'rag',

@@ -24,9 +24,19 @@ function usePasswordFieldContext() {
 }
 
 type PasswordFieldProps = InputGroupProps & {
+  /**
+   * Whether the input and the visibility toggle should ignore user interaction.
+   * @default false
+   */
   disabled?: boolean
 }
 
+/**
+ * A compound password input with a built-in visibility toggle on the `InputGroup` surface.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Input](https://base-ui.com/react/components/input)
+ */
 function PasswordField({ disabled = false, ...props }: PasswordFieldProps) {
   const [visible, setVisible] = React.useState(false)
   const contextValue = React.useMemo(() => ({ visible, setVisible, disabled }), [visible, disabled])
@@ -42,9 +52,18 @@ type PasswordFieldInputProps = Omit<
   BaseInput.Props,
   'autoComplete' | 'render' | 'size' | 'type'
 > & {
+  /**
+   * Tells password managers whether the field signs in with an existing password or sets a new
+   * one.
+   */
   autoComplete: 'current-password' | 'new-password'
 }
 
+/**
+ * The password input inside `PasswordField`; requires `autoComplete` (`'current-password'` or
+ * `'new-password'`).
+ * Renders an `<input>` element.
+ */
 function PasswordFieldInput({ className, disabled, ...props }: PasswordFieldInputProps) {
   const { visible, disabled: rootDisabled } = usePasswordFieldContext()
 
@@ -64,10 +83,23 @@ function PasswordFieldInput({ className, disabled, ...props }: PasswordFieldInpu
 }
 
 type PasswordFieldToggleProps = {
+  /**
+   * Names the toggle for assistive technology.
+   */
   'aria-label': string
+  /**
+   * Whether the toggle should ignore user interaction.
+   * Also disabled when the surrounding `PasswordField` is disabled.
+   * @default false
+   */
   disabled?: boolean
 }
 
+/**
+ * An inline-end add-on containing an icon button that toggles password visibility; requires
+ * `aria-label`.
+ * Renders a `<div>` element containing a `<button>`.
+ */
 function PasswordFieldToggle({ disabled, ...props }: PasswordFieldToggleProps) {
   const { visible, setVisible, disabled: rootDisabled } = usePasswordFieldContext()
 
@@ -84,7 +116,7 @@ function PasswordFieldToggle({ disabled, ...props }: PasswordFieldToggleProps) {
       >
         <span
           aria-hidden="true"
-          className={visible ? 'i-ri-eye-off-line size-4' : 'i-ri-eye-line size-4'}
+          className={visible ? 'i-dify-ui-ri-eye-off-line size-4' : 'i-dify-ui-ri-eye-line size-4'}
         />
       </IconButton>
     </InputGroupAddon>

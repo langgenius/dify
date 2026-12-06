@@ -1,9 +1,58 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
+import type { LexicalEditor, LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
+import type { CommitAgentOutputNodePayload } from './component'
 import type { AgentOutputTypeOptionValue } from './utils'
-import { DecoratorNode } from 'lexical'
+import { $getNodeByKey, $getRoot, DecoratorNode } from 'lexical'
 import AgentOutputBlockComponent from './component'
-import { getAgentOutputToken } from './utils'
+import { getAgentOutputToken, replaceAgentOutputName } from './utils'
+
+function commitAgentOutputNode(
+  editor: LexicalEditor,
+  nodeKey: string,
+  previousName: string,
+  {
+    trimmedName,
+    nextType,
+    keepEditing,
+    nextOutputs,
+    onChange,
+    openTypeSelectOnEdit,
+    selectAfterCommit,
+  }: CommitAgentOutputNodePayload,
+): { didCommit: boolean; nextPrompt?: string } {
+  let didCommit = false
+  let nextPrompt: string | undefined
+  editor.update(() => {
+    const node = $getNodeByKey(nodeKey)
+    if (!$isAgentOutputBlockNode(node)) return
+
+    const currentPrompt = $getRoot()
+      .getChildren()
+      .map((child) => child.getTextContent())
+      .join('\n')
+    node.setOutput(
+      trimmedName,
+      nextType,
+      keepEditing,
+      nextOutputs,
+      onChange,
+      false,
+      openTypeSelectOnEdit,
+    )
+    if (selectAfterCommit) node.selectNext()
+    nextPrompt = replaceAgentOutputName(currentPrompt, previousName, trimmedName)
+    didCommit = true
+  })
+
+  return { didCommit, nextPrompt }
+}
+
+function clearAgentOutputTypeSelectOpen(editor: LexicalEditor, nodeKey: string) {
+  editor.update(() => {
+    const node = $getNodeByKey(nodeKey)
+    if ($isAgentOutputBlockNode(node)) node.setOpenTypeSelectOnEdit(false)
+  })
+}
 
 type SerializedNode = SerializedLexicalNode & {
   name: string
@@ -18,7 +67,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
   __openTypeSelectOnEdit: boolean
   __outputs: DeclaredOutputConfig[]
   __onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  __onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
 
   static override getType(): string {
     return 'agent-output-block'
@@ -33,7 +81,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
       node.__openTypeSelectOnEdit,
       node.__outputs,
       node.__onChange,
-      node.__onEdit,
       node.__key,
     )
   }
@@ -50,7 +97,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     openTypeSelectOnEdit = false,
     outputs: DeclaredOutputConfig[] = [],
     onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void,
-    onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void,
     key?: NodeKey,
   ) {
     super(key)
@@ -62,7 +108,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     this.__openTypeSelectOnEdit = openTypeSelectOnEdit
     this.__outputs = outputs
     this.__onChange = onChange
-    this.__onEdit = onEdit
   }
 
   override createDOM(): HTMLElement {
@@ -86,7 +131,8 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
         openTypeSelectOnEdit={this.shouldOpenTypeSelectOnEdit()}
         outputs={this.getOutputs()}
         onChange={this.getOnChange()}
-        onEdit={this.getOnEdit()}
+        commitNode={commitAgentOutputNode}
+        clearTypeSelectOpen={clearAgentOutputTypeSelectOpen}
       />
     )
   }
@@ -132,17 +178,12 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     return this.getLatest().__onChange
   }
 
-  getOnEdit(): ((name: string, outputType: AgentOutputTypeOptionValue) => void) | undefined {
-    return this.getLatest().__onEdit
-  }
-
   setOutput(
     name: string,
     outputType: AgentOutputTypeOptionValue,
     isEditing: boolean,
     outputs: DeclaredOutputConfig[],
     onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void,
-    onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void,
     selectNameOnEdit = false,
     openTypeSelectOnEdit = false,
   ): this {
@@ -154,7 +195,6 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
     writable.__openTypeSelectOnEdit = openTypeSelectOnEdit
     writable.__outputs = outputs
     writable.__onChange = onChange
-    writable.__onEdit = onEdit
     return writable
   }
 
@@ -175,7 +215,6 @@ export function $createAgentOutputBlockNode(
   isEditing = false,
   outputs: DeclaredOutputConfig[] = [],
   onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void,
-  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void,
   selectNameOnEdit = isEditing,
   openTypeSelectOnEdit = false,
 ): AgentOutputBlockNode {
@@ -187,11 +226,10 @@ export function $createAgentOutputBlockNode(
     openTypeSelectOnEdit,
     outputs,
     onChange,
-    onEdit,
   )
 }
 
-export function $isAgentOutputBlockNode(
+function $isAgentOutputBlockNode(
   node: AgentOutputBlockNode | LexicalNode | null | undefined,
 ): node is AgentOutputBlockNode {
   return node instanceof AgentOutputBlockNode

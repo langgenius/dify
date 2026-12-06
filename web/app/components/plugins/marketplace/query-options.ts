@@ -1,13 +1,27 @@
-import type { PluginsSearchParams } from '@dify/contracts/marketplace'
-import { infiniteQueryOptions, keepPreviousData } from '@tanstack/react-query'
+import type { MarketPlaceInputs, PluginsSearchParams } from '@dify/contracts/marketplace'
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query'
 import { marketplaceQuery } from '@/service/marketplace'
-import { getMarketplacePlugins } from './utils'
+import { getMarketplaceCollectionsAndPlugins, getMarketplacePlugins } from './utils'
+
+export const getMarketplaceCollectionsAndPluginsQueryOptions = (
+  collectionsParams: MarketPlaceInputs['collections']['query'],
+) =>
+  queryOptions({
+    queryKey: marketplaceQuery.collections.queryKey({ input: { query: collectionsParams } }),
+    queryFn: ({ signal }) => getMarketplaceCollectionsAndPlugins(collectionsParams, { signal }),
+    // Matches the plugins query: the shared client default of 3 retries holds
+    // isFetching true for ~7s of backoff, which the catalog renders as a
+    // spinner indistinguishable from a hang.
+    retry: false,
+  })
 
 export const getMarketplacePluginsInfiniteQueryOptions = (
   queryParams: PluginsSearchParams | undefined,
 ) =>
   infiniteQueryOptions({
-    queryKey: marketplaceQuery.searchAdvanced.queryKey({
+    // An infinite key, so invalidateMarketplacePluginLists reaches every paged search.
+    queryKey: marketplaceQuery.searchAdvanced.key({
+      type: 'infinite',
       input: {
         body: queryParams ?? { query: '' },
         params: { kind: queryParams?.type === 'bundle' ? 'bundles' : 'plugins' },

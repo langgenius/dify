@@ -8,12 +8,11 @@ import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import * as React from 'react'
-import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
 import { LLMEnvironmentVariableValueField } from '@/app/components/workflow/llm-environment-variable-value-field'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
@@ -23,15 +22,38 @@ type ModalPropsType = {
   onSave: (env: EnvironmentVariable) => void
 }
 
+const getEnvInitialValue = (
+  env: EnvironmentVariable | undefined,
+  envSecrets: Record<string, string>,
+): EnvironmentVariableValue | undefined => {
+  if (!env) return undefined
+  return env.value_type === 'secret' ? envSecrets[env.id] : env.value
+}
+
 const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
   const secretLabelId = React.useId()
 
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'modelProvider'])
   const workflowStore = useWorkflowStore()
-  const [type, setType] = React.useState<EnvironmentVariable['value_type']>('string')
-  const [name, setName] = React.useState('')
-  const [value, setValue] = React.useState<EnvironmentVariableValue>()
-  const [description, setDescription] = React.useState<string>('')
+  const envSecrets = useStore((s) => s.envSecrets)
+  const [type, setType] = React.useState<EnvironmentVariable['value_type']>(
+    () => env?.value_type ?? 'string',
+  )
+  const [name, setName] = React.useState(() => env?.name ?? '')
+  const [value, setValue] = React.useState<EnvironmentVariableValue | undefined>(() =>
+    getEnvInitialValue(env, envSecrets),
+  )
+  const [description, setDescription] = React.useState<string>(() => env?.description ?? '')
+  const [prevEnv, setPrevEnv] = React.useState(env)
+  if (prevEnv !== env) {
+    setPrevEnv(env)
+    if (env) {
+      setType(env.value_type)
+      setName(env.name)
+      setValue(getEnvInitialValue(env, envSecrets))
+      setDescription(env.description)
+    }
+  }
   const originalLLMMode =
     env?.value_type === 'llm' && isLLMEnvironmentVariableValue(env.value)
       ? env.value.mode
@@ -122,16 +144,6 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
     onClose()
   }
 
-  useEffect(() => {
-    if (env) {
-      setType(env.value_type)
-      setName(env.name)
-      const envSecrets = workflowStore.getState().envSecrets
-      setValue(env.value_type === 'secret' ? envSecrets[env.id] : env.value)
-      setDescription(env.description)
-    }
-  }, [env, workflowStore])
-
   return (
     <form
       onSubmit={(event) => {
@@ -166,7 +178,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               aria-pressed={type === 'string'}
               disabled={isTypeChangeDisabled('string')}
               className={cn(
-                'flex min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                'flex min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                 type === 'string' &&
                   'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg system-sm-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
               )}
@@ -179,7 +191,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               aria-pressed={type === 'number'}
               disabled={isTypeChangeDisabled('number')}
               className={cn(
-                'flex min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                'flex min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                 type === 'number' &&
                   'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg font-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
               )}
@@ -194,7 +206,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
                 aria-pressed={type === 'secret'}
                 disabled={isTypeChangeDisabled('secret')}
                 className={cn(
-                  'flex w-full min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 pr-5 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                  'flex w-full min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 pe-5 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                   type === 'secret' &&
                     'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg font-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
                 )}
@@ -205,7 +217,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               <Infotip>
                 <InfotipTrigger
                   aria-labelledby={secretLabelId}
-                  className="absolute top-1/2 right-1 size-3.5 -translate-y-1/2"
+                  className="absolute inset-e-1 top-1/2 -translate-y-1/2"
                 />
                 <InfotipContent aria-labelledby={secretLabelId} className="w-60">
                   {t(($) => $['env.modal.secretTip'], { ns: 'workflow' })}
@@ -217,7 +229,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               aria-pressed={type === 'llm'}
               disabled={isTypeChangeDisabled('llm')}
               className={cn(
-                'flex min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                'flex min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                 type === 'llm' &&
                   'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg font-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
               )}

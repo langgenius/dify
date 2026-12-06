@@ -46,7 +46,7 @@ const renderOptions = (initialId = '') =>
     nodes: sources,
   })
 const selected = (): Datasource =>
-  JSON.parse(screen.getByRole('status', { name: 'Selected datasource' }).textContent!)
+  JSON.parse(screen.getByRole('status', { name: 'Selected datasource' }).textContent)
 
 describe('DataSourceOptions', () => {
   it('selects the first canvas datasource when no selection exists', () => {
