@@ -37,10 +37,9 @@ describe('CustomMetricEditorCard', () => {
       { queryClient },
     )
 
-    const selector = screen.getByRole('button', {
+    const selector = screen.getByRole('combobox', {
       name: 'evaluation.metrics.custom.workflowLabel',
     })
-    expect(selector.textContent?.trim()).toBe('')
 
     await act(async () => {
       seedAppDetail(
@@ -48,7 +47,7 @@ describe('CustomMetricEditorCard', () => {
         createAppDetailFixture({ id: 'evaluator-app', name: 'Quality Checker', mode: 'workflow' }),
       )
     })
-    expect(selector.textContent?.trim()).toBe('')
+    expect(selector).toHaveAccessibleName('evaluation.metrics.custom.workflowLabel')
 
     await act(async () => {
       queryClient.setQueryData(
@@ -56,6 +55,6 @@ describe('CustomMetricEditorCard', () => {
         createWorkflowResponseFixture({ marked_name: '' }),
       )
     })
-    expect(selector).toHaveTextContent('Quality Checker')
+    expect(selector).toHaveAccessibleName('evaluation.metrics.custom.workflowLabel Quality Checker')
   })
 })
