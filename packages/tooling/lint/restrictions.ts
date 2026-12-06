@@ -74,6 +74,12 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       importNames: ['useLocalStorageState'],
       message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
     },
+    {
+      name: 'ahooks',
+      importNames: ['useInfiniteScroll'],
+      message:
+        'Do not use ahooks useInfiniteScroll. Use InfiniteScrollSentinel from @/app/components/base/infinite-scroll-sentinel instead.',
+    },
   ],
   patterns: [
     {
