@@ -39,6 +39,7 @@ from core.errors.error import (
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from core.plugin.impl.exc import PluginRuntimeError
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
@@ -147,6 +148,8 @@ class WorkflowRunApi(WebApiResource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except InvokeRateLimitError as ex:

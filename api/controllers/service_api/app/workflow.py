@@ -45,6 +45,7 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
+from core.plugin.impl.exc import PluginRuntimeError
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from fields.base import ResponseModel
@@ -311,7 +312,7 @@ class WorkflowRunApi(Resource):
             400: (
                 "- `not_workflow_app` : App mode does not match the API route.\n"
                 "- `provider_not_initialize` : No valid model provider credentials found.\n"
-                "- `provider_quota_exceeded` : Model provider quota exhausted.\n"
+                "- `provider_quota_exceeded` : Hosted model provider quota or credits exhausted.\n"
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Workflow execution request failed.\n"
                 "- `invalid_param` : Invalid parameter value."
@@ -392,7 +393,9 @@ class WorkflowRunApi(Resource):
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
         except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
+            raise InvokeRateLimitHttpError(ex.description or None) from ex
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -435,7 +438,7 @@ class WorkflowRunByIdApi(Resource):
                 "- `not_workflow_app` : App mode does not match the API route.\n"
                 "- `bad_request` : Workflow is a draft or has an invalid ID format.\n"
                 "- `provider_not_initialize` : No valid model provider credentials found.\n"
-                "- `provider_quota_exceeded` : Model provider quota exhausted.\n"
+                "- `provider_quota_exceeded` : Hosted model provider quota or credits exhausted.\n"
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Workflow execution request failed.\n"
                 "- `invalid_param` : Required parameter missing or invalid."
@@ -540,7 +543,9 @@ class WorkflowRunByIdApi(Resource):
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
         except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
+            raise InvokeRateLimitHttpError(ex.description or None) from ex
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
