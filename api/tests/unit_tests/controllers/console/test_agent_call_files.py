@@ -38,7 +38,7 @@ pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
 
 class _RemovedObjectStorage(OpenDALStorage):
     @override
-    def load_stream(self, filename: str) -> Generator:
+    def load_stream(self, filename: str) -> Generator[bytes]:
         self.delete(filename)
         raise FileNotFoundError(filename)
 

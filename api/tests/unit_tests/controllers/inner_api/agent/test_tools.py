@@ -210,7 +210,7 @@ def test_scoped_core_tool_records_verified_producer_and_protects_legacy_access(
 
     provider_url = "https://files.example.test/chart.png?token=provider-only"
 
-    def invoke_provider(**_):
+    def invoke_provider(**_: object) -> Generator[ToolInvokeMessage]:
         yield ToolInvokeMessage(
             type=ToolInvokeMessage.MessageType.BLOB,
             message=ToolInvokeMessage.BlobMessage(blob=b"provider bytes"),
