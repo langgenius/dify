@@ -127,7 +127,6 @@ class TestRagPipelineVariableCollectionApi:
         with (
             app.test_request_context("/?page=1&limit=10"),
             restx_config,
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
@@ -137,7 +136,7 @@ class TestRagPipelineVariableCollectionApi:
                 return_value=draft_srv,
             ),
         ):
-            result = method(api, PaginationQuery(page=1, limit=10), editor_user, pipeline)
+            result = method(api, sqlite_db.session(), PaginationQuery(page=1, limit=10), editor_user, pipeline)
 
         assert result == {"items": [], "total": None}
         draft_srv.list_variables_without_values.assert_called_once_with(
@@ -158,14 +157,13 @@ class TestRagPipelineVariableCollectionApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
             ),
         ):
             with pytest.raises(DraftWorkflowNotExist):
-                method(api, PaginationQuery(), editor_user, pipeline)
+                method(api, sqlite_db.session(), PaginationQuery(), editor_user, pipeline)
 
     def test_delete_variables_success(self, app: Flask, sqlite_db, editor_user):
         api = RagPipelineVariableCollectionApi()
@@ -175,7 +173,6 @@ class TestRagPipelineVariableCollectionApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService"),
         ):
             result = method(api, sqlite_db.session(), editor_user, pipeline)
@@ -200,7 +197,6 @@ class TestRagPipelineNodeVariableCollectionApi:
         with (
             app.test_request_context("/"),
             restx_config,
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService",
                 return_value=srv,
@@ -232,7 +228,6 @@ class TestRagPipelineVariableApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService",
                 return_value=srv,
@@ -256,7 +251,6 @@ class TestRagPipelineVariableApi:
         with (
             app.test_request_context("/", json=payload),
             patch.object(type(console_ns), "payload", payload),
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService",
                 return_value=srv,
@@ -284,7 +278,6 @@ class TestRagPipelineVariableApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService",
                 return_value=srv,
@@ -331,7 +324,6 @@ def test_direct_variable_access_rejects_different_user(
 
     with (
         app.test_request_context("/"),
-        patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
         patch.object(sqlite_db.session, "commit") as commit,
         patch(
             "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
@@ -369,7 +361,6 @@ class TestRagPipelineVariableResetApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
@@ -402,7 +393,6 @@ class TestSystemAndEnvironmentVariablesApi:
         with (
             app.test_request_context("/"),
             restx_config,
-            patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService",
                 return_value=srv,
@@ -413,7 +403,7 @@ class TestSystemAndEnvironmentVariablesApi:
         assert result == {"items": []}
         srv.list_system_variables.assert_called_once_with("p1", user_id="account-1")
 
-    def test_environment_variables_success(self, app: Flask, editor_user):
+    def test_environment_variables_success(self, app: Flask, sqlite_db, editor_user):
         api = RagPipelineEnvironmentVariableCollectionApi()
         method = unwrap(api.get)
 
@@ -438,12 +428,12 @@ class TestSystemAndEnvironmentVariablesApi:
                 return_value=rag_srv,
             ),
         ):
-            result = method(api, editor_user, pipeline)
+            result = method(api, sqlite_db.session(), editor_user, pipeline)
 
         assert len(result["items"]) == 1
         assert result["items"][0]["value_type"] == "string"
 
-    def test_environment_variables_preserve_number_subtype_and_llm_type(self, app: Flask, editor_user):
+    def test_environment_variables_preserve_number_subtype_and_llm_type(self, app: Flask, sqlite_db, editor_user):
         api = RagPipelineEnvironmentVariableCollectionApi()
         method = unwrap(api.get)
         number_var = IntegerVariable(
@@ -470,6 +460,6 @@ class TestSystemAndEnvironmentVariablesApi:
                 return_value=rag_srv,
             ),
         ):
-            result = method(api, editor_user, pipeline)
+            result = method(api, sqlite_db.session(), editor_user, pipeline)
 
         assert [item["value_type"] for item in result["items"]] == ["integer", "llm"]
