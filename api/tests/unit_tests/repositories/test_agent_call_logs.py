@@ -9,8 +9,9 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.workflow.file_reference import build_file_reference
 from libs.datetime_utils import naive_utc_now
-from models.agent_call import AgentCall, AgentCallMessage
+from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
 from models.external_agent import ExternalAgentInvocation
 from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
@@ -18,6 +19,7 @@ from services.agent_calls.contracts import (
     AdmissionRequest,
     CallNotFoundError,
     CallStatus,
+    InvalidAgentCallError,
     MessageKind,
     ParentRegistration,
     ParentScope,
@@ -29,6 +31,7 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
+from services.agent_calls.log_privacy import sanitize_log_payload
 from services.agent_calls.logs import (
     AgentCallLogs,
     AgentCallThinking,
@@ -240,3 +243,133 @@ def test_workflow_attempts_share_one_exact_paginated_source_and_foreign_cursors_
         logs.reader.list_direct_scopes((first, other_node), historical=False)
     with pytest.raises(CallNotFoundError):
         logs.reader.detail(first, repeated)
+
+
+def test_legacy_log_values_are_redacted_and_removed_storage_keeps_its_metadata(logs: _Logs) -> None:
+    target = Target(TargetKind.DIFY, _id())
+    input_data = '{"clientSecret":"legacy-credential","question":"safe"}'
+    call_id = logs.start(request=AdmissionRequest("previous-release", target, input_data))
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+    logs.writer.append_child_message(
+        logs.scope,
+        call_id,
+        permit.dispatch_token,
+        "working",
+        MessageKind.PROGRESS,
+        {"headers": {"x-inner-api-key": "legacy-handler"}, "evidence": "real"},
+    )
+    logs.writer.finish_call(
+        logs.scope, call_id, permit.dispatch_token, TerminalResult("failed", CallStatus.FAILED, reason="native_failure")
+    )
+
+    remembered_id = _id()
+    with logs.sessions.begin() as session:
+        saved = session.get_one(AgentCall, call_id)
+        saved.log_input = None
+        saved.terminal_reason = "An unstructured private error from an older runtime"
+        event = session.scalars(select(AgentCallMessage).where(AgentCallMessage.call_id == call_id)).one()
+        event.log_payload = None
+        session.add(
+            AgentCallFile(
+                id=_id(),
+                tenant_id=logs.scope.tenant_id,
+                call_id=call_id,
+                file_id=remembered_id,
+                name="retained.txt",
+                mime_type="text/plain",
+                size=12,
+                source_url="https://provider.example/object?api-key=private-read-token",
+            )
+        )
+    read = logs.reader.detail(logs.scope, call_id)
+    assert isinstance(read.input, str)
+    assert "legacy-credential" not in read.input
+    assert "[redacted]" in read.input
+    assert read.messages[0].payload == {"headers": {"x-inner-api-key": "[redacted]"}, "evidence": "real"}
+    assert read.reply_state == CallReplyState.NO_REPLY
+    assert read.status_details.reason == "execution_reason_unavailable"
+    assert len(read.files) == 1
+    assert read.files[0].reference == build_file_reference(record_id=remembered_id)
+    assert read.files[0].source_url is None
+    assert read.files[0].name == "retained.txt"
+
+
+@pytest.mark.parametrize(
+    "bad_path", ["http://provider.example/auth", "https://[invalid", "https://owner:secret@provider.example/auth"]
+)
+def test_old_external_status_paths_require_a_safe_https_locator(logs: _Logs, bad_path: str) -> None:
+    target = Target(TargetKind.EXTERNAL, _id())
+    call_id = logs.start(target=target)
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    with logs.sessions.begin() as session:
+        session.add(
+            AgentCallMessage(
+                id=_id(),
+                tenant_id=logs.scope.tenant_id,
+                call_id=call_id,
+                sequence=1,
+                message_key="provider-action",
+                message_key_digest="digest",
+                fingerprint="fingerprint",
+                kind=MessageKind.NEEDS_INPUT.value,
+                payload={
+                    "kind": "authorization_required",
+                    "question": "Ask the administrator",
+                    "authorization_url": bad_path,
+                    "path_available": True,
+                },
+            )
+        )
+    read = logs.reader.detail(logs.scope, call_id)
+    assert read.status_details.authorization is not None
+    assert read.status_details.authorization.reason == "Ask the administrator"
+    assert read.status_details.authorization.path is None
+    assert read.status_details.authorization.path_available is False
+    assert read.messages[0].payload == {
+        "kind": "authorization_required",
+        "question": "Ask the administrator",
+        "authorization_url": None,
+        "path_available": False,
+    }
+    assert bad_path not in read.model_dump_json()
+
+
+def test_thinking_reads_all_direct_calls_across_page_boundary_and_rejects_invalid_cursors(logs: _Logs) -> None:
+    expected = [logs.start() for _ in range(101)]
+    observer = AgentCallThinking(logs.reader, logs.scope)
+    observed = observer.changes(force=True)
+    assert [event.call_id for event in observed] == expected
+    assert observer.changes(force=True) == ()
+    with pytest.raises(InvalidAgentCallError, match="invalid_call_log_page"):
+        logs.reader.list_direct(logs.scope, limit=101)
+    with pytest.raises(InvalidAgentCallError, match="invalid_call_log_page"):
+        logs.reader.detail(logs.scope, expected[0], after_sequence=-1)
+    with pytest.raises(InvalidAgentCallError, match="invalid_call_log_id"):
+        logs.reader.list_direct(logs.scope, after_call_id="not-a-call-id")
+    assert logs.reader.list_direct_scopes(()).items == []
+
+
+def test_log_redaction_bounds_partial_json_and_legacy_nested_values() -> None:
+    # An incomplete provider payload still needs to mask recognizable credentials.
+    partial = '{"Authorization": "Bearer legacy-token", "unterminated":'
+    masked = sanitize_log_payload(partial)
+    assert isinstance(masked, str)
+    assert "legacy-token" not in masked
+    assert "[redacted]" in masked
+    text = sanitize_log_payload("safe-" * 4000)
+    assert isinstance(text, str)
+    assert text.endswith("[truncated]")
+    assert len(text) < 20_000
+    nested: JsonValue = "too deep"
+    for _ in range(16):
+        nested = [nested]
+    safe = sanitize_log_payload(nested)
+    assert "too deep" not in repr(safe)
+    assert "[truncated]" in repr(safe)
+    assert sanitize_log_payload([float("inf"), {"set-cookie": "sensitive", "kept": 0}]) == [
+        None,
+        {"set-cookie": "[redacted]", "kept": 0},
+    ]

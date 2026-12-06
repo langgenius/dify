@@ -10,7 +10,9 @@ from typing import Required, Unpack
 from uuid import uuid4
 
 import pytest
+from pydantic import JsonValue
 from typing_extensions import TypedDict
+from werkzeug.test import TestResponse
 
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
@@ -20,6 +22,8 @@ from libs.datetime_utils import naive_utc_now
 from models.agent import Agent
 from models.agent_call import AgentCall, AgentCallContext, AgentCallFile, AgentCallParentRun
 from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
+from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
+from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceStep
 from models.model import AppMode, Conversation, Message
 from models.tools import ToolFile
 from models.workflow import (
@@ -33,6 +37,8 @@ from models.workflow import (
 from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from services.agent_calls.contracts import CallStatus, ParentSurface, PrincipalKind, TargetKind
 from services.enterprise.base import EnterpriseRequest
+from services.external_agents.agent_call_trace import CALL_TRACE_CONTENT_KEY
+from services.external_agents.traceability import TraceState
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_workflow
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -55,10 +61,20 @@ def grant_log_permissions(rbac_domain: RBACDomain, monkeypatch: pytest.MonkeyPat
         json: dict[str, object] | None,
         params: dict[str, object] | None,
         timeout: float,
-    ) -> dict[str, bool]:
+    ) -> dict[str, JsonValue]:
         rbac_domain.transport.send(
             method, endpoint, tenant_id=tenant_id, account_id=account_id, json=json, params=params, timeout=timeout
         )
+        if endpoint.endswith("/my-permissions"):
+            return {
+                "agent": {
+                    "overrides": [
+                        {"resource_id": resource, "permission_keys": ["agent.acl.log_manage"]}
+                        for scene, resource in grants
+                        if scene == "agent_log_manage"
+                    ]
+                }
+            }
         assert json is not None
         assert isinstance(json["scene"], str)
         assert isinstance(json["resource_id"], str)
@@ -156,6 +172,172 @@ def _message(harness: Harness, app_id: str, conversation_id: str, message_id: st
         from_source=ConversationFromSource.CONSOLE,
         from_account_id=harness.account_id,
     )
+
+
+@pytest.mark.parametrize("capture_content", [False, True])
+def test_console_trace_checks_target_grant_and_frozen_content_capture_on_every_read(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]], capture_content: bool
+) -> None:
+    agent_id, app_id = harness.create_agent(name="Parent")
+    external_agent_id, revision_id = _id(), _id()
+    conversation = _conversation(harness, app_id)
+    message_id, other_message_id = _id(), _id()
+    root_id = agent_app_call_root_id(app_id, message_id)
+    parent = _parent(
+        harness,
+        parent_id=root_id,
+        app_id=app_id,
+        agent_id=agent_id,
+        root_run_id=root_id,
+        surface=ParentSurface.AGENT_APP,
+        conversation_id=conversation.id,
+        source_message_id=message_id,
+    )
+    call = _call(parent, target_id=external_agent_id, result="Actual business reply")
+    call.target_kind = TargetKind.EXTERNAL
+    call.snapshot_id = revision_id
+    call.execution_ref = call.id
+    step_key = _id()
+    retained_raw = {"parameters": {"query": "captured step", "Authorization": "[redacted]"}}
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).created_by = _id()
+        session.add_all(
+            [
+                conversation,
+                _message(harness, app_id, conversation.id, message_id),
+                _message(harness, app_id, conversation.id, other_message_id),
+                parent,
+                call,
+                _context(parent, call),
+                ExternalAgentHead(
+                    agent_id=external_agent_id,
+                    tenant_id=harness.tenant_id,
+                    active_connection_revision_id=revision_id,
+                ),
+                ExternalAgentInvocation(
+                    id=call.id,
+                    tenant_id=harness.tenant_id,
+                    agent_id=external_agent_id,
+                    request_key=call.id,
+                    execution_key=call.id,
+                    origin="agent_call",
+                    initiator_id=harness.account_id,
+                    app_id=app_id,
+                    binding_epoch=call.context_id,
+                    connection_revision_id=revision_id,
+                    local_state="succeeded",
+                    remote_state="completed",
+                    tracing_enabled=True,
+                    runtime_snapshot={"scope": {"actor_role": "account"}},
+                    job_config={CALL_TRACE_CONTENT_KEY: capture_content},
+                ),
+                ExternalAgentTraceRecord(
+                    invocation_id=call.id,
+                    tenant_id=harness.tenant_id,
+                    agent_id=external_agent_id,
+                    state=TraceState.RECEIVED,
+                    revision=2,
+                ),
+                ExternalAgentTraceStep(
+                    id=_id(),
+                    tenant_id=harness.tenant_id,
+                    invocation_id=call.id,
+                    step_key=step_key,
+                    payload_hash="f" * 64,
+                    trace_path=["trace-1"],
+                    remote_trace_id="trace-1",
+                    remote_step_id="step-1",
+                    parent_step_id=None,
+                    resolved_parent_key=None,
+                    kind="tool",
+                    name="lookup",
+                    started_at=None,
+                    ended_at=None,
+                    status="succeeded",
+                    error="captured internal detail",
+                    total_tokens=None,
+                    raw_data=retained_raw,
+                ),
+            ]
+        )
+
+    path = f"/console/api/agent/{agent_id}/logs/{conversation.id}/messages/{message_id}/agent-calls"
+    raw_view = "internal_trace_raw"
+    trace_view = "internal_trace"
+
+    def get(**query: str | int) -> TestResponse:
+        return harness.client.get(path, headers=harness.headers, query_string={"call_id": call.id, **query})
+
+    grant_log_permissions.add(("agent_log_manage", agent_id))
+    detail = get().get_json()["detail"]
+    assert detail["output"] == "Actual business reply"
+    assert detail["internal_trace"]["state"] == "permission_denied"
+    assert get(view=trace_view).status_code == HTTPStatus.FORBIDDEN
+    assert get(view=raw_view, step_key=step_key).status_code == HTTPStatus.FORBIDDEN
+
+    grant_log_permissions.add(("agent_log_manage", external_agent_id))
+    assert get().get_json()["detail"]["internal_trace"]["state"] == "available"
+    trace = get(view=trace_view, revision=2).get_json()["trace"]
+    assert trace["invocation_id"] == call.id
+    assert trace["steps"][0]["key"] == step_key
+    assert "raw_data" not in trace["steps"][0]
+    assert trace["steps"][0]["error"] == ("captured internal detail" if capture_content else None)
+    assert get(view=trace_view, revision=1).status_code == HTTPStatus.CONFLICT
+    assert get(view=raw_view).status_code == HTTPStatus.BAD_REQUEST
+    assert get(view="wrong-view").status_code == HTTPStatus.BAD_REQUEST
+    assert (
+        harness.client.get(path, query_string={"view": trace_view}, headers=harness.headers).status_code
+        == HTTPStatus.BAD_REQUEST
+    )
+    raw = get(view=raw_view, step_key=step_key)
+    if capture_content:
+        assert raw.status_code == HTTPStatus.OK
+        assert raw.get_json()["raw"]["data"] == retained_raw
+        assert get(view=raw_view, step_key="unknown-step").status_code == HTTPStatus.NOT_FOUND
+    else:
+        assert raw.status_code == HTTPStatus.FORBIDDEN
+        assert b"captured step" not in raw.data
+
+    wrong_source = harness.client.get(
+        path.replace(message_id, other_message_id),
+        headers=harness.headers,
+        query_string={"view": trace_view, "call_id": call.id},
+    )
+    assert wrong_source.status_code == HTTPStatus.NOT_FOUND
+    absent_source = harness.client.get(
+        path.replace(message_id, _id()),
+        headers=harness.headers,
+        query_string={"view": trace_view, "call_id": call.id},
+    )
+    assert absent_source.status_code == HTTPStatus.NOT_FOUND
+    grant_log_permissions.remove(("agent_log_manage", external_agent_id))
+    assert get(view=raw_view, step_key=step_key).status_code == HTTPStatus.FORBIDDEN
+    grant_log_permissions.add(("agent_log_manage", external_agent_id))
+
+    with harness.sessions.begin() as session:
+        session.get_one(ExternalAgentTraceRecord, call.id).state = TraceState.UNAVAILABLE
+    assert get().get_json()["detail"]["internal_trace"]["reason"] == "trace_unavailable"
+
+    with harness.sessions.begin() as session:
+        session.get_one(ExternalAgentTraceRecord, call.id).state = TraceState.COLLECTING
+        session.get_one(ExternalAgentInvocation, call.id).ended_at = naive_utc_now()
+    detail = get().get_json()["detail"]
+    assert detail["internal_trace"]["reason"] == "trace_not_returned"
+    assert detail["output"] == "Actual business reply"
+
+    with harness.sessions.begin() as session:
+        session.get_one(ExternalAgentInvocation, call.id).retention_expires_at = naive_utc_now() - timedelta(seconds=1)
+    assert get(view=trace_view).status_code == HTTPStatus.GONE
+    assert get().get_json()["detail"]["internal_trace"]["reason"] == "trace_expired"
+
+    with harness.sessions.begin() as session:
+        invocation = session.get_one(ExternalAgentInvocation, call.id)
+        invocation.retention_expires_at = None
+        invocation.binding_epoch = _id()
+    assert get(view=trace_view).status_code == HTTPStatus.NOT_FOUND
+    detail = get().get_json()["detail"]
+    assert detail["internal_trace"]["reason"] == "trace_invocation_unavailable"
+    assert detail["output"] == "Actual business reply"
 
 
 def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_independent_grants(

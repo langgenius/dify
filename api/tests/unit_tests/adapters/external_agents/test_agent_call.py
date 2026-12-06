@@ -27,7 +27,11 @@ from models.external_agent import (
     ExternalAgentHead,
     ExternalAgentInvocation,
 )
-from models.external_agent_trace import ExternalAgentTraceStep, ExternalAgentTraceUsageSummary
+from models.external_agent_trace import (
+    ExternalAgentTraceRecord,
+    ExternalAgentTraceStep,
+    ExternalAgentTraceUsageSummary,
+)
 from models.model import App, AppMode
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.external_agents.observability_repository import (
@@ -52,12 +56,17 @@ from services.agent_calls.contracts import (
 from services.agent_calls.external_contracts import ExternalCallState, ExternalCallUnavailableError
 from services.agent_calls.files import CallFile, CallFileError
 from services.agent_calls.service import AgentCallService
-from services.external_agents.agent_call_trace import ExternalCallInternalTrace, InternalTraceCapabilityState
+from services.external_agents.agent_call_trace import (
+    CALL_TRACE_CONTENT_KEY,
+    ExternalCallInternalTrace,
+    InternalTraceCapabilityState,
+)
 from services.external_agents.file_profile import FileLimits
 from services.external_agents.observability import (
     ExternalObservabilityService,
     ObservationAccessDeniedError,
     ObservationConflictError,
+    ObservationExpiredError,
     ObservationNotFoundError,
     TraceQuery,
 )
@@ -996,10 +1005,11 @@ def test_pinned_credential_reflection_falls_back_to_safe_original_task_facts(
 class _TraceViewer:
     agent_id: str
     can_read: bool = True
+    role_name: str | None = "editor"
 
-    def role(self, context: RequestContext) -> str:
+    def role(self, context: RequestContext) -> str | None:
         assert context.account_id
-        return "editor"
+        return self.role_name
 
     def visible_agent_ids(self, context: RequestContext) -> frozenset[str]:
         assert context.active_workspace_id
@@ -1047,6 +1057,7 @@ class _TraceHarness:
     trace: ExternalCallInternalTrace
     observations: ExternalObservabilityService
     store: ExternalObservabilityRepository
+    access: DatabaseExternalObservationAccess
     viewer: _TraceViewer
     viewer_context: RequestContext
     secrets: _PinnedTraceSecrets
@@ -1090,13 +1101,14 @@ def _trace_harness(
         ExternalCallInternalTrace(store=store, access=access),
         observations,
         store,
+        access,
         viewer,
         RequestContext("request", None, _id(), harness.scope.tenant_id),
         secrets,
     )
 
 
-def _task_with_internal_trace(state: str, *, step_id: str = "step-1") -> dict[str, object]:
+def _task_with_internal_trace(state: str, *, step_id: str | None = "step-1") -> dict[str, object]:
     return task(
         state,
         artifacts=[
@@ -1248,3 +1260,133 @@ def test_reused_external_task_cannot_publish_internal_steps_for_second_call(harn
         == InternalTraceCapabilityState.NOT_COLLECTED
     )
     assert tracing.store.snapshot(tenant_id=competing.scope.tenant_id, invocation_id=competing.permit.call_id) is None
+
+
+def test_internal_trace_rejects_foreign_step_demoted_viewer_and_stale_read_anchor(harness: _Harness) -> None:
+    tracing = _trace_harness(harness)
+    ctx, scope = tracing.viewer_context, harness.scope
+    first, second = harness.prepare(), harness.prepare()
+    harness.requester.responses.extend(
+        (
+            response({"task": _task_with_internal_trace("TASK_STATE_WORKING")}),
+            response(
+                {
+                    "task": {
+                        **_task_with_internal_trace("TASK_STATE_WORKING", step_id="second-step"),
+                        "id": "another-task",
+                    }
+                }
+            ),
+        )
+    )
+    for attempt in (first, second):
+        permit = attempt.permit
+        assert tracing.adapter.submit(attempt).state == ExternalCallState.WORKING
+        harness.calls.record_external_started(scope, permit.call_id, permit.dispatch_token, permit.call_id)
+
+    call_id = first.permit.call_id
+    step_key = tracing.trace.trace(ctx, scope, call_id, TraceQuery()).steps[0].key
+    other_step_key = tracing.trace.trace(ctx, scope, second.permit.call_id, TraceQuery()).steps[0].key
+    assert other_step_key != step_key
+    with pytest.raises(ObservationNotFoundError, match="trace_step_not_found"):
+        tracing.trace.raw_data(ctx, scope, call_id, other_step_key)
+
+    tracing.viewer.role_name = "normal"
+    assert tracing.trace.status(ctx, scope, call_id).state == InternalTraceCapabilityState.PERMISSION_DENIED
+    with pytest.raises(ObservationAccessDeniedError, match="trace_permission_denied"):
+        tracing.trace.raw_data(ctx, scope, call_id, step_key)
+    tracing.viewer.role_name = "editor"
+
+    with harness.sessions.begin() as session:
+        old_revision = session.get_one(ExternalAgentConnectionRevision, second.permit.snapshot_id)
+        old_revision.secret_cleared_at = naive_utc_now()
+    unavailable_peer = tracing.adapter.query(second)
+    assert unavailable_peer.state == ExternalCallState.UNKNOWN
+    assert unavailable_peer.reason == "credential_unavailable"
+    assert unavailable_peer.output == "presented business result"
+    refused_cancel = tracing.adapter.cancel(second)
+    assert not refused_cancel.accepted
+    assert refused_cancel.reason == "credential_unavailable"
+    assert len(harness.requester.requests) == 2
+    assert tracing.trace.trace(ctx, scope, second.permit.call_id, TraceQuery()).steps[0].key == other_step_key
+
+    denied = ctx._replace(personal_app_ids=frozenset())
+    assert tracing.trace.status(denied, scope, call_id).state == InternalTraceCapabilityState.PERMISSION_DENIED
+    with pytest.raises(ObservationAccessDeniedError, match="trace_permission_denied"):
+        tracing.trace.trace(denied, scope, call_id, TraceQuery())
+
+    now = datetime.now(UTC)
+    anchor = tracing.store.call_trace_anchor(scope, call_id, now=now)
+    with pytest.raises(ObservationAccessDeniedError, match="trace_permission_denied"):
+        tracing.access.call_internal_trace_read(ctx, replace(anchor.owner, origin="production"))
+    with harness.sessions.begin() as session:
+        invocation = session.get_one(ExternalAgentInvocation, call_id)
+        invocation.job_config = {**invocation.job_config, CALL_TRACE_CONTENT_KEY: False}
+    with pytest.raises(ObservationNotFoundError, match="trace_invocation_unavailable"):
+        tracing.store.call_trace_snapshot(scope, call_id, anchor=anchor, now=now)
+    with pytest.raises(ObservationAccessDeniedError, match="trace_content_not_captured"):
+        tracing.trace.raw_data(ctx, scope, call_id, step_key)
+
+    with harness.sessions.begin() as session:
+        session.get_one(ExternalAgentInvocation, call_id).retention_expires_at = naive_utc_now()
+    with pytest.raises(ObservationExpiredError, match="external_invocation_expired"):
+        tracing.trace.trace(ctx, scope, call_id, TraceQuery())
+
+
+@pytest.mark.parametrize("expired_tracking", [False, True])
+def test_supplement_trace_is_observational_when_unparseable_or_after_tracking_expiry(
+    harness: _Harness, expired_tracking: bool
+) -> None:
+    tracing = _trace_harness(harness)
+    attempt = harness.prepare()
+    permit = attempt.permit
+    scope, call_id = attempt.scope, permit.call_id
+    failed = task(
+        status={
+            "state": "TASK_STATE_FAILED",
+            "message": _part_message("peer returned failure details", task_id=_TASK),
+        }
+    )
+    supplement_task = _task_with_internal_trace("TASK_STATE_WORKING", step_id="late" if expired_tracking else None)
+    harness.requester.responses.extend(
+        (response({"task": _input_required()}), response({"task": supplement_task}), response(failed))
+    )
+
+    assert tracing.adapter.submit(attempt).state == ExternalCallState.INPUT_REQUIRED
+    harness.calls.record_external_started(scope, call_id, permit.dispatch_token, call_id)
+    assert tracing.trace.status(tracing.viewer_context, scope, call_id).reason == "trace_collecting"
+    if expired_tracking:
+        with harness.sessions.begin() as session:
+            session.add(
+                ExternalAgentTraceRecord(
+                    invocation_id=call_id,
+                    tenant_id=scope.tenant_id,
+                    agent_id=permit.target.id,
+                    state=TraceState.COLLECTING,
+                )
+            )
+            invocation = session.get_one(ExternalAgentInvocation, call_id)
+            expired = naive_utc_now() - timedelta(seconds=1)
+            invocation.tracking_deadline = expired
+            invocation.runtime_snapshot = {
+                **invocation.runtime_snapshot,
+                "tracking_deadline": expired.replace(tzinfo=UTC).isoformat(),
+            }
+
+    supplemented = tracing.adapter.supplement(attempt, 1, "continue the same task")
+    assert supplemented.task_id == _TASK
+    assert supplemented.output == "safe partial"
+    completed = tracing.adapter.query(attempt)
+
+    assert completed.state == ExternalCallState.FAILED
+    assert completed.execution_state == "failed"
+    assert completed.reason == "external_task_failed"
+    assert completed.output == {"partial_output": "safe partial", "detail": "peer returned failure details"}
+    assert tracing.adapter.recover(scope, call_id) == completed
+    capability = tracing.trace.status(tracing.viewer_context, scope, call_id)
+    assert capability.reason == ("trace_not_returned" if expired_tracking else "trace_unavailable")
+    page = tracing.trace.trace(tracing.viewer_context, scope, call_id, TraceQuery())
+    assert page.state == (TraceState.NOT_RETURNED if expired_tracking else TraceState.UNAVAILABLE)
+    assert page.steps == ()
+    assert page.received_steps == 0
+    assert [method for method, _, _ in harness.requester.requests] == ["POST", "POST", "GET"]
