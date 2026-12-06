@@ -1,5 +1,7 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import { Checkbox, CheckboxSkeleton } from '../index'
 
 describe('Checkbox', () => {
@@ -119,5 +121,38 @@ describe('CheckboxSkeleton', () => {
 
     expect(screen.container.querySelector('[role="checkbox"]')).not.toBeInTheDocument()
     await expect.element(screen.getByTestId('checkbox-skeleton')).toBeInTheDocument()
+  })
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across checkbox states and skeleton in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="flex flex-col gap-3">
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked={false} />
+          Unchecked
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked />
+          Checked
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked={false} indeterminate />
+          Indeterminate
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked readOnly />
+          Read-only checked
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked disabled />
+          Disabled checked
+        </label>
+        <div className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <CheckboxSkeleton aria-hidden="true" />
+          Skeleton
+        </div>
+      </div>
+    ))
   })
 })

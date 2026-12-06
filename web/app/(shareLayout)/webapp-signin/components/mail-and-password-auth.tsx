@@ -14,13 +14,15 @@ import {
   navigateAfterWebAppLogin,
   resolveWebAppLoginRedirect,
 } from '@/app/(shareLayout)/webapp-signin/login-redirect'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { webAppLogin } from '@/service/common'
 import { fetchAccessToken } from '@/service/share'
+import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { encryptPassword } from '@/utils/encryption'
 import { getClientLoginFallback } from '@/utils/login-redirect'
@@ -54,30 +56,21 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
     }
     try {
       setIsLoading(true)
-      const loginData = {
-        email,
-        password: encryptPassword(password),
-        remember_me: true,
-      }
-
-      const res = await webAppLogin({
-        url: '/login',
-        body: loginData,
+      // Failed logins reject: `authentication_failed` gets its own message, other request errors the server's.
+      const res = await webAppClient.login.post({
+        body: {
+          email,
+          password: encryptPassword(password),
+        },
       })
-      if (res.result === 'success') {
-        if (res?.data?.access_token) {
-          setWebAppAccessToken(res.data.access_token)
-        }
+      setWebAppAccessToken(res.data.access_token)
 
-        const { access_token } = await fetchAccessToken({
-          appCode: loginRedirect.appCode,
-          userId: embeddedUserId || undefined,
-        })
-        setWebAppPassport(loginRedirect.address, access_token)
-        navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
-      } else {
-        toast.error(res.data)
-      }
+      const { access_token } = await fetchAccessToken({
+        appCode: loginRedirect.appCode,
+        userId: embeddedUserId || undefined,
+      })
+      setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
+      navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
     } catch (error: unknown) {
       const authenticationError = error as { code?: unknown; message?: unknown }
       if (
@@ -85,6 +78,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
         typeof authenticationError.message === 'string'
       )
         toast.error(authenticationError.message)
+      else reportRequestError(error)
     } finally {
       setIsLoading(false)
     }
@@ -115,7 +109,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
             id="email"
             type="text"
             inputMode="email"
-            autoComplete="email"
+            autoComplete="username"
             spellCheck={false}
             placeholder={t(($) => $.emailPlaceholder, { ns: 'login' })}
           />
@@ -137,12 +131,12 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
             {t(($) => $.password, { ns: 'login' })}
           </FieldLabel>
           {isEmailSetup ? (
-            <Link
-              href={`/webapp-reset-password?${searchParams.toString()}`}
-              className="system-xs-regular text-text-accent hover:underline"
+            <TextLink
+              render={<Link href={`/webapp-reset-password?${searchParams.toString()}`} />}
+              className="system-xs-regular"
             >
               {t(($) => $.forget, { ns: 'login' })}
-            </Link>
+            </TextLink>
           ) : (
             <span className="system-xs-regular text-components-button-secondary-accent-text-disabled">
               {t(($) => $.forget, { ns: 'login' })}

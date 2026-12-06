@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import type { IndexingType } from '../create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { DrawerTitle } from '@langgenius/dify-ui/drawer'
@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
@@ -109,21 +110,19 @@ const ModifyRetrievalModal: FC<Props> = ({ indexMethod, value, isShow, onHide, o
             {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
           </DrawerTitle>
           <div className="text-xs leading-4.5 font-normal text-text-tertiary">
-            <a
+            <TextLink
               target="_blank"
-              rel="noopener noreferrer"
               href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-              className="text-text-accent"
             >
               {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-            </a>
+            </TextLink>
             {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
           </div>
         </div>
         <div className="flex">
           <button
             type="button"
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-8 items-center justify-center border-none bg-transparent p-0 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={onHide}
           >

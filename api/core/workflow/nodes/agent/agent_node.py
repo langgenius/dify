@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Generator, Mapping, Sequence
 from functools import singledispatchmethod
 from typing import TYPE_CHECKING, Any, override
@@ -24,6 +25,8 @@ from .strategy_protocols import AgentStrategyPresentationProvider, AgentStrategy
 
 if TYPE_CHECKING:
     from graphon.runtime import InitParams, RuntimeState
+
+logger = logging.getLogger(__name__)
 
 
 class AgentNode(Node[AgentNodeData]):
@@ -91,6 +94,12 @@ class AgentNode(Node[AgentNodeData]):
 
     @override
     def _run(self) -> Generator[NodeEventPayload]:
+        """Run the Agent node, adding best-effort tool metadata only for evaluation.
+
+        The running node has an execution ID that identifies its streamed logs.
+        Normal executions retain their existing tool metadata; a snapshot failure
+        during evaluation does not interrupt the Agent invocation.
+        """
         from core.plugin.impl.exc import PluginDaemonClientSideError
 
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
@@ -134,6 +143,18 @@ class AgentNode(Node[AgentNodeData]):
             invoke_from=dify_ctx.invoke_from,
             for_log=True,
         )
+        available_tools: list[dict[str, Any]] | None = None
+        if dify_ctx.capture_agent_evaluation_trace:
+            try:
+                available_tools = self._runtime_support.build_model_visible_tool_snapshots(
+                    agent_parameters=agent_parameters,
+                    resolved_parameters=parameters,
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to capture model-visible tools for Agent evaluation; continuing without the snapshot",
+                    exc_info=True,
+                )
         credentials = self._runtime_support.build_credentials(parameters=parameters)
 
         conversation_id = get_system_text(self.runtime_state.variable_pool, SystemVariableKey.CONVERSATION_ID)
@@ -166,6 +187,7 @@ class AgentNode(Node[AgentNodeData]):
                         agent_strategy_provider_name=self.node_data.agent_strategy_provider_name,
                     ),
                     "agent_strategy": self.node_data.agent_strategy_name,
+                    **({"available_tools": available_tools} if dify_ctx.capture_agent_evaluation_trace else {}),
                 },
                 parameters_for_log=parameters_for_log,
                 user_id=dify_ctx.user_id,
@@ -173,7 +195,7 @@ class AgentNode(Node[AgentNodeData]):
                 conversation_id=conversation_id,
                 node_type=self.node_type,
                 node_id=self._node_id,
-                node_execution_id=self.id,
+                node_execution_id=self.execution_id,
             )
         except PluginDaemonClientSideError as e:
             transform_error = AgentMessageTransformError(

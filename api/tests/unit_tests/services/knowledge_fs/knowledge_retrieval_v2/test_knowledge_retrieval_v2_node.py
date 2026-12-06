@@ -13,15 +13,17 @@ import yaml
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.node_factory import resolve_workflow_node_class
 from core.workflow.system_variables import build_system_variables
+from graphon.engine_events.node import NodeRunFailedEvent
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.rerank_entities import RerankDocument, RerankResult
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import FileSegment, StringSegment
+from graphon.variables import FileSegment, SecretVariable, StringSegment
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from services.knowledge_fs import query_images as query_image_dependencies
 from services.knowledge_fs.app_admission_service import (
@@ -53,6 +55,10 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.query_images import KnowledgeFSWorkflowQueryImageReference
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestItemResponse
+from services.moderation_invocation_errors import (
+    ModerationRejectedInvocationError,
+    ModerationUnavailableInvocationError,
+)
 from tasks import knowledge_fs_failed_retrieval_tasks as failed_retrieval_dependencies
 from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -496,6 +502,19 @@ def _node(
         rerank_model_manager=rerank_model_manager or RecordingRerankModelManager(),  # type: ignore[arg-type]
         metadata_filter_extractor=metadata_filter_extractor,
     )
+
+
+def test_query_accepts_secret_environment_variable() -> None:
+    runtime_state = _runtime_state()
+    runtime_state.variable_pool.add(["env", "query"], SecretVariable(name="query", value="  camera  "))
+    node = KnowledgeRetrievalV2Node(
+        node_id="retrieval-v2",
+        data=KnowledgeRetrievalV2NodeData.model_validate(_node_data(query_variable_selector=["env", "query"])),
+        init_params=build_test_graph_init_params(),
+        runtime_state=runtime_state,
+    )
+
+    assert node._resolve_query() == "camera"
 
 
 def test_node_data_normalizes_space_ids_and_rejects_auto_or_unbounded_spaces() -> None:
@@ -1113,6 +1132,38 @@ def test_automatic_metadata_filter_fails_open_when_the_llm_extraction_breaks() -
         "provider": "openai",
         "reason": "extraction_failed",
     }
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ModerationRejectedInvocationError("input", "Input rejected"),
+        ModerationRejectedInvocationError("output", "Output rejected"),
+        ModerationUnavailableInvocationError(),
+    ],
+)
+def test_automatic_metadata_filter_does_not_retrieve_after_moderation_failure(error: ModerationInvocationError) -> None:
+    service = RecordingCapabilityService(
+        {"space-a": _response(mode="fast", score=0.7, space="space-a", text="A")},
+        metadata_fields={"space-a": _metadata_fields(("department", "string"))},
+    )
+    extractor = RecordingMetadataFilterExtractor(error)
+    node = _node(
+        service=service,
+        spaces=["space-a"],
+        metadata_filter_extractor=extractor,
+        node_data_overrides={"metadata_filtering_mode": "automatic", "metadata_model_config": AUTOMATIC_MODEL_CONFIG},
+    )
+    node.bind_execution_id("moderation-test-execution")
+    events = list(node.run())
+    assert len(events) == 2
+    failed = events[-1]
+    assert isinstance(failed, NodeRunFailedEvent)
+    assert failed.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+    assert failed.node_run_result.error == str(error)
+    assert failed.node_run_result.error_type == type(error).__name__
+    assert len(extractor.calls) == 1
+    assert service.calls == []
 
 
 def test_automatic_metadata_filter_reports_no_conditions_when_the_llm_finds_none() -> None:

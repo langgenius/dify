@@ -53,6 +53,14 @@ class WorkspaceAlreadyHasOwnerError(WorkspaceApplicationError):
     """An owner cannot join a workspace that already has one."""
 
 
+class WorkspacePostCommitNotificationError(WorkspaceApplicationError):
+    """A workspace was committed, but its post-commit notification failed."""
+
+    def __init__(self, workspace_id: str, cause: Exception) -> None:
+        super().__init__(str(cause))
+        self.workspace_id = workspace_id
+
+
 class InvalidWorkspaceMemberRoleError(WorkspaceApplicationError):
     pass
 
@@ -83,6 +91,10 @@ class InvalidOwnerTransferEmailError(WorkspaceApplicationError):
 
 class InvalidOwnerTransferCodeError(WorkspaceApplicationError):
     """The verification code does not match the ownership-transfer token."""
+
+
+class PendingInvitationNotFoundError(WorkspaceApplicationError):
+    """No live invitation exists for the email in this workspace."""
 
 
 class WorkspaceInvitationQuotaError(WorkspaceApplicationError):

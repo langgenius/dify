@@ -3,15 +3,24 @@ from typing import cast
 
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from models.dataset import Dataset
 from models.enums import CollectionBindingType, ConversationFromSource
-from models.model import AnnotationReplyEnabledConfig, App, Message, MessageAnnotation, load_annotation_reply_config
+from models.model import (
+    AnnotationReplyEnabledConfig,
+    App,
+    AppMode,
+    Message,
+    MessageAnnotation,
+    load_annotation_reply_config,
+)
+from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
+from repositories.knowledge.dataset_read_repository import get_or_create_dataset_collection_binding
 from services.annotation_service import AppAnnotationService
-from services.knowledge.dataset_service import DatasetCollectionBindingService
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +60,11 @@ class AnnotationReplyFeature:
                 embedding_provider_name = enabled_config["embedding_model"]["embedding_provider_name"]
                 embedding_model_name = enabled_config["embedding_model"]["embedding_model_name"]
 
-                dataset_collection_binding = DatasetCollectionBindingService.get_dataset_collection_binding(
-                    embedding_provider_name, embedding_model_name, lookup_session, CollectionBindingType.ANNOTATION
+                dataset_collection_binding = get_or_create_dataset_collection_binding(
+                    lookup_session,
+                    provider_name=embedding_provider_name,
+                    model_name=embedding_model_name,
+                    collection_type=CollectionBindingType.ANNOTATION,
                 )
 
                 dataset = Dataset(
@@ -64,8 +76,13 @@ class AnnotationReplyFeature:
                     collection_binding_id=dataset_collection_binding.id,
                 )
 
-                vector_type = Vector.resolve_vector_type(dataset, session=lookup_session)
-                # ``get_dataset_collection_binding`` creates the binding when there is none yet.
+                vector_type = Vector.resolve_vector_type(
+                    dataset,
+                    session=lookup_session,
+                    vector_store=dify_config.VECTOR_STORE,
+                    whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
+                )
+                # ``get_or_create_dataset_collection_binding`` creates the binding when there is none yet.
                 lookup_session.commit()
             except Exception:
                 logger.warning("Query annotation failed.", exc_info=True)
@@ -91,6 +108,18 @@ class AnnotationReplyFeature:
                         from_source = ConversationFromSource.CONSOLE
 
                     # insert annotation history
+                    if (
+                        invoke_from == InvokeFrom.WEB_APP
+                        and app_record.mode == AppMode.CHAT
+                        and dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
+                    ):
+                        require_web_message_owner(
+                            session,
+                            tenant_id=app_record.tenant_id,
+                            app_id=app_record.id,
+                            end_user_id=user_id,
+                            message_id=message.id,
+                        )
                     AppAnnotationService.add_annotation_history(
                         annotation.id,
                         app_record.id,
@@ -105,6 +134,8 @@ class AnnotationReplyFeature:
                     )
 
                     return annotation
+        except ConversationAccessDeniedError:
+            raise
         except Exception:
             logger.warning("Query annotation failed.", exc_info=True)
             return None

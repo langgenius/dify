@@ -18,6 +18,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
 import AvatarInnerRing from './assets/avatar-inner-ring.svg'
 import AvatarOuterRing from './assets/avatar-outer-ring.svg'
@@ -31,6 +32,8 @@ type ExternalContactDialogProps = {
 }
 
 const maxContactNameLength = 255
+
+type AvatarFailure = { kind: 'format' } | { kind: 'size' } | { kind: 'request'; error: unknown }
 
 function isValidEmail(value: string) {
   const input = document.createElement('input')
@@ -58,25 +61,41 @@ function ExternalContactForm({
   onBusyChange,
 }: Omit<ExternalContactDialogProps, 'open'> & { onBusyChange: (busy: boolean) => void }) {
   const { t } = useTranslation(['contacts', 'common'])
+  const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const create = useMutation(
     consoleQuery.workspaces.current.humanInput.v2.contacts.external.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const update = useMutation(
     consoleQuery.workspaces.current.humanInput.v2.contacts.external.byContactId.patch.mutationOptions(
-      { context: { silent: true } },
+      { meta: { errorToast: false } },
     ),
   )
   const uploadAvatar = useMutation(
-    consoleQuery.files.upload.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.files.upload.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const avatarInputRef = useRef<HTMLInputElement>(null)
   const [uploadedAvatar, setUploadedAvatar] = useState<{ id: string; url: string }>()
-  const [avatarError, setAvatarError] = useState<string | null>(null)
+  // The failure itself is kept so its text follows the current language.
+  const [avatarFailure, setAvatarFailure] = useState<AvatarFailure | null>(null)
   const [name, setName] = useState(contact?.name ?? '')
   const [emailError, setEmailError] = useState<string>()
   const avatarErrorId = useId()
+  const avatarError =
+    avatarFailure?.kind === 'format'
+      ? t(($) => $['imageInput.supportedFormats'], { ns: 'common' })
+      : avatarFailure?.kind === 'size'
+        ? t(($) => $['imageUploader.uploadFromComputerLimit'], { ns: 'common', size: 3 })
+        : avatarFailure
+          ? describeRequestError(
+              avatarFailure.error,
+              tCommon(($) => $['imageUploader.uploadFromComputerUploadError']),
+            )
+          : null
   const pending = create.isPending || update.isPending
   const busy = pending || uploadAvatar.isPending
   const error = create.error ?? update.error
@@ -96,24 +115,19 @@ function ExternalContactForm({
     if (busy) return
     const extension = file.name.split('.').pop()?.toLowerCase()
     if (!extension || !ALLOW_FILE_EXTENSIONS.includes(extension)) {
-      setAvatarError(t(($) => $['imageInput.supportedFormats'], { ns: 'common' }))
+      setAvatarFailure({ kind: 'format' })
       return
     }
     if (file.size > 3 * 1024 * 1024) {
-      setAvatarError(
-        t(($) => $['imageUploader.uploadFromComputerLimit'], { ns: 'common', size: 3 }),
-      )
+      setAvatarFailure({ kind: 'size' })
       return
     }
-    setAvatarError(null)
+    setAvatarFailure(null)
     uploadAvatar.mutate(
       { body: { file } },
       {
         onSuccess: ({ id }) => setUploadedAvatar({ id, url: URL.createObjectURL(file) }),
-        onError: () =>
-          setAvatarError(
-            t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-          ),
+        onError: (error) => setAvatarFailure({ kind: 'request', error }),
       },
     )
   }
@@ -177,7 +191,7 @@ function ExternalContactForm({
             type="button"
             aria-label={t(($) => $['avatar.editAction'], { ns: 'common' })}
             aria-describedby={avatarError ? avatarErrorId : undefined}
-            className="relative size-24 rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-components-input-border-hover disabled:cursor-wait"
+            className="relative size-24 rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid disabled:cursor-wait"
             disabled={busy}
             onClick={() => avatarInputRef.current?.click()}
           >
@@ -221,7 +235,7 @@ function ExternalContactForm({
               disabled={busy}
               onClick={() => {
                 setUploadedAvatar(undefined)
-                setAvatarError(null)
+                setAvatarFailure(null)
                 uploadAvatar.reset()
               }}
             >
@@ -235,7 +249,7 @@ function ExternalContactForm({
             validate={(value) =>
               typeof value !== 'string' || !value.trim()
                 ? t(($) => $['external.validation.name_required'])
-                : [...value.trim()].length > maxContactNameLength
+                : Array.from(value.trim()).length > maxContactNameLength
                   ? t(($) => $['external.validation.name_too_long'], {
                       maxLength: maxContactNameLength,
                     })
@@ -244,7 +258,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.name'])}</FieldLabel>
             <Input
-              autoComplete="name"
+              autoComplete="off"
               placeholder={t(($) => $['external.namePlaceholder'])}
               disabled={busy}
               value={name}
@@ -264,7 +278,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.email'])}</FieldLabel>
             <Input
-              autoComplete="email"
+              autoComplete="off"
               inputMode="email"
               placeholder={t(($) => $['external.email'])}
               disabled={busy}
@@ -283,9 +297,12 @@ function ExternalContactForm({
             role="alert"
             className="mx-6 mt-4 rounded-lg bg-state-destructive-hover p-3 system-sm-regular text-text-destructive"
           >
-            {contact
-              ? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })
-              : t(($) => $['external.result.failed'])}
+            {describeRequestError(
+              error,
+              contact
+                ? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })
+                : t(($) => $['external.result.failed']),
+            )}
           </p>
         )}
         <div className="flex justify-end gap-2 px-6 pt-5 pb-6">

@@ -6,7 +6,11 @@ import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import explore from '@/i18n/locales/en-US/explore.json'
+import { consoleQuery } from '@/service/console'
+import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { installFakeApi } from '@/test/fake-api'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AppACLPermission } from '@/utils/permission'
 import { ContinueWorkItem } from '../item'
@@ -37,11 +41,15 @@ async function renderItem(app: RecentAppResponse, rbacEnabled = true) {
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
-  const { wrapper: Providers } = createConsoleQueryWrapper({
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
     systemFeatures: { rbac_enabled: rbacEnabled },
   })
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: app.id } } }),
+    createAppDetailFixture({ id: app.id, name: app.name }),
+  )
   return render(
     <Providers>
       <I18nextProvider i18n={i18n}>
@@ -104,4 +112,76 @@ it('explains preview-only access through the real notification for pointer, Ente
     card.element().focus()
     await expect.element(card).toHaveFocus()
   }
+})
+
+it('prefetches app detail on sustained hover or focus and skips preview-only recent apps', async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en-US',
+    resources: { 'en-US': { app: appMessages, explore } },
+    keySeparator: false,
+    interpolation: { escapeValue: false },
+  })
+  const fake = installFakeApi({
+    console: {
+      apps: {
+        byAppId: {
+          get: ({ params }) => createAppDetailFixture({ id: params.app_id, name: 'Continue App' }),
+        },
+      },
+    },
+  })
+  onTestFinished(fake)
+
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    accountProfile: { id: 'user-1' },
+    workspacePermissionKeys: ['app.create_and_management'],
+    systemFeatures: { rbac_enabled: true },
+  })
+  const screen = await render(
+    <Providers>
+      <I18nextProvider i18n={i18n}>
+        <div style={{ width: 400 }}>
+          <ContinueWorkItem app={createApp({ id: TEST_APP_ID })} />
+          <ContinueWorkItem
+            app={createApp({
+              id: '019a0000-0000-7000-8000-000000000002',
+              name: 'Preview App',
+              permission_keys: [AppACLPermission.Preview],
+            })}
+          />
+        </div>
+        <AppToaster />
+      </I18nextProvider>
+    </Providers>,
+  )
+
+  const link = screen.getByRole('link', { name: 'Continue App Chatbot', exact: true })
+  const previewButton = screen.getByRole('button', { name: 'Preview App Chatbot', exact: true })
+  const expectedKey = consoleQuery.apps.byAppId.get.queryKey({
+    input: { params: { app_id: TEST_APP_ID } },
+  })
+
+  // Fast sweep across the card fires 0 requests.
+  link.element().dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
+  link.element().dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  expect(fake.console.apps.byAppId.get).not.toHaveBeenCalled()
+
+  // Sustained hover populates the exact appDetail cache key.
+  await link.hover()
+  await expect.poll(() => fake.console.apps.byAppId.get.mock.calls.length).toBe(1)
+  await expect.poll(() => queryClient.getQueryData(expectedKey)).toMatchObject({ id: TEST_APP_ID })
+
+  // Repeat hover within staleTime triggers 0 extra network requests.
+  await previewButton.hover()
+  await link.hover()
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  expect(fake.console.apps.byAppId.get).toHaveBeenCalledTimes(1)
+
+  // Preview-only card hover/focus must trigger 0 prefetch requests.
+  previewButton.element().focus()
+  await previewButton.hover()
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  expect(fake.console.apps.byAppId.get).toHaveBeenCalledTimes(1)
 })

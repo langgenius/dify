@@ -3,14 +3,16 @@ import type { FC } from 'react'
 import type { PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { RiLoader2Line } from '@remixicon/react'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useEffectEvent, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { consoleQuery } from '@/service/console'
+import { getRequestErrorMessage } from '@/service/http-error'
 import { uninstallPlugin } from '@/service/plugins'
-import { useInstallPackageFromLocal, usePluginTaskList } from '@/service/use-plugins'
+import { usePluginTaskList } from '@/service/use-plugins'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
 import Card from '../../../card'
 import { TaskStatus } from '../../../types'
@@ -46,14 +48,21 @@ const Installed: FC<Props> = ({
   })
   const installedInfoPayload = installedInfo?.[pluginId]
   const installedVersion = installedInfoPayload?.installedVersion
+  const installedUniqueIdentifier = installedInfoPayload?.uniqueIdentifier
   const hasInstalled = !!installedVersion
 
+  const notifyInstalled = useEffectEvent(() => {
+    onInstalled()
+  })
+
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedInfoPayload.uniqueIdentifier) onInstalled()
-  }, [hasInstalled])
+    if (hasInstalled && uniqueIdentifier === installedUniqueIdentifier) notifyInstalled()
+  }, [hasInstalled, uniqueIdentifier, installedUniqueIdentifier])
 
   const [isInstalling, setIsInstalling] = React.useState(false)
-  const { mutateAsync: installPackageFromLocal } = useInstallPackageFromLocal()
+  const { mutateAsync: installPackageFromLocal } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
+  )
 
   const { check, stop } = checkTaskStatus()
 
@@ -73,9 +82,11 @@ const Installed: FC<Props> = ({
         await uninstallPlugin(installedInfoPayload.installedId, { preserveCredentials: true })
       }
 
-      const response = await installPackageFromLocal(uniqueIdentifier)
+      const response = await installPackageFromLocal({
+        body: { plugin_unique_identifiers: [uniqueIdentifier] },
+      })
       const { all_installed, task_id } = response
-      handleInstallTaskStart(response)
+      handleInstallTaskStart(response, { identifier: uniqueIdentifier, declaration: payload })
       const taskId = task_id
       const isInstalled = all_installed
 
@@ -97,7 +108,7 @@ const Installed: FC<Props> = ({
         onFailed(e)
         return
       }
-      onFailed()
+      onFailed(getRequestErrorMessage(e))
     }
   }
 

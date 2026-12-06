@@ -17,9 +17,12 @@ from graphon.variables.segments import (
     IntegerSegment,
     NoneSegment,
     ObjectSegment,
+    SecretSegment,
     StringSegment,
 )
 from graphon.variables.types import SegmentType
+from graphon.variables.variables import SecretVariable
+from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from services import variable_truncator as truncator_module
 from services.variable_truncator import (
     DummyVariableTruncator,
@@ -193,6 +196,26 @@ class TestVariableTruncatorCases:
             assert result.value == "12345..."
             assert result.truncated is True
             assert result.value_size == 10
+
+        def test_string_filling_the_budget_exactly_is_kept(self) -> None:
+            truncator = VariableTruncator()
+            exact_str = "abcdefgh"
+            budget = VariableTruncator.calculate_json_size(exact_str)
+
+            result = truncator._truncate_string(exact_str, budget)
+
+            assert result.value == exact_str
+            assert result.truncated is False
+            assert result.value_size == budget
+
+        def test_string_one_over_the_budget_is_truncated(self) -> None:
+            truncator = VariableTruncator()
+            budget = VariableTruncator.calculate_json_size("abcdefgh")
+
+            result = truncator._truncate_string("abcdefghi", budget)
+
+            assert result.truncated is True
+            assert result.value_size <= budget
 
     class TestArrayTruncation:
         """Test array truncation functionality."""
@@ -390,6 +413,31 @@ class TestVariableTruncatorCases:
             assert isinstance(result.result, StringSegment)
             assert len(result.result.value) < len(long_text)
             assert result.result.value.endswith("...")
+
+        @pytest.mark.parametrize(
+            "segment",
+            [
+                SecretSegment(value="private-value-that-exceeds-the-limit"),
+                SecretVariable(name="secret", value="private-value-that-exceeds-the-limit"),
+            ],
+        )
+        @pytest.mark.parametrize(("string_limit", "size_limit"), [(10, 100), (100, 10)])
+        def test_secret_truncation_preserves_type_and_masking(
+            self, segment: SecretSegment, string_limit: int, size_limit: int
+        ) -> None:
+            truncator = VariableTruncator(string_length_limit=string_limit, max_size_bytes=size_limit)
+
+            result = truncator.truncate(segment)
+
+            assert result.truncated
+            assert type(result.result) is type(segment)
+            assert result.result.value_type == SegmentType.SECRET
+            assert result.result.model_dump(exclude={"value"}) == segment.model_dump(exclude={"value"})
+            assert len(result.result.value) < len(segment.value)
+            assert result.result.log != result.result.value
+            assert WorkflowRuntimeTypeConverter().to_json_encodable({"secret": result.result}) == {
+                "secret": result.result.log
+            }
 
         def test_array_segment_small_no_truncation(self, truncator: VariableTruncator) -> None:
             """Test small array segments are not truncated."""
@@ -910,9 +958,20 @@ class TestVariableTruncatorAdditionalCases:
             truncator = VariableTruncator(string_length_limit=8, max_size_bytes=30)
             mapping = {"s": StringSegment(value="long-content")}
 
-            result = truncator._truncate_object(mapping, 20)
+            result = truncator._truncate_object(mapping, 15)
 
             assert result.truncated is True
+            assert isinstance(result.value["s"], StringSegment)
+
+        def test_truncate_object_should_keep_value_that_exactly_fits_budget(self) -> None:
+            truncator = VariableTruncator(string_length_limit=8, max_size_bytes=30)
+            mapping = {"s": StringSegment(value="long-content")}
+            assert VariableTruncator.calculate_json_size(mapping) == 20
+
+            result = truncator._truncate_object(mapping, 20)
+
+            assert result.truncated is False
+            assert result.value_size == 20
             assert isinstance(result.value["s"], StringSegment)
 
         def test_truncate_json_primitives_should_handle_updated_variable_input(self) -> None:

@@ -1,6 +1,9 @@
 """Framework-neutral data contracts for account invitation activation."""
 
 from dataclasses import dataclass
+from datetime import datetime
+
+from enums.account import TenantAccountRole
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +23,14 @@ class InvitationToken:
 
 
 @dataclass(frozen=True, slots=True)
+class PendingWorkspaceInvitation:
+    account_id: str
+    email: str
+    role: TenantAccountRole
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class AccountInvitation:
     account_id: str
     account_email: str
@@ -28,6 +39,7 @@ class AccountInvitation:
     workspace_name: str | None
     role: str | None
     requires_setup: bool | None
+    membership_exists: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +64,7 @@ class ActivationCheckData:
     email: str
     account_status: str
     requires_setup: bool
+    is_current_account: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,9 +1,9 @@
 import type { GetAppsByAppIdTraceRunsBySourceKindBySourceIdResponse } from '@dify/contracts/api/console/apps/types.gen'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useQuery } from '@tanstack/react-query'
-import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { hasProviderForm } from '@/app/components/app/tracing/providers'
+import { TextLink } from '@/app/components/base/text-link'
 import { consoleQuery } from '@/service/console'
 import { MetaDataRow } from './meta'
 
@@ -42,8 +42,7 @@ export function ExternalTraceRow({
   /** Names what the link opens when several rows can be on screen, e.g. the node title. */
   subject?: string
 }) {
-  const { t } = useTranslation(['app', 'common'])
-  const hintId = useId()
+  const { t } = useTranslation(['app'])
   const { data: run } = useQuery(
     source.kind === 'agent'
       ? consoleQuery.agent.byAgentId.traceRuns.byMessageId.get.queryOptions({
@@ -109,20 +108,10 @@ export function ExternalTraceRow({
           {t(($) => $[`tracing.run.${state}`], { ns: 'app', provider })}
         </span>
         {link && (
-          <a
-            href={link.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-describedby={hintId}
-            className="inline-flex items-center gap-0.5 rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          >
+          <TextLink href={link.href} target="_blank">
             {link.label}
             {subject && <span className="sr-only">{` ${subject}`}</span>}
-            <span aria-hidden className="i-ri-external-link-line size-3" />
-            <span id={hintId} hidden>
-              {t(($) => $['operation.openInNewTab'], { ns: 'common' })}
-            </span>
-          </a>
+          </TextLink>
         )}
       </span>
     </MetaDataRow>

@@ -7,43 +7,31 @@ import { useRenderI18nObject } from '@/hooks/use-i18n'
 export const useGetValidators = () => {
   const { t } = useTranslation(['common'])
   const renderI18nObject = useRenderI18nObject()
-  const getLabel = useCallback((label: string | Record<string, string> | ReactNode) => {
-    if (isValidElement(label)) return ''
+  const getLabel = useCallback(
+    (label: string | Record<string, string> | ReactNode) => {
+      if (isValidElement(label)) return ''
 
-    if (typeof label === 'string') return label
+      if (typeof label === 'string') return label
 
-    if (typeof label === 'object' && label !== null)
-      return renderI18nObject(label as Record<string, string>)
-  }, [])
+      if (typeof label === 'object' && label !== null)
+        return renderI18nObject(label as Record<string, string>)
+    },
+    [renderI18nObject],
+  )
   const getValidators = useCallback(
     (formSchema: FormSchema) => {
       const { name, validators, required, label } = formSchema
       let mergedValidators = validators
       const memorizedLabel = getLabel(label)
       if (required && !validators) {
-        mergedValidators = {
-          onMount: ({ value }: { value: unknown }) => {
-            if (!value && value !== 0)
-              return t(($) => $['errorMsg.fieldRequired'], {
-                ns: 'common',
-                field: memorizedLabel || name,
-              })
-          },
-          onChange: ({ value }: { value: unknown }) => {
-            if (!value && value !== 0)
-              return t(($) => $['errorMsg.fieldRequired'], {
-                ns: 'common',
-                field: memorizedLabel || name,
-              })
-          },
-          onBlur: ({ value }: { value: unknown }) => {
-            if (!value && value !== 0)
-              return t(($) => $['errorMsg.fieldRequired'], {
-                ns: 'common',
-                field: memorizedLabel || name,
-              })
-          },
+        const validateRequired = ({ value }: { value: unknown }) => {
+          if (!value && value !== 0)
+            return t(($) => $['errorMsg.fieldRequired'], {
+              ns: 'common',
+              field: memorizedLabel || name,
+            })
         }
+        mergedValidators = { onMount: validateRequired, onChange: validateRequired }
       }
       return mergedValidators
     },

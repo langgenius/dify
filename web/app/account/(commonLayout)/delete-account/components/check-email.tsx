@@ -7,8 +7,8 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import Link from '@/next/link'
 import { useSendDeleteAccountEmail } from '../state'
 
 type DeleteAccountProps = {
@@ -51,15 +51,17 @@ export default function CheckEmail(props: DeleteAccountProps) {
         </div>
         <div className="pt-1 pb-2 body-md-regular text-text-secondary">
           {t(($) => $['account.deletePrivacyLinkTip'], { ns: 'accountSettings' })}
-          <Link href="https://dify.ai/privacy" className="text-text-accent">
+          <TextLink href="https://dify.ai/privacy">
             {t(($) => $['account.deletePrivacyLink'], { ns: 'accountSettings' })}
-          </Link>
+          </TextLink>
         </div>
         <Field name="email" className="mt-3">
           <FieldLabel className="system-sm-semibold">
             {t(($) => $['account.deleteLabel'], { ns: 'accountSettings' })}
           </FieldLabel>
           <Input
+            type="email"
+            autoComplete="email"
             placeholder={
               t(($) => $['account.deletePlaceholder'], { ns: 'accountSettings' }) as string
             }

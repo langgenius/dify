@@ -93,8 +93,12 @@ class _RecordingVectorIndex:
             )
         )
 
-    def resolve_vector_type(self, dataset: Dataset, *, session: Session) -> str:
+    def resolve_vector_type(
+        self, dataset: Dataset, *, session: Session, vector_store: str | None, whitelist_enabled: bool
+    ) -> str:
         assert dataset.indexing_technique == "high_quality"
+        assert vector_store == dify_config.VECTOR_STORE
+        assert whitelist_enabled is (dify_config.VECTOR_STORE_WHITELIST_ENABLE is True)
         self.lookup_sessions.append(session)
         return "weaviate"
 

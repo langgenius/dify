@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import { useMemo } from 'react'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { Markdown } from '@/app/components/base/markdown'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -47,7 +47,7 @@ const OutputPanel: FC<OutputPanelProps> = ({ isRunning, outputs, error, height }
   return (
     <div className="p-2">
       {isRunning && (
-        <div className="pt-4 pl-6.5">
+        <div className="ps-6.5 pt-4">
           <LoadingAnim type="text" />
         </div>
       )}
