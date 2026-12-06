@@ -85,6 +85,7 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
+from controllers.console.agent_call_files import AgentLogCallFileApi, WorkflowLogCallFileApi
 from controllers.console.app.agent_config_inspector import (
     AgentConfigFilesUploadApi,
     AgentConfigFilesUploadByAgentApi,
@@ -337,6 +338,15 @@ def harness(
         api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
         api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
         api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+        api.add_resource(
+            AgentLogCallFileApi,
+            "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages/<uuid:message_id>"
+            "/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
+        )
+        api.add_resource(
+            WorkflowLogCallFileApi,
+            "/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
+        )
         api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
         api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
         api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")

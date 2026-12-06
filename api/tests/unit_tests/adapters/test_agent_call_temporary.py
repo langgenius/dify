@@ -40,7 +40,7 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
-from models.agent_call import AgentCallContext
+from models.agent_call import AgentCallContext, AgentCallParentRun
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import App, AppMode, Conversation, Message
 from models.workflow import WorkflowRun, WorkflowRunTriggeredFrom, WorkflowType
@@ -418,6 +418,9 @@ def test_temporary_materials_are_explicit_original_owned_references_only(tempora
         session.add_all([selected, unselected, other_owner])
         session.flush()
         selected_id, unselected_id, other_id = selected.id, unselected.id, other_owner.id
+        parent = session.get_one(AgentCallParentRun, temporary.scope.parent_run_id)
+        assert isinstance(parent.config, dict)
+        parent.config = {**parent.config, "granted_upload_ids": [selected_id]}
     temporary.start(temporary.attempt(materials=(selected_id,)))
     assert len(temporary.prepare.inputs[0].files) == 1
     reference = temporary.prepare.inputs[0].files[0].reference

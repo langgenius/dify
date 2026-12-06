@@ -2,26 +2,39 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
 from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Flask
 from flask.testing import FlaskClient
+from itsdangerous import TimestampSigner
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
+from adapters.agent_call_files import AgentCallFiles
 from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
+from controllers.console import wraps as console_wraps
+from controllers.files import agent_call_files as file_transfers
+from controllers.files import bp as files_bp
 from controllers.inner_api import bp
 from controllers.inner_api.agent import calls as calls_module
 from controllers.inner_api.agent import child_calls as child_calls_module
+from controllers.inner_api.agent import files as file_requests
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from extensions.ext_storage import storage
+from extensions.storage.opendal_storage import OpenDALStorage
 from models.agent_call import AgentCall
 from models.agent_config_entities import AgentSoulConfig
+from models.tools import ToolFile
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.files import AgentCallFileRepository
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from services.agent_call_targets.service import RuntimeTargetResolver
@@ -37,6 +50,7 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     TerminalResult,
 )
+from services.agent_calls.files import CallFileError, FileAuthority
 from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.config_override import config_overrides_context
 
@@ -50,6 +64,9 @@ def _id() -> str:
 
 class _Policy:
     allow_native = False
+
+    def can_run_parent(self, scope: ParentScope) -> bool:
+        return bool(scope.parent_run_id)
 
     def can_use(self, scope: ParentScope, target: Target) -> bool:
         return bool(scope.principal_id and target.id)
@@ -77,6 +94,7 @@ class _Services:
     agent_calls: AgentCallService
     agent_call_launch: AgentCallLaunchGateway
     native_call_work: AgentCallRuntimeRegistration
+    agent_call_files: AgentCallFiles
 
 
 @dataclass(frozen=True)
@@ -151,12 +169,24 @@ def transport(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest
         app_timeout=120,
         workflow_timeout=120,
     )
-    services = _Services(service, gateway, registrations)
+    files = AgentCallFiles(
+        repository=AgentCallFileRepository(sqlite_session_factory),
+        registrations=registrations,
+        launch=gateway,
+        access=policy,
+        secret="files-fixture-secret",
+        link_seconds=60,
+    )
+    services = _Services(service, gateway, registrations, files)
     monkeypatch.setattr(calls_module, "application_services", lambda: services)
     monkeypatch.setattr(child_calls_module, "application_services", lambda: services)
+    monkeypatch.setattr(file_requests, "application_services", lambda: services)
+    monkeypatch.setattr(file_transfers, "application_services", lambda: services)
+    monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(bp)
+    app.register_blueprint(files_bp)
     with config_overrides_context(PLUGIN_DAEMON_KEY="fixture", INNER_API_KEY_FOR_PLUGIN=_HEADERS["X-Inner-Api-Key"]):
         yield _Transport(app.test_client(), services, policy)
 
@@ -447,3 +477,158 @@ def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _T
     assert calls.get_call(parent, receipt.call_id).input_data == "original"
     calls.close_parent(parent)
     assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "closed"}
+
+
+def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoked(
+    transport: _Transport,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    launch = transport.launch()
+    run = _id()
+    same_actor = transport.launch(prior=launch)
+    another_actor = transport.launch(tenant_id=launch.scope.tenant_id)
+
+    files = transport.services.agent_call_files
+    capability = launch.layer.config["capability"]
+    same_cap = same_actor.layer.config["capability"]
+    other_cap = another_actor.layer.config["capability"]
+    assert isinstance(capability, str)
+    assert isinstance(same_cap, str)
+    assert isinstance(other_cap, str)
+    owner = files.open(FileAuthority(run, capability))
+    sibling = files.open(FileAuthority(_id(), same_cap))
+    other = files.open(FileAuthority(_id(), other_cap))
+
+    def ticket(uri: str) -> str:
+        return parse_qs(urlsplit(uri).query)["ticket"][0]
+
+    source_ticket = ticket(files.upload_uri(owner, "input.txt", "text/plain", 1024))
+    material = files.upload(source_ticket, BytesIO(b"parent material"), name="input.txt", mime_type="text/plain")
+    assert (
+        files.upload(source_ticket, BytesIO(b"parent material"), name="input.txt", mime_type="text/plain") == material
+    )
+    for unauthorized in (sibling, other):
+        with pytest.raises(CallFileError, match="permission_denied"):
+            files.download_uri(unauthorized, material.reference, local_file=False)
+
+    target = Target(TargetKind.TEMPORARY, _id())
+    calls = transport.services.agent_calls
+    call_id = calls.admit(launch.scope, AdmissionRequest("first", target, "use the attachment")).call_id
+    permit = calls.dispatch(launch.scope, call_id)
+    assert permit is not None
+    native_run = _id()
+    calls.record_started(launch.scope, call_id, permit.dispatch_token, native_run)
+    child = files.open(FileAuthority(native_run, call_id=call_id, dispatch_token=permit.dispatch_token))
+    with pytest.raises(CallFileError, match="permission_denied"):
+        files.download_uri(child, material.reference, local_file=False)
+    calls.append_supplement(launch.scope, call_id, "feed", None, material_ids=(material.id,))
+    child_mailbox = transport.client.post(
+        "/inner/api/agent-call/child-runtime",
+        headers=_HEADERS,
+        json={"call_id": call_id, "run_id": native_run, "dispatch_token": permit.dispatch_token, "action": "read"},
+    )
+    assert child_mailbox.status_code == 200
+    mailbox_body = child_mailbox.get_json()
+    assert isinstance(mailbox_body, dict)
+    assert mailbox_body["messages"][0]["materials"] == [
+        {"transfer_method": "tool_file", "reference": material.reference}
+    ]
+    _, material_link = files.download_uri(child, material.reference, local_file=False)
+    assert b"".join(files.download(ticket(material_link))[1]) == b"parent material"
+
+    proof = files.upload(
+        ticket(files.upload_uri(child, "proof.txt", "text/plain", 1024)),
+        BytesIO(b"durable child output"),
+        name="proof.txt",
+        mime_type="text/plain",
+    )
+    staged = files.upload(
+        ticket(files.upload_uri(child, "staged.txt", "text/plain", 1024)),
+        BytesIO(b"undelivered"),
+        name="staged.txt",
+        mime_type="text/plain",
+    )
+    assert files.publish_child(child, proof.reference) == proof
+    assert files.publish_child(child, proof.reference) == proof
+    with pytest.raises(CallFileError, match="permission_denied"):
+        files.publish_child(child, material.reference)
+    assert files.list_delivered(launch.scope, call_id) == (proof,)
+
+    calls.request_stop(launch.scope, call_id)
+    with pytest.raises(CallFileError, match="permission_denied"):
+        files.download(ticket(material_link))
+    _, usable_material = files.download_uri(owner, material.reference, local_file=False)
+    assert b"".join(files.download(ticket(usable_material))[1]) == b"parent material"
+
+    calls.finish_call(launch.scope, call_id, permit.dispatch_token, TerminalResult("stopped", CallStatus.STOPPED))
+    files.cleanup_retired_children()
+    with sqlite_session_factory() as session:
+        assert session.get(ToolFile, staged.id) is None
+        assert session.get(ToolFile, material.id) is not None
+        assert session.get(ToolFile, proof.id) is not None
+    calls.close_parent(launch.scope)
+    _, proof_link = files.download_uri(owner, proof.reference, local_file=False)
+    assert b"".join(files.download(ticket(proof_link))[1]) == b"durable child output"
+    for unauthorized in (sibling, other):
+        with pytest.raises(CallFileError, match="permission_denied"):
+            files.download_uri(unauthorized, proof.reference, local_file=False)
+
+
+def test_scoped_file_http_uses_private_tickets_and_distinguishes_expiry_and_deletion(
+    transport: _Transport,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    launch = transport.launch()
+    capability = launch.layer.config["capability"]
+    assert isinstance(capability, str)
+    run_id = _id()
+    identity = {
+        "tenant_id": launch.scope.tenant_id,
+        "user_id": launch.scope.principal_id,
+        "user_from": "account",
+        "agent_call_authority": {"run_id": run_id, "capability": capability},
+    }
+    allocation = transport.client.post(
+        "/inner/api/agent/files/upload-request",
+        headers=_HEADERS,
+        json={**identity, "filename": "report.txt", "mimetype": "text/plain", "max_size": 4},
+    )
+    assert allocation.status_code == 200
+    allocation_body = allocation.get_json()
+    assert isinstance(allocation_body, dict)
+    uri = allocation_body["upload_uri"]
+    oversized = transport.client.post(uri, data={"file": (BytesIO(b"large"), "report.txt", "text/plain")})
+    assert oversized.status_code == 413
+    uploaded = transport.client.post(uri, data={"file": (BytesIO(b"good"), "report.txt", "text/plain")})
+    assert uploaded.status_code == 201
+    uploaded_body = uploaded.get_json()
+    assert isinstance(uploaded_body, dict)
+    mapping = {"transfer_method": "tool_file", "reference": uploaded_body["reference"]}
+    args = {**identity, "invoke_from": "debugger", "for_frontend": False, "file": mapping}
+    action = "/inner/api/agent/files/download-request"
+    allocated = transport.client.post(action, headers=_HEADERS, json=args)
+    assert allocated.status_code == 200
+    allocated_body = allocated.get_json()
+    assert isinstance(allocated_body, dict)
+    download_url = allocated_body["download_uri"]
+    response = transport.client.get(download_url)
+    assert response.get_data() == b"good"
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert transport.client.get("/files/agent-call/download?ticket=invalid").status_code == 403
+
+    signed_at = TimestampSigner("fixture").get_timestamp()
+    with monkeypatch.context() as clock:
+        clock.setattr(TimestampSigner, "get_timestamp", lambda _: signed_at + 120)
+        assert transport.client.get(download_url).status_code == 410
+
+    with sqlite_session_factory() as session:
+        key = session.get_one(ToolFile, uploaded_body["id"]).file_key
+    storage.delete(key)
+    assert transport.client.get(download_url).status_code == 404
+    assert transport.client.post(action, headers=_HEADERS, json=args).status_code == 404

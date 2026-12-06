@@ -44,6 +44,7 @@ from core.app.file_access.scope import get_current_file_access_scope
 from extensions.application_services import native_agent_calls
 from libs.datetime_utils import naive_utc_now
 from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus, AgentWorkspaceBinding
+from models.agent_call import AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
@@ -416,6 +417,9 @@ def test_real_sdk_request_uses_own_pinned_resources_explicit_inputs_and_private_
         session.add(upload)
         session.flush()
         material_id = upload.id
+        parent = session.get_one(AgentCallParentRun, native.scope.parent_run_id)
+        assert isinstance(parent.config, dict)
+        parent.config = {**parent.config, "granted_upload_ids": [material_id]}
     attempt = native.attempt(materials=(material_id,))
     run = native.adapter.start(attempt)
     assert len(run) == 32

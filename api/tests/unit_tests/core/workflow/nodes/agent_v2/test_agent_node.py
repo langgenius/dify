@@ -1,6 +1,7 @@
 import hashlib
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast, override
@@ -36,6 +37,7 @@ from pydantic_ai.messages import (
 )
 from sqlalchemy.orm import Session
 
+from adapters.agent_call_launch import AgentCallLaunch
 from clients.agent_backend import (
     AgentBackendInternalEventType,
     AgentBackendRunCancelledInternalEvent,
@@ -47,15 +49,23 @@ from clients.agent_backend import (
 )
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
+from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
+from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.llm.model_access import ModelRuntimeProfile
+from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
+from core.workflow.nodes.agent_v2.file_tenant_validator import AgentOutputFileTenantValidator
 from core.workflow.nodes.agent_v2.output_adapter import STREAM_EXHAUSTED_ERROR, WorkflowAgentOutputAdapter
+from core.workflow.nodes.agent_v2.output_file_access import WorkflowOutputFileAuthority
+from core.workflow.nodes.agent_v2.output_file_rebacker import reback_tool_file_output
+from core.workflow.nodes.agent_v2.output_type_checker import FileTenantValidator
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
+    WorkflowAgentRuntimeRequest,
     WorkflowAgentRuntimeRequestBuilder,
 )
 from core.workflow.nodes.agent_v2.session_store import (
@@ -63,6 +73,7 @@ from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentSessionScope,
     WorkflowAgentWorkspaceStore,
 )
+from extensions.ext_storage import storage
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorHandleMode,
@@ -100,6 +111,9 @@ from models.agent_config_entities import (
     DeclaredOutputType,
     WorkflowNodeJobConfig,
 )
+from models.tools import ToolFile
+from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from services.agent_calls.files import RunFileOwner
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -646,13 +660,17 @@ def _node(
     capture_agent_evaluation_trace: bool = False,
     continue_agent_session: bool = True,
     agent_session_generation: str = "",
+    tenant_id: str = "tenant-1",
+    file_validator: FileTenantValidator | None = None,
+    output_adapter: WorkflowAgentOutputAdapter | None = None,
+    output_file_authority: WorkflowOutputFileAuthority | None = None,
 ) -> DifyAgentNode:
     graph_init_params = InitParams(
         workflow_id="workflow-1",
         graph_config={"nodes": [], "edges": []},
         run_context={
             DIFY_RUN_CONTEXT_KEY: DifyRunContext(
-                tenant_id="tenant-1",
+                tenant_id=tenant_id,
                 app_id="app-1",
                 user_id="user-1",
                 user_from=UserFrom.ACCOUNT,
@@ -709,8 +727,9 @@ def _node(
         runtime_request_builder=runtime_request_builder or WorkflowAgentRuntimeRequestBuilder(),
         agent_backend_client=client,
         event_adapter=AgentBackendRunEventAdapter(),
-        output_adapter=WorkflowAgentOutputAdapter(),
-        type_checker=PerOutputTypeChecker(file_validator=_AlwaysAllowFileValidator()),
+        output_adapter=output_adapter or WorkflowAgentOutputAdapter(),
+        type_checker=PerOutputTypeChecker(file_validator=file_validator or _AlwaysAllowFileValidator()),
+        output_file_authority=output_file_authority,
         failure_orchestrator=OutputFailureOrchestrator(),
         session_store=cast(WorkflowAgentWorkspaceStore, session_store or FakeSessionStore()),
     )
@@ -1989,3 +2008,149 @@ def test_enabled_routes_reject_default_value_before_execution():
     )
     with pytest.raises(ValueError, match="default-value"):
         _node(binding_resolver=resolver, error_strategy=ErrorStrategy.DEFAULT_VALUE)
+
+
+class _WorkflowOutputDelegation:
+    def __init__(self, scope: ParentScope) -> None:
+        self.scope = scope
+
+    def acknowledge(self, native_run_id: str, snapshot: SessionSnapshot | None) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+class _WorkflowFileRunRequestBuilder(WorkflowAgentRuntimeRequestBuilder):
+    def __init__(self, scope: ParentScope) -> None:
+        super().__init__()
+        self._scope = scope
+
+    @override
+    def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
+        return replace(
+            super().build(context),
+            delegation=cast(AgentCallLaunch, _WorkflowOutputDelegation(self._scope)),
+        )
+
+
+@pytest.mark.parametrize("sqlite_session", [(ToolFile,)], indirect=True)
+@pytest.mark.parametrize("foreign_is_declared", [False, True])
+def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
+    sqlite_session: Session, foreign_is_declared: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id, user_id, root_run_id, parent_run_id = [str(uuid4()) for _ in range(4)]
+    parent = ParentScope(
+        tenant_id=tenant_id,
+        app_id="app-1",
+        root_run_id=root_run_id,
+        parent_run_id=parent_run_id,
+        parent_agent_id=str(uuid4()),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id="user-1",
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=root_run_id,
+    )
+    owned, delivered, foreign = (
+        ToolFile(
+            user_id=user_id,
+            tenant_id=tenant_id,
+            conversation_id=None,
+            file_key=f"private/{name}",
+            mimetype="application/pdf",
+            name=name,
+            size=12,
+            agent_run_id=str(uuid4()),
+        )
+        for name in ("owner.pdf", "delivered.pdf", "foreign.pdf")
+    )
+    sqlite_session.add_all((owned, delivered, foreign))
+    sqlite_session.commit()
+
+    def mapping(file: ToolFile) -> dict[str, str]:
+        return {"transfer_method": "tool_file", "reference": build_file_reference(record_id=file.id)}
+
+    outputs: dict[str, object] = {
+        "owned": {"id": owned.id},
+        "deliveries": [mapping(delivered)],
+        "foreign": mapping(foreign) if foreign_is_declared else {"id": foreign.id},
+    }
+    client = FileOutputBackendClient(output_payload=outputs)
+    client.run_id = str(uuid4())
+    expected_candidates = frozenset({owned.id, delivered.id, foreign.id})
+    recorded: list[frozenset[str]] = []
+
+    def authorize(scope: ParentScope, native_run_id: str, candidates: frozenset[str]) -> frozenset[str]:
+        assert scope == parent
+        assert native_run_id == client.run_id
+        recorded.append(candidates)
+        return frozenset({owned.id, delivered.id})
+
+    declarations: list[dict[str, object]] = [
+        {"name": "deliveries", "type": "array", "array_item": {"type": "file"}, "required": True}
+    ]
+    if foreign_is_declared:
+        declarations.append({"name": "foreign", "type": "file", "required": True})
+    node = _node(
+        tenant_id=tenant_id,
+        declared_outputs=declarations,
+        runtime_request_builder=_WorkflowFileRunRequestBuilder(parent),
+        agent_backend_client=client,
+        output_adapter=WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
+        file_validator=AgentOutputFileTenantValidator(),
+        output_file_authority=authorize,
+    )
+
+    initial = FileAccessScope(
+        tenant_id, "user-1", UserFrom.ACCOUNT, InvokeFrom.DEBUGGER, granted_tool_file_ids=frozenset({foreign.id})
+    )
+    with bind_file_access_scope(initial):
+        execution = ExecutionContextLayer()
+        with execution.enter_context():
+            event = list(node._run())[-1]
+            assert isinstance(event, StreamCompletedEvent)
+            result = event.node_run_result
+        with execution.enter_context():
+            final_scope = get_current_file_access_scope()
+            assert final_scope is not None
+            newly_granted = final_scope.granted_tool_file_ids - initial.granted_tool_file_ids
+
+    assert recorded == [expected_candidates]
+    if foreign_is_declared:
+        assert result.status == WorkflowNodeExecutionStatus.FAILED
+        assert result.error_type == "output_type_check_failed"
+        assert not newly_granted
+    else:
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+        assert isinstance(result.outputs["owned"], FileSegment)
+        assert result.outputs["owned"].value.filename == "owner.pdf"
+        assert isinstance(result.outputs["deliveries"], ArrayFileSegment)
+        assert [file.filename for file in result.outputs["deliveries"].value] == ["delivered.pdf"]
+        assert result.outputs["foreign"] == {"id": foreign.id}
+        assert newly_granted == {owned.id, delivered.id}
+
+        def load_bytes(key: str, *, stream: bool) -> bytes:
+            assert not stream
+            assert key == delivered.file_key
+            return b"authorized workflow attachment"
+
+        def download_uri(owner: RunFileOwner, file_id: str) -> str:
+            assert owner == RunFileOwner(parent, client.run_id)
+            assert file_id == delivered.id
+            return "/files/agent-call/download?ticket=scoped"
+
+        monkeypatch.setattr(storage, "load", load_bytes)
+        monkeypatch.setattr(
+            "extensions.ext_application_services.application_services",
+            lambda: SimpleNamespace(agent_call_files=SimpleNamespace(workflow_output_download_uri=download_uri)),
+        )
+        runtime = create_dify_workflow_file_runtime()
+        forwarded = result.outputs["deliveries"].value[0]
+        with execution.enter_context():
+            assert runtime.load_file_bytes(file=forwarded) == b"authorized workflow attachment"
+            assert runtime.resolve_file_uri(file=forwarded) == "/files/agent-call/download?ticket=scoped"
+
+        # A fresh workflow in the same tenant receives no publication grant.
+        with bind_file_access_scope(FileAccessScope(tenant_id, "user-1", UserFrom.ACCOUNT, InvokeFrom.DEBUGGER)):
+            with pytest.raises(ValueError, match="Tool file"):
+                runtime.load_file_bytes(file=forwarded)

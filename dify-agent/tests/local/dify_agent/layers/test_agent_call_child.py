@@ -18,11 +18,13 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCall
 from pydantic_ai.models.function import FunctionModel
 import pytest
 
+from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers import agent_call_child
 from dify_agent.layers.agent_call_child import Capability, ChildMailboxError, Config, State
 from dify_agent.protocol.schemas import CreateRunRequest, RunComposition, RunLayerSpec
 from dify_agent.runtime.context import Deps, Services
 from dify_agent.runtime.modules import create_modules, load_modules, snapshot_modules
+from tests.local.dify_agent.shell_support import FakeCommands, completed_shell_command, stub_enabled_shell
 
 _CALL = str(uuid4())
 _TOKEN = str(uuid4())
@@ -44,6 +46,7 @@ class Gateway:
     requests: list[dict] = field(default_factory=list)
     question: dict | None = None
     reads_after_question: int = 0
+    published_file: dict[str, JsonValue] | None = None
 
     def app(self) -> FastAPI:
         app = FastAPI()
@@ -67,6 +70,10 @@ class Gateway:
                 if self.old_mail:
                     self.messages.append({"sequence": 3, "payload": {"old": "preserve before question"}})
                 return {"kind": "accepted", "sequence": 4}
+            if body["action"] == "publish_artifact":
+                assert self.published_file is not None
+                assert body["reference"] == self.published_file["reference"]
+                return {"kind": "published", "file": self.published_file}
             assert body["action"] == "read"
             if self.question is not None:
                 self.reads_after_question += 1
@@ -151,6 +158,76 @@ def test_natural_requests_drain_ordered_pages_once_without_spontaneous_model_tur
             assert len(gateway.requests) == count
 
     asyncio.run(exercise())
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("artifact_source", ["workspace", "tool_file", "bare_uuid", "ambiguous"])
+async def test_child_publishes_verified_files_and_receives_explicit_supplement_material(artifact_source):
+    reference = file_reference(str(uuid4()))
+    material_id = str(uuid4())
+    file = {"reference": reference, "name": "delivery.txt", "mime_type": "text/plain", "size": 12}
+    tool_input = {
+        "workspace": {"path": "delivery.txt"},
+        "tool_file": {"reference": reference},
+        "bare_uuid": {"reference": str(uuid4())},
+        "ambiguous": {"path": "delivery.txt", "reference": reference},
+    }[artifact_source]
+    valid = artifact_source in ("workspace", "tool_file")
+    messages_to_deliver = [
+        {
+            "sequence": 1,
+            "payload": "Use this file",
+            "material_ids": [material_id],
+            "materials": [{"transfer_method": "local_file", "reference": file_reference(material_id)}],
+        },
+        {"sequence": 2, "payload": "Still use this text", "material_status": "material_unavailable"},
+    ]
+    gateway = Gateway(published_file=file, messages=messages_to_deliver)
+
+    async def model(messages, info):
+        assert _TOKEN not in repr(messages) + repr(info.function_tools)
+        receipts = _tool_results(messages)
+        if not receipts:
+            properties = next(
+                tool for tool in info.function_tools if tool.name == "deliver_agent_call_file"
+            ).parameters_json_schema["properties"]
+            assert set(properties) == {"path", "reference"}
+            assert _user_mail(messages) == [messages_to_deliver]
+            assert "dify-agent file download TRANSFER_METHOD REFERENCE" in repr(messages)
+            return ModelResponse(parts=[ToolCallPart("deliver_agent_call_file", tool_input, tool_call_id="deliver-1")])
+        if valid:
+            assert receipts == [{"kind": "published", "file": file}]
+        else:
+            assert receipts == [{"kind": "unavailable", "reason": "agent_call_artifact_selection_invalid"}]
+        return ModelResponse(parts=[TextPart("Delivered")])
+
+    def run(script, cwd, env, timeout):
+        return completed_shell_command(json.dumps({"transfer_method": "tool_file", "reference": reference}))
+
+    commands = FakeCommands(run_handler=run)
+    async with (
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http,
+        stub_enabled_shell(commands) as shell,
+    ):
+        deps = _deps(http)
+        deps.resources.shells["shell"] = shell
+        agent = Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("agent_call_child")])
+        result = await agent.run("Produce a file", deps=deps)
+    assert result.output == "Delivered"
+    assert len(commands.run_calls) == (1 if artifact_source == "workspace" else 0)
+    published = [request for request in gateway.requests if request["action"] == "publish_artifact"]
+    if valid:
+        assert published == [
+            {
+                "call_id": _CALL,
+                "dispatch_token": _TOKEN,
+                "run_id": _RUN,
+                "action": "publish_artifact",
+                "reference": reference,
+            }
+        ]
+    else:
+        assert published == []
 
 
 @pytest.mark.parametrize("answer", [True, False])

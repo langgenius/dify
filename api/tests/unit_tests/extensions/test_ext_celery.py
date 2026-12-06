@@ -290,6 +290,16 @@ def test_native_call_recovery_beat_requires_a_real_native_backend(
         ),
         init_app(DifyApp(__name__)) as app,
     ):
+        file_cleanup = app.conf.beat_schedule.get("cleanup-retired-agent-call-files")
+        assert file_cleanup == (
+            {
+                "task": "tasks.native_agent_call_task.cleanup_retired_agent_call_files",
+                "schedule": timedelta(minutes=1),
+                "options": {"queue": "conversation", "expires": 55},
+            }
+            if expected
+            else None
+        )
         schedule = app.conf.beat_schedule.get("native-agent-call-recovery")
         assert schedule == (
             {

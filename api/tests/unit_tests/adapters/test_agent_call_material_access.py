@@ -131,7 +131,8 @@ def test_same_workspace_file_or_owner_identity_cannot_replace_an_explicit_run_gr
             )
             == "material_scope_unavailable"
         )
-    assert statements == []
+    assert len(statements) == 1
+    assert "agent_call_parent_runs" in statements[0]
 
 
 @pytest.mark.parametrize("foreign", [False, True], ids=["deleted", "cross-tenant"])
