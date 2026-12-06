@@ -84,3 +84,36 @@ export type LogExportTaskProcedures<TParams extends { task_id: string }, TError>
     TError
   >
 }
+
+export type LogExportProcedures<
+  TParams extends Record<string, string>,
+  TPreviewQuery,
+  TPreviewData,
+  TCreateBody,
+  TTask extends LogExportTaskStatus,
+  TLatestTask extends LogExportLatestTask,
+  TError,
+> = {
+  latest: {
+    get: ProcedureUtils<
+      ConsoleClientContext,
+      { params: TParams },
+      { task: TLatestTask | null },
+      TError
+    >
+  }
+  preview: {
+    get: ProcedureUtils<
+      ConsoleClientContext,
+      { params: TParams; query?: TPreviewQuery },
+      TPreviewData,
+      TError
+    >
+  }
+  post: ProcedureUtils<ConsoleClientContext, { params: TParams; body: TCreateBody }, TTask, TError>
+  byTaskId: LogExportTaskProcedures<TParams & { task_id: string }, TError> & {
+    cancel: {
+      post: LogExportCancelProcedure<TParams & { task_id: string }, TError>
+    }
+  }
+}
