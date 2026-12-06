@@ -1,15 +1,37 @@
 'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
+import type { ComboboxProps } from '@langgenius/dify-ui/combobox'
 import type { Recipient } from '@/app/components/workflow/nodes/human-input/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiContactsBookLine } from '@remixicon/react'
-import { useCallback, useState } from 'react'
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxInputGroup,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxPortal,
+  ComboboxPositioner,
+  ComboboxTrigger,
+  createComboboxItems,
+} from '@langgenius/dify-ui/combobox'
+import { useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MemberList } from './member-list'
+import { MemberInfo } from './member-list'
 
 const i18nPrefix = 'nodes.humanInput'
+
+const memberFilter: NonNullable<ComboboxProps<string, true, AccountWithRoleResponse>['filter']> = (
+  account,
+  query,
+) => {
+  const normalizedQuery = query.toLowerCase()
+  return (
+    (account.name || '').toLowerCase().includes(normalizedQuery) ||
+    (account.email || '').toLowerCase().includes(normalizedQuery)
+  )
+}
 
 type Props = Readonly<{
   value: Recipient[]
@@ -18,52 +40,118 @@ type Props = Readonly<{
   list: AccountWithRoleResponse[]
 }>
 
-const MemberSelector: FC<Props> = ({ value, email, onSelect, list = [] }) => {
-  const { t } = useTranslation(['workflowHumanInput'])
-  const [open, setOpen] = useState(false)
-  const [searchValue, setSearchValue] = useState('')
+const MemberSelector = ({ value, email, onSelect, list }: Props) => {
+  const { t } = useTranslation(['common', 'workflowHumanInput'])
+  const titleId = useId()
+  const triggerTextId = useId()
+  const rowRef = useRef<HTMLDivElement>(null)
 
-  const handleSelect = useCallback(
-    (memberId: string) => {
-      onSelect(memberId)
-      setOpen(false)
-    },
-    [onSelect],
+  const memberItems = useMemo(
+    () =>
+      createComboboxItems(list, {
+        getValue: (account) => account.id,
+        getLabel: (account) => account.name,
+      }),
+    [list],
   )
+  const selectedMemberIds = useMemo(
+    () => value.flatMap((item) => (item.type === 'member' && item.user_id ? [item.user_id] : [])),
+    [value],
+  )
+  const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            className="w-full justify-between data-popup-open:bg-state-accent-hover"
-            variant="ghost-accent"
+    <Combobox<string, true, AccountWithRoleResponse>
+      multiple
+      autoHighlight
+      items={memberItems}
+      value={selectedMemberIds}
+      onValueChange={(nextValue) => {
+        nextValue.forEach((memberId) => {
+          if (!selectedMemberIds.includes(memberId)) onSelect(memberId)
+        })
+      }}
+      filter={memberFilter}
+    >
+      <div ref={rowRef} className="flex h-10 items-center justify-between ps-3 pe-1">
+        <div className="flex grow items-center gap-2">
+          <span aria-hidden="true" className="i-ri-group-line size-4 text-text-secondary" />
+          <div id={titleId} className="system-sm-medium text-text-secondary">
+            {t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.title`], {
+              ns: 'workflowHumanInput',
+            })}
+          </div>
+        </div>
+        <div className="w-21.5">
+          <ComboboxTrigger
+            aria-labelledby={`${titleId} ${triggerTextId}`}
+            render={
+              <Button
+                className="w-full justify-between data-popup-open:bg-state-accent-hover"
+                variant="ghost-accent"
+              />
+            }
           >
-            <RiContactsBookLine className="size-4" />
-            <div>
+            <span aria-hidden="true" className="i-ri-contacts-book-line size-4" />
+            <div id={triggerTextId}>
               {t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.trigger`], {
                 ns: 'workflowHumanInput',
               })}
             </div>
-          </Button>
-        }
-      />
-      <PopoverContent
-        align="end"
-        sideOffset={4}
-        alignOffset={35}
-        className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
-      >
-        <MemberList
-          searchValue={searchValue}
-          list={list}
-          value={value}
-          onSearchChange={setSearchValue}
-          onSelect={handleSelect}
-          email={email}
-        />
-      </PopoverContent>
-    </Popover>
+          </ComboboxTrigger>
+        </div>
+      </div>
+      <ComboboxPortal>
+        <ComboboxPositioner anchor={rowRef}>
+          <ComboboxPopup aria-labelledby={titleId}>
+            <ComboboxInputGroup>
+              <span
+                aria-hidden="true"
+                className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+              />
+              <ComboboxInput aria-label={searchLabel} placeholder={searchLabel} />
+            </ComboboxInputGroup>
+            <ComboboxEmpty>{t(($) => $.noData, { ns: 'common' })}</ComboboxEmpty>
+            <ComboboxList<AccountWithRoleResponse>>
+              {(account) => {
+                const isSelected = selectedMemberIds.includes(account.id)
+
+                return (
+                  <ComboboxItem<string>
+                    key={account.id}
+                    value={account.id}
+                    disabled={isSelected}
+                    className="group/member"
+                  >
+                    <MemberInfo account={account} email={email} />
+                    {isSelected ? (
+                      <span className="system-xs-regular text-text-tertiary">
+                        {t(
+                          ($) =>
+                            $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.added`],
+                          { ns: 'workflowHumanInput' },
+                        )}
+                      </span>
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="hidden system-xs-medium text-text-accent group-data-highlighted/member:block"
+                      >
+                        {t(
+                          ($) =>
+                            $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.add`],
+                          { ns: 'workflowHumanInput' },
+                        )}
+                      </span>
+                    )}
+                  </ComboboxItem>
+                )
+              }}
+            </ComboboxList>
+          </ComboboxPopup>
+        </ComboboxPositioner>
+      </ComboboxPortal>
+    </Combobox>
   )
 }
 

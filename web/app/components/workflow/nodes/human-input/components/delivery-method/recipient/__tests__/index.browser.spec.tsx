@@ -48,9 +48,17 @@ it('retains member and external recipients through additions, deletions and work
     currentWorkspace: { name: "Dify's Lab" },
   })
   await render(<RecipientForm />, { wrapper })
-  await userEvent.click(page.getByRole('button', { name: /memberSelector.trigger/ }))
-  await userEvent.click(page.getByRole('button', { name: /Member One/ }))
-  await expect.element(page.getByRole('button', { name: /Member One/ })).not.toBeInTheDocument()
+  const trigger = page.getByRole('combobox', {
+    name: /memberSelector.title.*memberSelector.trigger/,
+  })
+  await userEvent.click(trigger)
+  await userEvent.click(page.getByRole('option', { name: /Member One/ }))
+  await expect
+    .element(page.getByRole('option', { name: /Member One/ }))
+    .toHaveAttribute('aria-disabled', 'true')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(page.getByRole('option', { name: /Member One/ })).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
   await expect.element(page.getByText('member-1@example.com')).toBeVisible()
   const input = page.getByRole('textbox')
   await input.fill('external@example.com')

@@ -11,34 +11,33 @@ beforeEach(async () => {
   onTestFinished(guardUnexpectedFetch())
 })
 
-it('filters members and applies selection so the same recipient cannot be added twice', async () => {
-  function Caller() {
-    const [searchValue, setSearchValue] = useState('pending')
-    const [value, setValue] = useState<Recipient[]>([{ type: 'member', user_id: 'member-1' }])
-    return (
-      <>
-        <MemberList
-          value={value}
-          searchValue={searchValue}
-          onSearchChange={setSearchValue}
-          list={[
-            { ...members[0]!, name: 'Owner', email: 'owner@example.com' },
-            { ...members[1]!, name: 'Pending User', status: 'pending' },
-          ]}
-          onSelect={(user_id) => setValue((previous) => [...previous, { type: 'member', user_id }])}
-          email="owner@example.com"
-        />
-        <output aria-label="Recipients">{JSON.stringify(value)}</output>
-      </>
-    )
-  }
-  await render(<Caller />)
-  const search = page.getByRole('searchbox', { name: 'common.operation.search' })
-  await search.fill('owner')
+const list = [
+  { ...members[0]!, name: 'Owner', email: 'owner@example.com' },
+  { ...members[1]!, name: 'Pending User', status: 'pending' },
+]
+
+function Caller({ searchValue }: { searchValue: string }) {
+  const [value, setValue] = useState<Recipient[]>([{ type: 'member', user_id: 'member-1' }])
+  return (
+    <>
+      <MemberList
+        value={value}
+        searchValue={searchValue}
+        list={list}
+        onSelect={(user_id) => setValue((previous) => [...previous, { type: 'member', user_id }])}
+        email="owner@example.com"
+      />
+      <output aria-label="Recipients">{JSON.stringify(value)}</output>
+    </>
+  )
+}
+
+it('filters members by the typed text and applies selection so the same recipient cannot be added twice', async () => {
+  const screen = await render(<Caller searchValue="OWNER" />)
   await expect.element(page.getByRole('button', { name: /Owner/ })).toBeDisabled()
   await expect.element(page.getByText('workspaceMembers.members.you')).toBeVisible()
   await expect.element(page.getByText('Pending User')).not.toBeInTheDocument()
-  await search.fill('pending')
+  await screen.rerender(<Caller searchValue="pending" />)
   await expect.element(page.getByText('workspaceMembers.members.invited')).toBeVisible()
   const pending = page.getByRole('button', { name: /Pending User/ })
   await pending.click()
@@ -48,4 +47,9 @@ it('filters members and applies selection so the same recipient cannot be added 
     .toHaveTextContent(
       '[{"type":"member","user_id":"member-1"},{"type":"member","user_id":"member-2"}]',
     )
+})
+
+it('renders nothing when no member matches', async () => {
+  await render(<Caller searchValue="missing" />)
+  await expect.element(page.getByRole('button')).not.toBeInTheDocument()
 })

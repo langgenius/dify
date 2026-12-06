@@ -165,10 +165,8 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
                     searchValue={searchKey}
                     list={list}
                     value={value}
-                    onSearchChange={setSearchKey}
                     onSelect={handleSelect}
                     email={email}
-                    hideSearch
                   />
                 </PopoverPopup>
               </PopoverPositioner>
