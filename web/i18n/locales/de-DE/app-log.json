@@ -75,7 +75,7 @@
   "export.identityEndUser": "Endbenutzer",
   "export.identityRemoveHint": "Zum Entfernen die Rücktaste oder Entf-Taste drücken.",
   "export.identitySearchPlaceholder": "Nach Name oder ID suchen",
-  "export.identitySelectionHint": "Am Anfang der Eingabe die linke Pfeiltaste drücken, um den Fokus auf ausgewählte Benutzer und Konten zu setzen.",
+  "export.identitySelectionHint": "{{selected}}. Am Anfang der Eingabe die linke Pfeiltaste drücken, um den Fokus auf ausgewählte Benutzer und Konten zu setzen.",
   "export.inProgress": "Export läuft",
   "export.last": "Letzter Export",
   "export.lastFailed": "Letzter Export fehlgeschlagen.",

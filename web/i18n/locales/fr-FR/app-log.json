@@ -75,7 +75,7 @@
   "export.identityEndUser": "Utilisateur final",
   "export.identityRemoveHint": "Appuyez sur Retour arrière ou Suppr pour supprimer.",
   "export.identitySearchPlaceholder": "Rechercher par nom ou par identifiant",
-  "export.identitySelectionHint": "Au début du champ, appuyez sur la flèche gauche pour déplacer le focus vers les utilisateurs et comptes sélectionnés.",
+  "export.identitySelectionHint": "{{selected}}. Au début du champ, appuyez sur la flèche gauche pour déplacer le focus vers les utilisateurs et comptes sélectionnés.",
   "export.inProgress": "Exportation en cours",
   "export.last": "Dernière exportation",
   "export.lastFailed": "Le dernier export a échoué.",

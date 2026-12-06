@@ -75,7 +75,7 @@
   "export.identityEndUser": "エンドユーザー",
   "export.identityRemoveHint": "Backspace または Delete キーで削除します。",
   "export.identitySearchPlaceholder": "名前または ID で検索",
-  "export.identitySelectionHint": "入力欄の先頭で左矢印キーを押すと、選択済みのユーザーやアカウントにフォーカスが移動します。",
+  "export.identitySelectionHint": "{{selected}}。入力欄の先頭で左矢印キーを押すと、選択済みのユーザーやアカウントにフォーカスが移動します。",
   "export.inProgress": "エクスポート中",
   "export.last": "前回のエクスポート",
   "export.lastFailed": "前回のエクスポートに失敗しました。",

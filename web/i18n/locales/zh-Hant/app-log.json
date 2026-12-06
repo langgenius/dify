@@ -75,7 +75,7 @@
   "export.identityEndUser": "終端使用者",
   "export.identityRemoveHint": "按 Backspace 或 Delete 刪除。",
   "export.identitySearchPlaceholder": "依姓名或 ID 搜尋",
-  "export.identitySelectionHint": "在輸入框開頭按左方向鍵，將焦點移至已選的使用者和帳號。",
+  "export.identitySelectionHint": "{{selected}}。在輸入框開頭按左方向鍵，將焦點移至已選的使用者和帳號。",
   "export.inProgress": "正在匯出",
   "export.last": "上一次匯出",
   "export.lastFailed": "上次匯出失敗。",

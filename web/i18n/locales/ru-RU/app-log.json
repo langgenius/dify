@@ -75,7 +75,7 @@
   "export.identityEndUser": "Конечный пользователь",
   "export.identityRemoveHint": "Нажмите Backspace или Delete для удаления.",
   "export.identitySearchPlaceholder": "Поиск по имени или идентификатору",
-  "export.identitySelectionHint": "В начале поля нажмите стрелку влево, чтобы переместить фокус на выбранных пользователей и аккаунты.",
+  "export.identitySelectionHint": "{{selected}}. В начале поля нажмите стрелку влево, чтобы переместить фокус на выбранных пользователей и аккаунты.",
   "export.inProgress": "Выполняется экспорт",
   "export.last": "Последний экспорт",
   "export.lastFailed": "Последний экспорт не удался.",

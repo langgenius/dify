@@ -155,7 +155,10 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         aria-label={searchLabel}
         aria-description={
           isField && hasSelection
-            ? `${selectedCountLabel}. ${t(($) => $['export.identitySelectionHint'])}`
+            ? t(($) => $['export.identitySelectionHint'], {
+                ns: 'appLog',
+                selected: selectedCountLabel,
+              })
             : undefined
         }
         placeholder={isField ? t(($) => $['export.identitySearchPlaceholder']) : searchLabel}

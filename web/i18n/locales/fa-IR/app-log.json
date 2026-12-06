@@ -75,7 +75,7 @@
   "export.identityEndUser": "کاربر نهایی",
   "export.identityRemoveHint": "برای حذف، کلید Backspace یا Delete را فشار دهید.",
   "export.identitySearchPlaceholder": "جستجو بر اساس نام یا شناسه",
-  "export.identitySelectionHint": "در ابتدای کادر ورودی، کلید پیکان راست را فشار دهید تا تمرکز به کاربران و حساب‌های انتخاب‌شده منتقل شود.",
+  "export.identitySelectionHint": "{{selected}}. در ابتدای کادر ورودی، کلید پیکان راست را فشار دهید تا تمرکز به کاربران و حساب‌های انتخاب‌شده منتقل شود.",
   "export.inProgress": "در حال خروجی گرفتن",
   "export.last": "آخرین خروجی",
   "export.lastFailed": "آخرین خروجی ناموفق بود.",

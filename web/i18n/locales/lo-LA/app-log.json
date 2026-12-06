@@ -75,7 +75,7 @@
   "export.identityEndUser": "ຜູ້ໃຊ້ສຸດທ້າຍ",
   "export.identityRemoveHint": "ກົດ Backspace ຫຼື Delete ເພື່ອລຶບ.",
   "export.identitySearchPlaceholder": "ຄົ້ນຫາດ້ວຍຊື່ ຫຼື ID",
-  "export.identitySelectionHint": "ຢູ່ຕົ້ນຊ່ອງປ້ອນຂໍ້ມູນ ໃຫ້ກົດລູກສອນຊ້າຍເພື່ອຍ້າຍໂຟກັສໄປຫາຜູ້ໃຊ້ ແລະ ບັນຊີທີ່ເລືອກໄວ້.",
+  "export.identitySelectionHint": "{{selected}} ຢູ່ຕົ້ນຊ່ອງປ້ອນຂໍ້ມູນ ໃຫ້ກົດລູກສອນຊ້າຍເພື່ອຍ້າຍໂຟກັສໄປຫາຜູ້ໃຊ້ ແລະ ບັນຊີທີ່ເລືອກໄວ້.",
   "export.inProgress": "ກຳລັງສົ່ງອອກ",
   "export.last": "ການສົ່ງອອກຄັ້ງຫຼ້າສຸດ",
   "export.lastFailed": "ການສົ່ງອອກຄັ້ງຫຼ້າສຸດລົ້ມເຫຼວ.",

@@ -75,7 +75,7 @@
   "export.identityEndUser": "Utilizator final",
   "export.identityRemoveHint": "Apăsați Backspace sau Delete pentru a elimina.",
   "export.identitySearchPlaceholder": "Caută după nume sau ID",
-  "export.identitySelectionHint": "La începutul câmpului, apasă săgeata stânga pentru a muta focalizarea pe utilizatorii și conturile selectate.",
+  "export.identitySelectionHint": "{{selected}}. La începutul câmpului, apasă săgeata stânga pentru a muta focalizarea pe utilizatorii și conturile selectate.",
   "export.inProgress": "Export în curs",
   "export.last": "Ultimul export",
   "export.lastFailed": "Ultimul export a eșuat.",
