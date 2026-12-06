@@ -97,7 +97,7 @@ describe('BaseField semantics and guidance', () => {
       .toHaveAttribute('href', 'https://example.com/help')
   })
 
-  it('uses a password input for a secret field', async () => {
+  it('uses a masked third-party secret input for a secret field', async () => {
     await renderBaseField({
       formSchema: {
         type: FormTypeEnum.secretInput,
@@ -109,6 +109,9 @@ describe('BaseField semantics and guidance', () => {
     })
 
     await expect.element(page.getByLabelText('Token')).toHaveAttribute('type', 'password')
+    await expect
+      .element(page.getByLabelText('Token'))
+      .toHaveAttribute('autocomplete', 'new-password')
   })
 
   it('renders the current locale from a translated label object', async () => {

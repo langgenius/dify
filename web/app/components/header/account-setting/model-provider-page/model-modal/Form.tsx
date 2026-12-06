@@ -14,6 +14,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { InputGroupAddon } from '@langgenius/dify-ui/input-group'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
@@ -25,6 +26,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { useCallback, useId, useState } from 'react'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
 import MultipleToolSelector from '@/app/components/plugins/plugin-detail-panel/multiple-tool-selector'
@@ -206,6 +208,14 @@ function Form<
       const disabled =
         readonly || (isEditMode && (variable === '__model_type' || variable === '__model_name'))
       const inputId = `${formId}-${variable}`
+      const fieldValue =
+        isShowDefaultValue &&
+        ((value[variable] as string) === '' ||
+          value[variable] === undefined ||
+          value[variable] === null)
+          ? formSchema.default
+          : value[variable]
+      const fieldPlaceholder = placeholder?.[language] || placeholder?.en_US
       return (
         <div key={variable} className={cn(itemClassName, 'py-3')}>
           <div
@@ -224,35 +234,42 @@ function Form<
             </label>
             {infotipContent}
           </div>
-          <Input
-            id={inputId}
-            className={cn(inputClassName, `${disabled && 'cursor-not-allowed opacity-60'}`)}
-            value={
-              isShowDefaultValue &&
-              ((value[variable] as string) === '' ||
-                value[variable] === undefined ||
-                value[variable] === null)
-                ? formSchema.default
-                : value[variable]
-            }
-            onChange={(val) => handleFormChange(variable, val)}
-            validated={validatedSuccess}
-            placeholder={placeholder?.[language] || placeholder?.en_US}
-            disabled={disabled}
-            type={
-              formSchema.type === FormTypeEnum.secretInput
-                ? 'password'
-                : formSchema.type === FormTypeEnum.textNumber
-                  ? 'number'
-                  : 'text'
-            }
-            {...(formSchema.type === FormTypeEnum.textNumber
-              ? {
-                  min: (formSchema as CredentialFormSchemaNumberInput).min,
-                  max: (formSchema as CredentialFormSchemaNumberInput).max,
-                }
-              : {})}
-          />
+          {formSchema.type === FormTypeEnum.secretInput ? (
+            <SecretInput
+              id={inputId}
+              className={cn(inputClassName, disabled && 'cursor-not-allowed opacity-60')}
+              value={fieldValue}
+              onValueChange={(val) => handleFormChange(variable, val)}
+              placeholder={fieldPlaceholder}
+              disabled={disabled}
+            >
+              {validatedSuccess && (
+                <InputGroupAddon align="inline-end" className="ps-0">
+                  <span
+                    aria-hidden
+                    className="i-custom-vender-solid-general-check-circle h-4 w-4 text-[#039855]"
+                  />
+                </InputGroupAddon>
+              )}
+            </SecretInput>
+          ) : (
+            <Input
+              id={inputId}
+              className={cn(inputClassName, `${disabled && 'cursor-not-allowed opacity-60'}`)}
+              value={fieldValue}
+              onChange={(val) => handleFormChange(variable, val)}
+              validated={validatedSuccess}
+              placeholder={fieldPlaceholder}
+              disabled={disabled}
+              type={formSchema.type === FormTypeEnum.textNumber ? 'number' : 'text'}
+              {...(formSchema.type === FormTypeEnum.textNumber
+                ? {
+                    min: (formSchema as CredentialFormSchemaNumberInput).min,
+                    max: (formSchema as CredentialFormSchemaNumberInput).max,
+                  }
+                : {})}
+            />
+          )}
           {fieldMoreInfo?.(formSchema)}
           {validating && changeKey === variable && <ValidatingTip />}
         </div>

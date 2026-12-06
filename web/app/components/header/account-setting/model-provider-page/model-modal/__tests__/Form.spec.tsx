@@ -295,6 +295,7 @@ describe('Form', () => {
       />,
     )
     expect(screen.getByLabelText('Secret')).toHaveAttribute('type', 'password')
+    expect(screen.getByLabelText('Secret')).toHaveAttribute('autocomplete', 'new-password')
     expect(screen.getByLabelText('Secret')).toHaveValue('private')
     expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveValue(0)
     expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveAttribute('min', '0')
