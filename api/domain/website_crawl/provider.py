@@ -12,10 +12,6 @@ from domain.website_crawl.errors import InvalidCrawlProviderError, InvalidProvid
 class WebsiteCrawlProviderTraits:
     """The facts that differ between crawl providers."""
 
-    plugin_id: str
-    """The datasource plugin that owns this provider's workspace credential."""
-    credential_key: str
-    """The field of the workspace credential that holds this provider's API key."""
     default_base_url: str
     retains_completed_results: bool
     """Whether completed crawl pages are kept so a later import does not depend on the provider."""
@@ -44,8 +40,6 @@ class WebsiteCrawlProvider(StrEnum):
     FIRECRAWL = (
         "firecrawl",
         WebsiteCrawlProviderTraits(
-            plugin_id="langgenius/firecrawl_datasource",
-            credential_key="firecrawl_api_key",
             default_base_url="https://api.firecrawl.dev",
             retains_completed_results=True,
             proves_job_ownership_remotely=True,
@@ -57,8 +51,6 @@ class WebsiteCrawlProvider(StrEnum):
     WATERCRAWL = (
         "watercrawl",
         WebsiteCrawlProviderTraits(
-            plugin_id="watercrawl/watercrawl_datasource",
-            credential_key="api_key",
             default_base_url="https://app.watercrawl.dev",
             retains_completed_results=False,
             proves_job_ownership_remotely=True,
@@ -70,8 +62,6 @@ class WebsiteCrawlProvider(StrEnum):
     JINA_READER = (
         "jinareader",
         WebsiteCrawlProviderTraits(
-            plugin_id="langgenius/jina_datasource",
-            credential_key="api_key",
             default_base_url="https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
             retains_completed_results=False,
             proves_job_ownership_remotely=False,

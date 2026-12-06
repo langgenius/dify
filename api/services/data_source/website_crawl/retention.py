@@ -2,7 +2,8 @@
 
 import datetime
 import logging
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Set
 
 from domain.website_crawl.job_ref import StoredWebsiteSource, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
@@ -72,7 +73,7 @@ class WebsiteCrawlRetentionService:
         )
         if not expired:
             return
-        sources = self._references.list_website_source_refs(workspace_id)
+        sources = _sources_by_job(self._references.list_website_source_refs(workspace_id))
         for ref in expired:
             if not _is_referenced(ref, sources):
                 self._jobs.delete_job_records(ref)
@@ -91,14 +92,27 @@ class WebsiteCrawlRetentionService:
         }
         if not candidates:
             return
-        others = self._references.list_website_source_refs(workspace_id, excluding_dataset_id=dataset_id)
+        others = _sources_by_job(
+            self._references.list_website_source_refs(workspace_id, excluding_dataset_id=dataset_id)
+        )
         for ref in sorted(candidates, key=lambda ref: (ref.provider, ref.job_id, ref.provider_instance_id)):
             if not _is_referenced(ref, others):
                 self._jobs.delete_job_records(ref)
 
 
-def _is_referenced(ref: WebsiteJobRef, sources: Iterable[StoredWebsiteSource]) -> bool:
-    return any(source.may_reference(ref) for source in sources)
+type _SourcesByJob = Mapping[tuple[WebsiteCrawlProvider, str], Set[StoredWebsiteSource]]
+
+
+def _sources_by_job(sources: Iterable[StoredWebsiteSource]) -> _SourcesByJob:
+    """Group the distinct stored sources by job, so each job is checked only against its own sources."""
+    by_job: defaultdict[tuple[WebsiteCrawlProvider, str], set[StoredWebsiteSource]] = defaultdict(set)
+    for source in sources:
+        by_job[(source.provider, source.job_id)].add(source)
+    return by_job
+
+
+def _is_referenced(ref: WebsiteJobRef, sources: _SourcesByJob) -> bool:
+    return any(source.may_reference(ref) for source in sources.get((ref.provider, ref.job_id), ()))
 
 
 def _recorded_ref(workspace_id: str, source: StoredWebsiteSource) -> WebsiteJobRef | None:

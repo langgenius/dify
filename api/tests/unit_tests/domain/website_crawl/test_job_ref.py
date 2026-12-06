@@ -51,8 +51,16 @@ class TestDecideClaim:
         assert decide_claim(provider, JobEvidence.RECEIPT) is ClaimDecision.CLAIMED
 
     @pytest.mark.parametrize("provider", list(WebsiteCrawlProvider))
-    def test_weaker_evidence_claims_once_and_asks_for_a_receipt(self, provider: WebsiteCrawlProvider) -> None:
-        assert decide_claim(provider, JobEvidence.UNRECEIPTED_RECORD) is ClaimDecision.CLAIMED_RECORD_RECEIPT
+    def test_a_start_marker_claims_once_and_asks_for_a_receipt(self, provider: WebsiteCrawlProvider) -> None:
+        assert decide_claim(provider, JobEvidence.START_MARKER) is ClaimDecision.CLAIMED_RECORD_RECEIPT
+
+    def test_retained_results_claim_once_for_a_provider_that_retains_them(self) -> None:
+        assert decide_claim(FIRECRAWL, JobEvidence.RETAINED_RESULTS) is ClaimDecision.CLAIMED_RECORD_RECEIPT
+
+    def test_retained_results_prove_nothing_for_a_provider_that_does_not_retain_them(self) -> None:
+        assert decide_claim(WATERCRAWL, JobEvidence.RETAINED_RESULTS) is ClaimDecision.NEEDS_REMOTE_PROOF
+        with pytest.raises(CrawlJobUnclaimableError):
+            decide_claim(JINA, JobEvidence.RETAINED_RESULTS)
 
     @pytest.mark.parametrize("provider", [FIRECRAWL, WATERCRAWL])
     def test_no_evidence_needs_the_provider_to_confirm(self, provider: WebsiteCrawlProvider) -> None:

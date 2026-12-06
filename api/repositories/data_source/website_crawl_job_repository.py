@@ -107,9 +107,9 @@ class WebsiteCrawlJobRepository:
             logger.warning("Failed to read website crawl timer key=%s", marker_key, exc_info=True)
             has_marker = False
         if has_marker:
-            return JobEvidence.UNRECEIPTED_RECORD
+            return JobEvidence.START_MARKER
         if self._storage.exists(_retained_results_key(ref)):
-            return JobEvidence.UNRECEIPTED_RECORD
+            return JobEvidence.RETAINED_RESULTS
         return None
 
     def save_receipt(self, ref: WebsiteJobRef, *, created_at: datetime.datetime) -> None:

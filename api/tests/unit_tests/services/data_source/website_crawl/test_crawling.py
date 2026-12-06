@@ -141,6 +141,18 @@ class TestStartCrawl:
         with pytest.raises(WebsiteCrawlInputError, match="Options are required"):
             parse_crawl_options({})
 
+    @pytest.mark.parametrize("name", ["includes", "excludes"])
+    @pytest.mark.parametrize("value", [["archive/*"], 7, False])
+    def test_a_path_filter_that_is_not_text_is_refused_instead_of_dropped(self, name: str, value: object) -> None:
+        with pytest.raises(WebsiteCrawlInputError, match=f"{name} must be a comma-separated string"):
+            parse_crawl_options({"crawl_sub_pages": True, name: value})
+
+    def test_an_absent_or_empty_path_filter_means_no_filter(self) -> None:
+        options = parse_crawl_options({"limit": 3, "includes": "", "excludes": None})
+
+        assert options.include_paths == ()
+        assert options.exclude_paths == ()
+
     def test_records_nothing_when_the_provider_rejects_the_request(
         self, world: CrawlWorld, context: RequestContext
     ) -> None:

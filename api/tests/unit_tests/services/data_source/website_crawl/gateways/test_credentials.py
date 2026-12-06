@@ -26,18 +26,18 @@ class _DatasourceCredentials:
 
 
 @pytest.mark.parametrize(
-    ("provider", "plugin_id"),
+    ("provider", "plugin_id", "api_key_field"),
     [
-        (WebsiteCrawlProvider.FIRECRAWL, "langgenius/firecrawl_datasource"),
-        (WebsiteCrawlProvider.WATERCRAWL, "watercrawl/watercrawl_datasource"),
-        (WebsiteCrawlProvider.JINA_READER, "langgenius/jina_datasource"),
+        (WebsiteCrawlProvider.FIRECRAWL, "langgenius/firecrawl_datasource", "firecrawl_api_key"),
+        (WebsiteCrawlProvider.WATERCRAWL, "watercrawl/watercrawl_datasource", "api_key"),
+        (WebsiteCrawlProvider.JINA_READER, "langgenius/jina_datasource", "api_key"),
     ],
 )
 def test_reads_the_credential_of_the_providers_datasource_plugin(
-    provider: WebsiteCrawlProvider, plugin_id: str
+    provider: WebsiteCrawlProvider, plugin_id: str, api_key_field: str
 ) -> None:
     datasource_credentials = _DatasourceCredentials(
-        stored={provider.traits.credential_key: "secret-key", "base_url": "https://crawl.example.com"}
+        stored={api_key_field: "secret-key", "base_url": "https://crawl.example.com"}
     )
 
     credential = DatasourceCredentialGateway(datasource_credentials=datasource_credentials).read_credential(
@@ -46,6 +46,26 @@ def test_reads_the_credential_of_the_providers_datasource_plugin(
 
     assert credential == StoredProviderCredential(api_key="secret-key", base_url="https://crawl.example.com")
     assert datasource_credentials.calls == [("tenant-1", provider.value, plugin_id)]
+
+
+def test_a_credential_without_an_endpoint_reads_as_no_endpoint() -> None:
+    datasource_credentials = _DatasourceCredentials(stored={"firecrawl_api_key": "secret-key"})
+
+    credential = DatasourceCredentialGateway(datasource_credentials=datasource_credentials).read_credential(
+        "tenant-1", WebsiteCrawlProvider.FIRECRAWL
+    )
+
+    assert credential == StoredProviderCredential(api_key="secret-key", base_url=None)
+
+
+@pytest.mark.parametrize("base_url", [3002, ["http://fc.internal:3002"], {"url": "http://fc.internal:3002"}, False])
+def test_a_configured_endpoint_that_is_not_text_is_refused_instead_of_falling_back(base_url: object) -> None:
+    datasource_credentials = _DatasourceCredentials(stored={"firecrawl_api_key": "secret-key", "base_url": base_url})
+
+    with pytest.raises(WebsiteCrawlCredentialError, match="Invalid provider base URL"):
+        DatasourceCredentialGateway(datasource_credentials=datasource_credentials).read_credential(
+            "tenant-1", WebsiteCrawlProvider.FIRECRAWL
+        )
 
 
 def test_a_credential_that_cannot_be_refreshed_is_a_credential_error_with_its_message() -> None:

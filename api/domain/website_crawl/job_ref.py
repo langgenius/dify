@@ -41,8 +41,11 @@ class JobEvidence(Enum):
     """What a workspace holds that ties it to a job, strongest first."""
 
     RECEIPT = auto()
-    # A start marker or retained results: proof the workspace started the job, but not a durable record.
-    UNRECEIPTED_RECORD = auto()
+    # Proof the workspace started the job, but not a durable record.
+    START_MARKER = auto()
+    # Completed pages kept for a later import. They tie a workspace to a job only for a provider whose
+    # completed results are retained.
+    RETAINED_RESULTS = auto()
 
 
 class ClaimDecision(Enum):
@@ -56,12 +59,15 @@ class ClaimDecision(Enum):
 def decide_claim(provider: WebsiteCrawlProvider, evidence: JobEvidence | None) -> ClaimDecision:
     """Decide whether a workspace can claim a job from the evidence it holds.
 
-    Raises ``CrawlJobUnclaimableError`` when nothing is recorded and the provider's job lookup is not
+    Retained results count only for a provider that retains completed results. Raises
+    ``CrawlJobUnclaimableError`` when nothing usable is recorded and the provider's job lookup is not
     authenticated per account, because a bare job identifier then proves nothing.
     """
     if evidence is JobEvidence.RECEIPT:
         return ClaimDecision.CLAIMED
-    if evidence is not None:
+    if evidence is JobEvidence.START_MARKER:
+        return ClaimDecision.CLAIMED_RECORD_RECEIPT
+    if evidence is JobEvidence.RETAINED_RESULTS and provider.traits.retains_completed_results:
         return ClaimDecision.CLAIMED_RECORD_RECEIPT
     if not provider.traits.proves_job_ownership_remotely:
         raise CrawlJobUnclaimableError

@@ -26,22 +26,30 @@ def parse_crawl_options(options: Mapping[str, object]) -> CrawlOptions:
     """Read the loosely typed option mapping a caller sends.
 
     ``includes`` and ``excludes`` are comma-separated path patterns.
-    Raises ``WebsiteCrawlInputError`` when no option is given.
+    Raises ``WebsiteCrawlInputError`` when no option is given, or when a path filter is not text: starting
+    the crawl without a filter the caller sent would crawl pages the caller excluded.
     """
     if not options:
         raise WebsiteCrawlInputError("Options are required")
-    includes = options.get("includes")
-    excludes = options.get("excludes")
     return CrawlOptions(
         limit=options.get("limit", 1),
         crawl_sub_pages=options.get("crawl_sub_pages", False),
         only_main_content=options.get("only_main_content", False),
-        include_paths=tuple(includes.split(",")) if isinstance(includes, str) and includes else (),
-        exclude_paths=tuple(excludes.split(",")) if isinstance(excludes, str) and excludes else (),
+        include_paths=_path_patterns(options, "includes"),
+        exclude_paths=_path_patterns(options, "excludes"),
         prompt=options.get("prompt"),
         max_depth=options.get("max_depth"),
         use_sitemap=options.get("use_sitemap", True),
     )
+
+
+def _path_patterns(options: Mapping[str, object], name: str) -> tuple[str, ...]:
+    value = options.get(name)
+    if value is None:
+        return ()
+    if not isinstance(value, str):
+        raise WebsiteCrawlInputError(f"{name} must be a comma-separated string")
+    return tuple(value.split(",")) if value else ()
 
 
 class WebsiteCrawlService:

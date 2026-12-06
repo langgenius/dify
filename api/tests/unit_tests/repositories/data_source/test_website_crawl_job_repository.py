@@ -115,12 +115,12 @@ class TestFindEvidence:
     def test_start_marker(self, repository: WebsiteCrawlJobRepository) -> None:
         repository.mark_started(_ref(), started_at=CREATED_AT)
 
-        assert repository.find_evidence(_ref()) is JobEvidence.UNRECEIPTED_RECORD
+        assert repository.find_evidence(_ref()) is JobEvidence.START_MARKER
 
     def test_retained_results(self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage) -> None:
         storage.objects[RESULTS_KEY] = b"[]"
 
-        assert repository.find_evidence(_ref()) is JobEvidence.UNRECEIPTED_RECORD
+        assert repository.find_evidence(_ref()) is JobEvidence.RETAINED_RESULTS
 
     def test_receipt_outranks_weaker_evidence(self, repository: WebsiteCrawlJobRepository) -> None:
         repository.mark_started(_ref(), started_at=CREATED_AT)
