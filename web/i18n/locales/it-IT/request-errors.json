@@ -173,6 +173,7 @@
   "detail.requestId": "(ID della richiesta: {{requestId}})",
   "forbidden.endUserLoginDisabled": "L'accesso per gli utenti finali non è abilitato.",
   "forbidden.executionDetails": "Non hai l'autorizzazione per vedere i dettagli di esecuzione interni di questo strumento.",
+  "forbidden.fileAccessDenied": "Non hai l'autorizzazione per accedere a questo file.",
   "forbidden.invalidOAuthContext": "La sessione di autorizzazione non è valida. Ricomincia l'autorizzazione.",
   "forbidden.invalidSignedRequest": "Il link della richiesta non è valido.",
   "forbidden.licenseRequired": "È necessaria una licenza valida. Contatta l'amministratore.",

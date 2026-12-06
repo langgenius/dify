@@ -173,6 +173,7 @@
   "detail.requestId": "(Идентификатор запроса: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Вход для конечных пользователей не включён.",
   "forbidden.executionDetails": "У вас нет прав на просмотр внутренних сведений о выполнении этого инструмента.",
+  "forbidden.fileAccessDenied": "У вас нет прав на доступ к этому файлу.",
   "forbidden.invalidOAuthContext": "Сеанс авторизации недействителен. Начните авторизацию заново.",
   "forbidden.invalidSignedRequest": "Ссылка запроса недействительна.",
   "forbidden.licenseRequired": "Требуется действующая лицензия. Обратитесь к администратору.",

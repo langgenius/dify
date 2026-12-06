@@ -173,6 +173,7 @@
   "detail.requestId": "(ID yêu cầu: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Tính năng đăng nhập dành cho người dùng cuối chưa được bật.",
   "forbidden.executionDetails": "Bạn không có quyền xem chi tiết thực thi nội bộ của công cụ này.",
+  "forbidden.fileAccessDenied": "Bạn không có quyền truy cập tệp này.",
   "forbidden.invalidOAuthContext": "Phiên ủy quyền không hợp lệ. Hãy bắt đầu ủy quyền lại.",
   "forbidden.invalidSignedRequest": "Liên kết yêu cầu không hợp lệ.",
   "forbidden.licenseRequired": "Cần có giấy phép hợp lệ. Hãy liên hệ quản trị viên.",

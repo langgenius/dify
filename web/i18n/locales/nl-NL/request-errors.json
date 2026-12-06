@@ -173,6 +173,7 @@
   "detail.requestId": "(Aanvraag-ID: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Inloggen voor eindgebruikers is niet ingeschakeld.",
   "forbidden.executionDetails": "Je hebt geen toestemming om de interne uitvoeringsdetails van deze tool te bekijken.",
+  "forbidden.fileAccessDenied": "Je hebt geen toestemming om dit bestand te openen.",
   "forbidden.invalidOAuthContext": "De autorisatiesessie is ongeldig. Start de autorisatie opnieuw.",
   "forbidden.invalidSignedRequest": "De aanvraaglink is ongeldig.",
   "forbidden.licenseRequired": "Er is een geldige licentie nodig. Neem contact op met je beheerder.",

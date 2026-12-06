@@ -173,6 +173,7 @@
   "detail.requestId": "（請求 ID：{{requestId}}）",
   "forbidden.endUserLoginDisabled": "終端使用者登入尚未啟用。",
   "forbidden.executionDetails": "你沒有權限檢視此工具的內部執行詳情。",
+  "forbidden.fileAccessDenied": "你沒有權限存取此檔案。",
   "forbidden.invalidOAuthContext": "授權工作階段無效，請重新開始授權。",
   "forbidden.invalidSignedRequest": "請求連結無效。",
   "forbidden.licenseRequired": "需要有效的授權許可，請聯絡管理員。",

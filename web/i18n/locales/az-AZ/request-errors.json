@@ -173,6 +173,7 @@
   "detail.requestId": "(Sorğu ID-si: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Son istifadəçilər üçün giriş aktiv edilməyib.",
   "forbidden.executionDetails": "Bu alətin daxili icra təfərrüatlarını görmək üçün icazəniz yoxdur.",
+  "forbidden.fileAccessDenied": "Bu fayla giriş icazəniz yoxdur.",
   "forbidden.invalidOAuthContext": "Avtorizasiya sessiyası etibarsızdır. Avtorizasiyanı yenidən başladın.",
   "forbidden.invalidSignedRequest": "Sorğu linki etibarsızdır.",
   "forbidden.licenseRequired": "Etibarlı lisenziya tələb olunur. Administratorla əlaqə saxlayın.",

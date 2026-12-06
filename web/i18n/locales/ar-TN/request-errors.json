@@ -173,6 +173,7 @@
   "detail.requestId": "(معرّف الطلب: {{requestId}})",
   "forbidden.endUserLoginDisabled": "تسجيل دخول المستخدم النهائي غير مفعّل.",
   "forbidden.executionDetails": "ليس لديك إذن لعرض تفاصيل التنفيذ الداخلية لهذه الأداة.",
+  "forbidden.fileAccessDenied": "ليس لديك إذن للوصول إلى هذا الملف.",
   "forbidden.invalidOAuthContext": "جلسة التفويض غير صالحة. ابدأ التفويض من جديد.",
   "forbidden.invalidSignedRequest": "رابط الطلب غير صالح.",
   "forbidden.licenseRequired": "يلزم ترخيص صالح. تواصل مع المسؤول.",

@@ -54,6 +54,7 @@ from services.agent_calls.contracts import (
 from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
 from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.model_factories import make_upload_file
 
 _URL = "/inner/api/agent-call/runtime"
 _HEADERS = {"X-Inner-Api-Key": "runtime-transport-key"}
@@ -114,6 +115,7 @@ class _Transport:
         prior: AgentCallLaunch | None = None,
         allow_temporary: bool = True,
         trusted_capture: bool = True,
+        granted_upload_ids: frozenset[str] = frozenset(),
     ) -> AgentCallLaunch:
         previous = prior.scope if prior is not None else None
         configuration_id = _id()
@@ -139,7 +141,7 @@ class _Transport:
         )
         launch = self.services.agent_call_launch.agent_app(
             context,
-            granted_upload_ids=frozenset(),
+            granted_upload_ids=granted_upload_ids,
             temporary_configuration=TemporaryCallConfiguration(configuration_id, "snapshot", {"fixture": "transport"})
             if trusted_capture
             else None,
@@ -543,6 +545,33 @@ def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoke
     _, material_link = files.download_uri(child, material.reference, local_file=False)
     assert b"".join(files.download(ticket(material_link))[1]) == b"parent material"
 
+    withdrawn = files.upload(
+        ticket(files.upload_uri(owner, "withdrawn.txt", "text/plain", 1024)),
+        BytesIO(b"withdrawn after admission"),
+        name="withdrawn.txt",
+        mime_type="text/plain",
+    )
+    feed = calls.append_supplement(
+        launch.scope, call_id, "more", "keep the remaining evidence", material_ids=(material.id, withdrawn.id)
+    )
+    with sqlite_session_factory() as session:
+        storage.delete(session.get_one(ToolFile, withdrawn.id).file_key)
+    mailbox = transport.client.post(
+        "/inner/api/agent-call/child-runtime",
+        headers=_HEADERS,
+        json={
+            "call_id": call_id,
+            "run_id": native_run,
+            "dispatch_token": permit.dispatch_token,
+            "action": "read",
+            "after_sequence": feed.sequence - 1,
+        },
+    ).get_json()
+    assert isinstance(mailbox, dict)
+    assert mailbox["messages"][0]["payload"] == "keep the remaining evidence"
+    assert mailbox["messages"][0]["material_status"] == "material_unavailable"
+    assert mailbox["messages"][0]["materials"] == [{"transfer_method": "tool_file", "reference": material.reference}]
+
     proof = files.upload(
         ticket(files.upload_uri(child, "proof.txt", "text/plain", 1024)),
         BytesIO(b"durable child output"),
@@ -555,10 +584,22 @@ def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoke
         name="staged.txt",
         mime_type="text/plain",
     )
+    publish = {
+        "call_id": call_id,
+        "run_id": native_run,
+        "dispatch_token": permit.dispatch_token,
+        "action": "publish_artifact",
+    }
+    publish_url = "/inner/api/agent-call/child-runtime"
+    assert transport.client.post(publish_url, headers=_HEADERS, json=publish).status_code == 400
+    denied = transport.client.post(publish_url, headers=_HEADERS, json={**publish, "reference": material.reference})
+    assert denied.get_json() == {"kind": "error", "reason": "permission_denied"}
+    published = transport.client.post(publish_url, headers=_HEADERS, json={**publish, "reference": proof.reference})
+    assert published.get_json() == {"kind": "published", "file": proof.visible_metadata()}
     assert files.publish_child(child, proof.reference) == proof
-    assert files.publish_child(child, proof.reference) == proof
-    with pytest.raises(CallFileError, match="permission_denied"):
-        files.publish_child(child, material.reference)
+    query = transport.post(launch, run, "query", call_id=call_id).get_json()
+    assert isinstance(query, dict)
+    assert query["files"] == [proof.visible_metadata()]
     assert files.list_delivered(launch.scope, call_id) == (proof,)
 
     calls.request_stop(launch.scope, call_id)
@@ -568,6 +609,9 @@ def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoke
     assert b"".join(files.download(ticket(usable_material))[1]) == b"parent material"
 
     calls.finish_call(launch.scope, call_id, permit.dispatch_token, TerminalResult("stopped", CallStatus.STOPPED))
+    terminal = transport.post(launch, run, "wait", call_id=call_id).get_json()
+    assert isinstance(terminal, dict)
+    assert terminal["result"]["files"] == [proof.visible_metadata()]
     files.cleanup_retired_children()
     with sqlite_session_factory() as session:
         assert session.get(ToolFile, staged.id) is None
@@ -755,6 +799,16 @@ def test_external_file_storage_reuses_only_the_verified_invocations_durable_rece
                 submission_state="accepted",
             )
         )
+    denied = transport.post(
+        launch,
+        owner.run_id,
+        "supplement",
+        call_id=call_id,
+        idempotency_key="outbound-file",
+        material_ids=[_id()],
+        input="read the file",
+    )
+    assert denied.get_json() == {"kind": "error", "reason": "external_material_policy_unavailable"}
     delivered = attach(b"verified content")
     assert attach(b"verified content") == delivered
     with pytest.raises(CallFileError, match="file_receipt_conflict"):
@@ -768,3 +822,55 @@ def test_external_file_storage_reuses_only_the_verified_invocations_durable_rece
         rows = list(session.scalars(select(ToolFile).where(ToolFile.agent_run_id == call_id)))
         assert len(rows) == 1
         assert storage.exists(rows[0].file_key)
+
+
+def test_transferred_upload_requires_the_grant_even_under_the_same_original_actor(
+    transport: _Transport,
+    sqlite_session_factory: sessionmaker[Session],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    ordinary = transport.launch()
+    with sqlite_session_factory.begin() as session:
+        upload = make_upload_file(
+            tenant_id=ordinary.scope.tenant_id,
+            name="agreement.txt",
+            key="uploads/agreement.txt",
+            created_by=ordinary.scope.principal_id,
+            mime_type="text/plain",
+        )
+        session.add(upload)
+        session.flush()
+        upload_id = upload.id
+        key = upload.key
+    storage.save(key, b"authorized upload")
+    selected = transport.launch(prior=ordinary, granted_upload_ids=frozenset({upload_id}))
+    files = transport.services.agent_call_files
+
+    def opened(launch: AgentCallLaunch) -> RunFileOwner:
+        capability = launch.layer.config["capability"]
+        assert isinstance(capability, str)
+        return files.open(FileAuthority(_id(), capability))
+
+    def read_uploaded(owner: RunFileOwner, reference: str) -> bytes:
+        _, uri = files.download_uri(owner, reference, local_file=True)
+        return b"".join(files.download(parse_qs(urlsplit(uri).query)["ticket"][0])[1])
+
+    actual_owner = opened(selected)
+    assert read_uploaded(actual_owner, upload_id) == b"authorized upload"
+    with pytest.raises(CallFileError, match="permission_denied"):
+        read_uploaded(opened(ordinary), upload_id)
+    calls = transport.services.agent_calls
+    target = Target(TargetKind.TEMPORARY, _id())
+    call_id = calls.admit(selected.scope, AdmissionRequest("select-upload", target, "use this", (upload_id,))).call_id
+    permit = calls.dispatch(selected.scope, call_id)
+    assert permit is not None
+    run_id = _id()
+    calls.record_started(selected.scope, call_id, permit.dispatch_token, run_id)
+    receiver = files.open(FileAuthority(run_id, call_id=call_id, dispatch_token=permit.dispatch_token))
+    assert read_uploaded(receiver, upload_id) == b"authorized upload"
+    calls.close_parent(selected.scope)
+    assert read_uploaded(actual_owner, upload_id) == b"authorized upload"
+    with pytest.raises(CallFileError, match="permission_denied"):
+        read_uploaded(receiver, upload_id)

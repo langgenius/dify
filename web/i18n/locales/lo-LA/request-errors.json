@@ -173,6 +173,7 @@
   "detail.requestId": "(ລະຫັດຄຳຂໍ: {{requestId}})",
   "forbidden.endUserLoginDisabled": "ຍັງບໍ່ໄດ້ເປີດໃຊ້ການເຂົ້າສູ່ລະບົບສຳລັບຜູ້ໃຊ້ປາຍທາງ.",
   "forbidden.executionDetails": "ທ່ານບໍ່ມີສິດເບິ່ງລາຍລະອຽດການເຮັດວຽກພາຍໃນຂອງເຄື່ອງມືນີ້.",
+  "forbidden.fileAccessDenied": "ທ່ານບໍ່ມີສິດເຂົ້າເຖິງໄຟລ໌ນີ້.",
   "forbidden.invalidOAuthContext": "ເຊດຊັນການອະນຸຍາດບໍ່ຖືກຕ້ອງ. ເລີ່ມການອະນຸຍາດໃໝ່.",
   "forbidden.invalidSignedRequest": "ລິ້ງຄຳຂໍບໍ່ຖືກຕ້ອງ.",
   "forbidden.licenseRequired": "ຕ້ອງມີໃບອະນຸຍາດທີ່ຖືກຕ້ອງ. ຕິດຕໍ່ຜູ້ດູແລລະບົບ.",
