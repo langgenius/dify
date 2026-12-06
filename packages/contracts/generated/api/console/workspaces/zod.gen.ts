@@ -2853,6 +2853,7 @@ export const zMcpConfiguration = z.object({
  */
 export const zI18nObject = z.object({
   en_US: z.string(),
+  fr_FR: z.string().nullish(),
   ja_JP: z.string().nullish(),
   pt_BR: z.string().nullish(),
   zh_Hans: z.string().nullish(),
@@ -5173,6 +5174,7 @@ export const zProviderModelListResponse = z.object({
  */
 export const zEndpointProviderConfigI18nResponse = z.object({
   en_US: z.string(),
+  fr_FR: z.string().nullish(),
   ja_JP: z.string().nullish(),
   pt_BR: z.string().nullish(),
   zh_Hans: z.string().nullish(),
@@ -7991,7 +7993,7 @@ export const zGetWorkspacesCurrentPluginByCategoryListPath = z.object({
 })
 
 export const zGetWorkspacesCurrentPluginByCategoryListQuery = z.object({
-  language: z.enum(['en_US', 'ja_JP', 'pt_BR', 'zh_Hans']).optional().default('en_US'),
+  language: z.enum(['en_US', 'fr_FR', 'ja_JP', 'pt_BR', 'zh_Hans']).optional().default('en_US'),
   page: z.int().gte(1).optional().default(1),
   page_size: z.int().gte(1).lte(256).optional().default(256),
   query: z.string().max(256).optional().default(''),

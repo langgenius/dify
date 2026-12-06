@@ -111,6 +111,16 @@ describe('trigger provider normalization', () => {
     expect(normalized.description.pt_BR).toBe('GitHub trigger provider')
   })
 
+  it('preserves French metadata alongside the existing UI locale spelling', () => {
+    const provider = createGeneratedTriggerProvider()
+    provider.label = { en_US: 'Provider', fr_FR: 'Fournisseur' }
+    const normalized = normalizeTriggerProvider(provider)
+
+    expect(normalized.label.fr_FR).toBe('Fournisseur')
+    expect(normalized.label['fr-FR']).toBe('Fournisseur')
+    expect(normalized.description.fr_FR).toBe('GitHub trigger provider')
+  })
+
   it('should preserve falsy event parameter defaults', () => {
     const normalizedProvider = normalizeTriggerProvider(createGeneratedTriggerProvider())
     const triggerWithProvider = convertToTriggerWithProvider(normalizedProvider)

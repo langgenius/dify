@@ -4405,6 +4405,7 @@ Model class for i18n object.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | en_US | string |  | Yes |
+| fr_FR | string |  | No |
 | ja_JP | string |  | No |
 | pt_BR | string |  | No |
 | zh_Hans | string |  | No |

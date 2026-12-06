@@ -4,10 +4,12 @@ identity:
   label:
     en_US: Timestamp to localtime
     zh_Hans: 时间戳转换
+    fr_FR: "Horodatage vers heure locale"
 description:
   human:
     en_US: A tool for timestamp convert to localtime
     zh_Hans: 时间戳转换
+    fr_FR: "Un outil pour convertir un horodatage en heure locale."
   llm: A tool for timestamp convert to localtime
 parameters:
   - name: timestamp
@@ -17,9 +19,11 @@ parameters:
     label:
       en_US: Timestamp
       zh_Hans: 时间戳
+      fr_FR: "Horodatage"
     human_description:
       en_US: Timestamp
       zh_Hans: 时间戳
+      fr_FR: "Horodatage"
   - name: timezone
     type: string
     required: false
@@ -27,7 +31,9 @@ parameters:
     label:
       en_US: Timezone
       zh_Hans: 时区
+      fr_FR: "Fuseau horaire"
     human_description:
       en_US: Timezone, such as Asia/Shanghai
       zh_Hans: 时区，比如 Asia/Shanghai
+      fr_FR: "Fuseau horaire, par exemple Asia/Shanghai"
     default: Asia/Shanghai

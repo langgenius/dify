@@ -1,6 +1,7 @@
 import io
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, Literal, TypedDict
 
 from flask import request, send_file
@@ -113,7 +114,17 @@ class ParserList(BaseModel):
     page_size: int = Field(default=256, ge=1, le=256, description="Page size (1-256)")
 
 
-type PluginCategoryListLanguage = Literal["en_US", "zh_Hans", "ja_JP", "pt_BR"]
+class PluginCategoryListLanguage(StrEnum):
+    """Plugin locale used to match the search query against localized plugin labels.
+
+    A label that is empty in this locale is matched in en_US instead.
+    """
+
+    EN_US = "en_US"
+    ZH_HANS = "zh_Hans"
+    JA_JP = "ja_JP"
+    PT_BR = "pt_BR"
+    FR_FR = "fr_FR"
 
 
 class PluginCategoryListQuery(BaseModel):
@@ -121,8 +132,9 @@ class PluginCategoryListQuery(BaseModel):
     page_size: int = Field(default=256, ge=1, le=256, description="Page size (1-256)")
     query: str = Field(default="", max_length=256, description="Case-insensitive search query")
     tags: list[str] = Field(default_factory=list, max_length=128, description="Match any plugin tag")
-    language: Literal["en_US", "zh_Hans", "ja_JP", "pt_BR"] = Field(
-        default="en_US", description="Language used for localized label and description search"
+    language: PluginCategoryListLanguage = Field(
+        default=PluginCategoryListLanguage.EN_US,
+        description="Language used for localized label and description search",
     )
 
 
@@ -520,7 +532,13 @@ def _read_upload_content(file: FileStorage, max_size: int) -> bytes:
 
 
 def _localized_builtin_tool_text(value: I18nObject, language: PluginCategoryListLanguage) -> str:
-    return value.to_dict()[language] or value.en_US
+    """Return the text of ``value`` in ``language``.
+
+    Precondition: ``value`` was built through model validation, so every locale key is present.
+    Postcondition: the localized text when non-empty, otherwise ``value.en_US``. Never raises.
+    """
+    localized = value.model_dump().get(str(language))
+    return localized if isinstance(localized, str) and localized else value.en_US
 
 
 def _builtin_tool_provider_matches_filters(
@@ -549,7 +567,7 @@ def _list_hardcoded_builtin_tool_providers(
     *,
     query: str = "",
     tags: Sequence[str] = (),
-    language: PluginCategoryListLanguage = "en_US",
+    language: PluginCategoryListLanguage = PluginCategoryListLanguage.EN_US,
 ) -> list[dict[str, Any]]:
     """List builtin providers using the same search and tag semantics as category plugins."""
     db_builtin_providers = {

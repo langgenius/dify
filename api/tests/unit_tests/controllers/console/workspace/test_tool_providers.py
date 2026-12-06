@@ -907,7 +907,7 @@ def _set_current_account(
 
 
 def _i18n(text: str) -> dict[str, str]:
-    return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text}
+    return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text, "fr_FR": text}
 
 
 def _tool_response(controller_module: ModuleType, name: str = "tool-a") -> tuple[dict, dict]:

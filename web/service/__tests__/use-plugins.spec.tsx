@@ -26,6 +26,7 @@ import { renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import {
   normalizeInstalledPluginDetail,
+  normalizePluginCategoryListLanguage,
   useInstalledPluginList,
   useInvalidateInstalledPluginList,
   useMutationPluginAutoUpgradeSettings,
@@ -356,6 +357,21 @@ describe('normalizeInstalledPluginDetail', () => {
     expect(detail.declaration.label.pt_BR).toBe('Extensão')
     expect(detail.declaration.label['pt-BR']).toBe('Extensão')
     expect(detail.declaration.description.pt_BR).toBe('Plugin description')
+  })
+
+  it('keeps the installed plugin search language compatible with daemons without fr_FR', () => {
+    expect(normalizePluginCategoryListLanguage('pt_BR')).toBe('pt_BR')
+    expect(normalizePluginCategoryListLanguage('fr_FR')).toBe('en_US')
+  })
+
+  it('preserves French metadata alongside the existing UI locale spelling', () => {
+    const plugin = createPluginEntity()
+    plugin.declaration.label = { en_US: 'Plugin', fr_FR: 'Extension' }
+    const detail = normalizeInstalledPluginDetail(plugin)
+
+    expect(detail.declaration.label.fr_FR).toBe('Extension')
+    expect(detail.declaration.label['fr-FR']).toBe('Extension')
+    expect(detail.declaration.description.fr_FR).toBe('Plugin description')
   })
 
   it('adapts generic and category list items to the legacy detail model', () => {

@@ -37,6 +37,7 @@ from controllers.console.workspace.plugin import (
     PluginAssetApi,
     PluginAutoUpgradeExcludePluginApi,
     PluginCategoryListApi,
+    PluginCategoryListLanguage,
     PluginChangeAutoUpgradeApi,
     PluginChangePermissionApi,
     PluginDebuggingKeyApi,
@@ -183,7 +184,7 @@ def _plugin_declaration_payload() -> dict[str, Any]:
 
 
 def _expected_i18n(en_us: str) -> dict[str, str]:
-    return {"en_US": en_us, "zh_Hans": en_us, "pt_BR": en_us, "ja_JP": en_us}
+    return {"en_US": en_us, "zh_Hans": en_us, "pt_BR": en_us, "ja_JP": en_us, "fr_FR": en_us}
 
 
 def _expected_plugin_declaration_dump() -> dict[str, Any]:
@@ -542,7 +543,7 @@ class TestPluginCategoryListApi:
                 "t1",
                 query="搜索",
                 tags=["search", "weather"],
-                language="zh_Hans",
+                language=PluginCategoryListLanguage.ZH_HANS,
             )
 
         assert [provider["id"] for provider in result] == ["search-provider"]

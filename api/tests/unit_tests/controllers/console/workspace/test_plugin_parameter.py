@@ -130,7 +130,7 @@ def test_anonymous_tool_preserves_response_and_dispatch_after_repository_session
         "options": [
             {
                 "value": "101",
-                "label": dict.fromkeys(("en_US", "zh_Hans", "pt_BR", "ja_JP"), "Branch 101"),
+                "label": dict.fromkeys(("en_US", "zh_Hans", "pt_BR", "ja_JP", "fr_FR"), "Branch 101"),
                 "icon": None,
             }
         ]

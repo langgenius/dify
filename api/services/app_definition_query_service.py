@@ -265,6 +265,7 @@ class AppDefinitionQueryService:
                     "zh-Hans": metadata.provider_label.zh_Hans,
                     "pt-BR": metadata.provider_label.pt_BR,
                     "ja-JP": metadata.provider_label.ja_JP,
+                    "fr-FR": metadata.provider_label.fr_FR,
                 }
                 web_requirements.append(
                     WebAppConnectionRequirement(

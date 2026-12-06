@@ -5,11 +5,13 @@ identity:
     en_US: Current Time
     zh_Hans: 获取当前时间
     pt_BR: Current Time
+    fr_FR: Heure actuelle
 description:
   human:
     en_US: A tool for getting the current time.
     zh_Hans: 一个用于获取当前时间的工具。
     pt_BR: A tool for getting the current time.
+    fr_FR: Un outil pour obtenir l'heure actuelle.
   llm: A tool for getting the current time.
 parameters:
   - name: format
@@ -19,10 +21,12 @@ parameters:
       en_US: Format
       zh_Hans: 格式
       pt_BR: Format
+      fr_FR: Format
     human_description:
       en_US: Time format in strftime standard.
       zh_Hans: strftime 标准的时间格式。
       pt_BR: Time format in strftime standard.
+      fr_FR: Format de l'heure selon la norme strftime.
     form: form
     default: "%Y-%m-%d %H:%M:%S"
   - name: timezone
@@ -32,10 +36,12 @@ parameters:
       en_US: Timezone
       zh_Hans: 时区
       pt_BR: Timezone
+      fr_FR: Fuseau horaire
     human_description:
       en_US: Timezone
       zh_Hans: 时区
       pt_BR: Timezone
+      fr_FR: Fuseau horaire
     form: form
     default: UTC
     options:
@@ -44,88 +50,106 @@ parameters:
           en_US: UTC
           zh_Hans: UTC
           pt_BR: UTC
+          fr_FR: UTC
       - value: America/New_York
         label:
           en_US: America/New_York
           zh_Hans: 美洲/纽约
           pt_BR: America/New_York
+          fr_FR: America/New_York
       - value: America/Los_Angeles
         label:
           en_US: America/Los_Angeles
           zh_Hans: 美洲/洛杉矶
           pt_BR: America/Los_Angeles
+          fr_FR: America/Los_Angeles
       - value: America/Chicago
         label:
           en_US: America/Chicago
           zh_Hans: 美洲/芝加哥
           pt_BR: America/Chicago
+          fr_FR: America/Chicago
       - value: America/Sao_Paulo
         label:
           en_US: America/Sao_Paulo
           zh_Hans: 美洲/圣保罗
           pt_BR: América/São Paulo
+          fr_FR: America/Sao_Paulo
       - value: Asia/Shanghai
         label:
           en_US: Asia/Shanghai
           zh_Hans: 亚洲/上海
           pt_BR: Asia/Shanghai
+          fr_FR: Asia/Shanghai
       - value: Asia/Ho_Chi_Minh
         label:
           en_US: Asia/Ho_Chi_Minh
           zh_Hans: 亚洲/胡志明市
           pt_BR: Ásia/Ho Chi Minh
+          fr_FR: Asia/Ho_Chi_Minh
       - value: Asia/Tokyo
         label:
           en_US: Asia/Tokyo
           zh_Hans: 亚洲/东京
           pt_BR: Asia/Tokyo
+          fr_FR: Asia/Tokyo
       - value: Asia/Dubai
         label:
           en_US: Asia/Dubai
           zh_Hans: 亚洲/迪拜
           pt_BR: Asia/Dubai
+          fr_FR: Asia/Dubai
       - value: Asia/Kolkata
         label:
           en_US: Asia/Kolkata
           zh_Hans: 亚洲/加尔各答
           pt_BR: Asia/Kolkata
+          fr_FR: Asia/Kolkata
       - value: Asia/Seoul
         label:
           en_US: Asia/Seoul
           zh_Hans: 亚洲/首尔
           pt_BR: Asia/Seoul
+          fr_FR: Asia/Seoul
       - value: Asia/Singapore
         label:
           en_US: Asia/Singapore
           zh_Hans: 亚洲/新加坡
           pt_BR: Asia/Singapore
+          fr_FR: Asia/Singapore
       - value: Europe/London
         label:
           en_US: Europe/London
           zh_Hans: 欧洲/伦敦
           pt_BR: Europe/London
+          fr_FR: Europe/London
       - value: Europe/Berlin
         label:
           en_US: Europe/Berlin
           zh_Hans: 欧洲/柏林
           pt_BR: Europe/Berlin
+          fr_FR: Europe/Berlin
       - value: Europe/Moscow
         label:
           en_US: Europe/Moscow
           zh_Hans: 欧洲/莫斯科
           pt_BR: Europe/Moscow
+          fr_FR: Europe/Moscow
       - value: Australia/Sydney
         label:
           en_US: Australia/Sydney
           zh_Hans: 澳大利亚/悉尼
           pt_BR: Australia/Sydney
+          fr_FR: Australia/Sydney
       - value: Pacific/Auckland
         label:
           en_US: Pacific/Auckland
           zh_Hans: 太平洋/奥克兰
           pt_BR: Pacific/Auckland
+          fr_FR: Pacific/Auckland
       - value: Africa/Cairo
         label:
           en_US: Africa/Cairo
           zh_Hans: 非洲/开罗
           pt_BR: Africa/Cairo
+          fr_FR: Africa/Cairo
