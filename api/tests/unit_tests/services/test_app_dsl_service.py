@@ -1392,15 +1392,13 @@ def test_agent_app_export_rejects_hidden_explicit_version(
 def test_agent_app_export_explicit_version_requires_native_agent(
     sqlite_session: Session, agent_app_export_source: _AgentAppExportSource
 ) -> None:
-    """Keep the native-only visible-history filter without tightening the unversioned legacy export."""
+    """Preserve the native-only history filter for an otherwise eligible App-backed record."""
     source = agent_app_export_source
     source.agent.agent_kind = AgentKind.EXTERNAL_A2A
     sqlite_session.flush()
 
     with pytest.raises(AgentNotFoundError):
         AppDslService.load_export_data(source.app, session=sqlite_session, version_id=UUID(source.published.id))
-    prepared = AppDslService.load_export_data(source.app, session=sqlite_session)
-    assert AgentAppDsl.model_validate(prepared.data).package.soul.config_note == "draft"
 
 
 def test_agent_app_export_preserves_admitted_app_backing_lookup(

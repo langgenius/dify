@@ -72,7 +72,7 @@ class RosterAgentYamlSource:
 
 
 class AgentPackageSourceMissingError(Exception):
-    """The requested active roster Agent or its backing App is unavailable."""
+    """The requested roster Agent or App is missing or ineligible for the requested export."""
 
 
 class AgentPackageVersionMissingError(Exception):

@@ -84,6 +84,9 @@ def read_agent_yaml_source(
     fallback retains the ordinary App YAML admission rules. Sources and versions
     fail before any file or plugin access, and no session or ORM row escapes.
     """
+    # Explicit versions previously went through the native-only roster history lookup.
+    # Keep that restriction without changing the ordinary App draft/fallback path;
+    # external Roster assets are not app-backed export sources.
     if version_id is not None and agent.agent_kind != AgentKind.DIFY_AGENT:
         raise AgentPackageSourceMissingError()
     configuration = read_agent_package_configuration(session, agent=agent, version_id=version_id)

@@ -9,7 +9,8 @@ import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin import PluginDependency
+from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
@@ -42,6 +43,7 @@ class _Source:
     published_id: UUID
     hidden_id: UUID
     file_id: str
+    icon_id: str
 
 
 @dataclass
@@ -103,7 +105,15 @@ def source(sqlite_session_factory: sessionmaker[Session]) -> _Source:
         return AgentSoulConfig.model_validate(
             {
                 "config_note": note,
-                "config_files": [{"name": "config.pdf", "file_kind": "upload_file", "file_id": file.id}],
+                "config_files": [
+                    {
+                        "name": "config.pdf",
+                        "file_kind": "upload_file",
+                        "file_id": file.id,
+                        "size": 6,
+                        "mime_type": "application/pdf",
+                    }
+                ],
             }
         )
 
@@ -158,7 +168,7 @@ def source(sqlite_session_factory: sessionmaker[Session]) -> _Source:
             )
         )
 
-    return _Source(tenant_id, agent.id, UUID(published.id), UUID(hidden.id), file.id)
+    return _Source(tenant_id, agent.id, UUID(published.id), UUID(hidden.id), file.id, icon.id)
 
 
 @pytest.fixture
@@ -221,7 +231,7 @@ def test_yaml_exports_published_metadata_without_reading_file_payloads(
     exporter: tuple[RosterAgentPackageExporter, _Storage],
     has_site: bool,
 ) -> None:
-    """Keep the standalone YAML contract identical to legacy App DSL export for a published snapshot."""
+    """Pin published YAML's wire fields independently of the shared assembly path."""
     with sqlite_session_factory.begin() as session:
         agent = session.get(Agent, source.agent_id)
         assert agent is not None
@@ -232,28 +242,137 @@ def test_yaml_exports_published_metadata_without_reading_file_payloads(
             site = session.scalars(select(Site).where(Site.app_id == app.id)).one()
             session.delete(site)
             session.flush()
-        legacy = AppDslService.load_export_data(app, session=session, version_id=source.published_id)
-    legacy_yaml = AppDslService.serialize_export_data(legacy)
+        app_dsl = AppDslService.load_export_data(app, session=session, version_id=source.published_id)
+    app_yaml = AppDslService.serialize_export_data(app_dsl)
 
     service, storage = exporter
     data = yaml.safe_load(
         service.export_yaml(tenant_id=source.tenant_id, agent_id=source.agent_id, version_id=source.published_id)
     )
-    package = data["agent_packages"]["agent_1"]
-    assert package["soul"]["config_note"] == "published"
-    file = package["soul"]["config_files"][0]
-    assert file["file_id"] == ""
-    assert file["is_missing"] is True
-    assert package["omitted_assets"][0]["name"] == "config.pdf"
-    assert package["workspace_skills"] == [
-        {"name": "bound-skill", "display_name": "Bound Skill", "description": "Skill summary", "priority": 3}
-    ]
+    expected: dict[str, object] = {
+        "version": CURRENT_APP_DSL_VERSION,
+        "kind": "app",
+        "app": {
+            "name": "Roster App",
+            "mode": "agent",
+            "description": "",
+            "icon": source.icon_id,
+            "icon_type": "image",
+            "icon_background": None,
+            "use_icon_as_answer_icon": False,
+        },
+        "agent": {"package_ref": "agent_1"},
+        "agent_packages": {
+            "agent_1": {
+                "schema_version": 1,
+                "metadata": {
+                    "name": "Roster Agent",
+                    "description": "",
+                    "role": "",
+                    "icon": source.icon_id,
+                    "icon_type": "image",
+                    "icon_background": None,
+                },
+                "soul": AgentSoulConfig.model_validate(
+                    {
+                        "config_note": "published",
+                        "config_files": [
+                            {
+                                "name": "config.pdf",
+                                "file_kind": "upload_file",
+                                "file_id": "",
+                                "is_missing": True,
+                                "size": 6,
+                                "mime_type": "application/pdf",
+                            }
+                        ],
+                    }
+                ).model_dump(mode="json"),
+                "omitted_assets": [
+                    {"kind": "file", "name": "config.pdf", "size": 6, "hash": None, "mime_type": "application/pdf"}
+                ],
+                "workspace_skills": [
+                    {
+                        "name": "bound-skill",
+                        "display_name": "Bound Skill",
+                        "description": "Skill summary",
+                        "priority": 3,
+                    }
+                ],
+            }
+        },
+        "dependencies": [],
+    }
     if has_site:
-        assert data["site"]["title"] == "Roster Site"
-    else:
-        assert "site" not in data
+        expected["site"] = {
+            "title": "Roster Site",
+            "description": None,
+            "icon_type": "image",
+            "icon": source.icon_id,
+            "icon_background": None,
+            "default_language": "en-US",
+            "chat_color_theme": None,
+            "chat_color_theme_inverted": False,
+            "copyright": None,
+            "privacy_policy": None,
+            "input_placeholder": None,
+            "custom_disclaimer": "",
+            "show_workflow_steps": True,
+            "use_icon_as_answer_icon": False,
+        }
+    assert data == expected
     assert storage.reads == []
-    assert data == yaml.safe_load(legacy_yaml)
+    # Both entry points share assembly and serialization; parity is an additional check of their source selection.
+    assert data == yaml.safe_load(app_yaml)
+
+
+def test_yaml_serializes_resolved_plugin_dependencies(
+    sqlite_session_factory: sessionmaker[Session], source: _Source
+) -> None:
+    """Serialize nonempty dependency results only after resolving the published Soul."""
+    with sqlite_session_factory.begin() as session:
+        snapshot = session.get(AgentConfigSnapshot, str(source.published_id))
+        assert snapshot is not None
+        snapshot.config_snapshot = AgentSoulConfig.model_validate(
+            {
+                **snapshot.config_snapshot_dict,
+                "model": {
+                    "plugin_id": "langgenius/openai",
+                    "model_provider": "langgenius/openai/openai",
+                    "model": "gpt-4o-mini",
+                },
+            }
+        )
+
+    def discover_dependencies(tenant_id: str, dependency_ids: list[str]) -> list[PluginDependency]:
+        assert tenant_id == source.tenant_id
+        assert dependency_ids == ["langgenius/openai"]
+        return [
+            PluginDependency(
+                type=PluginDependencyType.Marketplace,
+                value=PluginDependency.Marketplace(
+                    marketplace_plugin_unique_identifier="langgenius/openai:1.0.0@digest"
+                ),
+            )
+        ]
+
+    storage = _Storage(sessions=[], reads=[])
+    service = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        storage_backend=storage,
+        dependency_provider=discover_dependencies,
+    )
+    data = yaml.safe_load(
+        service.export_yaml(tenant_id=source.tenant_id, agent_id=source.agent_id, version_id=source.published_id)
+    )
+    assert data["dependencies"] == [
+        {
+            "type": "marketplace",
+            "value": {"marketplace_plugin_unique_identifier": "langgenius/openai:1.0.0@digest", "version": None},
+            "current_identifier": None,
+        }
+    ]
+    assert storage.reads == []
 
 
 def test_yaml_rejects_non_native_agent_before_external_io(
