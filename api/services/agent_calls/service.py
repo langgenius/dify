@@ -237,6 +237,48 @@ class AgentCallService:
         _validate_text(execution_ref)
         self._repository.record_started(scope, call_id, dispatch_token, execution_ref, self._now())
 
+    def record_external_started(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, invocation_id: str
+    ) -> None:
+        """Bind the actual owned delegated Invocation to this immutable dispatch."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_id(invocation_id)
+        self._repository.record_external_started(scope, call_id, dispatch_token, invocation_id, self._now())
+
+    def record_external_state(self, scope: ParentScope, call_id: str, dispatch_token: str, invocation_id: str) -> None:
+        """Preserve the independently verified latest remote state, even for closed Calls."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_id(invocation_id)
+        self._repository.record_external_state(scope, call_id, dispatch_token, invocation_id)
+
+    def claim_external_supplement(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        invocation_id: str,
+        *,
+        action_key: str | None = None,
+    ) -> CallMessage | None:
+        """Claim an answer to the current active Task before any Send."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_id(invocation_id)
+        if action_key is not None:
+            _validate_text(action_key)
+        return self._repository.claim_external_supplement(
+            scope, call_id, dispatch_token, invocation_id, self._now(), action_key=action_key
+        )
+
+    def end_external_wait(self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str) -> None:
+        """End only this External wait and retain its actual observations independently."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_text(reason, limit=96)
+        self._repository.end_external_wait(scope, call_id, dispatch_token, reason, self._now())
+
     def record_uncertain(
         self,
         scope: ParentScope,

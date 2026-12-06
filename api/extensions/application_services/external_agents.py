@@ -41,6 +41,7 @@ from repositories.external_agents.test_file_access_repository import ExternalTes
 from repositories.external_agents.test_file_repository import ExternalTestFileRepository
 from repositories.external_agents.workflow_bindings import ExternalWorkflowBindingRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.agent_calls.external_contracts import ExternalCallTransport
 from services.external_agents.asset_service import ExternalAssetService
 from services.external_agents.contracts import ExternalAgentLimits
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
@@ -88,6 +89,7 @@ class ExternalAgentServices:
     bindings: ExternalWorkflowBindingService
     runtime: ExternalInvocationService
     repository: ExternalRuntimeRepository
+    call_transport: ExternalCallTransport
     execution_usage: ExternalExecutionUsageQuery
     clock: RuntimeClock
     observability: ExternalObservabilityService
@@ -240,6 +242,16 @@ def build_external_agent_services(
         max_variable_bytes=dify_config.MAX_VARIABLE_SIZE,
     )
     repository = ExternalRuntimeRepository(sessions, settings)
+    from adapters.external_agents.agent_call import ExternalAgentCallAdapter
+
+    call_transport = ExternalAgentCallAdapter(
+        repository=repository,
+        gateway=gateway,
+        now=clock.now,
+        io_timeout_seconds=settings.io_timeout_seconds,
+        sse_window_seconds=settings.sse_window_seconds,
+        max_payload_bytes=dify_config.MAX_VARIABLE_SIZE,
+    )
     runtime = ExternalInvocationService(
         store=repository,
         connections=repository,
@@ -303,6 +315,7 @@ def build_external_agent_services(
         ),
         runtime=runtime,
         repository=repository,
+        call_transport=call_transport,
         execution_usage=observations,
         clock=clock,
         observability=observation_service,

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from libs.uuid_utils import uuidv7
 from models.account import Tenant, TenantStatus
 from models.agent_call import AgentCall, AgentCallParentRun
-from services.agent_calls.contracts import CallStatus
+from services.agent_calls.contracts import CallStatus, TargetKind
 from services.agent_calls.scheduling import (
     LOCAL_TARGETS,
     RECOVERY_GRACE,
@@ -21,7 +21,6 @@ from services.agent_calls.scheduling import (
 _LIVE = (CallStatus.DISPATCHING.value, CallStatus.RUNNING.value)
 _UNCERTAIN = (CallStatus.OUTCOME_UNKNOWN.value, CallStatus.STOP_UNCONFIRMED.value)
 _OBSERVABLE = (CallStatus.RUNNING.value, *_UNCERTAIN)
-_LOCAL = tuple(sorted(kind.value for kind in LOCAL_TARGETS))
 _RECOVERY_BATCH = 64
 _POLL_LEASE = timedelta(seconds=30)
 _POLL_INTERVAL = timedelta(seconds=1)
@@ -193,8 +192,14 @@ class SqlAlchemyNativeCallScheduling:
         *,
         submission_lease: timedelta,
         retry_interval: timedelta,
+        target_kinds: frozenset[TargetKind] = LOCAL_TARGETS,
+        observation_lease: timedelta = _POLL_LEASE,
+        poll_interval: timedelta = _POLL_INTERVAL,
     ) -> None:
         self._sessions = sessions
+        self._target_kinds = tuple(kind.value for kind in target_kinds)
+        self._observation_lease = observation_lease
+        self._poll_interval = poll_interval
         self._submission_lease = submission_lease
         self._retry_interval = retry_interval
 
@@ -205,7 +210,7 @@ class SqlAlchemyNativeCallScheduling:
                 select(AgentCall.id)
                 .join(AgentCallParentRun, _parent_join())
                 .where(
-                    AgentCall.target_kind.in_(_LOCAL),
+                    AgentCall.target_kind.in_(self._target_kinds),
                     AgentCall.terminal_at.is_(None),
                     or_(AgentCall.next_poll_at.is_(None), AgentCall.next_poll_at <= now),
                     or_(
@@ -284,14 +289,14 @@ class SqlAlchemyNativeCallScheduling:
                 return None
             token = str(uuidv7())
             call.poll_token = token
-            call.next_poll_at = now + _POLL_LEASE
+            call.next_poll_at = now + self._observation_lease
             return ObservationLease(call.id, token, call.event_cursor or "0-0", call.cancel_dispatched_at is not None)
 
     def finish_observation(
         self, lease: ObservationLease, now: datetime, *, cursor: str, retry_immediately: bool
     ) -> None:
         """Advance only the current observer's cursor and release its short reservation."""
-        delay = _POLL_INTERVAL if retry_immediately else self._retry_interval
+        delay = self._poll_interval if retry_immediately else self._retry_interval
         with self._sessions.begin() as session:
             session.execute(
                 update(AgentCall)
@@ -299,13 +304,14 @@ class SqlAlchemyNativeCallScheduling:
                 .values(poll_token=None, event_cursor=cursor, next_poll_at=now + delay)
             )
 
-    @staticmethod
-    def _ready_call(session: Session, call_id: str, now: datetime, *states: ColumnElement[bool]) -> AgentCall | None:
+    def _ready_call(
+        self, session: Session, call_id: str, now: datetime, *states: ColumnElement[bool]
+    ) -> AgentCall | None:
         return session.scalar(
             select(AgentCall)
             .where(
                 AgentCall.id == call_id,
-                AgentCall.target_kind.in_(_LOCAL),
+                AgentCall.target_kind.in_(self._target_kinds),
                 AgentCall.dispatch_token.is_not(None),
                 AgentCall.terminal_at.is_(None),
                 or_(AgentCall.next_poll_at.is_(None), AgentCall.next_poll_at <= now),

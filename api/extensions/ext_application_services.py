@@ -91,6 +91,7 @@ from repositories.account_integration_repository import SQLAlchemyAccountIntegra
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -161,9 +162,11 @@ from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
+from services.agent_calls.contracts import TargetKind
+from services.agent_calls.external_execution import ExternalAgentCallWorker
 from services.agent_calls.native_execution import NativeAgentCallWorker
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
-from services.agent_calls.scheduling import DispatchLimits
+from services.agent_calls.scheduling import LOCAL_TARGETS, DispatchLimits
 from services.agent_calls.service import AgentCallService
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
@@ -437,6 +440,7 @@ class ApplicationServices:
     agent_call_parents: AgentCallParentRuntime
     agent_call_launch: AgentCallLaunchGateway
     native_agent_calls: NativeAgentCallWorker | None
+    external_agent_calls: ExternalAgentCallWorker | None
     native_call_work: AgentCallRuntimeRegistration
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
@@ -758,9 +762,14 @@ def build_application_services(
         queries=AppScopedEndUserQueryService(end_users=app_scoped_end_user_repository),
     )
     call_target_store = SQLAlchemyAgentCallTargetStore(session_factory=database_client)
+    runnable_kinds = (
+        LOCAL_TARGETS | frozenset({TargetKind.EXTERNAL}) if dify_config.EXTERNAL_AGENTS_ENABLED else LOCAL_TARGETS
+    )
     call_repository = SqlAlchemyAgentCallRepository(
         session_factory=database_client,
-        dispatch_limits=lambda tenant_id: DispatchLimits(FeatureService.get_agent_call_concurrent_limit(tenant_id)),
+        dispatch_limits=lambda tenant_id: DispatchLimits(
+            FeatureService.get_agent_call_concurrent_limit(tenant_id), runnable_kinds
+        ),
         call_timeout=timedelta(seconds=dify_config.AGENT_CALL_EXECUTION_TIMEOUT_SECONDS),
         submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
         retry_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
@@ -782,13 +791,21 @@ def build_application_services(
         targets=call_targets,
         materials=RuntimeCallMaterialAccess(session_factory=database_client),
     )
+    from tasks.external_agent_call_task import enqueue_external_call
     from tasks.native_agent_call_task import enqueue_native_call
 
     native_backend = None if dify_config.AGENT_BACKEND_USE_FAKE else dify_config.AGENT_BACKEND_BASE_URL
+
+    def enqueue_agent_call(kind: TargetKind, call_id: str) -> None:
+        if kind == TargetKind.EXTERNAL:
+            enqueue_external_call(call_id)
+        elif native_backend:
+            enqueue_native_call(kind, call_id)
+
     agent_calls = AgentCallService(
         call_repository,
         call_policy,
-        on_admitted=enqueue_native_call if native_backend else None,
+        on_admitted=enqueue_agent_call,
     )
     call_parents = AgentCallParentRuntime(agent_calls)
     call_registrations = AgentCallRuntimeRegistration(database_client)
@@ -971,6 +988,24 @@ def build_application_services(
     external_agents = build_external_agent_services(
         sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
     )
+    external_agent_calls = (
+        ExternalAgentCallWorker(
+            calls=agent_calls,
+            work=call_registrations,
+            transport=external_agents.call_transport,
+            scheduling=SqlAlchemyNativeCallScheduling(
+                database_client,
+                submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
+                retry_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+                target_kinds=frozenset({TargetKind.EXTERNAL}),
+                observation_lease=timedelta(seconds=2 * external_agents.settings.io_timeout_seconds + 10),
+                poll_interval=timedelta(seconds=dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS),
+            ),
+        )
+        if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED
+        else None
+    )
+
     workflow_composer_store, workflow_composer = build_workflow_composer(database_client=database_client)
 
     return ApplicationServices(
@@ -1063,6 +1098,7 @@ def build_application_services(
         agent_call_parents=call_parents,
         agent_call_launch=call_launch,
         native_agent_calls=native_agent_calls,
+        external_agent_calls=external_agent_calls,
         native_call_work=call_registrations,
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),

@@ -20,12 +20,10 @@ from .contracts import (
     CallStatus,
     DispatchInput,
     MessageKind,
-    ParentScope,
-    TargetKind,
     TerminalResult,
     native_call_idempotency_key,
 )
-from .scheduling import TERMINAL_GRACE, NativeCallScheduling
+from .scheduling import TERMINAL_GRACE, CallWork, NativeCallScheduling
 from .service import AgentCallService
 
 type NativeTerminal = RunSucceededEvent | RunFailedEvent | RunCancelledEvent
@@ -58,17 +56,7 @@ class NativeBindingPendingError(AgentCallError):
         super().__init__("native_start_binding_pending")
 
 
-@dataclass(frozen=True, slots=True)
-class NativeCallWork:
-    """Server-resolved scope, with the dispatch token kept out of queue messages."""
-
-    scope: ParentScope
-    status: CallStatus
-    dispatch_token: str | None
-    execution_ref: str | None
-    target_kind: TargetKind = TargetKind.DIFY
-    deadline_at: datetime | None = None
-    stop_requested_at: datetime | None = None
+NativeCallWork = CallWork
 
 
 @dataclass(frozen=True, slots=True)

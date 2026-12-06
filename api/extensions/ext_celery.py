@@ -257,6 +257,7 @@ def init_app(app: DifyApp) -> Celery:
 
     imports = [
         "tasks.external_agent_task",
+        "tasks.external_agent_call_task",
         "tasks.native_agent_call_task",
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting
         "tasks.async_workflow_tasks",  # trigger workers
@@ -314,6 +315,13 @@ def init_app(app: DifyApp) -> Celery:
             "options": {"expires": 240},
         }
     if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
+        if dify_config.ENABLE_AGENT_CALL_RECOVERY_TASK:
+            interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+            beat_schedule["external-agent-call-recovery"] = {
+                "task": "tasks.external_agent_call_task.recover_external_agent_calls",
+                "schedule": timedelta(seconds=interval),
+                "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": max(30, interval * 2)},
+            }
         beat_schedule["external_agent_commands"] = {
             "task": "tasks.external_agent_task.drain_external_commands",
             "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),

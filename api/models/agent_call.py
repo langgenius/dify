@@ -124,6 +124,7 @@ class AgentCall(TypeBase, kw_only=True):
     next_poll_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     poll_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
     event_cursor: Mapped[str | None] = mapped_column(sa.String(255), default=None)
+    external_supplement_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
     cancel_dispatched_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     terminal_key: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     terminal_message_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)

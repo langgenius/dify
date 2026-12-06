@@ -61,6 +61,7 @@ from services.external_agents.contracts import (
     ExternalAgentNotFoundError,
     ExternalAssetAccess,
     ExternalAuthType,
+    ExternalOrigin,
     ExternalSecretCodec,
 )
 from services.external_agents.io_contracts import JsonObject
@@ -217,6 +218,8 @@ class DatabaseExternalObservationAccess:
         return scope.app_ids
 
     def trace_read(self, context: RequestContext, owner: InvocationObservationOwner) -> None:
+        if owner.origin == ExternalOrigin.AGENT_CALL:
+            raise ObservationAccessDeniedError("agent_call_trace_read_unavailable")
         role = self._assets.role(context)
         if owner.tenant_id != context.active_workspace_id or role not in {"owner", "admin", "editor"}:
             raise ObservationAccessDeniedError("run_read_permission_required")

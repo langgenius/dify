@@ -326,8 +326,6 @@ class Capability(AbstractCapability[Deps]):
                 candidate = candidates.get(target_id)
                 if candidate is None:
                     return {"kind": "rejected", "reason": "target_not_configured"}
-                if candidate.target_kind.value == "external":
-                    return {"kind": "rejected", "reason": "external_continuation_unavailable"}
                 body.update(target_id=target_id, target_kind=candidate.target_kind.value)
         elif isinstance(arguments, _Wait):
             return await self._wait(ctx, arguments)

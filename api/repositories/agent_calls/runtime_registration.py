@@ -11,7 +11,7 @@ from models.agent_call import AgentCall, AgentCallParentRun
 from models.workflow import WorkflowRun
 from repositories.agent_calls.repository import _scope_from_row
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, ParentScope, TargetKind
-from services.agent_calls.native_execution import NativeCallWork
+from services.agent_calls.scheduling import LOCAL_TARGETS, CallWork
 
 
 class AgentCallRuntimeRegistration:
@@ -51,8 +51,16 @@ class AgentCallRuntimeRegistration:
         except IntegrityError as exc:
             raise CallNotFoundError("parent_unavailable") from exc
 
-    def get_native_work(self, call_id: str) -> NativeCallWork | None:
-        """Rebuild Native work authority from stored owner rows, never from broker payloads."""
+    def get_native_work(self, call_id: str) -> CallWork | None:
+        """Recover local Call work from the exact durable owner."""
+        return self._get_work(call_id, LOCAL_TARGETS)
+
+    def get_external_work(self, call_id: str) -> CallWork | None:
+        """Recover only External work on its dedicated queue."""
+        return self._get_work(call_id, frozenset({TargetKind.EXTERNAL}))
+
+    def _get_work(self, call_id: str, kinds: frozenset[TargetKind]) -> CallWork | None:
+        """Resolve stored authorizations independently of broker payloads."""
         with self._sessions() as session:
             row = session.execute(
                 select(
@@ -67,7 +75,7 @@ class AgentCallRuntimeRegistration:
                 .join(AgentCall, AgentCall.parent_run_id == AgentCallParentRun.id)
                 .where(
                     AgentCall.id == call_id,
-                    AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
+                    AgentCall.target_kind.in_(tuple(kind.value for kind in kinds)),
                     AgentCall.tenant_id == AgentCallParentRun.tenant_id,
                     AgentCall.root_run_id == AgentCallParentRun.root_run_id,
                 )
@@ -75,7 +83,7 @@ class AgentCallRuntimeRegistration:
             if row is None:
                 return None
             parent, status, token, execution_ref, target_kind, deadline_at, stop_requested_at = row
-            return NativeCallWork(
+            return CallWork(
                 _scope_from_row(parent),
                 CallStatus(status),
                 token,

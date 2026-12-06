@@ -4,12 +4,25 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from .contracts import TargetKind
+from .contracts import CallStatus, ParentScope, TargetKind
 
 LOCAL_TARGETS = frozenset((TargetKind.DIFY, TargetKind.TEMPORARY))
 ROOT_CALL_LIMIT = 128
 TERMINAL_GRACE = timedelta(minutes=1)
 RECOVERY_GRACE = timedelta(minutes=5)
+
+
+@dataclass(frozen=True, slots=True)
+class CallWork:
+    """Server-resolved scheduler data; broker messages carry only a Call ID."""
+
+    scope: ParentScope
+    status: CallStatus
+    dispatch_token: str | None
+    execution_ref: str | None
+    target_kind: TargetKind = TargetKind.DIFY
+    deadline_at: datetime | None = None
+    stop_requested_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

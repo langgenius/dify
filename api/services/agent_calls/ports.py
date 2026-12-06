@@ -136,6 +136,25 @@ class AgentCallRepository(Protocol):
     def record_started(
         self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime
     ) -> None: ...
+    def record_external_started(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, invocation_id: str, now: datetime
+    ) -> None: ...
+    def record_external_state(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, invocation_id: str
+    ) -> None: ...
+    def claim_external_supplement(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        invocation_id: str,
+        now: datetime,
+        *,
+        action_key: str | None = None,
+    ) -> CallMessage | None: ...
+    def end_external_wait(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+    ) -> None: ...
     def record_uncertain(
         self,
         scope: ParentScope,

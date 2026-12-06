@@ -28,6 +28,7 @@ from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
+from models.external_agent import ExternalAgentInvocation
 from models.workflow import WorkflowRun
 from repositories.agent_calls.scheduling import acquire_dispatch_capacity, lock_workspace_dispatch, root_can_admit
 from services.agent_calls.contracts import (
@@ -65,12 +66,24 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     TerminalResult,
 )
+from services.agent_calls.external_contracts import ExternalCallState
 from services.agent_calls.scheduling import DispatchLimits
+from services.external_agents.runtime_contracts import SubmissionState
 
 _KNOWN_TERMINAL = frozenset({CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED, CallStatus.NOT_EXECUTED})
 _ACTIVE = frozenset({CallStatus.QUEUED, CallStatus.DISPATCHING, CallStatus.RUNNING})
 _TEMPORARY_DATA = TypeAdapter(dict[str, JsonValue])
 _PARTIAL_EVENT_LIMIT = 20
+_EXTERNAL_TERMINAL = frozenset({"completed", "failed", "canceled", "rejected"})
+_EXTERNAL_REMOTE_STATES = _EXTERNAL_TERMINAL | {"submitted", "working", "input-required", "auth-required"}
+_EXTERNAL_BLOCKED_ACTIONS = ("authorization_required", "input_unavailable")
+_EXTERNAL_WAIT_STOPS = frozenset({"external_auth_required", "external_input_unsupported", "deadline_exceeded"})
+_EXTERNAL_LIVE_OBSERVATIONS = frozenset(
+    {ExternalCallState.WORKING.value, ExternalCallState.INPUT_REQUIRED.value, ExternalCallState.AUTH_REQUIRED.value}
+)
+_EXTERNAL_TASK_TERMINALS = frozenset(
+    {ExternalCallState.SUCCEEDED.value, ExternalCallState.FAILED.value, ExternalCallState.CANCELLED.value}
+)
 
 
 def _temporary_payload(value: TemporaryCallConfiguration | None, configuration_id: str) -> dict[str, JsonValue] | None:
@@ -489,17 +502,139 @@ def _call(
     call = session.scalar(statement.with_for_update().execution_options(populate_existing=True) if lock else statement)
     if call is None:
         raise CallNotFoundError("call_unavailable")
-    if call.target_kind == TargetKind.EXTERNAL:
-        if call.context_id is not None:
-            raise InvalidCallStateError("external_native_context")
+    # Historic External records can predate the local branch ledger. They
+    # remain queryable and terminal-safe but cannot carry remote context.
+    if call.target_kind == TargetKind.EXTERNAL and call.context_id is None:
         return parent, call, None
-    context_query = select(AgentCallContext).where(AgentCallContext.id == call.context_id, *_context_filters(scope))
+    context_query = select(AgentCallContext).where(
+        AgentCallContext.id == call.context_id,
+        AgentCallContext.target_kind == call.target_kind,
+        AgentCallContext.target_id == call.target_id,
+        *_context_filters(scope),
+    )
     if lock:
         context_query = context_query.with_for_update().execution_options(populate_existing=True)
     context = session.scalar(context_query)
     if context is None:
         raise CallNotFoundError("context_unavailable")
     return parent, call, context
+
+
+def _new_context(
+    session: Session,
+    scope: ParentScope,
+    *,
+    call_id: str,
+    kind: str,
+    target_id: str,
+    snapshot_id: str | None,
+) -> AgentCallContext:
+    """Allocate a new opaque branch epoch. Fresh External Calls never borrow remote context."""
+    context = AgentCallContext(
+        id=str(uuidv7()),
+        tenant_id=scope.tenant_id,
+        app_id=scope.app_id,
+        parent_agent_id=scope.parent_agent_id,
+        principal_kind=scope.principal_kind.value,
+        principal_id=scope.principal_id,
+        surface=scope.surface.value,
+        conversation_id=scope.conversation_id,
+        workflow_run_id=scope.workflow_run_id,
+        parent_node_execution_id=scope.parent_node_execution_id,
+        target_kind=kind,
+        target_id=target_id,
+        snapshot_id=snapshot_id,
+        active_call_id=call_id,
+        generation=1,
+    )
+    session.add(context)
+    return context
+
+
+def _matching_external_invocation(
+    session: Session, scope: ParentScope, call: AgentCall, invocation_id: str
+) -> ExternalAgentInvocation | None:
+    """Read only the separate BYOA row proved by this exact Call's trusted origin and epoch.
+
+    The deterministic PK is not sufficient by itself. Do not lock BYOA rows
+    while holding Call locks: the BYOA dispatch owner may lock in reverse.
+    """
+    if (
+        call.target_kind != TargetKind.EXTERNAL
+        or call.context_id is None
+        or call.snapshot_id is None
+        or invocation_id != call.id
+    ):
+        return None
+    return session.scalar(
+        select(ExternalAgentInvocation).where(
+            ExternalAgentInvocation.id == invocation_id,
+            ExternalAgentInvocation.origin == "agent_call",
+            ExternalAgentInvocation.tenant_id == scope.tenant_id,
+            ExternalAgentInvocation.app_id == scope.app_id,
+            ExternalAgentInvocation.initiator_id == scope.principal_id,
+            ExternalAgentInvocation.agent_id == call.target_id,
+            ExternalAgentInvocation.binding_epoch == call.context_id,
+            ExternalAgentInvocation.connection_revision_id == call.snapshot_id,
+            ExternalAgentInvocation.runtime_snapshot["scope"]["actor_role"].as_string() == scope.principal_kind.value,
+            ExternalAgentInvocation.deleted_at.is_(None),
+        )
+    )
+
+
+def _observe_external_state(call: AgentCall, invocation: ExternalAgentInvocation) -> None:
+    """Keep the last accepted remote fact; unknown observations cannot replace it."""
+    state = invocation.remote_state
+    observation = invocation.response_payload or {}
+    if state in _EXTERNAL_REMOTE_STATES and call.last_execution_state not in _EXTERNAL_TERMINAL:
+        call.last_execution_state = state
+        if (
+            call.terminal_at is None
+            and call.status == CallStatus.OUTCOME_UNKNOWN
+            and call.stop_requested_at is None
+            and state not in _EXTERNAL_TERMINAL
+            and observation.get("state") in _EXTERNAL_LIVE_OBSERVATIONS
+        ):
+            call.status = CallStatus.RUNNING.value
+
+
+def _bound_external_invocation(
+    session: Session, scope: ParentScope, call: AgentCall, invocation_id: str
+) -> ExternalAgentInvocation:
+    if call.execution_ref != invocation_id:
+        raise CallNotFoundError("external_invocation_unavailable")
+    invocation = _matching_external_invocation(session, scope, call, invocation_id)
+    if invocation is None:
+        raise CallNotFoundError("external_invocation_unavailable")
+    return invocation
+
+
+def _external_continuation(
+    session: Session, scope: ParentScope, previous: AgentCall, context: AgentCallContext
+) -> None:
+    """Permit explicit reuse only from the latest authoritative terminal Task in this epoch."""
+    if context.active_call_id is not None:
+        raise ContextBusyError("context_busy")
+    if previous.context_generation != context.generation:
+        raise AdmissionDeniedError("external_context_stale")
+    invocation = (
+        _matching_external_invocation(session, scope, previous, previous.execution_ref)
+        if previous.execution_ref is not None
+        else None
+    )
+    observation = invocation.response_payload if invocation is not None else None
+    if (
+        invocation is None
+        or observation is None
+        or observation.get("state") not in _EXTERNAL_TASK_TERMINALS
+        or invocation.submission_state != SubmissionState.ACCEPTED.value
+        or invocation.remote_state not in _EXTERNAL_TERMINAL
+        or not invocation.remote_task_id
+        or not invocation.remote_context_id
+        or observation.get("task_id") != invocation.remote_task_id
+        or observation.get("context_id") != invocation.remote_context_id
+    ):
+        raise AdmissionDeniedError("external_context_unavailable")
 
 
 def _require_claim(call: AgentCall, context: AgentCallContext | None) -> None:
@@ -597,12 +732,12 @@ def _queued(call: AgentCall) -> QueuedCall:
     always carries its original Context pin; dispatched records are never queued
     again by the lifecycle implementation.
     """
-    fresh_native = call.target_kind == TargetKind.DIFY and call.previous_call_id is None
+    fresh_unpinned = call.target_kind in (TargetKind.DIFY, TargetKind.EXTERNAL) and call.previous_call_id is None
     return QueuedCall(
         call.id,
         Target(TargetKind(call.target_kind), call.target_id),
         tuple(call.material_ids),
-        None if fresh_native else call.snapshot_id,
+        None if fresh_unpinned else call.snapshot_id,
     )
 
 
@@ -616,9 +751,17 @@ def _parent_is_active(parent: AgentCallParentRun, now: datetime) -> bool:
 
 def _is_feedable(call: AgentCall, context: AgentCallContext | None) -> bool:
     return (
-        (call.status in _ACTIVE or (call.status == CallStatus.OUTCOME_UNKNOWN and call.execution_ref is not None))
+        (
+            call.status in _ACTIVE
+            or (
+                call.target_kind != TargetKind.EXTERNAL
+                and call.status == CallStatus.OUTCOME_UNKNOWN
+                and call.execution_ref is not None
+            )
+        )
         and call.terminal_at is None
         and call.stop_requested_at is None
+        and (call.target_kind != TargetKind.EXTERNAL or call.wait_ended_reason not in _EXTERNAL_WAIT_STOPS)
         and (
             (context is None and call.target_kind == TargetKind.EXTERNAL and call.context_id is None)
             or (
@@ -650,6 +793,24 @@ def _event_page(
     rows = tuple(session.scalars(statement.order_by(AgentCallMessage.sequence).limit(limit + 1)))
     items = tuple(_message(row) for row in rows[:limit])
     return CallEventPage(call.id, items, items[-1].sequence if items else after_sequence, len(rows) > limit, closed)
+
+
+def _external_blocker(session: Session, call: AgentCall, after_sequence: int) -> AgentCallMessage | None:
+    """A known authorization or unsupported-input event may outlive rapid cancellation."""
+    if call.target_kind != TargetKind.EXTERNAL:
+        return None
+    return session.scalar(
+        select(AgentCallMessage)
+        .where(
+            AgentCallMessage.tenant_id == call.tenant_id,
+            AgentCallMessage.call_id == call.id,
+            AgentCallMessage.sequence > after_sequence,
+            AgentCallMessage.kind == MessageKind.NEEDS_INPUT.value,
+            AgentCallMessage.payload["kind"].as_string().in_(_EXTERNAL_BLOCKED_ACTIONS),
+        )
+        .order_by(AgentCallMessage.sequence)
+        .limit(1)
+    )
 
 
 def _terminal_offer(call: AgentCall, now: datetime, *, replay: bool) -> ResultOffer | None:
@@ -1060,6 +1221,8 @@ class SqlAlchemyAgentCallRepository:
             raise CallNotFoundError("previous_call_unavailable")
         if previous.terminal_at is None:
             raise InvalidCallStateError("previous_call_not_finished")
+        if request.target.kind == TargetKind.EXTERNAL:
+            _external_continuation(session, scope, previous, context)
         if (
             previous.execution_ref is None
             or previous.snapshot_id is None
@@ -1072,8 +1235,6 @@ class SqlAlchemyAgentCallRepository:
         """Return an owned viable previous snapshot without claiming or creating any Call."""
         if request.previous_call_id is None:
             raise InvalidAgentCallError("previous_call_required")
-        if request.target.kind == TargetKind.EXTERNAL:
-            raise InvalidAgentCallError("external_continuation_not_supported")
         with self._sessions() as session:
             _require_active(_parent(session, scope, lock=False), self._now(now))
             context = self._previous_context(session, scope, request, lock=False)
@@ -1108,11 +1269,12 @@ class SqlAlchemyAgentCallRepository:
             _require_active(parent, now)
             if scheduling and not root_can_admit(session, parent):
                 raise AdmissionDeniedError("root_call_limit_reached")
-            fresh_native = request.target.kind == TargetKind.DIFY and request.previous_call_id is None
-            deferred_pin = fresh_native or request.target.kind == TargetKind.EXTERNAL
-            if not decision.allowed or (not decision.snapshot_id and not deferred_pin):
+            fresh_unpinned = (
+                request.target.kind in (TargetKind.DIFY, TargetKind.EXTERNAL) and request.previous_call_id is None
+            )
+            if not decision.allowed or (not decision.snapshot_id and not fresh_unpinned):
                 raise AdmissionDeniedError(decision.reason or "snapshot_unavailable")
-            snapshot_id = None if fresh_native else decision.snapshot_id
+            snapshot_id = None if fresh_unpinned else decision.snapshot_id
             if request.target.kind == TargetKind.TEMPORARY:
                 current = _active_parent_config(session, parent)
                 if (
@@ -1126,28 +1288,15 @@ class SqlAlchemyAgentCallRepository:
             call_id = str(uuidv7())
             context: AgentCallContext | None = None
             claim_generation: int | None = None
-            if request.target.kind == TargetKind.EXTERNAL:
-                if request.previous_call_id is not None:
-                    raise InvalidAgentCallError("external_continuation_not_supported")
-            elif request.previous_call_id is None:
-                context = AgentCallContext(
-                    id=str(uuidv7()),
-                    tenant_id=scope.tenant_id,
-                    app_id=scope.app_id,
-                    parent_agent_id=scope.parent_agent_id,
-                    principal_kind=scope.principal_kind.value,
-                    principal_id=scope.principal_id,
-                    surface=scope.surface.value,
-                    conversation_id=scope.conversation_id,
-                    workflow_run_id=scope.workflow_run_id,
-                    parent_node_execution_id=scope.parent_node_execution_id,
-                    target_kind=request.target.kind.value,
+            if request.previous_call_id is None:
+                context = _new_context(
+                    session,
+                    scope,
+                    call_id=call_id,
+                    kind=request.target.kind.value,
                     target_id=request.target.id,
                     snapshot_id=snapshot_id,
-                    active_call_id=call_id,
-                    generation=1,
                 )
-                session.add(context)
                 claim_generation = 1
             else:
                 context = self._previous_context(session, scope, request, lock=True)
@@ -1294,6 +1443,19 @@ class SqlAlchemyAgentCallRepository:
                 return None
             assert decision.snapshot_id is not None
             call.snapshot_id = decision.snapshot_id
+            if context is None and call.target_kind == TargetKind.EXTERNAL:
+                # A legacy queued row may only gain a fresh branch at its
+                # first permit, never by interpreting a previous execution.
+                context = _new_context(
+                    session,
+                    scope,
+                    call_id=call.id,
+                    kind=call.target_kind,
+                    target_id=call.target_id,
+                    snapshot_id=decision.snapshot_id,
+                )
+                call.context_id = context.id
+                call.context_generation = 1
             if context is not None:
                 context.snapshot_id = decision.snapshot_id
             token = str(uuidv7())
@@ -1423,6 +1585,9 @@ class SqlAlchemyAgentCallRepository:
             now = self._now(now)
             if not _parent_is_active(parent, now):
                 return CallDelivery(DeliveryKind.CLOSED, call.id, after_sequence)
+            blocker = _external_blocker(session, call, after_sequence)
+            if blocker is not None:
+                return CallDelivery(DeliveryKind.ACTIONABLE, call.id, blocker.sequence, message=_message(blocker))
             if call.terminal_at is not None:
                 offer = _terminal_offer(call, now, replay=True)
                 if offer is not None:
@@ -1436,7 +1601,13 @@ class SqlAlchemyAgentCallRepository:
                 )
             if call.deadline_at is not None and now >= call.deadline_at:
                 _end_wait(call, "deadline_exceeded", now)
-            if call.wait_ended_at is not None:
+            recovered_external = (
+                call.target_kind == TargetKind.EXTERNAL
+                and call.status == CallStatus.RUNNING
+                and call.stop_requested_at is None
+                and call.wait_ended_reason not in _EXTERNAL_WAIT_STOPS
+            )
+            if call.wait_ended_at is not None and not recovered_external:
                 return CallDelivery(
                     DeliveryKind.ENDED,
                     call.id,
@@ -1540,6 +1711,8 @@ class SqlAlchemyAgentCallRepository:
         with self._sessions.begin() as session:
             _, call, context = _call(session, scope, call_id, lock=True)
             _require_dispatch(call, dispatch_token)
+            if call.target_kind == TargetKind.EXTERNAL and call.context_id is not None:
+                raise InvalidCallStateError("external_invocation_binding_required")
             if call.execution_ref is not None and call.execution_ref != execution_ref:
                 raise IdempotencyConflictError("execution_changed")
             if call.status == CallStatus.NOT_EXECUTED:
@@ -1554,6 +1727,121 @@ class SqlAlchemyAgentCallRepository:
                 call.status == CallStatus.OUTCOME_UNKNOWN and call.stop_requested_at is None
             ):
                 call.status = CallStatus.RUNNING.value
+
+    def record_external_started(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, invocation_id: str, now: datetime
+    ) -> None:
+        """Bind the actual delegated Invocation once, including late association after uncertain submission."""
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.execution_ref is not None and call.execution_ref != invocation_id:
+                raise IdempotencyConflictError("execution_changed")
+            if call.status == CallStatus.NOT_EXECUTED:
+                raise InvalidCallStateError("dispatch_not_active")
+            invocation = _matching_external_invocation(session, scope, call, invocation_id)
+            if invocation is None:
+                raise CallNotFoundError("external_invocation_unavailable")
+            if call.terminal_at is None:
+                _require_claim(call, context)
+                if call.execution_ref is None:
+                    call.next_poll_at = None
+            call.execution_ref = invocation_id
+            _observe_external_state(call, invocation)
+            if call.status == CallStatus.DISPATCHING:
+                call.status = CallStatus.RUNNING.value
+
+    def record_external_state(self, scope: ParentScope, call_id: str, dispatch_token: str, invocation_id: str) -> None:
+        """Mirror only the current sanitized remote fact on an already bound Invocation.
+
+        Facts may arrive after the Parent or Call ends. This operation never
+        republishes results, changes outer terminal output or moves a Context.
+        """
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.terminal_at is None:
+                _require_claim(call, context)
+            invocation = _bound_external_invocation(session, scope, call, invocation_id)
+            _observe_external_state(call, invocation)
+
+    def claim_external_supplement(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        invocation_id: str,
+        now: datetime,
+        *,
+        action_key: str | None = None,
+    ) -> CallMessage | None:
+        """Consume the next answer to the matching active Task before any unsafely replayable network operation."""
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            sampled = self._now(now)
+            if (
+                not _parent_is_active(parent, sampled)
+                or sampled >= _effective_call_deadline(parent, call)
+                or not _is_feedable(call, context)
+            ):
+                return None
+            invocation = _bound_external_invocation(session, scope, call, invocation_id)
+            observation = invocation.response_payload or {}
+            if (
+                invocation.submission_state != SubmissionState.ACCEPTED.value
+                or observation.get("state") != ExternalCallState.INPUT_REQUIRED.value
+                or observation.get("can_supplement") is not True
+                or invocation.remote_state != "input-required"
+                or not invocation.remote_task_id
+                or not invocation.remote_context_id
+                or observation.get("task_id") != invocation.remote_task_id
+                or observation.get("context_id") != invocation.remote_context_id
+            ):
+                return None
+            owned = (AgentCallMessage.tenant_id == call.tenant_id, AgentCallMessage.call_id == call.id)
+            question = session.scalar(
+                select(AgentCallMessage)
+                .where(*owned, AgentCallMessage.kind == MessageKind.NEEDS_INPUT.value)
+                .order_by(AgentCallMessage.sequence.desc())
+                .limit(1)
+            )
+            if (
+                question is None
+                or not isinstance(question.payload, dict)
+                or question.payload.get("kind") in _EXTERNAL_BLOCKED_ACTIONS
+                or (action_key is not None and action_key != question.message_key)
+            ):
+                return None
+            cutoff = max(question.sequence, call.external_supplement_sequence or 0)
+            answer = session.scalar(
+                select(AgentCallMessage)
+                .where(
+                    *owned,
+                    AgentCallMessage.kind == MessageKind.SUPPLEMENT.value,
+                    AgentCallMessage.sequence > cutoff,
+                )
+                .order_by(AgentCallMessage.sequence)
+                .limit(1)
+            )
+            if answer is None:
+                return None
+            call.external_supplement_sequence = answer.sequence
+            return _message(answer)
+
+    def end_external_wait(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, reason: str, now: datetime
+    ) -> None:
+        """Persist why local waiting ended while retaining independent remote cancellation and completion facts."""
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.target_kind != TargetKind.EXTERNAL or call.execution_ref is None:
+                raise InvalidCallStateError("external_invocation_unavailable")
+            _bound_external_invocation(session, scope, call, call.execution_ref)
+            if call.terminal_at is None:
+                _require_claim(call, context)
+                _end_wait(call, reason, self._now(now))
 
     def record_uncertain(
         self,
@@ -1632,7 +1920,12 @@ class SqlAlchemyAgentCallRepository:
             call.terminal_reason = "output_format_invalid" if format_invalid else terminal.reason
             call.output_data = deepcopy(terminal.output_data)
             call.terminal_at = _time(now)
-            call.last_execution_state = terminal.execution_state or terminal.status.value
+            if call.target_kind == TargetKind.EXTERNAL and call.context_id is not None:
+                if call.execution_ref is not None:
+                    invocation = _bound_external_invocation(session, scope, call, call.execution_ref)
+                    _observe_external_state(call, invocation)
+            else:
+                call.last_execution_state = terminal.execution_state or terminal.status.value
             if call.status in (CallStatus.FAILED, CallStatus.STOPPED):
                 # Pin the partial-result cutoff before late callbacks can append
                 # to retained history. Replays of the same offer cannot expand.
