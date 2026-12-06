@@ -4525,8 +4525,10 @@ class TestWorkflowServiceCases:
 
             assert result == []
 
+        @pytest.mark.parametrize("default_value", ["", "two"])
         def test_form_preview_resolves_nested_inputs_without_loading_email_dependencies(
             self,
+            default_value: str,
             service: WorkflowService,
             sqlite_engine: _workflow_service_Engine,
             sqlite_session: Session,
@@ -4546,7 +4548,13 @@ class TestWorkflowServiceCases:
                                         "type": "paragraph",
                                         "output_variable_name": "comment",
                                         "default": {"type": "variable", "selector": ["source", "object", "default"]},
-                                    }
+                                    },
+                                    {
+                                        "type": "select",
+                                        "output_variable_name": "choice",
+                                        "option_source": {"type": "constant", "value": ["one", "two"]},
+                                        **({"default_value": default_value} if default_value else {}),
+                                    },
                                 ],
                                 "delivery_methods": [
                                     {
@@ -4575,6 +4583,11 @@ class TestWorkflowServiceCases:
                 session=sqlite_session,
             )
 
+            choice = result["inputs"][1]
+            if default_value:
+                assert choice["default_value"] == default_value
+            else:
+                assert "default_value" not in choice
             assert result["form_content"] == "Hello Alice"
             assert result["resolved_default_values"] == {"comment": "Approved"}
 
