@@ -1515,6 +1515,21 @@ export const zAgentLogListResponse = z.object({
   total: z.int(),
 })
 
+/**
+ * ExternalTraceRawResponse
+ */
+export const zExternalTraceRawResponse = z.object({
+  data: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * WorkflowCallSource
+ */
+export const zWorkflowCallSource = z.object({
+  app_id: z.string(),
+  run_id: z.string(),
+})
+
 export const zAnyJsonValue = z.unknown()
 
 /**
@@ -2218,6 +2233,153 @@ export const zAgentLogExportLatestResponse = z.object({
 })
 
 /**
+ * CallLogFile
+ *
+ * A delivered reference; its separate file endpoint always reauthorizes reads.
+ */
+export const zCallLogFile = z.object({
+  mime_type: z.string(),
+  name: z.string(),
+  reference: z.string(),
+  size: z.int(),
+  source_url: z.string().nullish(),
+})
+
+export const zJsonValue = z.unknown()
+
+/**
+ * AppEnabledExternalDataToolResponse
+ */
+export const zAppEnabledExternalDataToolResponse = z.object({
+  config: z.record(z.string(), zJsonValue),
+  enabled: z.literal(true),
+  icon: z.string().optional(),
+  icon_background: z.string().optional(),
+  label: z.string().optional(),
+  type: z.string(),
+  variable: z.string(),
+})
+
+/**
+ * AppDisabledExternalDataToolResponse
+ */
+export const zAppDisabledExternalDataToolResponse = z.object({
+  config: z.record(z.string(), zJsonValue).optional(),
+  enabled: z.literal(false),
+  icon: z.string().optional(),
+  icon_background: z.string().optional(),
+  label: z.string().optional(),
+  type: z.string().optional(),
+  variable: z.string().optional(),
+})
+
+/**
+ * AppSensitiveWordAvoidanceResponse
+ */
+export const zAppSensitiveWordAvoidanceResponse = z.object({
+  config: z.record(z.string(), zJsonValue).optional(),
+  configs: z.array(zJsonValue).optional(),
+  enabled: z.boolean(),
+  type: z.string().optional(),
+})
+
+/**
+ * CallLogTraceResponse
+ */
+export const zCallLogTraceResponse = z.object({
+  reason: z.string().nullish(),
+  state: z.string(),
+})
+
+/**
+ * CallReplyState
+ */
+export const zCallReplyState = z.enum(['no_reply', 'pending', 'received'])
+
+/**
+ * CallLogStatus
+ */
+export const zCallLogStatus = z.enum([
+  'authorization_required',
+  'dispatching',
+  'failed',
+  'input_required',
+  'not_executed',
+  'outcome_unknown',
+  'queued',
+  'running',
+  'stop_unconfirmed',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * TargetKind
+ */
+export const zTargetKind = z.enum(['dify', 'external', 'temporary'])
+
+/**
+ * CallStatus
+ */
+export const zCallStatus = z.enum([
+  'dispatching',
+  'failed',
+  'not_executed',
+  'outcome_unknown',
+  'queued',
+  'running',
+  'stop_unconfirmed',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * NativeCallLogResponse
+ *
+ * The exact target's recorded execution, without the caller's internal state.
+ */
+export const zNativeCallLogResponse = z.object({
+  agent_id: z.string(),
+  conversation_id: z.string(),
+  execution_id: z.string(),
+  message_id: z.string(),
+  status: zCallStatus,
+})
+
+/**
+ * ExternalTraceStepResponse
+ */
+export const zExternalTraceStepResponse = z.object({
+  duration_seconds: z.number().nullable(),
+  ended_at: z.iso.datetime().nullable(),
+  error: z.string().nullable(),
+  key: z.string(),
+  kind: z.string().nullable(),
+  name: z.string().nullable(),
+  parent_step_id: z.string().nullable(),
+  resolved_parent_key: z.string().nullable(),
+  started_at: z.iso.datetime().nullable(),
+  status: z.string().nullable(),
+  step_id: z.string(),
+  total_tokens: z.int().nullable(),
+  trace_id: z.string(),
+  trace_path: z.array(z.string()),
+})
+
+/**
+ * ExternalTraceResponse
+ */
+export const zExternalTraceResponse = z.object({
+  diagnostics: z.array(z.string()),
+  invocation_id: z.string(),
+  next_offset: z.int().nullable(),
+  received_steps: z.int(),
+  revision: z.int(),
+  state: z.string(),
+  steps: z.array(zExternalTraceStepResponse),
+})
+
+/**
  * AgentLogFeedbackResponse
  */
 export const zAgentLogFeedbackResponse = z.object({
@@ -2267,49 +2429,6 @@ export const zFeedback = z.object({
 })
 
 /**
- * ExecutionContentType
- */
-export const zExecutionContentType = z.enum(['human_input'])
-
-export const zJsonValue = z.unknown()
-
-/**
- * AppEnabledExternalDataToolResponse
- */
-export const zAppEnabledExternalDataToolResponse = z.object({
-  config: z.record(z.string(), zJsonValue),
-  enabled: z.literal(true),
-  icon: z.string().optional(),
-  icon_background: z.string().optional(),
-  label: z.string().optional(),
-  type: z.string(),
-  variable: z.string(),
-})
-
-/**
- * AppDisabledExternalDataToolResponse
- */
-export const zAppDisabledExternalDataToolResponse = z.object({
-  config: z.record(z.string(), zJsonValue).optional(),
-  enabled: z.literal(false),
-  icon: z.string().optional(),
-  icon_background: z.string().optional(),
-  label: z.string().optional(),
-  type: z.string().optional(),
-  variable: z.string().optional(),
-})
-
-/**
- * AppSensitiveWordAvoidanceResponse
- */
-export const zAppSensitiveWordAvoidanceResponse = z.object({
-  config: z.record(z.string(), zJsonValue).optional(),
-  configs: z.array(zJsonValue).optional(),
-  enabled: z.boolean(),
-  type: z.string().optional(),
-})
-
-/**
  * HumanInputFormSubmissionData
  */
 export const zHumanInputFormSubmissionData = z.object({
@@ -2320,6 +2439,11 @@ export const zHumanInputFormSubmissionData = z.object({
   rendered_content: z.string(),
   submitted_data: z.record(z.string(), zJsonValue).nullish(),
 })
+
+/**
+ * ExecutionContentType
+ */
+export const zExecutionContentType = z.enum(['human_input'])
 
 /**
  * AttachmentInfoDict
@@ -3229,6 +3353,155 @@ export const zAgentAppFeaturesPayload = z.object({
   suggested_questions: z.array(z.string()).nullish(),
   suggested_questions_after_answer: zAgentSuggestedQuestionsAfterAnswerFeatureConfig.nullish(),
   text_to_speech: zAgentTextToSpeechFeatureConfig.nullish(),
+})
+
+/**
+ * CallLogMessageRole
+ */
+export const zCallLogMessageRole = z.enum(['parent', 'subagent'])
+
+/**
+ * CallLogMessageType
+ */
+export const zCallLogMessageType = z.enum([
+  'authorization_required',
+  'input_required',
+  'input_unavailable',
+  'needs_input',
+  'progress',
+  'supplement',
+])
+
+/**
+ * CallLogMessage
+ */
+export const zCallLogMessage = z.object({
+  created_at: z.iso.datetime(),
+  payload: zJsonValue.optional(),
+  role: zCallLogMessageRole,
+  sequence: z.int(),
+  type: zCallLogMessageType,
+})
+
+/**
+ * CallLogSurface
+ */
+export const zCallLogSurface = z.enum([
+  'agent_app',
+  'native_agent',
+  'workflow',
+  'workflow_last_run',
+])
+
+/**
+ * CallLogLocation
+ *
+ * An admitted Console address for one particular Call.
+ */
+export const zCallLogLocation = z.object({
+  agent_id: z.string().nullish(),
+  app_id: z.string().nullish(),
+  call_id: z.string().nullish(),
+  conversation_id: z.string().nullish(),
+  message_id: z.string().nullish(),
+  node_execution_id: z.string().nullish(),
+  node_id: z.string().nullish(),
+  source_call_id: z.string().nullish(),
+  surface: zCallLogSurface,
+  workflow_run_id: z.string().nullish(),
+})
+
+/**
+ * CallLogAuthorization
+ *
+ * Retained provider action with an optional verified help path.
+ */
+export const zCallLogAuthorization = z.object({
+  path: z.string().nullish(),
+  path_available: z.boolean(),
+  reason: z.string().nullish(),
+})
+
+/**
+ * CallLogStatusDetails
+ *
+ * Independent lifecycle facts; business replies are only in Input, Output and Messages.
+ */
+export const zCallLogStatusDetails = z.object({
+  authorization: zCallLogAuthorization.nullish(),
+  cancel_dispatched_at: z.iso.datetime().nullish(),
+  deadline_at: z.iso.datetime().nullish(),
+  last_execution_state: z.string().nullish(),
+  lifecycle_status: zCallStatus,
+  reason: z.string().nullish(),
+  stop_confirmed_at: z.iso.datetime().nullish(),
+  stop_confirmed_source: z.string().nullish(),
+  stop_requested_at: z.iso.datetime().nullish(),
+  stop_requested_reason: z.string().nullish(),
+  terminal_at: z.iso.datetime().nullish(),
+  wait_ended_at: z.iso.datetime().nullish(),
+  wait_ended_reason: z.string().nullish(),
+})
+
+/**
+ * ConsoleCallLogDetail
+ */
+export const zConsoleCallLogDetail = z.object({
+  call_id: z.string(),
+  context_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  files: z.array(zCallLogFile).optional(),
+  has_more: z.boolean().optional().default(false),
+  input: zJsonValue.optional(),
+  internal_trace: zCallLogTraceResponse.nullish(),
+  last_sequence: z.int().optional().default(0),
+  messages: z.array(zCallLogMessage).optional(),
+  next_sequence: z.int().optional().default(0),
+  output: zJsonValue.optional(),
+  previous_call_id: z.string().nullish(),
+  previous_location: zCallLogLocation.nullish(),
+  reply_state: zCallReplyState,
+  status: zCallLogStatus,
+  status_details: zCallLogStatusDetails,
+  target_execution: zNativeCallLogResponse.nullish(),
+  target_id: z.string(),
+  target_kind: zTargetKind,
+})
+
+/**
+ * CallLogSummary
+ */
+export const zCallLogSummary = z.object({
+  call_id: z.string(),
+  context_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  last_sequence: z.int().optional().default(0),
+  previous_call_id: z.string().nullish(),
+  reply_state: zCallReplyState,
+  status: zCallLogStatus,
+  status_details: zCallLogStatusDetails,
+  target_id: z.string(),
+  target_kind: zTargetKind,
+})
+
+/**
+ * CallLogPage
+ */
+export const zCallLogPage = z.object({
+  items: z.array(zCallLogSummary).optional(),
+  next_call_id: z.string().nullish(),
+})
+
+/**
+ * ConsoleCallLogsResponse
+ */
+export const zConsoleCallLogsResponse = z.object({
+  detail: zConsoleCallLogDetail.nullish(),
+  page: zCallLogPage.nullish(),
+  raw: zExternalTraceRawResponse.nullish(),
+  target_execution: zNativeCallLogResponse.nullish(),
+  trace: zExternalTraceResponse.nullish(),
+  workflow: zWorkflowCallSource.nullish(),
 })
 
 /**
@@ -5153,6 +5426,42 @@ export const zGetAgentByAgentIdLogsQuery = z.object({
  */
 export const zGetAgentByAgentIdLogsResponse = zAgentLogListResponse
 
+export const zGetAgentByAgentIdLogsAgentCallsBySourceCallIdPath = z.object({
+  agent_id: z.uuid(),
+  source_call_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdLogsAgentCallsBySourceCallIdQuery = z.object({
+  after_call_id: z.uuid().optional(),
+  after_sequence: z.int().gte(0).lte(2147483647).optional().default(0),
+  call_id: z.uuid().optional(),
+  historical: z.boolean().optional().default(true),
+  limit: z.int().gte(1).lte(100).optional(),
+  offset: z.int().gte(0).lte(100000).optional().default(0),
+  revision: z.int().gte(0).optional(),
+  step_key: z.string().min(1).max(2048).optional(),
+  view: z.enum(['handoff', 'internal_trace', 'internal_trace_raw']).optional().default('handoff'),
+})
+
+/**
+ * The admitted target execution and its direct child handoffs
+ */
+export const zGetAgentByAgentIdLogsAgentCallsBySourceCallIdResponse = zConsoleCallLogsResponse
+
+export const zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdPath =
+  z.object({
+    agent_id: z.uuid(),
+    call_id: z.uuid(),
+    file_id: z.uuid(),
+    source_call_id: z.uuid(),
+  })
+
+/**
+ * Delivered file from an admitted target's direct Call
+ */
+export const zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponse =
+  z.record(z.string(), z.unknown())
+
 export const zGetAgentByAgentIdLogsIdentityOptionsPath = z.object({
   agent_id: z.uuid(),
 })
@@ -5189,6 +5498,30 @@ export const zGetAgentByAgentIdLogsByConversationIdMessagesQuery = z.object({
  * Agent log messages
  */
 export const zGetAgentByAgentIdLogsByConversationIdMessagesResponse = zAgentLogMessageListResponse
+
+export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsPath = z.object({
+  agent_id: z.uuid(),
+  conversation_id: z.uuid(),
+  message_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsQuery = z.object({
+  after_call_id: z.uuid().optional(),
+  after_sequence: z.int().gte(0).lte(2147483647).optional().default(0),
+  call_id: z.uuid().optional(),
+  historical: z.boolean().optional().default(true),
+  limit: z.int().gte(1).lte(100).optional(),
+  offset: z.int().gte(0).lte(100000).optional().default(0),
+  revision: z.int().gte(0).optional(),
+  step_key: z.string().min(1).max(2048).optional(),
+  view: z.enum(['handoff', 'internal_trace', 'internal_trace_raw']).optional().default('handoff'),
+})
+
+/**
+ * Direct handoffs from the admitted Agent App message
+ */
+export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsResponse =
+  zConsoleCallLogsResponse
 
 export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdPath =
   z.object({

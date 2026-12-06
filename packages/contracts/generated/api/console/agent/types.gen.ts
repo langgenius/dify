@@ -577,6 +577,15 @@ export type AgentLogListResponse = {
   total: number
 }
 
+export type ConsoleCallLogsResponse = {
+  detail?: ConsoleCallLogDetail | null
+  page?: CallLogPage | null
+  raw?: ExternalTraceRawResponse | null
+  target_execution?: NativeCallLogResponse | null
+  trace?: ExternalTraceResponse | null
+  workflow?: WorkflowCallSource | null
+}
+
 export type AgentLogIdentitySearchResponse = {
   data: Array<AgentLogIdentityOptionResponse>
 }
@@ -1392,6 +1401,62 @@ export type AgentLogConversationItemResponse = {
   user_rate?: number | null
 }
 
+export type ConsoleCallLogDetail = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  files?: Array<CallLogFile>
+  has_more?: boolean
+  input?: JsonValue
+  internal_trace?: CallLogTraceResponse | null
+  last_sequence?: number
+  messages?: Array<CallLogMessage>
+  next_sequence?: number
+  output?: JsonValue
+  previous_call_id?: string | null
+  previous_location?: CallLogLocation | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  target_execution?: NativeCallLogResponse | null
+  target_id: string
+  target_kind: TargetKind
+}
+
+export type CallLogPage = {
+  items?: Array<CallLogSummary>
+  next_call_id?: string | null
+}
+
+export type ExternalTraceRawResponse = {
+  data: {
+    [key: string]: unknown
+  }
+}
+
+export type NativeCallLogResponse = {
+  agent_id: string
+  conversation_id: string
+  execution_id: string
+  message_id: string
+  status: CallStatus
+}
+
+export type ExternalTraceResponse = {
+  diagnostics: Array<string>
+  invocation_id: string
+  next_offset: number | null
+  received_steps: number
+  revision: number
+  state: string
+  steps: Array<ExternalTraceStepResponse>
+}
+
+export type WorkflowCallSource = {
+  app_id: string
+  run_id: string
+}
+
 export type AgentLogIdentityOptionResponse = {
   id: string
   label: string
@@ -2059,6 +2124,116 @@ export type AgentLogExportFilters = {
 
 export type LogExportStage = 'preparing' | 'uploading' | 'writing'
 
+export type CallLogFile = {
+  mime_type: string
+  name: string
+  reference: string
+  size: number
+  source_url?: string | null
+}
+
+export type JsonValue = unknown
+
+export type CallLogTraceResponse = {
+  reason?: string | null
+  state: string
+}
+
+export type CallLogMessage = {
+  created_at: string
+  payload?: JsonValue
+  role: CallLogMessageRole
+  sequence: number
+  type: CallLogMessageType
+}
+
+export type CallLogLocation = {
+  agent_id?: string | null
+  app_id?: string | null
+  call_id?: string | null
+  conversation_id?: string | null
+  message_id?: string | null
+  node_execution_id?: string | null
+  node_id?: string | null
+  source_call_id?: string | null
+  surface: CallLogSurface
+  workflow_run_id?: string | null
+}
+
+export type CallReplyState = 'no_reply' | 'pending' | 'received'
+
+export type CallLogStatus =
+  | 'authorization_required'
+  | 'dispatching'
+  | 'failed'
+  | 'input_required'
+  | 'not_executed'
+  | 'outcome_unknown'
+  | 'queued'
+  | 'running'
+  | 'stop_unconfirmed'
+  | 'stopped'
+  | 'succeeded'
+
+export type CallLogStatusDetails = {
+  authorization?: CallLogAuthorization | null
+  cancel_dispatched_at?: string | null
+  deadline_at?: string | null
+  last_execution_state?: string | null
+  lifecycle_status: CallStatus
+  reason?: string | null
+  stop_confirmed_at?: string | null
+  stop_confirmed_source?: string | null
+  stop_requested_at?: string | null
+  stop_requested_reason?: string | null
+  terminal_at?: string | null
+  wait_ended_at?: string | null
+  wait_ended_reason?: string | null
+}
+
+export type TargetKind = 'dify' | 'external' | 'temporary'
+
+export type CallLogSummary = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  last_sequence?: number
+  previous_call_id?: string | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  target_id: string
+  target_kind: TargetKind
+}
+
+export type CallStatus =
+  | 'dispatching'
+  | 'failed'
+  | 'not_executed'
+  | 'outcome_unknown'
+  | 'queued'
+  | 'running'
+  | 'stop_unconfirmed'
+  | 'stopped'
+  | 'succeeded'
+
+export type ExternalTraceStepResponse = {
+  duration_seconds: number | null
+  ended_at: string | null
+  error: string | null
+  key: string
+  kind: string | null
+  name: string | null
+  parent_step_id: string | null
+  resolved_parent_key: string | null
+  started_at: string | null
+  status: string | null
+  step_id: string
+  total_tokens: number | null
+  trace_id: string
+  trace_path: Array<string>
+}
+
 export type AgentLogFeedbackResponse = {
   content?: string | null
   from_source: 'admin' | 'user'
@@ -2109,8 +2284,6 @@ export type HumanInputFormSubmissionData = {
 }
 
 export type ExecutionContentType = 'human_input'
-
-export type JsonValue = unknown
 
 export type AttachmentInfoDict = {
   extension: string
@@ -2578,6 +2751,24 @@ export type AgentModerationIoConfig = {
   enabled?: boolean
   preset_response?: string | null
   [key: string]: unknown
+}
+
+export type CallLogMessageRole = 'parent' | 'subagent'
+
+export type CallLogMessageType =
+  | 'authorization_required'
+  | 'input_required'
+  | 'input_unavailable'
+  | 'needs_input'
+  | 'progress'
+  | 'supplement'
+
+export type CallLogSurface = 'agent_app' | 'native_agent' | 'workflow' | 'workflow_last_run'
+
+export type CallLogAuthorization = {
+  path?: string | null
+  path_available: boolean
+  reason?: string | null
 }
 
 export type ToolCallLimitMetadata = {
@@ -4513,6 +4704,70 @@ export type GetAgentByAgentIdLogsResponses = {
 export type GetAgentByAgentIdLogsResponse =
   GetAgentByAgentIdLogsResponses[keyof GetAgentByAgentIdLogsResponses]
 
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdData = {
+  body?: never
+  path: {
+    agent_id: string
+    source_call_id: string
+  }
+  query?: {
+    after_call_id?: string
+    after_sequence?: number
+    call_id?: string
+    historical?: boolean
+    limit?: number
+    offset?: number
+    revision?: number
+    step_key?: string
+    view?: 'handoff' | 'internal_trace' | 'internal_trace_raw'
+  }
+  url: '/agent/{agent_id}/logs/agent-calls/{source_call_id}'
+}
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdErrors = {
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdError =
+  GetAgentByAgentIdLogsAgentCallsBySourceCallIdErrors[keyof GetAgentByAgentIdLogsAgentCallsBySourceCallIdErrors]
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdResponses = {
+  200: ConsoleCallLogsResponse
+}
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdResponse =
+  GetAgentByAgentIdLogsAgentCallsBySourceCallIdResponses[keyof GetAgentByAgentIdLogsAgentCallsBySourceCallIdResponses]
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdData = {
+  body?: never
+  path: {
+    agent_id: string
+    call_id: string
+    file_id: string
+    source_call_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/logs/agent-calls/{source_call_id}/children/{call_id}/files/{file_id}'
+}
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdErrors = {
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdError =
+  GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdErrors[keyof GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdErrors]
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponse =
+  GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponses[keyof GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponses]
+
 export type GetAgentByAgentIdLogsIdentityOptionsData = {
   body?: never
   path: {
@@ -4576,6 +4831,41 @@ export type GetAgentByAgentIdLogsByConversationIdMessagesResponses = {
 
 export type GetAgentByAgentIdLogsByConversationIdMessagesResponse =
   GetAgentByAgentIdLogsByConversationIdMessagesResponses[keyof GetAgentByAgentIdLogsByConversationIdMessagesResponses]
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData = {
+  body?: never
+  path: {
+    agent_id: string
+    conversation_id: string
+    message_id: string
+  }
+  query?: {
+    after_call_id?: string
+    after_sequence?: number
+    call_id?: string
+    historical?: boolean
+    limit?: number
+    offset?: number
+    revision?: number
+    step_key?: string
+    view?: 'handoff' | 'internal_trace' | 'internal_trace_raw'
+  }
+  url: '/agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls'
+}
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsErrors = {
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsError =
+  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsErrors[keyof GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsErrors]
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsResponses = {
+  200: ConsoleCallLogsResponse
+}
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsResponse =
+  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsResponses[keyof GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsResponses]
 
 export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdData =
   {

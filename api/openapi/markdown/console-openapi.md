@@ -1622,6 +1622,49 @@ Download a completed Agent log CSV from object storage or the Console API
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /agent/{agent_id}/logs/agent-calls/{source_call_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| agent_id | path |  | Yes | string (uuid) |
+| source_call_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The admitted target execution and its direct child handoffs | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/agent-calls/{source_call_id}/children/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| source_call_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered file from an admitted target's direct Call |  |
+| 403 | Insufficient log or independent file permission | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Target execution unavailable or delivered file deleted | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /agent/{agent_id}/logs/identity-options
 **Return matching identities with visible logs in the admitted Agent's WebApp or Workflow sources**
 
@@ -1668,6 +1711,31 @@ Download a completed Agent log CSV from object storage or the Console API
 | ---- | ----------- | ------ |
 | 200 | Agent log messages | **application/json**: [AgentLogMessageListResponse](#agentlogmessagelistresponse)<br> |
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| agent_id | path |  | Yes | string (uuid) |
+| conversation_id | path |  | Yes | string (uuid) |
+| message_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted Agent App message | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}
@@ -4881,6 +4949,31 @@ Search identities in the visible logs of a Workflow app
 | 404 | Delivered file deleted | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| app_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted Workflow node execution | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /apps/{app_id}/workflow-log-exports
 **Admit the app and caller and acknowledge the task after persisting the normalized filters**
 
@@ -6196,6 +6289,31 @@ Get last run result for draft workflow node
 | 200 | Node last run retrieved successfully | **application/json**: [WorkflowRunNodeExecutionResponse](#workflowrunnodeexecutionresponse)<br> |
 | 403 | Permission denied | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Node last run not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| after_call_id | query |  | No | string (uuid) |
+| after_sequence | query |  | No | integer |
+| call_id | query |  | No | string (uuid) |
+| historical | query |  | No | boolean, <br>**Default:** true |
+| limit | query |  | No | integer |
+| offset | query |  | No | integer |
+| revision | query |  | No | integer |
+| step_key | query |  | No | string |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| app_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Direct handoffs from the admitted draft Workflow execution | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/run
@@ -25737,7 +25855,7 @@ Publication state of a Dify app exposed as an MCP server; only ACTIVE servers ac
 | id | string |  | No |
 | metadata_id | string |  | No |
 | name | string |  | Yes |
-| value | string<br>[ string ]<br>integer<br>number |  | No |
+| value | string<br>integer<br>number<br>[ string ] |  | No |
 
 #### AppMetadataConditionResponse
 
@@ -26802,6 +26920,160 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | CallAgentFixKind | string |  |  |
 
+#### CallLogAuthorization
+
+Retained provider action with an optional verified help path.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| path | string |  | No |
+| path_available | boolean |  | Yes |
+| reason | string |  | No |
+
+#### CallLogFile
+
+A delivered reference; its separate file endpoint always reauthorizes reads.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| mime_type | string |  | Yes |
+| name | string |  | Yes |
+| reference | string |  | Yes |
+| size | integer |  | Yes |
+| source_url | string |  | No |
+
+#### CallLogLocation
+
+An admitted Console address for one particular Call.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
+| app_id | string |  | No |
+| call_id | string |  | No |
+| conversation_id | string |  | No |
+| message_id | string |  | No |
+| node_execution_id | string |  | No |
+| node_id | string |  | No |
+| source_call_id | string |  | No |
+| surface | [CallLogSurface](#calllogsurface) |  | Yes |
+| workflow_run_id | string |  | No |
+
+#### CallLogMessage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| payload | [JsonValue](#jsonvalue) |  | No |
+| role | [CallLogMessageRole](#calllogmessagerole) |  | Yes |
+| sequence | integer |  | Yes |
+| type | [CallLogMessageType](#calllogmessagetype) |  | Yes |
+
+#### CallLogMessageRole
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageRole | string |  |  |
+
+#### CallLogMessageType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogMessageType | string |  |  |
+
+#### CallLogPage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [CallLogSummary](#calllogsummary) ] |  | No |
+| next_call_id | string |  | No |
+
+#### CallLogQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| after_call_id | string |  | No |
+| after_sequence | integer |  | No |
+| call_id | string |  | No |
+| historical | boolean, <br>**Default:** true |  | No |
+| limit | integer |  | No |
+| offset | integer |  | No |
+| revision | integer |  | No |
+| step_key | string |  | No |
+| view | [CallLogView](#calllogview) |  | No |
+
+#### CallLogStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogStatus | string |  |  |
+
+#### CallLogStatusDetails
+
+Independent lifecycle facts; business replies are only in Input, Output and Messages.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| authorization | [CallLogAuthorization](#calllogauthorization) |  | No |
+| cancel_dispatched_at | string |  | No |
+| deadline_at | string |  | No |
+| last_execution_state | string |  | No |
+| lifecycle_status | [CallStatus](#callstatus) |  | Yes |
+| reason | string |  | No |
+| stop_confirmed_at | string |  | No |
+| stop_confirmed_source | string |  | No |
+| stop_requested_at | string |  | No |
+| stop_requested_reason | string |  | No |
+| terminal_at | string |  | No |
+| wait_ended_at | string |  | No |
+| wait_ended_reason | string |  | No |
+
+#### CallLogSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| last_sequence | integer |  | No |
+| previous_call_id | string |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+
+#### CallLogSurface
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogSurface | string |  |  |
+
+#### CallLogTraceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| reason | string |  | No |
+| state | string |  | Yes |
+
+#### CallLogView
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogView | string |  |  |
+
+#### CallReplyState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallReplyState | string |  |  |
+
+#### CallStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallStatus | string |  |  |
+
 #### CallTargetCard
 
 | Name | Type | Description | Required |
@@ -27561,6 +27833,41 @@ The connection requirements changed. Refresh and confirm again.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ConnectionRevisionChangedError |  | The connection requirements changed. Refresh and confirm again. |  |
+
+#### ConsoleCallLogDetail
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_id | string |  | Yes |
+| context_id | string |  | No |
+| created_at | dateTime |  | Yes |
+| files | [ [CallLogFile](#calllogfile) ] |  | No |
+| has_more | boolean |  | No |
+| input | [JsonValue](#jsonvalue) |  | No |
+| internal_trace | [CallLogTraceResponse](#calllogtraceresponse) |  | No |
+| last_sequence | integer |  | No |
+| messages | [ [CallLogMessage](#calllogmessage) ] |  | No |
+| next_sequence | integer |  | No |
+| output | [JsonValue](#jsonvalue) |  | No |
+| previous_call_id | string |  | No |
+| previous_location | [CallLogLocation](#callloglocation) |  | No |
+| reply_state | [CallReplyState](#callreplystate) |  | Yes |
+| status | [CallLogStatus](#calllogstatus) |  | Yes |
+| status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
+| target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
+| target_id | string |  | Yes |
+| target_kind | [TargetKind](#targetkind) |  | Yes |
+
+#### ConsoleCallLogsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| detail | [ConsoleCallLogDetail](#consolecalllogdetail) |  | No |
+| page | [CallLogPage](#calllogpage) |  | No |
+| raw | [ExternalTraceRawResponse](#externaltracerawresponse) |  | No |
+| target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
+| trace | [ExternalTraceResponse](#externaltraceresponse) |  | No |
+| workflow | [WorkflowCallSource](#workflowcallsource) |  | No |
 
 #### ConsoleDatasetListQuery
 
@@ -38006,6 +38313,18 @@ Model with provider entity.
 | dataset | [ResourcePermissionSnapshot](#resourcepermissionsnapshot) |  | No |
 | workspace | [WorkspacePermissionSnapshot](#workspacepermissionsnapshot) |  | No |
 
+#### NativeCallLogResponse
+
+The exact target's recorded execution, without the caller's internal state.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| conversation_id | string |  | Yes |
+| execution_id | string |  | Yes |
+| message_id | string |  | Yes |
+| status | [CallStatus](#callstatus) |  | Yes |
+
 #### NativeCanvasEdge
 
 | Name | Type | Description | Required |
@@ -42757,6 +43076,12 @@ Tag type
 | ---- | ---- | ----------- | -------- |
 | name | string | Tag name | Yes |
 
+#### TargetKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TargetKind | string |  |  |
+
 #### TargetState
 
 | Name | Type | Description | Required |
@@ -44576,6 +44901,13 @@ Data entity
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [WorkflowAverageAppInteractionStatisticItem](#workflowaverageappinteractionstatisticitem) ] |  | Yes |
+
+#### WorkflowCallSource
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| run_id | string |  | Yes |
 
 #### WorkflowCommentAccount
 
