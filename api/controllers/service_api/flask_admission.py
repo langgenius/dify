@@ -57,13 +57,20 @@ def dataset_admission[**P, R](
     billing_resources: tuple[str, ...] = (),
     require_paid_segments: bool = False,
     require_edit_permission: bool = False,
+    allow_scoped_list: bool = False,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Declare endpoint policy; the resource applies admission exactly once."""
+    """Declare endpoint policy; the resource applies admission exactly once.
+
+    Only the dataset list read opts into scoped collection access; admission then
+    supplies the bound legacy IDs in the request context for query filtering.
+    Other collection endpoints keep the default denial for restricted keys.
+    """
     policy = DatasetAdmissionPolicy(
         rate_limit=rate_limit,
         billing_resources=billing_resources,
         require_paid_segments=require_paid_segments,
         require_edit_permission=require_edit_permission,
+        allow_scoped_list=allow_scoped_list,
     )
 
     def declare(view: Callable[P, R]) -> Callable[P, R]:

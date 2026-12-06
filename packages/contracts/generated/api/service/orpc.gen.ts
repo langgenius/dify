@@ -2468,12 +2468,12 @@ export const byDatasetId = {
 /**
  * List Knowledge Bases
  *
- * Returns a paginated list of knowledge bases. Supports filtering by keyword and tags.
+ * Returns a paginated list of knowledge bases. Keys bound to legacy knowledge bases return only their authorized legacy datasets, including mixed legacy and KnowledgeFS keys. Keys bound only to KnowledgeFS spaces are not authorized for this endpoint. Unrestricted workspace keys return all legacy datasets in the workspace. Supports filtering by keyword and tags.
  */
 export const get20 = oc
   .route({
     description:
-      'Returns a paginated list of knowledge bases. Supports filtering by keyword and tags.',
+      'Returns a paginated list of knowledge bases. Keys bound to legacy knowledge bases return only their authorized legacy datasets, including mixed legacy and KnowledgeFS keys. Keys bound only to KnowledgeFS spaces are not authorized for this endpoint. Unrestricted workspace keys return all legacy datasets in the workspace. Supports filtering by keyword and tags.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getDatasets',
