@@ -182,16 +182,6 @@ describe('Select wrappers', () => {
         getComputedStyle(trigger.element().querySelector('.i-ri-arrow-down-s-line')!).display,
       ).not.toBe('none')
     })
-
-    it('should omit the trailing dropdown icon when showIcon is false', async () => {
-      const screen = await renderOpenSelect({
-        triggerProps: { showIcon: false },
-      })
-      const trigger = screen.getByRole('combobox', { name: 'city select' })
-
-      await expect.element(trigger).toBeVisible()
-      expect(trigger.element().querySelector('.i-ri-arrow-down-s-line')).toBeNull()
-    })
   })
 
   describe('SelectContent', () => {

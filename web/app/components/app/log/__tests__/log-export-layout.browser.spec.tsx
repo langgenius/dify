@@ -142,6 +142,14 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   const notAnnotated = appLog['filter.annotation.not_annotated']
   await page.getByRole('option', { name: notAnnotated, exact: true }).click()
   await expect.element(status).toHaveTextContent(notAnnotated)
+
+  await expect.element(clearPeriod).toBeVisible()
+  const periodChevron = period.element().querySelector('.i-ri-arrow-down-s-line')!
+  expect(periodChevron.checkVisibility()).toBe(true)
+  expect(clearPeriod.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    periodChevron.getBoundingClientRect().left,
+  )
+
   await clearPeriod.click()
   await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
   await expect.element(period).toHaveFocus()

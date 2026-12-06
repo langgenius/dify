@@ -41,11 +41,7 @@ export function LogSelectField<T extends string>({
       <div className="flex flex-col gap-1.5">
         <SelectLabel>{label}</SelectLabel>
         <div className="relative">
-          <SelectTrigger
-            ref={triggerRef}
-            showIcon={!canClear}
-            className={canClear ? 'pe-8' : undefined}
-          >
+          <SelectTrigger ref={triggerRef} className={canClear ? 'gap-6' : undefined}>
             <SelectValue />
           </SelectTrigger>
           {canClear && (
@@ -54,7 +50,7 @@ export function LogSelectField<T extends string>({
               size="sm"
               variant="ghost"
               aria-label={t(($) => $['export.clearFilter'], { label })}
-              className="absolute inset-e-1.5 top-1/2 -translate-y-1/2"
+              className="absolute inset-e-6 top-1/2 -translate-y-1/2"
               disabled={disabled}
               onClick={() => {
                 triggerRef.current?.focus()
