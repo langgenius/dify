@@ -5,6 +5,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { useEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { TextLink } from '@/app/components/base/text-link'
 
 type ContactImCallbackSetupProps = {
   callbackUrl: string
@@ -59,14 +60,9 @@ export function ContactImCallbackSetup({
                 }
                 components={{
                   console: (
-                    <a
-                      className="rounded-sm font-medium text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                      href={setup.consoleUrl}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
+                    <TextLink className="font-medium" href={setup.consoleUrl} target="_blank">
                       {providerName}
-                    </a>
+                    </TextLink>
                   ),
                 }}
               />
@@ -82,15 +78,9 @@ export function ContactImCallbackSetup({
       </div>
 
       <div className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-6">
-        <a
-          className="inline-flex items-center gap-1 rounded-sm system-xs-regular text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          href={setupGuideUrl}
-          rel="noreferrer"
-          target="_blank"
-        >
-          {t(($) => $['imPlatform.bindingDialog.viewSetupGuide'])}
-          <span aria-hidden className="i-ri-external-link-line size-3" />
-        </a>
+        <TextLink className="system-xs-regular" href={setupGuideUrl} target="_blank">
+          {t(($) => $['imPlatform.bindingDialog.openSetupGuide'])}
+        </TextLink>
         <div className="ms-auto flex gap-2">
           <Button className="min-w-18" onClick={onBack}>
             {t(($) => $['imPlatform.bindingDialog.back'])}

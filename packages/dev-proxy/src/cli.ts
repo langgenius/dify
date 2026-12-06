@@ -101,7 +101,7 @@ const createDevProxyRuntime = (initialConfig: DevProxyConfig, cliOptions: DevPro
     console.log(`[dev-proxy] restarted on http://${runtime.host}:${runtime.port} after ${reason}`)
   }
 
-  const enqueueReload = (loadConfig: () => Promise<unknown> | unknown, reason: string) => {
+  const enqueueReload = (loadConfig: () => unknown, reason: string) => {
     reloadTask = reloadTask.then(async () => {
       try {
         await reload(await loadConfig(), reason)
@@ -147,6 +147,8 @@ async function main() {
     ? watch(cliOptions.envFile, {
         cwd: process.cwd(),
         ignoreInitial: true,
+        // A truncate-then-write save can otherwise reload an empty or partial env file.
+        awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 25 },
       })
     : undefined
 

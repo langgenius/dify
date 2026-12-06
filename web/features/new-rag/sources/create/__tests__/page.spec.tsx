@@ -6,8 +6,11 @@ import type { SourceConnection, SourceProvider } from '../../source-models'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createHttpError } from '@/service/http-error'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { newKnowledgeSourceDraftStorageKey } from '../../setup/source-draft'
 import { AddSourcePage } from '../page'
@@ -39,6 +42,7 @@ const connectFirecrawlButtonName = 'knowledgeSources.connectProvider:{"provider"
 vi.mock('@/next/navigation', () => ({ useRouter: () => routerMock }))
 
 const toastInfoMock = vi.hoisted(() => vi.fn())
+const toastErrorMock = vi.hoisted(() => vi.fn())
 const providerApiResponse = vi.hoisted(() => (provider: SourceProvider) => ({
   auth_kinds: provider.authKinds,
   available: provider.available,
@@ -72,28 +76,28 @@ const connectionApiResponse = vi.hoisted(() => (connection: SourceConnection) =>
 }))
 
 vi.mock('@/app/notifications', () => ({
-  toast: { info: toastInfoMock },
+  toast: { error: toastErrorMock, info: toastInfoMock },
 }))
 
-type ServerResource<T> = { data: T; error: unknown; pending: boolean }
+type ServerResource<T> = { data: T; error: Error | null | undefined; pending: boolean }
 
 // Server-side state behind the real Query observers; each test edits it before or between fetches.
 const server = vi.hoisted(() => ({
   connections: {
     data: [{ items: [] }] as GetKnowledgeSpacesByIdSourceConnectionsResponse[],
-    error: null as unknown,
-    nextPageError: null as unknown,
+    error: null as Error | null,
+    nextPageError: null as Error | null,
     pending: false,
   },
   datasourceAuth: {
-    data: { result: [] } as DatasourceProviderAuthListResponse,
-    error: null as unknown,
+    data: { result: [] as DatasourceProviderAuthListResponse['result'] },
+    error: null as Error | null,
     pending: false,
   },
-  datasourcePlugins: { data: [] as DataSourceItem[], error: null as unknown, pending: false },
+  datasourcePlugins: { data: [] as DataSourceItem[], error: null as Error | null, pending: false },
   providers: {
-    data: { items: [] } as GetSourceProvidersResponse,
-    error: null as unknown,
+    data: { items: [] as GetSourceProvidersResponse['items'] },
+    error: null as Error | null,
     pending: false,
   },
   listConnections: vi.fn(),
@@ -119,41 +123,43 @@ const clientMock = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createConsoleQuery } = await import('@/service/console/query-policies')
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
   const space = 'knowledgeFs.spaces.byControlSpaceId'
+  const consoleClient = withConsoleClientResponses(actual.consoleClient, {
+    [`${space}.sources.bySourceId.delete`]: async () => ({ status: 'accepted' }),
+    [`${space}.sources.bySourceId.pages.get`]: async () => ({
+      next_cursor: null,
+      workspaces: [],
+    }),
+    [`${space}.sources.bySourceId.files.get`]: async () => ({ buckets: [] }),
+    [`${space}.sources.post`]: async (input: {
+      body: { connectionId: string; name: string; uri: string; metadata: Record<string, unknown> }
+    }) => ({
+      connection_id: input.body.connectionId,
+      created_at: '2026-07-20T10:00:00Z',
+      credential_configured: true,
+      id: `preview-${input.body.connectionId}`,
+      knowledge_space_id: 'space-1',
+      metadata: input.body.metadata,
+      name: input.body.name,
+      permission_scope: [],
+      status: 'disabled',
+      type: 'connector',
+      updated_at: '2026-07-20T10:00:00Z',
+      uri: input.body.uri,
+      version: 1,
+    }),
+    [`${space}.sourceConnections.byConnectionId.refresh.post`]: async (input: never) =>
+      connectionApiResponse(await clientMock.refreshConnection(input)),
+    [`${space}.sourceConnections.post`]: async (input: never) =>
+      connectionApiResponse(await clientMock.createConnection(input)),
+  })
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      [`${space}.sources.bySourceId.delete`]: async () => ({ status: 'accepted' }),
-      [`${space}.sources.bySourceId.pages.get`]: async () => ({
-        next_cursor: null,
-        workspaces: [],
-      }),
-      [`${space}.sources.bySourceId.files.get`]: async () => ({ buckets: [] }),
-      [`${space}.sources.post`]: async (input: {
-        body: { connectionId: string; name: string; uri: string; metadata: Record<string, unknown> }
-      }) => ({
-        connection_id: input.body.connectionId,
-        created_at: '2026-07-20T10:00:00Z',
-        credential_configured: true,
-        id: `preview-${input.body.connectionId}`,
-        knowledge_space_id: 'space-1',
-        metadata: input.body.metadata,
-        name: input.body.name,
-        permission_scope: [],
-        status: 'disabled',
-        type: 'connector',
-        updated_at: '2026-07-20T10:00:00Z',
-        uri: input.body.uri,
-        version: 1,
-      }),
-      [`${space}.sourceConnections.byConnectionId.refresh.post`]: async (input: never) =>
-        connectionApiResponse(await clientMock.refreshConnection(input)),
-      [`${space}.sourceConnections.post`]: async (input: never) =>
-        connectionApiResponse(await clientMock.createConnection(input)),
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+    consoleClient,
+    consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       'auth.plugin.datasource.list.get': async () => respond(server.datasourceAuth, (data) => data),
       'auth.plugin.datasource.defaultList.get': async (input: never) => {
         await server.listDatasourceAuth(input)
@@ -468,7 +474,7 @@ const connectedProviders: SourceProvider[] = connectedPlugins.map((plugin) => ({
   configuration: ['credentialId', 'pluginId', 'provider', 'datasource', 'providerKind'].map(
     (name) => ({ name, required: true, secret: false, type: 'string' }),
   ),
-  displayName: plugin.declaration.identity.label.en_US!,
+  displayName: plugin.declaration.identity.label.en_US,
   id: plugin.provider,
 }))
 function enableConnectedSources() {
@@ -518,17 +524,36 @@ const connectionsKey = () =>
 
 let currentQueryClient: ReturnType<typeof renderWithConsoleQuery>['queryClient'] | undefined
 
-/** Renders inside the space shell's context; by default waits until every settled request lands. */
-async function renderPage(ui: ReactElement, { settle = true } = {}) {
+// Like the app, refresh a mutation's domain after it succeeds. Mirror the app's cache-level
+// error toasts for specs that count the failure's messages.
+function createPageQueryClient(errorToasts: boolean) {
+  const invalidation = createMutationInvalidation()
+  return createConsoleQueryClient({
+    invalidation,
+    ...(errorToasts && {
+      caches: createErrorToastCaches({ onMutationSuccess: invalidation.onMutationSuccess }),
+    }),
+  })
+}
+
+/** Renders inside the space shell's context without waiting for pending queries to settle. */
+async function renderUnsettledPage(ui: ReactElement, { errorToasts = false } = {}) {
   const view = renderWithConsoleQuery(
     <KnowledgeSpaceTestProvider
       space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
     >
       {ui}
     </KnowledgeSpaceTestProvider>,
+    { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
-  if (settle) await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
+  return view
+}
+
+/** Renders inside the space shell's context and waits until every settled request lands. */
+async function renderPage(ui: ReactElement, { errorToasts = false } = {}) {
+  const view = await renderUnsettledPage(ui, { errorToasts })
+  await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
   return view
 }
 
@@ -544,6 +569,7 @@ describe('AddSourcePage', () => {
     globalThis.sessionStorage.clear()
     clientMock.createConnection.mockReset()
     clientMock.refreshConnection.mockReset()
+    toastErrorMock.mockReset()
     server.providers = {
       data: { items: [firecrawlProvider, ...connectedProviders] },
       error: null,
@@ -576,7 +602,7 @@ describe('AddSourcePage', () => {
   it('shows loading while the provider catalog is pending', async () => {
     server.providers.pending = true
 
-    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />, { settle: false })
+    await renderUnsettledPage(<AddSourcePage knowledgeSpaceId="space-1" />)
 
     expect(screen.getByRole('progressbar')).toBeInTheDocument()
     expect(server.listProviders).toHaveBeenCalledWith({ params: { control_space_id: 'space-1' } })
@@ -600,6 +626,37 @@ describe('AddSourcePage', () => {
     expect(await screen.findByText('knowledgeSpace.providerLoadFailed')).toBeInTheDocument()
     expect(server.listConnections).toHaveBeenCalledTimes(2)
   })
+  it.each([
+    ['web', undefined],
+    [
+      'connected',
+      {
+        provider: 'Google Docs',
+        sourceName: 'Shared product docs',
+        sourceType: 'onlineDocuments',
+        syncPolicy: 'daily',
+      },
+    ],
+  ] as const)(
+    'shows the translated error code when a %s connection page fails',
+    async (_, initialSourceDraft) => {
+      if (initialSourceDraft) enableConnectedSources()
+      server.connections.data = [{ items: [] }, { items: [] }]
+      server.connections.nextPageError = createHttpError(new Response(null, { status: 503 }), {
+        code: 'knowledge_fs_space_not_found',
+        message: 'Server says why',
+      })
+
+      await renderPage(
+        <AddSourcePage initialSourceDraft={initialSourceDraft} knowledgeSpaceId="space-1" />,
+      )
+
+      expect(
+        await screen.findByText('requestErrors.code.knowledge_fs_space_not_found'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('knowledgeSpace.providerLoadFailed')).not.toBeInTheDocument()
+    },
+  )
   it('finds the provider connection on a later loaded page', async () => {
     server.connections.data = [{ items: [] }, { items: [connection('active')] }]
 
@@ -812,11 +869,10 @@ describe('AddSourcePage', () => {
       }),
     )
 
-    const view = await renderPage(
+    const view = await renderUnsettledPage(
       <StrictMode>
         <AddSourcePage knowledgeSpaceId="space-1" sourceDraftKey="strict-draft" />
       </StrictMode>,
-      { settle: false },
     )
     await waitFor(() => expect(globalThis.sessionStorage.getItem(storageKey)).not.toBeNull())
 
@@ -1264,6 +1320,23 @@ describe('AddSourcePage', () => {
     expect(screen.getByLabelText('Endpoint')).toHaveValue('https://crawl.example.com')
   })
 
+  it('shows a rejected connection once, with the translated reason next to the connect button', async () => {
+    const user = userEvent.setup()
+    const message = 'The Firecrawl API key is invalid'
+    clientMock.createConnection.mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), { code: 'invalid_input', message }),
+    )
+
+    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />, { errorToasts: true })
+    await user.click(screen.getByRole('button', { name: /^knowledgeSources\.configureProvider/ }))
+    await user.type(screen.getByLabelText(/Api Key/), 'invalid-key')
+    await user.type(screen.getByLabelText('Endpoint'), 'https://crawl.example.com')
+    await user.click(screen.getByRole('button', { name: connectFirecrawlButtonName }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.invalid_input')
+    expect(toastErrorMock).not.toHaveBeenCalled()
+  })
+
   it('reconciles a response-lost create before showing an error', async () => {
     const user = userEvent.setup()
     clientMock.createConnection.mockImplementation(async () => {
@@ -1397,6 +1470,21 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
   })
 
+  it('shows a failed connection refresh once, with the translated reason next to the retry button', async () => {
+    const user = userEvent.setup()
+    const message = 'The Firecrawl credential was revoked'
+    server.connections.data = [{ items: [connection('error')] }]
+    clientMock.refreshConnection.mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), { code: 'invalid_input', message }),
+    )
+
+    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />, { errorToasts: true })
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.invalid_input')
+    expect(toastErrorMock).not.toHaveBeenCalled()
+  })
+
   it('reconciles a refresh version race and retries with the server version', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('error')] }]
@@ -1506,6 +1594,23 @@ describe('AddSourcePage', () => {
     )
     expect(screen.queryByText('knowledgeSpace.providerLoadFailed')).not.toBeInTheDocument()
   })
+  it('shows the translated error code when provisioning reconciliation fails', async () => {
+    const user = userEvent.setup()
+    server.connections.data = [{ items: [connection('provisioning')] }]
+
+    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
+    server.connections.error = createHttpError(new Response(null, { status: 503 }), {
+      code: 'knowledge_fs_space_not_found',
+      message: 'Server says why',
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'knowledgeSources.refreshConnectionStatus' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.knowledge_fs_space_not_found',
+    )
+  })
   it('shows a retryable error when provisioning reconciliation finds no connection', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('provisioning')] }]
@@ -1566,9 +1671,7 @@ describe('AddSourcePage', () => {
     expect(screen.getByRole('radio', { name: 'knowledgeSpace.onlineDrive' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Google Drive' })).toBeChecked()
     expect(
-      await screen.findByText(
-        'knowledgeSources.providerNotConfigured:{\"provider\":\"Google Drive\"}',
-      ),
+      await screen.findByText('knowledgeSources.providerNotConfigured:{"provider":"Google Drive"}'),
     ).toBeInTheDocument()
   })
 

@@ -1,9 +1,13 @@
+// Set the outline color and offset at rest so `transition-colors` does not animate the color in on
+// focus and callers can override the offset with `-outline-offset-2` or a state-prefixed variant.
+// Set `focus-visible:outline-solid` so base styles or caller overrides carrying `outline-hidden`
+// (`--tw-outline-style: none`) do not suppress the indicator.
 export const focusRingClassName =
-  'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
+  'outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid'
 
 export const insetFocusRingClassName =
-  'focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden'
+  '-outline-offset-2 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid'
 
-// Checked controls need a gap from their accent-colored fill. Set the color at rest so it does not animate in.
+// Checked controls need a gap from their accent-colored fill.
 export const checkedControlFocusClassName =
-  'outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-2'
+  'outline-offset-2 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid'

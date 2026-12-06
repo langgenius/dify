@@ -7,7 +7,7 @@ import type {
 import { RiLoader2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import LogViewer from '../../log-viewer'
@@ -128,7 +128,7 @@ const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormPro
   )
 }
 
-const normalizeFormType = (type: FormTypeEnum | string): FormTypeEnum => {
+const normalizeFormType = (type: string): FormTypeEnum => {
   if (Object.values(FormTypeEnum).includes(type as FormTypeEnum)) return type as FormTypeEnum
 
   const TYPE_MAP: Record<string, FormTypeEnum> = {

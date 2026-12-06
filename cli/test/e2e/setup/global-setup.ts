@@ -31,6 +31,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { errorMessage } from '../../../src/errors/message.js'
 import { injectAuth, run } from '../helpers/cli.js'
 import { loadE2EEnv } from './env.js'
 
@@ -78,7 +79,7 @@ export async function setup(project: TestProject): Promise<void> {
     try {
       await writeFile(TOKEN_CACHE, JSON.stringify({ token, host: E.host }, null, 2), 'utf8')
     } catch (err) {
-      console.warn(`[E2E] Could not save token cache: ${err}`)
+      console.warn(`[E2E] Could not save token cache: ${errorMessage(err)}`)
     }
   }
 
@@ -116,7 +117,7 @@ export async function setup(project: TestProject): Promise<void> {
         console.warn(`[E2E] primaryToken minted and cached: ${primaryToken.slice(0, 20)}…`)
       } catch (err) {
         throw new Error(
-          `[E2E global-setup] Failed to mint primary token: ${err}\n` +
+          `[E2E global-setup] Failed to mint primary token: ${errorMessage(err)}\n` +
             'Ensure DIFY_E2E_EMAIL and DIFY_E2E_PASSWORD are correct.',
         )
       }
@@ -261,7 +262,7 @@ export async function setup(project: TestProject): Promise<void> {
         `[E2E global-setup] Provisioned ${Object.keys(provisionedIds).length} fixture apps`,
       )
     } catch (err) {
-      console.warn(`[E2E global-setup] provisionApps failed (non-fatal): ${err}`)
+      console.warn(`[E2E global-setup] provisionApps failed (non-fatal): ${errorMessage(err)}`)
     }
   }
 
@@ -588,7 +589,7 @@ async function provisionApps(
         )
       }
     } catch (err) {
-      console.warn(`[E2E provision] setAppPublic(${appId}) error (non-fatal): ${err}`)
+      console.warn(`[E2E provision] setAppPublic(${appId}) error (non-fatal): ${errorMessage(err)}`)
     }
   }
 
@@ -623,12 +624,12 @@ async function provisionApps(
 
       results[envVar] = appId
     } catch (err) {
-      console.warn(`[E2E provision] ${dslFile} skipped: ${err}`)
+      console.warn(`[E2E provision] ${dslFile} skipped: ${errorMessage(err)}`)
     }
   }
 
   await rm(configDir, { recursive: true, force: true }).catch((err: unknown) =>
-    console.warn(`[E2E provision] failed to clean up configDir: ${err}`),
+    console.warn(`[E2E provision] failed to clean up configDir: ${errorMessage(err)}`),
   )
   return results
 }

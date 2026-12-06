@@ -78,6 +78,7 @@ const AuthenticationSection: FC<AuthenticationSectionProps> = ({
         <Input
           id={clientSecretInputId}
           value={credentials}
+          autoComplete="off"
           onChange={(e) => onCredentialsChange(e.target.value)}
           placeholder={t(($) => $['mcp.modal.clientSecretPlaceholder'], { ns: 'tools' })}
           disabled={isDynamicRegistration}

@@ -87,15 +87,15 @@ const KeyValueItem: FC<Props> = ({
     return fileVariableTypes.includes(varPayload.type)
   }
 
-  const handleValueContainerClick = useCallback(() => {
-    if (isLastItem && hasValuePayload) onAdd()
-  }, [hasValuePayload, isLastItem, onAdd])
+  const handleValueContainerFocus = useCallback(() => {
+    if (!readonly && isLastItem && hasValuePayload) onAdd()
+  }, [hasValuePayload, isLastItem, onAdd, readonly])
 
   return (
     // group class name is for hover row show remove button
     <div className={cn(className, 'group flex min-h-7 border-t border-divider-regular')}>
       <div
-        className={cn('shrink-0 border-r border-divider-regular', isSupportFile ? 'w-35' : 'w-1/2')}
+        className={cn('shrink-0 border-e border-divider-regular', isSupportFile ? 'w-35' : 'w-1/2')}
       >
         {!keyNotSupportVar ? (
           <InputItem
@@ -104,20 +104,20 @@ const KeyValueItem: FC<Props> = ({
             value={payload.key}
             onChange={handleChange('key')}
             hasRemove={false}
-            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             insertVarTipToLeft={insertVarTipToLeft}
           />
         ) : (
           <input
-            className="appearance-none rounded-none border-none bg-transparent system-sm-regular outline-hidden hover:bg-components-input-bg-hover focus:bg-gray-100! focus:ring-0"
+            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active!"
             value={payload.key}
             onChange={(e) => handleChange('key')(e.target.value)}
           />
         )}
       </div>
       {isSupportFile && (
-        <div className="w-17.5 shrink-0 border-r border-divider-regular">
+        <div className="w-17.5 shrink-0 border-e border-divider-regular">
           <Select
             value={payload.type ?? 'text'}
             onValueChange={(value) => value && handleChange('type')(value)}
@@ -148,7 +148,7 @@ const KeyValueItem: FC<Props> = ({
           </Select>
         </div>
       )}
-      <div className={cn(isSupportFile ? 'grow' : 'w-1/2')} onClick={handleValueContainerClick}>
+      <div className={cn(isSupportFile ? 'grow' : 'w-1/2')} onFocus={handleValueContainerFocus}>
         {isSupportFile && payload.type === 'file' ? (
           <VarReferencePicker
             nodeId={nodeId}
@@ -167,7 +167,7 @@ const KeyValueItem: FC<Props> = ({
             onChange={handleChange('value')}
             hasRemove={!readonly && canRemove}
             onRemove={onRemove}
-            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             isSupportFile={isSupportFile}
             insertVarTipToLeft={insertVarTipToLeft}

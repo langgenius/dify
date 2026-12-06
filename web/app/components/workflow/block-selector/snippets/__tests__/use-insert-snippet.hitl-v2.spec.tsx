@@ -20,9 +20,18 @@ vi.mock('@/config', async (importOriginal) => ({
 }))
 
 // Usage accounting is a service boundary; graph insertion and its stores stay real.
-vi.mock('@/service/use-snippets', () => ({
-  useIncrementSnippetUseCountMutation: () => ({ mutate: vi.fn() }),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.customizedSnippets.bySnippetId.useCount.increment.post': async () => ({
+        use_count: 1,
+      }),
+    }),
+  }
+})
 
 const approval = (id: string, version?: '2') =>
   createNode({
@@ -33,13 +42,31 @@ const approval = (id: string, version?: '2') =>
       title: 'Approval',
     },
   })
+const createSnippetWorkflowFixture = (
+  graph: SnippetWorkflowResponse['graph'],
+): SnippetWorkflowResponse => ({
+  conversation_variables: [],
+  created_at: 0,
+  environment_variables: [],
+  features: {},
+  graph,
+  hash: 'hash-1',
+  id: 'snippet-1',
+  marked_comment: '',
+  marked_name: '',
+  rag_pipeline_variables: [],
+  tool_published: false,
+  updated_at: 0,
+  version: '1',
+})
+
 function setup(nodes: Node[], insertedNode: Node) {
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData<Pick<SnippetWorkflowResponse, 'graph'>>(
+  queryClient.setQueryData(
     consoleQuery.snippets.bySnippetId.workflows.publish.get.queryKey({
       input: { params: { snippet_id: 'snippet-1' } },
     }),
-    { graph: { nodes: [insertedNode], edges: [] } },
+    createSnippetWorkflowFixture({ nodes: [insertedNode], edges: [] }),
   )
   return renderWorkflowCanvasHook(
     () => ({
@@ -65,29 +92,40 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it.each([undefined, '2'] as const)(
-  'allows only legacy snippet approvals (version %s) when the release gate is off',
-  async (version) => {
-    releaseGate.enabled = false
-    const existing = version ? createNode({ id: 'existing-code' }) : approval('existing-legacy')
-    const inserted = approval('snippet-approval', version)
-    const { result } = setup([existing], inserted)
-    const before = result.current.canvas.getState().getNodes()
+async function runGateOffSnippetInsertion(existing: Node, inserted: Node) {
+  releaseGate.enabled = false
+  const { result } = setup([existing], inserted)
+  const before = result.current.canvas.getState().getNodes()
 
-    await act(async () => result.current.handleInsertSnippet('snippet-1'))
+  await act(async () => result.current.handleInsertSnippet('snippet-1'))
 
-    const nodes = result.current.canvas.getState().getNodes()
-    if (version) {
-      expect(nodes).toEqual(before)
-    } else {
-      expect(nodes).toHaveLength(2)
-      expect(nodes[0]).toMatchObject({ id: existing.id, data: existing.data })
-      expect(nodes[1]?.id).not.toBe(inserted.id)
-      expect(nodes[1]?.data).toMatchObject(inserted.data)
-    }
-    expect(result.current.canvas.getState().edges).toEqual([])
-  },
-)
+  return {
+    before,
+    nodes: result.current.canvas.getState().getNodes(),
+    edges: result.current.canvas.getState().edges,
+  }
+}
+
+it('allows legacy snippet approvals when the release gate is off', async () => {
+  const existing = approval('existing-legacy')
+  const inserted = approval('snippet-approval')
+  const { nodes, edges } = await runGateOffSnippetInsertion(existing, inserted)
+
+  expect(nodes).toHaveLength(2)
+  expect(nodes[0]).toMatchObject({ id: existing.id, data: existing.data })
+  expect(nodes[1]?.id).not.toBe(inserted.id)
+  expect(nodes[1]?.data).toMatchObject(inserted.data)
+  expect(edges).toEqual([])
+})
+
+it('blocks Human Input v2 snippet approvals when the release gate is off', async () => {
+  const existing = createNode({ id: 'existing-code' })
+  const inserted = approval('snippet-approval', '2')
+  const { before, nodes, edges } = await runGateOffSnippetInsertion(existing, inserted)
+
+  expect(nodes).toEqual(before)
+  expect(edges).toEqual([])
+})
 
 it('preserves the graph when a legacy draft blocks a Human Input v2 snippet', async () => {
   const { result } = setup([approval('legacy-human-input')], approval('snippet-human-input', '2'))

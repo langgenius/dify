@@ -18,7 +18,13 @@ export type KnowledgeValidationIssueCode =
   | 'space_unavailable'
   | 'binding_invalid'
 
-type KnowledgeValidationField = 'name' | 'datasets' | 'query' | 'retrieval' | 'metadata'
+type KnowledgeValidationField =
+  | 'name'
+  | 'description'
+  | 'datasets'
+  | 'query'
+  | 'retrieval'
+  | 'metadata'
 
 type KnowledgeValidationIssue = {
   itemId: string
@@ -125,7 +131,7 @@ export const validateKnowledgeRetrievals = (
   const byId: KnowledgeValidationResult['byId'] = {}
   const issues: KnowledgeValidationIssue[] = []
   const nameCounts = new Map<string, number>()
-  const spaceCount = retrievals.filter((item) => item.controlSpaceId).length
+  const spaceCount = nameScope.filter((item) => item.controlSpaceId).length
 
   // Hidden bindings still reserve their names, without requiring field validation.
   nameScope.forEach((item) => {
@@ -164,16 +170,18 @@ export const validateKnowledgeRetrievals = (
       if (item.isMissing)
         pushIssue({ itemId: item.id, code: 'space_unavailable', field: 'datasets' })
       if (
-        spaceCount > 10 ||
         setName.length > 120 ||
         /[\u0000-\u001F\u007F]/u.test(setName) ||
-        (item.description?.length ?? 0) > 2000 ||
+        nameScope.some((other) => other.id !== item.id && other.id.toLowerCase() === normalizedName)
+      )
+        pushIssue({ itemId: item.id, code: 'binding_invalid', field: 'name' })
+      if ((item.description?.length ?? 0) > 2000)
+        pushIssue({ itemId: item.id, code: 'binding_invalid', field: 'description' })
+      if (
+        spaceCount > 10 ||
         !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(item.controlSpaceId) ||
-        retrievals.some(
-          (other) =>
-            other.id !== item.id &&
-            (other.controlSpaceId === item.controlSpaceId ||
-              other.id.toLowerCase() === normalizedName),
+        nameScope.some(
+          (other) => other.id !== item.id && other.controlSpaceId === item.controlSpaceId,
         )
       )
         pushIssue({ itemId: item.id, code: 'binding_invalid', field: 'datasets' })
