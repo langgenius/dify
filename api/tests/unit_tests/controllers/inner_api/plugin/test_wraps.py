@@ -23,7 +23,8 @@ from controllers.inner_api.plugin.wraps import (
 from models.account import Tenant
 from models.base import TypeBase
 from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
-from models.model import EndUser
+from models.model import App, EndUser
+from tests.helpers.unit.model_factories import make_app
 
 _USER_UUID = "00000000-0000-4000-8000-000000000001"
 
@@ -33,7 +34,7 @@ def sqlite_plugin_engine(
     sqlite_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Engine]:
-    tables = [TypeBase.metadata.tables[model.__tablename__] for model in (Tenant, EndUser)]
+    tables = [TypeBase.metadata.tables[model.__tablename__] for model in (Tenant, App, EndUser)]
     TypeBase.metadata.create_all(sqlite_engine, tables=tables)
     session_registry = scoped_session(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
     monkeypatch.setattr(
@@ -61,11 +62,13 @@ def _persist_end_user(
     tenant_id: str = "tenant123",
     user_id: str,
     session_id: str,
+    app_id: str | None = None,
     is_anonymous: bool = False,
 ) -> EndUser:
     user = EndUser(
         id=user_id,
         tenant_id=tenant_id,
+        app_id=app_id,
         type=EndUserType.SERVICE_API,
         _is_anonymous=is_anonymous,
         session_id=session_id,
@@ -73,6 +76,13 @@ def _persist_end_user(
     with Session(sqlite_engine) as session, session.begin():
         session.add(user)
     return user
+
+
+def _persist_app(sqlite_engine: Engine, *, app_id: str = "app123", tenant_id: str = "tenant123") -> App:
+    app = make_app(app_id=app_id, tenant_id=tenant_id)
+    with Session(sqlite_engine) as session, session.begin():
+        session.add(app)
+    return app
 
 
 class TestTenantUserPayload:
@@ -94,6 +104,10 @@ class TestTenantUserPayload:
         """Test missing user_id raises ValidationError"""
         with pytest.raises(ValidationError):
             TenantUserPayload.model_validate({"tenant_id": "tenant123"})
+
+    def test_accepts_optional_app_id(self):
+        payload = TenantUserPayload.model_validate({"tenant_id": "tenant123", "user_id": "user456", "app_id": "app123"})
+        assert payload.app_id == "app123"
 
 
 class TestGetUser:
@@ -226,6 +240,39 @@ class TestGetUser:
             persisted_user = session.get(EndUser, result.id)
         assert persisted_user is not None
         assert persisted_user.session_id == "user123"
+
+    def test_new_user_is_scoped_to_validated_app(self, sqlite_plugin_engine: Engine, app: Flask):
+        _persist_app(sqlite_plugin_engine)
+
+        with app.app_context():
+            result = get_user("tenant123", "app-session", app_id="app123")
+
+        assert result.tenant_id == "tenant123"
+        assert result.app_id == "app123"
+        with Session(sqlite_plugin_engine) as session:
+            persisted_user = session.get(EndUser, result.id)
+        assert persisted_user is not None
+        assert persisted_user.app_id == "app123"
+
+    def test_rejects_app_from_another_tenant(self, sqlite_plugin_engine: Engine, app: Flask):
+        _persist_tenant(sqlite_plugin_engine, tenant_id="tenant-other")
+        _persist_app(sqlite_plugin_engine, app_id="app-other", tenant_id="tenant-other")
+
+        with app.app_context(), pytest.raises(ValueError, match="app not found"):
+            get_user("tenant123", "app-session", app_id="app-other")
+
+    def test_rejects_existing_end_user_from_another_app(self, sqlite_plugin_engine: Engine, app: Flask):
+        _persist_app(sqlite_plugin_engine)
+        _persist_app(sqlite_plugin_engine, app_id="app-other")
+        _persist_end_user(
+            sqlite_plugin_engine,
+            user_id=_USER_UUID,
+            session_id="existing-session",
+            app_id="app-other",
+        )
+
+        with app.app_context(), pytest.raises(ValueError, match="user does not belong to app"):
+            get_user("tenant123", _USER_UUID, app_id="app123")
 
     def test_should_use_default_session_id_when_user_id_none(
         self,
