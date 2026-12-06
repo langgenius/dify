@@ -395,12 +395,9 @@ export function AppListCatalog(props: AppListCatalogProps) {
       select: (features) => features.workflow_collaboration_enabled,
     }),
   )
-  const appList = useInfiniteQuery(
-    appsListInfiniteOptions(appListQuery, {
-      refetchInterval: isCollaborationEnabled ? 10000 : false,
-    }),
-  )
-  const starredAppList = useQuery(appsStarredQueryOptions(appListQuery))
+  const refetchInterval = isCollaborationEnabled ? 10_000 : false
+  const appList = useInfiniteQuery({ ...appsListInfiniteOptions(appListQuery), refetchInterval })
+  const starredAppList = useQuery({ ...appsStarredQueryOptions(appListQuery), refetchInterval })
 
   if (appList.data === undefined && appList.error) throw appList.error
 

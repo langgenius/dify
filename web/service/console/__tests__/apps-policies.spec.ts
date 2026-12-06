@@ -1441,6 +1441,161 @@ describe('app star optimistic policies', () => {
     }
   })
 
+  it.each([
+    { order: 'last read', oldRevision: undefined, newRevision: undefined, oldReadAt: 1 },
+    { order: 'app revision', oldRevision: 10, newRevision: 20, oldReadAt: 3 },
+  ])(
+    'uses the latest workflow snapshot by $order when adding apps to filtered favorites',
+    async ({ oldRevision, newRevision, oldReadAt }) => {
+      const { client, consoleQuery, mutate } = await setup()
+      const apps = [
+        {
+          id: 'published',
+          name: 'Published',
+          mode: 'workflow',
+          workflow: { id: 'snapshot', type: 'workflow' },
+          updated_at: newRevision,
+        },
+        { id: 'draft', name: 'Draft', mode: 'advanced-chat' },
+        { id: 'chat', name: 'Chatbot', mode: 'chat' },
+      ] as const
+      const starredKey = (published: boolean) =>
+        consoleQuery.apps.starred.get.queryKey({ input: { query: { published } } })
+      const oldDraftKey = consoleQuery.apps.get.infiniteKey({
+        input: (page) => ({ query: { page: Number(page), published: false } }),
+        initialPageParam: 1,
+      })
+      client.setQueryData(
+        oldDraftKey,
+        {
+          pages: [
+            createPage([
+              {
+                ...apps[0],
+                workflow: null,
+                updated_at: oldRevision,
+                icon_url: null,
+                is_starred: false,
+              },
+            ]),
+          ],
+          pageParams: [1],
+        },
+        { updatedAt: oldReadAt },
+      )
+      client.setQueryData(
+        consoleQuery.apps.get.queryKey({ input: {} }),
+        createPage(apps.map((app) => ({ ...app, icon_url: null, is_starred: false }))),
+        { updatedAt: 2 },
+      )
+      client.setQueryData(starredKey(true), createPage([]))
+      client.setQueryData(starredKey(false), createPage([]))
+
+      const star = consoleQuery.apps.byAppId.star.post.mutationOptions()
+      for (const app of apps) await mutate(star, { params: { app_id: app.id } })
+
+      expect(client.getQueryData(starredKey(true))).toMatchObject({
+        total: 1,
+        data: [{ id: 'published', workflow: apps[0].workflow }],
+      })
+      expect(client.getQueryData(starredKey(false))).toMatchObject({
+        total: 1,
+        data: [{ id: 'draft' }],
+      })
+    },
+  )
+
+  it('moves a favorite to the published list when a collaborator publishes during a failed unstar', async () => {
+    const { client, consoleQuery, fail, mutate } = await setup()
+    const draft = {
+      id: 'app-1',
+      name: 'Workflow',
+      mode: 'workflow',
+      icon_url: null,
+      is_starred: true,
+      workflow: null,
+    } as const
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const starredKey = (published: boolean) =>
+      consoleQuery.apps.starred.get.queryKey({ input: { query: { published } } })
+    client.setQueryData(appsKey, createPage([draft]))
+    client.setQueryData(starredKey(false), createPage([draft]))
+    client.setQueryData(starredKey(true), createPage([]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: draft.id } }
+    const snapshot = await mutate(unstar, variables)
+
+    const workflow = { id: 'new-version', type: 'workflow' }
+    client.setQueryData(appsKey, createPage([{ ...draft, workflow }]))
+    const publishedFavorites = new QueryObserver(client, {
+      queryKey: starredKey(true),
+      queryFn: () => createPage([{ ...draft, workflow }]),
+      staleTime: Infinity,
+    })
+    const unsubscribe = publishedFavorites.subscribe(() => undefined)
+    try {
+      await fail(unstar, new Error('Unstar failed'), variables, snapshot)
+      expect(client.getQueryData(appsKey)).toMatchObject({ data: [{ is_starred: true, workflow }] })
+      expect(client.getQueryData(starredKey(false))).toMatchObject({ data: [], total: 0 })
+      expect(client.getQueryData(starredKey(true))).toMatchObject({
+        data: [{ id: draft.id, workflow }],
+        total: 1,
+      })
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('keeps the unpublished lists empty when they both refresh during a failed unstar', async () => {
+    const { client, consoleQuery, fail, mutate } = await setup()
+    const draft = {
+      id: 'app-1',
+      name: 'Workflow',
+      mode: 'workflow',
+      icon_url: null,
+      is_starred: true,
+      workflow: null,
+    } as const
+    const appsKey = consoleQuery.apps.get.infiniteKey({
+      input: (page) => ({ query: { page: Number(page), published: false } }),
+      initialPageParam: 1,
+    })
+    const favoritesKey = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { published: false } },
+    })
+    client.setQueryData(appsKey, { pages: [createPage([draft])], pageParams: [1] })
+    client.setQueryData(favoritesKey, createPage([draft]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: draft.id } }
+    const snapshot = await mutate(unstar, variables)
+
+    const favorites = new QueryObserver(client, {
+      queryKey: favoritesKey,
+      queryFn: () => createPage([]),
+      staleTime: Infinity,
+    })
+    const displayedTotals: number[] = []
+    const unsubscribe = favorites.subscribe(({ data }) => {
+      if (data) displayedTotals.push(data.total)
+    })
+    try {
+      await client.infiniteQuery({
+        queryKey: appsKey,
+        queryFn: () => createPage([]),
+        initialPageParam: 1,
+        getNextPageParam: () => undefined,
+      })
+      await favorites.refetch()
+      await fail(unstar, new Error('Unstar failed'), variables, snapshot)
+
+      expect(client.getQueryData(appsKey)).toMatchObject({ pages: [{ data: [], total: 0 }] })
+      expect(client.getQueryData(favoritesKey)).toMatchObject({ data: [], total: 0 })
+      expect(displayedTotals).not.toContain(1)
+    } finally {
+      unsubscribe()
+    }
+  })
+
   it('requires all selected tag IDs before inserting a starred app into a tag-filtered starred cache', async () => {
     const { client, consoleQuery, mutate } = await setup()
     const tagA = { id: 'tag-a', name: 'Tag A', type: 'app' }

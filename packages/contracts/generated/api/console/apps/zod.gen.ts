@@ -7408,6 +7408,7 @@ export const zGetAppsQuery = z.object({
   name: z.string().optional(),
   openapi_visible: z.boolean().optional().default(false),
   page: z.int().gte(1).lte(99999).optional().default(1),
+  published: z.boolean().optional(),
   sort_by: z
     .enum(['earliest_created', 'last_modified', 'recently_created'])
     .optional()
@@ -7492,6 +7493,7 @@ export const zGetAppsStarredQuery = z.object({
   name: z.string().optional(),
   openapi_visible: z.boolean().optional().default(false),
   page: z.int().gte(1).lte(99999).optional().default(1),
+  published: z.boolean().optional(),
   sort_by: z
     .enum(['earliest_created', 'last_modified', 'recently_created'])
     .optional()

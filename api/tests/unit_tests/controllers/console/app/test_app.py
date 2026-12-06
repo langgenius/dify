@@ -1454,18 +1454,31 @@ class TestConsoleAppApiCases:
         return boundary
 
     @staticmethod
-    def test_list_parses_repeated_filters_and_serializes_materialized_page(app: Flask, boundary: AppBoundary) -> None:
+    @pytest.mark.parametrize(
+        ("resource", "params_type"),
+        [(controller.AppListApi, AppListParams), (controller.StarredAppListApi, StarredAppListParams)],
+    )
+    def test_list_parses_repeated_filters_and_serializes_materialized_page(
+        app: Flask,
+        boundary: AppBoundary,
+        resource: type[controller.AppListApi | controller.StarredAppListApi],
+        params_type: type[AppListParams | StarredAppListParams],
+    ) -> None:
         tag = str(_CONSOLE_APP_API_APP_ID)
-        with app.test_request_context(f"/?page=2&limit=5&tag_ids={tag}&is_created_by_me=true"):
-            data, status = cast(tuple[dict[str, object], int], invoke(controller.AppListApi, controller.AppListApi.get))
+        with app.test_request_context(f"/?page=2&limit=5&tag_ids={tag}&is_created_by_me=true&published=false"):
+            response = invoke(resource, resource.get)
+        assert isinstance(response, tuple)
+        data, status = response
         assert status == 200
+        assert isinstance(data, dict)
         assert data["page"] == 2
         assert data["limit"] == 5
         assert boundary.calls[0][1] is CONTEXT
         params = boundary.calls[0][2]
-        assert isinstance(params, AppListParams)
+        assert isinstance(params, params_type)
         assert params.tag_ids == [tag]
         assert params.is_created_by_me is True
+        assert params.published is False
 
     @staticmethod
     @pytest.mark.parametrize("configured", [True, False])

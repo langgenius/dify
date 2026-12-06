@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "结构化输出是一项功能，可确保模型始终生成符合您提供的 JSON 模式的响应",
   "studio.allApps": "所有应用",
   "studio.filters.creators": "创建者",
+  "studio.filters.publishStatus": "发布状态",
+  "studio.filters.publishStatusScope": "仅适用于工作流与 Chatflow 应用",
   "studio.filters.reset": "重置",
   "studio.filters.searchCreators": "搜索创作者...",
   "studio.filters.types": "类型",

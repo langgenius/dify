@@ -25,6 +25,8 @@ import {
   hasPermission,
 } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
+import { AppPublishStatus } from '../app-publish-status'
+import { showsAppPublishStatus } from '../app-type'
 import { StudioListLink } from '../list-navigation'
 import { AppCardInteractions } from './interactions'
 
@@ -122,11 +124,14 @@ export const AppCard = memo(
     }, [app.id, onlineUsers])
     const appNameId = useId()
     const appDescriptionId = useId()
+    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
+    const describedBy =
+      [publishStatusId, app.description && appDescriptionId].filter(Boolean).join(' ') || undefined
 
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
     const appCardClassName = cn(
       'inline-flex h-full w-full touch-manipulation flex-col rounded-xl outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed opacity-60',
+      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -147,7 +152,19 @@ export const AppCard = memo(
           app={app}
           nameId={appNameId}
           descriptionId={appDescriptionId}
-          typeLabel={appModeLabel}
+          typeLabel={
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="truncate">{appModeLabel}</span>
+              {publishStatusId && (
+                <>
+                  <span aria-hidden="true" className="shrink-0">
+                    ·
+                  </span>
+                  <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
+                </>
+              )}
+            </span>
+          }
         >
           {onlinePresenceUsers.length > 0 && (
             <div className="ms-3 flex shrink-0 items-start">
@@ -186,7 +203,7 @@ export const AppCard = memo(
           <button
             type="button"
             aria-labelledby={appNameId}
-            aria-describedby={app.description ? appDescriptionId : undefined}
+            aria-describedby={describedBy}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
             className={cn(appCardClassName, 'text-start')}
@@ -205,7 +222,7 @@ export const AppCard = memo(
             <StudioListLink
               href={appHref}
               aria-labelledby={appNameId}
-              aria-describedby={app.description ? appDescriptionId : undefined}
+              aria-describedby={describedBy}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={appCardClassName}
