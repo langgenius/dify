@@ -84,7 +84,8 @@ Progress SHALL include the job status, its identifier, total and completed page 
 
 - **GIVEN** workspace A owns WaterCrawl job `wc_1`, which has finished 3 of 8 pages
 - **WHEN** a member of workspace A reads its progress
-- **THEN** the response reports a running status, total 8, current 3, and the 3 finished pages
+- **THEN** the response reports a running status, total 8, current 3, and no pages
+- **AND** the pages are listed once the provider reports the job completed
 
 #### Scenario: Completed Firecrawl results are retained for import
 
