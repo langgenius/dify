@@ -35,7 +35,7 @@ import EditHistoryModal from '@/app/components/app/configuration/config-prompt/c
 import { AgentSettingDialog } from '@/app/components/app/configuration/config/agent/agent-setting'
 import SelectDataSet from '@/app/components/app/configuration/dataset-config/select-dataset'
 import Debug from '@/app/components/app/configuration/debug'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'

@@ -82,7 +82,8 @@ describe('session import', () => {
     // Assert
     const [url, init] = fetchImpl.mock.calls[0]!
     const upstreamHeaders = new Headers(init?.headers)
-    expect(String(url)).toBe('https://cloud.example.com/console/api/refresh-token')
+    const requestUrl = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+    expect(requestUrl).toBe('https://cloud.example.com/console/api/refresh-token')
     expect(init?.method).toBe('POST')
     expect(upstreamHeaders.get('cookie')).toBe('__Host-refresh_token=old-refresh')
     expect(upstreamHeaders.get('user-agent')).toBe('test-browser')

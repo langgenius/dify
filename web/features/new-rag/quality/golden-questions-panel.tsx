@@ -14,18 +14,21 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Menu, MenuContent, MenuItem, MenuSeparator } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
 import { GoldenQuestionDialog } from './golden-question-dialog'
@@ -34,7 +37,6 @@ import {
   emptyGoldenQuestionDraft,
   formatQualityUpdatedAt,
   goldenQuestionPayload,
-  goldenQuestionQueriesKey,
   qualityPageSize,
   visibleQualityTags,
 } from './quality-model'
@@ -123,18 +125,17 @@ function GoldenQuestionEditorDialog({
   const { t } = useTranslation(['dataset', 'knowledgeQuality'])
   const { space } = useKnowledgeSpace()
   const knowledgeSpaceId = space.control_space_id
-  const queryClient = useQueryClient()
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
   const createMutation = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const updateMutation = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.byQuestionId.patch.mutationOptions(
       {
-        context: { silent: true },
+        meta: { errorToast: false },
       },
     ),
   )
@@ -161,9 +162,6 @@ function GoldenQuestionEditorDialog({
         })
         toast.success(t(($) => $['qualityPage.createdToast'], { ns: 'knowledgeQuality' }))
       }
-      await queryClient.invalidateQueries({
-        queryKey: goldenQuestionQueriesKey(knowledgeSpaceId),
-      })
       close()
     } catch (error) {
       setError(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
@@ -193,11 +191,11 @@ function GoldenQuestionEditorDialog({
 export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) {
   const { i18n, t } = useTranslation(['knowledgeSpace', 'dataset', 'knowledgeQuality'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { space } = useKnowledgeSpace()
   const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
   const knowledgeSpaceId = space.control_space_id
-  const queryClient = useQueryClient()
-  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [selection, setSelection] = useState<string[]>([])
   const [deleteIds, setDeleteIds] = useState<Set<string>>()
   const [deleteSubmitting, setDeleteSubmitting] = useState(false)
   const [dialog, setDialog] = useState<GoldenQuestionDialogState>()
@@ -218,15 +216,14 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
   const query = useInfiniteQuery(queryOptions)
   const deleteMutation = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.byQuestionId.delete.mutationOptions(
-      { context: { silent: true } },
+      { meta: { errorToast: false } },
     ),
   )
   const items = query.data?.pages.flatMap((page) => page.data) ?? []
-  const allSelected = items.length > 0 && selected.size === items.length
-  const partiallySelected = selected.size > 0 && !allSelected
+  const itemIds = items.map((item) => item.id)
+  const itemIdSet = new Set(itemIds)
+  const selected = selection.filter((id) => itemIdSet.has(id))
 
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: goldenQuestionQueriesKey(knowledgeSpaceId) })
   const openCreate = () => {
     setDialog({
       mode: 'create',
@@ -252,21 +249,15 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
           body: { node_ids: expectedEvidenceIds },
           params: { control_space_id: knowledgeSpaceId },
         })
-        .catch(() => undefined)
+        .catch((error) => {
+          reportRequestError(error)
+          return undefined
+        })
     setDialog((current) => {
       if (current?.mode !== 'edit' || current.id !== item.id) return current
       return { ...current, evidenceOptions: evidenceOptions?.candidates ?? [] }
     })
   }
-  const toggleAll = () =>
-    setSelected(allSelected ? new Set() : new Set(items.map((item) => item.id)))
-  const toggleOne = (id: string) =>
-    setSelected((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
 
   const deleteGolden = async (ids: Set<string>): Promise<boolean> => {
     setDeleteSubmitting(true)
@@ -284,11 +275,17 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
         results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
       )
       const failedIds = new Set([...ids].filter((id) => !deletedIds.has(id)))
-      setSelected((current) => new Set([...current].filter((id) => !deletedIds.has(id))))
-      await invalidate().catch(() => undefined)
+      setSelection((current) => current.filter((id) => !deletedIds.has(id)))
       if (failedIds.size > 0) {
+        // A rejected delete may still have reached the server; the delete policy already invalidates onSettled.
         setDeleteIds(failedIds)
-        toast.error(t(($) => $.unknownError, { ns: 'dataset' }))
+        const rejection = results.find((result) => result.status === 'rejected')
+        toast.error(
+          describeRequestError(
+            rejection?.reason,
+            t(($) => $.unknownError, { ns: 'dataset' }),
+          ),
+        )
         return false
       }
       toast.success(
@@ -338,10 +335,16 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
           </Button>
         </div>
       ) : items.length ? (
-        <div className="mt-2.5 w-full overflow-x-auto pt-3">
+        <CheckboxGroup
+          className="mt-2.5 w-full overflow-x-auto pt-3"
+          value={selected}
+          onValueChange={setSelection}
+          allValues={itemIds}
+          disabled={!canEdit}
+        >
           <table
             aria-label={t(($) => $['qualityPage.goldenTab'], { ns: 'knowledgeQuality' })}
-            className="w-full min-w-195 table-fixed border-collapse text-start"
+            className="w-full min-w-195 table-fixed border-collapse"
           >
             <colgroup>
               <col className="w-7" />
@@ -357,25 +360,22 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
                 <td className="pe-3 align-middle">
                   <Checkbox
                     aria-label={t(($) => $['qualityPage.selectAll'], { ns: 'knowledgeQuality' })}
-                    checked={allSelected}
-                    disabled={!canEdit}
-                    indeterminate={partiallySelected}
-                    onCheckedChange={toggleAll}
+                    parent
                   />
                 </td>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.tags'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.annotation'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.updated'], { ns: 'knowledgeQuality' })}
                 </th>
                 <td />
@@ -390,15 +390,10 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
                         ns: 'knowledgeQuality',
                         question: item.question,
                       })}
-                      checked={selected.has(item.id)}
-                      disabled={!canEdit}
-                      onCheckedChange={() => toggleOne(item.id)}
+                      value={item.id}
                     />
                   </td>
-                  <th
-                    scope="row"
-                    className="truncate pe-3 text-start system-sm-medium text-text-primary"
-                  >
+                  <th scope="row" className="truncate pe-3 system-sm-medium text-text-primary">
                     {item.question ?? ''}
                   </th>
                   <td className="pe-3">
@@ -465,7 +460,7 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
               </Button>
             </div>
           )}
-        </div>
+        </CheckboxGroup>
       ) : (
         <div className="mt-2.5 flex h-140 flex-col items-center justify-center text-center">
           <span aria-hidden className="i-ri-thumb-up-line size-7 text-text-tertiary" />
@@ -490,12 +485,12 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
         </div>
       )}
 
-      {canEdit && selected.size > 0 && (
+      {canEdit && selected.length > 0 && (
         <div className="fixed inset-s-[calc(50%+var(--new-rag-sidebar-width)/2)] bottom-6 flex h-12 -translate-x-1/2 items-center gap-2 rounded-xl border border-components-panel-border bg-components-panel-bg px-3 shadow-xl rtl:translate-x-1/2">
           <span className="system-sm-medium text-text-primary">
             {t(($) => $['qualityPage.selectedCount'], {
               ns: 'knowledgeQuality',
-              count: selected.size,
+              count: selected.length,
             })}
           </span>
           <span aria-hidden className="h-5 w-px bg-divider-regular" />
@@ -509,8 +504,8 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
           <button
             type="button"
             aria-label={t(($) => $['qualityPage.clearSelection'], { ns: 'knowledgeQuality' })}
-            className="flex size-7 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-            onClick={() => setSelected(new Set())}
+            className="flex size-7 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={() => setSelection([])}
           >
             <span aria-hidden className="i-ri-close-line size-4" />
           </button>

@@ -1,0 +1,22 @@
+import type { LogExportStatus } from '@dify/contracts/api/console/apps/types.gen'
+import type { LogExportKind } from './types'
+import { basePath } from '@/utils/var'
+
+export function isLogExportActive(status: LogExportStatus | undefined) {
+  return status === 'pending' || status === 'processing'
+}
+
+export function logExportDownloadHref({
+  workspaceId,
+  kind,
+  appId,
+  taskId,
+}: {
+  workspaceId?: string
+  kind: LogExportKind
+  appId: string
+  taskId: string
+}) {
+  if (!workspaceId) return undefined
+  return `${basePath}/log-exports/${workspaceId}/${kind}/${appId}/${taskId}`
+}

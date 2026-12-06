@@ -27,6 +27,7 @@ const CrawledResultItem = ({
   isMultipleChoice = true,
 }: CrawledResultItemProps) => {
   const { t } = useTranslation(['datasetCreation'])
+  const controlId = React.useId()
 
   return (
     <div
@@ -36,45 +37,28 @@ const CrawledResultItem = ({
       )}
     >
       {isMultipleChoice ? (
-        <label className="flex min-w-0 grow cursor-pointer gap-x-2">
-          <Checkbox
-            className="shrink-0"
-            checked={isChecked}
-            onCheckedChange={(checked) => onCheckChange(checked)}
-          />
-          <div className="flex min-w-0 grow flex-col gap-y-0.5">
-            <div className="truncate system-sm-medium text-text-secondary" title={payload.title}>
-              {payload.title}
-            </div>
-            <div
-              className="truncate system-xs-regular text-text-tertiary"
-              title={payload.source_url}
-            >
-              {payload.source_url}
-            </div>
-          </div>
-        </label>
+        <Checkbox
+          id={controlId}
+          className="shrink-0"
+          checked={isChecked}
+          onCheckedChange={(checked) => onCheckChange(checked)}
+        />
       ) : (
-        <label className="flex min-w-0 grow cursor-pointer gap-x-2">
-          <Radio className="shrink-0" value={payload.source_url} />
-          <div className="flex min-w-0 grow flex-col gap-y-0.5">
-            <div className="truncate system-sm-medium text-text-secondary" title={payload.title}>
-              {payload.title}
-            </div>
-            <div
-              className="truncate system-xs-regular text-text-tertiary"
-              title={payload.source_url}
-            >
-              {payload.source_url}
-            </div>
-          </div>
-        </label>
+        <Radio id={controlId} className="shrink-0" value={payload.source_url} />
       )}
+      <label htmlFor={controlId} className="flex min-w-0 grow cursor-pointer flex-col gap-y-0.5">
+        <span className="truncate system-sm-medium text-text-secondary" title={payload.title}>
+          {payload.title}
+        </span>
+        <span className="truncate system-xs-regular text-text-tertiary" title={payload.source_url}>
+          {payload.source_url}
+        </span>
+      </label>
       {showPreview && (
         <Button
           size="small"
           onClick={onPreview}
-          className="top-2 right-2 hidden px-1.5 system-xs-medium-uppercase group-hover:absolute group-hover:block"
+          className="inset-e-2 top-2 hidden px-1.5 system-xs-medium-uppercase group-hover:absolute group-hover:block"
         >
           {t(($) => $['stepOne.website.preview'], { ns: 'datasetCreation' })}
         </Button>

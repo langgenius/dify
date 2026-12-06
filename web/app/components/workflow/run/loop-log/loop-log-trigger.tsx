@@ -41,14 +41,14 @@ const LoopLogTrigger = ({ nodeInfo, onShowLoopResultList }: LoopLogTriggerProps)
 
   return (
     <Button
-      className="flex w-full cursor-pointer items-center self-stretch rounded-lg bg-components-button-tertiary-bg-hover px-3 py-2 inset-ring-0 hover:bg-components-button-tertiary-bg-hover"
+      className="flex w-full items-center self-stretch rounded-lg bg-components-button-tertiary-bg-hover px-3 py-2 inset-ring-0 hover:bg-components-button-tertiary-bg-hover"
       onClick={handleOnShowLoopDetail}
     >
       <span
         aria-hidden
         className="i-custom-vender-workflow-loop size-4 shrink-0 text-components-button-tertiary-text"
       />
-      <div className="flex-1 text-left system-sm-medium text-components-button-tertiary-text">
+      <div className="flex-1 text-start system-sm-medium text-components-button-tertiary-text">
         {t(($) => $['nodes.loop.loop'], { ns: 'workflowLogic', count: displayLoopCount })}
         {errorCount > 0 && (
           <>

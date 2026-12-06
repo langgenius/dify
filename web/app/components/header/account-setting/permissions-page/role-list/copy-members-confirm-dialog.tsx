@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 
 type CopyMembersConfirmDialogProps = {
+  open?: boolean
   role: Role
   isCopyingRole: boolean
   onOpenChange: (open: boolean) => void
@@ -22,11 +23,30 @@ type CopyMembersConfirmDialogProps = {
 }
 
 export function CopyMembersConfirmDialog({
+  open = true,
   role,
   isCopyingRole,
   onOpenChange,
   onDuplicate,
 }: CopyMembersConfirmDialogProps) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <CopyMembersConfirmDialogContent
+          role={role}
+          isCopyingRole={isCopyingRole}
+          onDuplicate={onDuplicate}
+        />
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+function CopyMembersConfirmDialogContent({
+  role,
+  isCopyingRole,
+  onDuplicate,
+}: Pick<CopyMembersConfirmDialogProps, 'role' | 'isCopyingRole' | 'onDuplicate'>) {
   const { t } = useTranslation(['common', 'permission'])
   const { data: membersOfRole, isPending: isLoadingMembersOfRole } = useQuery(
     consoleQuery.workspaces.current.rbac.roles.byRoleId.members.get.queryOptions({
@@ -38,41 +58,39 @@ export function CopyMembersConfirmDialog({
   const isActionDisabled = isCopyingRole || isLoadingMemberCount
 
   return (
-    <AlertDialog open onOpenChange={onOpenChange}>
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {t(($) => $['role.copyMembersTitle'], { ns: 'permission' })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {isLoadingMemberCount
-              ? t(($) => $['role.copyMembersLoading'], { ns: 'permission' })
-              : t(($) => $['role.copyMembersDescription'], {
-                  ns: 'permission',
-                  name: role.name,
-                  count: memberCount,
-                })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogConfirmButton
-            variant="secondary"
-            tone="default"
-            disabled={isActionDisabled}
-            onClick={() => onDuplicate(false)}
-          >
-            {t(($) => $['operation.skip'], { ns: 'common' })}
-          </AlertDialogConfirmButton>
-          <AlertDialogConfirmButton
-            tone="default"
-            disabled={isLoadingMemberCount}
-            loading={isCopyingRole}
-            onClick={() => onDuplicate(true)}
-          >
-            {t(($) => $['operation.copy'], { ns: 'common' })}
-          </AlertDialogConfirmButton>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {t(($) => $['role.copyMembersTitle'], { ns: 'permission' })}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {isLoadingMemberCount
+            ? t(($) => $['role.copyMembersLoading'], { ns: 'permission' })
+            : t(($) => $['role.copyMembersDescription'], {
+                ns: 'permission',
+                name: role.name,
+                count: memberCount,
+              })}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogConfirmButton
+          variant="secondary"
+          tone="default"
+          disabled={isActionDisabled}
+          onClick={() => onDuplicate(false)}
+        >
+          {t(($) => $['operation.skip'], { ns: 'common' })}
+        </AlertDialogConfirmButton>
+        <AlertDialogConfirmButton
+          tone="default"
+          disabled={isLoadingMemberCount}
+          loading={isCopyingRole}
+          onClick={() => onDuplicate(true)}
+        >
+          {t(($) => $['operation.copy'], { ns: 'common' })}
+        </AlertDialogConfirmButton>
+      </AlertDialogFooter>
+    </>
   )
 }

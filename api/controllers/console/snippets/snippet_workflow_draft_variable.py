@@ -13,6 +13,7 @@ Other routes mirror `workflow_draft_variable` app APIs under `/snippets/...`.
 from collections.abc import Callable
 from functools import wraps
 from typing import Any, Concatenate
+from uuid import UUID
 
 from flask import Response
 from flask_restx import Resource
@@ -22,12 +23,14 @@ from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.schema import query_params_from_model
 from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.app.error import DraftWorkflowNotExist
+from controllers.console.app.error import DraftWorkflowNotExist, SecretVariableResetUnsupportedHTTPError
 from controllers.console.app.workflow_draft_variable import (
     EnvironmentVariableListResponse,
     WorkflowDraftVariableListQuery,
     WorkflowDraftVariableUpdatePayload,
     ensure_variable_access,
+    reset_draft_variable,
+    update_draft_variable,
     validate_node_id,
 )
 from controllers.console.snippets.snippet_workflow import get_snippet
@@ -39,9 +42,9 @@ from controllers.console.wraps import (
     with_current_user,
 )
 from core.app.file_access import DatabaseFileAccessController
-from core.db.session_factory import session_factory
 from core.workflow.llm_environment_variable import environment_variable_value_type
 from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, SYSTEM_VARIABLE_NODE_ID
+from extensions.ext_application_services import application_services
 from factories.file_factory import build_from_mapping, build_from_mappings
 from factories.variable_factory import build_segment_with_type
 from fields.workflow_draft_variable_fields import (
@@ -68,7 +71,7 @@ _file_access_controller = DatabaseFileAccessController()
 
 
 def _snippet_service() -> SnippetService:
-    return SnippetService(session_factory.get_session_maker())
+    return application_services().snippets
 
 
 def _ensure_snippet_draft_variable_row_allowed(
@@ -261,8 +264,8 @@ class SnippetVariableApi(Resource):
                     access_controller=_file_access_controller,
                 )
             new_value = build_segment_with_type(variable.value_type, raw_value)
-        draft_var_srv.update_variable(variable, name=new_name, value=new_value)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session))
+        updated = update_draft_variable(draft_var_srv, variable, name=new_name, value=new_value)
+        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(updated, session=session))
 
     @console_ns.doc("delete_snippet_workflow_variable")
     @console_ns.doc(description="Delete a draft workflow variable (snippet scope)")
@@ -285,6 +288,7 @@ class SnippetVariableApi(Resource):
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/variables/<uuid:variable_id>/reset")
 class SnippetVariableResetApi(Resource):
+    @error_responses(SecretVariableResetUnsupportedHTTPError)
     @console_ns.doc("reset_snippet_workflow_variable")
     @console_ns.doc(description="Reset a draft workflow variable to its default value (snippet scope)")
     @console_ns.response(
@@ -297,7 +301,7 @@ class SnippetVariableResetApi(Resource):
     @_snippet_draft_var_prerequisite
     @with_session
     def put(
-        self, session: Session, current_user: Account, snippet: CustomizedSnippet, variable_id: str
+        self, session: Session, current_user: Account, snippet: CustomizedSnippet, variable_id: UUID
     ) -> Response | Any:
         draft_var_srv = WorkflowDraftVariableService(session=session)
         snippet_service = _snippet_service()
@@ -306,18 +310,16 @@ class SnippetVariableResetApi(Resource):
             raise NotFoundError(
                 f"Draft workflow not found, snippet_id={snippet.id}",
             )
+        variable_id_str = str(variable_id)
         variable = ensure_variable_access(
-            variable=draft_var_srv.get_variable(variable_id=variable_id),
+            variable=draft_var_srv.get_variable(variable_id=variable_id_str),
             app_id=snippet.id,
-            variable_id=variable_id,
+            variable_id=variable_id_str,
             current_user_id=current_user.id,
         )
-        _ensure_snippet_draft_variable_row_allowed(variable=variable, variable_id=variable_id)
+        _ensure_snippet_draft_variable_row_allowed(variable=variable, variable_id=variable_id_str)
 
-        resetted = draft_var_srv.reset_variable(draft_workflow, variable)
-        if resetted is None:
-            return Response("", 204)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(resetted, session=session))
+        return reset_draft_variable(session, draft_var_srv, draft_workflow, variable)
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/conversation-variables")

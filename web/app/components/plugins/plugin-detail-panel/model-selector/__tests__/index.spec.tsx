@@ -171,11 +171,14 @@ describe('Plugin model configuration', () => {
     const popup = within(
       await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' }),
     )
-    for (const type of types) {
-      const option = popup.queryByRole('button', { name: new RegExp(`${type}-model`) })
-      if (scope === 'all' || scope === type) expect(option).toBeInTheDocument()
-      else expect(option).not.toBeInTheDocument()
-    }
+    const expectedVisible = scope === 'all' ? types : [scope]
+    const expectedHidden = types.filter((type) => !expectedVisible.includes(type))
+    for (const type of expectedVisible)
+      expect(popup.getByRole('button', { name: new RegExp(`${type}-model`) })).toBeInTheDocument()
+    for (const type of expectedHidden)
+      expect(
+        popup.queryByRole('button', { name: new RegExp(`${type}-model`) }),
+      ).not.toBeInTheDocument()
   })
 
   it('updates available models when the scope changes', async () => {
@@ -236,13 +239,10 @@ describe('Plugin model configuration', () => {
           completion_params: { temperature: 0.5, ...(isAdvancedMode ? { stop: ['END'] } : {}) },
         }),
       )
-      expect(requests.rules).toHaveBeenCalledExactlyOnceWith(
-        {
-          params: { provider: 'openai' },
-          query: { model: 'gpt-4' },
-        },
-        { context: { silent: true } },
-      )
+      expect(requests.rules).toHaveBeenCalledExactlyOnceWith({
+        params: { provider: 'openai' },
+        query: { model: 'gpt-4' },
+      })
       expect(requests.warning).toHaveBeenCalledWith(
         expect.stringContaining('unsupported (unsupported)'),
       )

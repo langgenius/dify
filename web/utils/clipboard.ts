@@ -19,6 +19,7 @@ async function fallbackCopyTextToClipboard(text: string): Promise<void> {
   textArea.focus()
   textArea.select()
   try {
+    // oxlint-disable-next-line typescript/no-deprecated -- Fallback for non-secure HTTP contexts or denied Clipboard API where no modern replacement exists.
     const successful = document.execCommand('copy')
     if (successful) return Promise.resolve()
 

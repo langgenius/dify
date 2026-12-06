@@ -5,7 +5,7 @@ import { RiDeleteBinLine, RiEditLine, RiLock2Line } from '@remixicon/react'
 import { capitalize } from 'es-toolkit/string'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 type EnvItemProps = {
   env: EnvironmentVariable
@@ -73,7 +73,7 @@ const EnvItem = ({ env, onEdit, onDelete }: EnvItemProps) => {
           <div className="h-[0.5px] bg-divider-subtle" />
           <div
             className={cn(
-              'rounded-br-lg rounded-bl-lg bg-background-default-subtle px-2.5 py-2 group-hover:bg-transparent',
+              'rounded-ee-lg rounded-es-lg bg-background-default-subtle px-2.5 py-2 group-hover:bg-transparent',
               destructive && 'bg-state-destructive-hover hover:bg-state-destructive-hover',
             )}
           >

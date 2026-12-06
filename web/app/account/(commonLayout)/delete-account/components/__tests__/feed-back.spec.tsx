@@ -1,8 +1,10 @@
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { consoleClient } from '@/service/console'
 import { renderWithAccountProfile } from '@/test/console/account-profile'
-import FeedBack from '../feed-back'
+import { FeedBackContent } from '../feed-back'
 
 const { logout } = vi.hoisted(() => ({ logout: vi.fn() }))
 
@@ -10,12 +12,14 @@ vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
+  const sendFeedback = vi.fn()
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'account.delete.feedback.post': vi.fn(),
+      'account.delete.feedback.post': sendFeedback,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'account.delete.feedback.post': sendFeedback,
       'logout.post': logout,
     }),
   }
@@ -37,7 +41,18 @@ describe('FeedBack', () => {
     const user = userEvent.setup()
     const onConfirm = vi.fn()
 
-    renderWithAccountProfile(<FeedBack onCancel={vi.fn()} onConfirm={onConfirm} />, {
+    function FeedBackHarness() {
+      const [open, setOpen] = useState(true)
+      return (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent>
+            <FeedBackContent onCancel={() => setOpen(false)} onConfirm={onConfirm} />
+          </DialogContent>
+        </Dialog>
+      )
+    }
+
+    renderWithAccountProfile(<FeedBackHarness />, {
       accountProfile: { email: 'owner@example.com' },
     })
 

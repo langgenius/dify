@@ -1,6 +1,5 @@
 'use client'
 import type { Dependency, Plugin, PluginCategoryEnum, PluginManifestInMarket } from '../../types'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
@@ -16,6 +15,7 @@ import Install from './steps/install'
 const i18nPrefix = 'installModal'
 
 type InstallFromMarketplaceProps = {
+  open?: boolean
   uniqueIdentifier: string
   manifest: PluginManifestInMarket | Plugin
   isBundle?: boolean
@@ -26,6 +26,7 @@ type InstallFromMarketplaceProps = {
 }
 
 const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
+  open = true,
   uniqueIdentifier,
   manifest,
   isBundle,
@@ -34,19 +35,61 @@ const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
   onSuccess,
   onClose,
 }) => {
+  const { popupRef, foldAnimInto, foldIntoTaskTrigger, setIsInstalling, handleStartToInstall } =
+    useHideLogic(onClose)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) foldAnimInto()
+      }}
+    >
+      <DialogContent
+        backdropProps={{ forceRender: true }}
+        ref={popupRef}
+        className="max-h-[calc(100dvh-3rem)] w-140"
+      >
+        <InstallFromMarketplaceContent
+          uniqueIdentifier={uniqueIdentifier}
+          manifest={manifest}
+          isBundle={isBundle}
+          dependencies={dependencies}
+          installContextCategory={installContextCategory}
+          onSuccess={onSuccess}
+          onClose={onClose}
+          foldIntoTaskTrigger={foldIntoTaskTrigger}
+          setIsInstalling={setIsInstalling}
+          handleStartToInstall={handleStartToInstall}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function InstallFromMarketplaceContent({
+  uniqueIdentifier,
+  manifest,
+  isBundle,
+  dependencies,
+  installContextCategory,
+  onSuccess,
+  onClose,
+  foldIntoTaskTrigger,
+  setIsInstalling,
+  handleStartToInstall,
+}: Omit<InstallFromMarketplaceProps, 'open'> & {
+  foldIntoTaskTrigger: () => Promise<void>
+  setIsInstalling: (installing: boolean) => void
+  handleStartToInstall: () => void
+}) {
   const { t } = useTranslation(['common', 'plugin'])
   // readyToInstall -> check installed -> installed/failed
   const [step, setStep] = useState<InstallStep>(InstallStep.readyToInstall)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const { refreshPluginList } = useRefreshPluginList()
 
-  const {
-    modalClassName,
-    foldAnimInto,
-    foldIntoTaskTrigger,
-    setIsInstalling,
-    handleStartToInstall,
-  } = useHideLogic(onClose)
+  React.useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
   const getTitle = useCallback(() => {
     if (isBundle && step === InstallStep.installed)
@@ -79,67 +122,57 @@ const InstallFromMarketplace: React.FC<InstallFromMarketplaceProps> = ({
   const completedSteps: InstallStep[] = [InstallStep.installed, InstallStep.installFailed]
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) foldAnimInto()
-      }}
-    >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        className={cn('max-h-[calc(100dvh-3rem)] w-140', modalClassName)}
-      >
-        <div className="flex shrink-0 items-start gap-2 self-stretch ps-6 pe-14 pt-6 pb-3">
-          <DialogTitle>{getTitle()}</DialogTitle>
-        </div>
-        {isBundle ? (
-          <ReadyToInstallBundle
-            step={step}
-            onStepChange={setStep}
-            onStartToInstall={handleStartToInstall}
-            setIsInstalling={setIsInstalling}
-            onClose={onClose}
-            allPlugins={dependencies!}
-            isFromMarketPlace
-          />
-        ) : (
-          <>
-            {step === InstallStep.readyToInstall && (
-              <Install
-                uniqueIdentifier={uniqueIdentifier}
-                payload={manifest!}
-                onCancel={onClose}
-                onInstalled={handleInstalled}
-                onFailed={handleFailed}
-                onStartToInstall={handleStartToInstall}
-                onTaskStarted={foldIntoTaskTrigger}
-              />
-            )}
-            {completedSteps.includes(step) && (
-              <Installed
-                payload={manifest!}
-                isMarketPayload
-                isFailed={step === InstallStep.installFailed}
-                errMsg={errorMsg}
-                installContextCategory={installContextCategory}
-                onCancel={onSuccess}
-              />
-            )}
-          </>
-        )}
-        <DialogClose
-          render={
-            <IconButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              size="lg"
-              className="absolute inset-e-6 top-6"
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
-          }
+    <>
+      <div className="flex shrink-0 items-start gap-2 self-stretch ps-6 pe-14 pt-6 pb-3">
+        <DialogTitle>{getTitle()}</DialogTitle>
+      </div>
+      {isBundle ? (
+        <ReadyToInstallBundle
+          step={step}
+          onStepChange={setStep}
+          onStartToInstall={handleStartToInstall}
+          setIsInstalling={setIsInstalling}
+          onClose={onClose}
+          allPlugins={dependencies!}
+          isFromMarketPlace
         />
-      </DialogContent>
-    </Dialog>
+      ) : (
+        <>
+          {step === InstallStep.readyToInstall && (
+            <Install
+              uniqueIdentifier={uniqueIdentifier}
+              payload={manifest}
+              onCancel={onClose}
+              onInstalled={handleInstalled}
+              onFailed={handleFailed}
+              onStartToInstall={handleStartToInstall}
+              onTaskStarted={foldIntoTaskTrigger}
+            />
+          )}
+          {completedSteps.includes(step) && (
+            <Installed
+              payload={manifest}
+              isMarketPayload
+              isFailed={step === InstallStep.installFailed}
+              errMsg={errorMsg}
+              installContextCategory={installContextCategory}
+              onCancel={onSuccess}
+            />
+          )}
+        </>
+      )}
+      <DialogClose
+        render={
+          <IconButton
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            size="lg"
+            className="absolute inset-e-6 top-6"
+          >
+            <span aria-hidden className="i-ri-close-line size-4" />
+          </IconButton>
+        }
+      />
+    </>
   )
 }
 
