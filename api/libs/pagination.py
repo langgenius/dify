@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session
 
 
@@ -86,7 +86,18 @@ def paginate_query(
 
     # fetch the page
     offset = (page - 1) * per_page
-    page_stmt = stmt.limit(per_page).offset(offset)
+    # SQLAlchemy's limit() and offset() methods replace existing clauses.
+    # Apply pagination inside any window already present on the caller's stmt.
+    page_offset = stmt._offset_clause + offset if stmt._offset_clause is not None else offset
+    page_limit = per_page
+    if stmt._limit_clause is not None:
+        remaining_limit = stmt._limit_clause - offset
+        page_limit = case(
+            (remaining_limit <= 0, 0),
+            (remaining_limit < per_page, remaining_limit),
+            else_=per_page,
+        )
+    page_stmt = stmt.limit(page_limit).offset(page_offset)
     items = list(session.scalars(page_stmt).all())
 
     return PaginatedResult(
