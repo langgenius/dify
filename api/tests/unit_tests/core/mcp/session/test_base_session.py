@@ -163,6 +163,36 @@ def test_base_session_lifecycle(streams: Streams) -> None:
 
 
 @pytest.mark.timeout(5)
+def test_send_request_after_receiver_eof(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    with MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification) as session:
+        session._read_stream.put(None)
+        assert session._receiver_future is not None
+        session._receiver_future.result(timeout=2)
+
+        with pytest.raises(MCPConnectionError, match="closed"):
+            session.send_request(MockRequest(), MockResult)
+        assert write_stream.empty()
+
+
+@pytest.mark.timeout(5)
+def test_receiver_eof_during_request(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    with MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification) as session:
+
+        def close_after_request() -> None:
+            write_stream.get(timeout=2)
+            session._read_stream.put(None)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            close_stream = executor.submit(close_after_request)
+            with pytest.raises(MCPConnectionError, match="closed"):
+                session.send_request(MockRequest(), MockResult, request_read_timeout_seconds=timedelta(seconds=0.05))
+            close_stream.result(timeout=2)
+            assert not session._response_streams
+
+
+@pytest.mark.timeout(5)
 def test_send_request_success(streams: Streams) -> None:
     read_stream, write_stream = streams
     session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
