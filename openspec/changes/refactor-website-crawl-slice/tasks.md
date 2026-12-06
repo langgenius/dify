@@ -65,6 +65,12 @@ Verification commands run from the repository root unless noted. "Targeted tests
 - [x] 2.24 Move the endpoint-changed and job-not-found checks, the instance-less stored-source rule, and stored-source parsing out of the domain; give `stored_job_ref` an optional provider instance and drop `resolve_stored_job_ref`. Verify: `domain/website_crawl/test_job_ref.py`, `test_jobs.py`, `repositories/knowledge/test_document_repository.py`, `services/knowledge/indexing/adapters/test_sources.py`.
 - [x] 2.25 Express the retention reference rule once as `StoredWebsiteSource.may_reference`; stop branching on provider traits in the job repository; return `StoredProviderCredential` from the credential port. Verify: `test_retention.py`, `repositories/data_source/test_website_crawl_job_repository.py`, `gateways/test_credentials.py`.
 
+### Alignment with the other refactor PRs
+
+- [x] 2.26 Keep application records data only: `parse_crawl_options` in `crawling.py` and `_read_stored_source_identity` in `jobs.py` replace the record classmethods; the document repository reads its own stored source fields. Verify: `test_crawling.py`, `test_jobs.py`, `repositories/knowledge/test_document_repository.py`.
+- [x] 2.27 Rename the controller contract to `console-website-crawl-controller-boundary`, translate crawl failures in one `_crawl_errors()` context manager, and name owner ids `workspace_id` in the slice's ports and use cases. Verify: `lint-imports`, `controllers/console/datasets/test_website.py`.
+- [x] 2.28 Use the real job service over the crawl fakes instead of autospec mocks in `services/knowledge/indexing/adapters/test_execution.py` and `test_estimate.py`. Verify: both test modules.
+
 ## Scenario-to-test map
 
 Paths are relative to `api/tests/unit_tests/`.
