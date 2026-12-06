@@ -259,6 +259,7 @@ function WorkflowToolDrawerContent({
   const { t } = useTranslation(['workflow', 'common', 'tools', 'navigation'])
   const parameterId = React.useId()
   const toolNameLabelId = React.useId()
+  const labelsLabelId = React.useId()
 
   const [emoji, setEmoji] = useState<Emoji>(payload.icon)
   const [label, setLabel] = useState<string>(payload.label)
@@ -565,10 +566,14 @@ function WorkflowToolDrawerContent({
           </div>
           {/* Tags */}
           <div>
-            <div className="py-2 system-sm-medium text-text-primary">
+            <div id={labelsLabelId} className="py-2 system-sm-medium text-text-primary">
               {t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
             </div>
-            <LabelSelector value={labels} onChange={handleLabelSelect} />
+            <LabelSelector
+              aria-labelledby={labelsLabelId}
+              value={labels}
+              onChange={handleLabelSelect}
+            />
           </div>
           {/* Privacy Policy */}
           <Field name="privacy_policy" className="gap-0">

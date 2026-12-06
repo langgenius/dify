@@ -107,6 +107,7 @@ function EditCustomCollectionModalContent({
   const providerNameInputId = React.useId()
   const privacyPolicyInputId = React.useId()
   const customDisclaimerInputId = React.useId()
+  const labelsLabelId = React.useId()
   const { t } = useTranslation(['common', 'tools'])
   const isAdd = !payload
   const isEdit = !!payload
@@ -441,10 +442,14 @@ function EditCustomCollectionModalContent({
 
             {/* Labels */}
             <div>
-              <div className="py-2 system-sm-medium text-text-primary">
+              <div id={labelsLabelId} className="py-2 system-sm-medium text-text-primary">
                 {t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
               </div>
-              <LabelSelector value={labels} onChange={handleLabelSelect} />
+              <LabelSelector
+                aria-labelledby={labelsLabelId}
+                value={labels}
+                onChange={handleLabelSelect}
+              />
             </div>
 
             {/* Privacy Policy */}

@@ -1,63 +1,63 @@
 import { useState } from 'react'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import LabelFilter from '../filter'
 
-function Labels() {
-  const [value, setValue] = useState<string[]>([])
-  return (
-    <section aria-label="Labels">
-      <LabelFilter value={value} onChange={setValue} />
-    </section>
-  )
+function Labels({ initial = [] }: { initial?: string[] }) {
+  const [value, setValue] = useState<string[]>(initial)
+  return <LabelFilter value={value} onChange={setValue} />
 }
 
-it('retains the real catalog selection after closing and reopening', async () => {
-  const screen = await render(<Labels />)
-  const trigger = screen.getByRole('region', { name: 'Labels' }).getByRole('button').first()
-  await trigger.click()
-  const popup = screen.getByRole('dialog')
-  await popup.getByRole('button', { name: 'pluginTags.tags.agent', exact: true }).click()
-  await popup.getByRole('button', { name: 'pluginTags.tags.rag', exact: true }).click()
-  await expect.element(trigger).toMatchTextContent('pluginTags.tags.agent')
-  await expect.element(trigger).toMatchTextContent('+1')
-  await popup.getByRole('button', { name: 'pluginTags.tags.agent', exact: true }).click()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(popup).not.toBeInTheDocument()
-  await expect.element(trigger).toHaveFocus()
-  await expect.element(trigger).toHaveTextContent('pluginTags.tags.rag')
-  await userEvent.keyboard('{Enter}')
+const trigger = (name = 'common.tag.tags') => page.getByRole('combobox', { name, exact: true })
+const search = () => page.getByRole('combobox', { name: 'common.operation.search' })
+const option = (name: string) => page.getByRole('option', { name, exact: true })
+const clear = () => page.getByRole('button', { name: 'common.operation.clear', exact: true })
+
+it('toggles labels as selected options and names the trigger by its summary and purpose', async () => {
+  await render(<Labels />)
+  await trigger().click()
+  await expect.element(option('pluginTags.tags.agent')).toHaveAttribute('aria-selected', 'false')
+  await option('pluginTags.tags.agent').click()
+  await option('pluginTags.tags.rag').click()
+  await expect.element(option('pluginTags.tags.agent')).toHaveAttribute('aria-selected', 'true')
+  await expect.element(option('pluginTags.tags.rag')).toHaveAttribute('aria-selected', 'true')
   await expect
-    .element(popup.getByRole('button', { name: 'pluginTags.tags.rag', exact: true }))
-    .toBeVisible()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(popup).not.toBeInTheDocument()
-  await screen.getByRole('button', { name: 'common.operation.clear', exact: true }).click()
-  await expect.element(trigger).toHaveTextContent('common.tag.tags')
-  await expect
-    .element(screen.getByRole('button', { name: 'common.operation.clear', exact: true }))
-    .not.toBeInTheDocument()
+    .element(trigger('pluginTags.tags.agent +1 common.tag.tags'))
+    .toHaveTextContent('pluginTags.tags.agent+1')
+  await option('pluginTags.tags.agent').click()
+  await expect.element(option('pluginTags.tags.agent')).toHaveAttribute('aria-selected', 'false')
 })
 
-it('filters the real tag catalog, reports no matches, and restores choices when cleared', async () => {
-  const screen = await render(<Labels />)
-  await screen.getByRole('region', { name: 'Labels' }).getByRole('button').click()
-  const popup = screen.getByRole('dialog')
-  const search = popup.getByRole('searchbox', { name: 'common.operation.search' })
-  await search.fill('rag')
-  await expect
-    .element(popup.getByRole('button', { name: 'pluginTags.tags.agent', exact: true }))
-    .not.toBeInTheDocument()
-  await expect
-    .element(popup.getByRole('button', { name: 'pluginTags.tags.rag', exact: true }))
-    .toBeVisible()
-  await search.fill('missing')
-  await expect.element(popup.getByText('common.tag.noTag')).toBeVisible()
-  await search.fill('')
-  await expect
-    .element(popup.getByRole('button', { name: 'pluginTags.tags.agent', exact: true }))
-    .toBeVisible()
-  await expect
-    .element(popup.getByRole('button', { name: 'pluginTags.tags.rag', exact: true }))
-    .toBeVisible()
+it('closes on Escape and returns focus to the trigger', async () => {
+  await render(<Labels initial={['rag']} />)
+  await trigger('pluginTags.tags.rag common.tag.tags').click()
+  await expect.element(search()).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  await expect.element(trigger('pluginTags.tags.rag common.tag.tags')).toHaveFocus()
+})
+
+it('clears the selection from outside the popup and returns focus to the trigger', async () => {
+  await render(<Labels initial={['agent', 'rag']} />)
+  await expect.element(trigger('pluginTags.tags.agent +1 common.tag.tags')).not.toHaveFocus()
+  await clear().click()
+  await expect.element(trigger()).toHaveTextContent('common.tag.tags')
+  await expect.element(trigger()).toHaveFocus()
+  await expect.element(clear()).not.toBeInTheDocument()
+})
+
+it('matches the displayed label case-insensitively, reports no matches, and selects with the keyboard', async () => {
+  await render(<Labels />)
+  await trigger().click()
+  await search().fill('Tags.RAG')
+  await expect.element(option('pluginTags.tags.rag')).toBeVisible()
+  await expect.element(option('pluginTags.tags.agent')).not.toBeInTheDocument()
+  await search().fill('missing')
+  await expect.element(page.getByText('common.tag.noTag')).toBeVisible()
+  await expect.element(page.getByRole('option')).not.toBeInTheDocument()
+  await search().fill('Tags.RAG')
+  await userEvent.keyboard('{ArrowDown}')
+  await expect.element(option('pluginTags.tags.rag')).toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(trigger('pluginTags.tags.rag common.tag.tags')).toBeVisible()
 })

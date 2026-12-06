@@ -14,14 +14,18 @@ vi.mock('@/app/notifications', () => ({
   },
 }))
 
-vi.mock('@/app/components/plugins/hooks', () => ({
-  useTags: () => ({
-    tags: [
-      { name: 'label1', label: 'Label 1' },
-      { name: 'label2', label: 'Label 2' },
-    ],
-  }),
-}))
+vi.mock('@/app/components/plugins/hooks', () => {
+  const tags = [
+    { name: 'label1', label: 'Label 1' },
+    { name: 'label2', label: 'Label 2' },
+  ]
+  return {
+    useTags: () => ({
+      tags,
+      getTagLabel: (name: string) => tags.find((tag) => tag.name === name)?.label ?? name,
+    }),
+  }
+})
 
 const createPayload = (
   overrides: Partial<WorkflowToolDrawerPayload> = {},
@@ -52,9 +56,10 @@ describe('WorkflowToolDrawer', () => {
   it('should create workflow tools with edited form values', async () => {
     const user = userEvent.setup()
     const onCreate = vi.fn()
+    const onHide = vi.fn()
 
     render(
-      <WorkflowToolDrawer isAdd payload={createPayload()} onHide={vi.fn()} onCreate={onCreate} />,
+      <WorkflowToolDrawer isAdd payload={createPayload()} onHide={onHide} onCreate={onCreate} />,
     )
 
     await user.clear(screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder'))
@@ -62,12 +67,20 @@ describe('WorkflowToolDrawer', () => {
       screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder'),
       'Created Tool',
     )
-    await user.click(screen.getByRole('button', { name: 'Label 1' }))
-    await user.click(screen.getByRole('checkbox', { name: 'Label 2' }))
+    await user.click(
+      screen.getByRole('combobox', { name: 'tools.createTool.toolInput.label Label 1' }),
+    )
+    await user.click(await screen.findByRole('option', { name: 'Label 2' }))
     await user.keyboard('{Escape}')
     await waitFor(() =>
-      expect(screen.queryByRole('checkbox', { name: 'Label 2' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('option', { name: 'Label 2' })).not.toBeInTheDocument(),
     )
+    expect(onHide).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('combobox', {
+        name: 'tools.createTool.toolInput.label Label 1, Label 2',
+      }),
+    ).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
     expect(onCreate).toHaveBeenCalledWith(
