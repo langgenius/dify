@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from dify_agent.protocol import RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
@@ -19,7 +19,11 @@ from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from adapters.agent_call_temporary_plan import seal_temporary_configuration
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
-from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from repositories.agent_calls.runtime_registration import (
+    AgentCallRuntimeRegistration,
+    agent_app_call_root_id,
+    agent_call_launch_id,
+)
 from services.agent.prompt_mentions import MentionKind, MentionResolver, PromptMention, agent_mention_ids
 from services.agent_call_targets.contracts import TargetState
 from services.agent_call_targets.service import RuntimeTargetResolver
@@ -34,6 +38,7 @@ from services.agent_calls.contracts import (
     TargetKind,
     TemporaryCallConfiguration,
 )
+from services.agent_calls.logs import AgentCallLogs, AgentCallThinking
 from services.agent_calls.ports import ParentCallConfigReader
 from services.agent_calls.service import AgentCallService
 
@@ -63,6 +68,11 @@ class AgentCallLaunch:
     calls: AgentCallService = field(repr=False)
     layer: RunLayerSpec = field(repr=False)
     names: dict[str, str] = field(repr=False)
+    logs: AgentCallLogs | None = field(default=None, repr=False)
+
+    def thinking(self) -> AgentCallThinking | None:
+        """Create an isolated live observer for the actual Parent scope."""
+        return AgentCallThinking(self.logs, self.scope) if self.logs is not None else None
 
     def mention_resolver(self, fallback: MentionResolver) -> MentionResolver:
         """Resolve an Agent mention by stored identity and current authorized Card."""
@@ -105,6 +115,7 @@ class AgentCallLaunchGateway:
         secret: str,
         app_timeout: float,
         workflow_timeout: float,
+        logs: AgentCallLogs | None = None,
     ) -> None:
         self._calls = calls
         self._parents = parents
@@ -114,6 +125,7 @@ class AgentCallLaunchGateway:
         self._secret = secret.encode()
         self._app_timeout = app_timeout
         self._workflow_timeout = workflow_timeout
+        self._logs = logs
 
     def agent_app(
         self,
@@ -153,7 +165,9 @@ class AgentCallLaunchGateway:
             return None
         if not (soul.call_agents or soul.allow_temporary_agents):
             return None
-        launch_id = _launch_id("workflow", context.workflow_run_id, context.node_execution_id, str(context.attempt))
+        launch_id = agent_call_launch_id(
+            "workflow", context.workflow_run_id, context.node_execution_id, str(context.attempt)
+        )
         started_at = self._registrations.workflow_started_at(
             tenant_id=context.dify_context.tenant_id,
             app_id=context.dify_context.app_id,
@@ -325,6 +339,7 @@ class AgentCallLaunchGateway:
                 },
             ),
             names,
+            self._logs,
         )
 
     def open(self, capability: str, run_id: str) -> ParentScope:
@@ -344,16 +359,6 @@ class AgentCallLaunchGateway:
         """Scope signatures exclusively to the internal Agent Call runtime."""
         signature = hmac.digest(self._secret, f"agent-call-launch-v1:{launch_id}".encode(), "sha256").hex()
         return f"{launch_id}.{signature}"
-
-
-def agent_app_call_root_id(app_id: str, message_id: str) -> str:
-    """Resolve the durable Agent Call root for an Agent App message."""
-    return _launch_id("app", app_id, message_id)
-
-
-def _launch_id(*parts: str) -> str:
-    """Use a deterministic, surface-separated UUID for the same accepted API invocation."""
-    return str(uuid5(NAMESPACE_URL, "dify:agent-call:" + ":".join(parts)))
 
 
 def _acknowledge(

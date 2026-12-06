@@ -1,7 +1,7 @@
 """Bind one private API launch reference to its actual native runner."""
 
 from datetime import datetime
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +12,16 @@ from models.workflow import WorkflowRun
 from repositories.agent_calls.repository import _scope_from_row
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, ParentScope, TargetKind
 from services.agent_calls.scheduling import LOCAL_TARGETS, CallWork
+
+
+def agent_call_launch_id(*parts: str) -> str:
+    """Use a deterministic, surface-separated UUID for the same accepted API invocation."""
+    return str(uuid5(NAMESPACE_URL, "dify:agent-call:" + ":".join(parts)))
+
+
+def agent_app_call_root_id(app_id: str, message_id: str) -> str:
+    """Resolve the durable Agent Call root for an Agent App message."""
+    return agent_call_launch_id("app", app_id, message_id)
 
 
 class AgentCallRuntimeRegistration:

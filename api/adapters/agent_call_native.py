@@ -63,6 +63,7 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     native_call_idempotency_key,
 )
+from services.agent_calls.log_privacy import sanitize_log_payload
 from services.agent_calls.native_execution import (
     NativeChildUnavailableError,
     NativeObservationUnavailableError,
@@ -499,9 +500,11 @@ class NativeAgentCallAdapter:
                     id=attempt.permit.call_id,
                     app_id=conversation.app_id,
                     conversation_id=conversation.id,
-                    query=_task(attempt.input_data),
+                    query=_task(sanitize_log_payload(attempt.input_data)),
                     message=[],
-                    answer=_task(event.data.output) if isinstance(event, RunSucceededEvent) else "",
+                    answer=_task(sanitize_log_payload(event.data.output))
+                    if isinstance(event, RunSucceededEvent)
+                    else "",
                     from_source=conversation.from_source,
                     from_account_id=conversation.from_account_id,
                     from_end_user_id=conversation.from_end_user_id,

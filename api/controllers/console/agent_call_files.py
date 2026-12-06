@@ -14,6 +14,7 @@ from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.agent_calls.contracts import CallNotFoundError
 from services.agent_calls.files import CallFile, CallFileError
 from services.app.console_service import ConsoleAppNotFoundError
 
@@ -97,6 +98,35 @@ class WorkflowLogCallFileApi(Resource):
             )
         except ConsoleAppNotFoundError as exc:
             raise Forbidden("permission_denied") from exc
+        except CallFileError as exc:
+            raise _file_error(exc) from exc
+        return _file_response(file, stream)
+
+
+@console_ns.route(
+    "/agent/<uuid:agent_id>/logs/agent-calls/<uuid:source_call_id>/children/<uuid:call_id>/files/<uuid:file_id>"
+)
+class NativeTargetCallFileApi(Resource):
+    @console_ns.doc("download_native_target_call_log_file")
+    @console_ns.response(200, "Delivered file from an admitted target's direct Call")
+    @console_ns.response(403, "Insufficient log or independent file permission")
+    @console_ns.response(404, "Target execution unavailable or delivered file deleted")
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),))
+    def get(
+        self, context: RequestContext, agent_id: UUID, source_call_id: UUID, call_id: UUID, file_id: UUID
+    ) -> Response:
+        services = application_services()
+        try:
+            target = services.agent_call_log_sources.native_target(
+                tenant_id=context.active_workspace_id, agent_id=str(agent_id), call_id=str(source_call_id)
+            )
+            if target.scope is None:
+                raise NotFound()
+            file, stream = services.agent_call_files.download_native_log_file(
+                target.scope, account_id=context.account_id, call_id=str(call_id), file_id=str(file_id)
+            )
+        except CallNotFoundError as exc:
+            raise NotFound() from exc
         except CallFileError as exc:
             raise _file_error(exc) from exc
         return _file_response(file, stream)

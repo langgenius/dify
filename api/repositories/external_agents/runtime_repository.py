@@ -36,13 +36,21 @@ from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import App, Conversation, EndUser
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowPause, WorkflowRun
 from repositories.agent_calls.repository import _scope_filters
+from repositories.app.tracing_config_repository import trace_settings_from_column
 from services.agent_calls.contracts import CallStatus, DispatchInput, ParentScope, TargetKind
 from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState
+from services.external_agents.agent_call_trace import CALL_TRACE_CONTENT_KEY
 from services.external_agents.context_service import context_key
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg, remote_state
 from services.external_agents.io_contracts import ExternalActorRole, JsonObject, JsonValue
-from services.external_agents.protocol import PROFILE_VERSION, ConnectionSpec, NoAuth, SealedBearerAuth
+from services.external_agents.protocol import (
+    PROFILE_VERSION,
+    TRACEABILITY_URI,
+    ConnectionSpec,
+    NoAuth,
+    SealedBearerAuth,
+)
 from services.external_agents.runtime_contracts import (
     OVERVIEW_TEST_FILE_RESULTS,
     CancelState,
@@ -1222,6 +1230,10 @@ class ExternalRuntimeRepository:
                 raise RuntimeError("external_revision_changed", "The external connection has changed.")
             self._agent_call_revision(session, call)
             carried_context = self._agent_call_continuation(session, scope, call)
+            tracing = trace_settings_from_column(
+                session.scalar(select(App.tracing).where(App.id == scope.app_id, App.tenant_id == scope.tenant_id))
+            )
+            collect_trace = tracing.enabled and tracing.capture_agent
             value = Invocation(
                 id=call.id,
                 scope=_call_runtime_scope(scope),
@@ -1245,7 +1257,8 @@ class ExternalRuntimeRepository:
                 connection_revision_id=permit.snapshot_id,
                 carried_context_id=carried_context,
                 submission_state=SubmissionState.SEND_STARTED,
-                tracing_enabled=False,
+                tracing_enabled=collect_trace,
+                job={CALL_TRACE_CONTENT_KEY: collect_trace and tracing.capture_content},
                 version=1,
             )
             row = ExternalAgentInvocation(
@@ -1317,7 +1330,10 @@ class ExternalRuntimeRepository:
             ):
                 raise RuntimeError("call_unavailable", "The external Call is not bound to this connection.")
             revision = self._agent_call_revision(session, call)
-            return self._connection(revision)
+            connection = self._connection(revision)
+            if row.tracing_enabled and TRACEABILITY_URI not in connection.enabled_extensions:
+                connection = replace(connection, enabled_extensions=(*connection.enabled_extensions, TRACEABILITY_URI))
+            return connection
 
     def reserve_agent_call_supplement(self, attempt: DispatchInput, sequence: int) -> AgentCallInvocation | None:
         """Reserve one explicitly persisted supplement sequence without granting another Send permit."""

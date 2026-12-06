@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -34,6 +35,7 @@ from services.external_agents.file_profile import (
     validate_blob,
 )
 from services.external_agents.io_contracts import ExternalIOError, FileBlob, JsonObject
+from services.external_agents.observability import ExternalObservabilityService
 from services.external_agents.protocol import (
     ConnectionSpec,
     GatewayError,
@@ -42,6 +44,9 @@ from services.external_agents.protocol import (
     SendRequest,
 )
 from services.external_agents.runtime_contracts import RuntimeError
+from services.external_agents.traceability import extract_trace_payloads, is_trace_artifact
+
+logger = logging.getLogger(__name__)
 
 _INITIAL_SSE_MAX_SECONDS = 3.0
 _FILE_FIELDS = frozenset(
@@ -188,6 +193,7 @@ def _receipt_files(receipt: GatewayReceipt) -> tuple[_ReceiptFile, ...]:
                 (f"artifact:{artifact_id}", _part_list(artifact))
                 for artifact in artifacts
                 if isinstance(artifact, dict)
+                and not is_trace_artifact(artifact)
                 and isinstance(artifact_id := artifact.get("artifactId"), str)
                 and artifact_id
             )
@@ -221,6 +227,7 @@ class ExternalAgentCallAdapter:
         call_files: ExternalCallFileWriter | None = None,
         file_transport: BoundedTransport | None = None,
         file_limits: FileLimits = DEFAULT_FILE_LIMITS,
+        observations: ExternalObservabilityService | None = None,
     ) -> None:
         self._repository = repository
         self._gateway = gateway
@@ -231,6 +238,7 @@ class ExternalAgentCallAdapter:
         self._call_files = call_files
         self._file_transport = file_transport
         self._file_limits = file_limits
+        self._observations = observations
 
     def _parts(self, value: JsonValue) -> tuple[JsonObject, ...]:
         if _contains_file(value):
@@ -305,7 +313,7 @@ class ExternalAgentCallAdapter:
             wire = response
         except GatewayError as error:
             snapshot = self._send_error(owned, connection, error)
-            if error.code != "credential_reflection" and snapshot.state in _FINAL:
+            if error.code != "credential_reflection" and snapshot.state != ExternalCallState.UNKNOWN:
                 wire = error.known_receipt
         except RuntimeError as error:
             snapshot = replace(owned.observation, state=ExternalCallState.FAILED, reason=error.code)
@@ -380,6 +388,8 @@ class ExternalAgentCallAdapter:
         current = owned.observation
         if current.task_id is None or current.context_id is None:
             raise ExternalCallUnavailableError("external_task_unavailable")
+        wire: GatewayReceipt | None = None
+        connection: ConnectionSpec | None = None
         try:
             connection = self._repository.read_agent_call_connection(attempt)
             response = self._gateway.send(
@@ -399,6 +409,9 @@ class ExternalAgentCallAdapter:
                 if self._call_files is not None and response.state == "TASK_STATE_COMPLETED"
                 else None
             )
+            if owned.invocation.tracing_enabled:
+                self._status_message(response)
+            wire = response
         except (GatewayError, RuntimeError) as error:
             snapshot = replace(current, reason=error.code, can_supplement=False)
         except ExternalCallUnavailableError as error:
@@ -407,7 +420,7 @@ class ExternalAgentCallAdapter:
             if completed is not None:
                 return self._write_observation(attempt, owned, completed, response, connection)
             snapshot = replace(current, reason=None)
-        return self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
+        return self._write_observation(attempt, owned, snapshot, wire, connection)
 
     def cancel(self, attempt: DispatchInput) -> ExternalCancelReceipt:
         """Cancel the exact saved Task; a response may acknowledge without confirming a terminal."""
@@ -458,10 +471,13 @@ class ExternalAgentCallAdapter:
             else ()
         )
         if not files or writer is None or connection is None:
-            return self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
+            saved = self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
+            self._capture_internal_trace(attempt, owned, saved, wire)
+            return saved
 
         pending = replace(snapshot, reason=CALL_FILES_PENDING)
         saved = self._repository.save_agent_call_observation(attempt, owned, pending, now=self._now())
+        self._capture_internal_trace(attempt, owned, saved, wire)
         if saved != replace(pending, version=saved.version):
             return self._visible_observation(self._existing(attempt)) if saved.reason == CALL_FILES_PENDING else saved
 
@@ -469,6 +485,35 @@ class ExternalAgentCallAdapter:
         return self._repository.complete_agent_call_file_delivery(
             attempt, saved, original_reason=snapshot.reason, delivery_error=error
         )
+
+    def _capture_internal_trace(
+        self,
+        attempt: DispatchInput,
+        owned: AgentCallInvocation,
+        saved: ExternalCallSnapshot,
+        wire: GatewayReceipt | None,
+    ) -> None:
+        """Record only trace carriers from the exact receipt proven by durable Task/context ownership."""
+        observations = self._observations
+        if (
+            observations is None
+            or not owned.invocation.tracing_enabled
+            or wire is None
+            or saved.invocation_id != owned.invocation.id
+            or (saved.task_id, saved.context_id) != (wire.task_id, wire.context_id)
+        ):
+            return
+        for source_id, payload in extract_trace_payloads(wire.payload):
+            try:
+                observations.record_trace(
+                    tenant_id=attempt.scope.tenant_id,
+                    invocation_id=saved.invocation_id,
+                    payload=payload,
+                    source_id=source_id,
+                    received_at=self._now(),
+                )
+            except Exception:
+                logger.warning("External Call trace observation was not recorded")
 
     def _deliver_files(
         self,
@@ -630,7 +675,11 @@ class ExternalAgentCallAdapter:
         remote_state, state = _REMOTE_STATES[receipt.state]
         message = self._status_message(receipt)
         artifacts = receipt.payload.get("artifacts")
-        parts = [part for artifact in artifacts for part in _part_list(artifact)] if isinstance(artifacts, list) else []
+        parts = (
+            [part for artifact in artifacts if not is_trace_artifact(artifact) for part in _part_list(artifact)]
+            if isinstance(artifacts, list)
+            else []
+        )
         output = _safe_output(
             parts or (_part_list(message) if state == ExternalCallState.SUCCEEDED else []),
             limit=self._limit,

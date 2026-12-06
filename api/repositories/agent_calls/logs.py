@@ -1,0 +1,285 @@
+"""Read the scoped, redacted ledger of actual Agent Call exchanges."""
+
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+from pydantic import JsonValue
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from core.workflow.file_reference import build_file_reference
+from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
+from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
+from services.agent_calls.log_privacy import log_reason, sanitize_log_payload
+from services.agent_calls.logs import (
+    CallLogAuthorization,
+    CallLogDetail,
+    CallLogFile,
+    CallLogMessage,
+    CallLogMessageRole,
+    CallLogMessageType,
+    CallLogPage,
+    CallLogStatus,
+    CallLogStatusDetails,
+    CallLogSummary,
+    CallReplyState,
+)
+
+from .repository import _call, _parent
+
+_ACTIVE = (CallStatus.QUEUED.value, CallStatus.DISPATCHING.value, CallStatus.RUNNING.value)
+_EXTERNAL_ACTIONS = {
+    "authorization_required": CallLogMessageType.AUTHORIZATION_REQUIRED,
+    "input_required": CallLogMessageType.INPUT_REQUIRED,
+    "input_unavailable": CallLogMessageType.INPUT_UNAVAILABLE,
+}
+
+
+def _utc(timestamp: datetime | None) -> datetime | None:
+    if timestamp is None:
+        return None
+    return timestamp.replace(tzinfo=UTC) if timestamp.tzinfo is None else timestamp.astimezone(UTC)
+
+
+def _content(safe: JsonValue, legacy: JsonValue) -> JsonValue:
+    """Reapply redaction when reading prior or newly projected history."""
+    return sanitize_log_payload(legacy if safe is None else safe)
+
+
+def _safe_path(value: JsonValue) -> str | None:
+    """Accept a credential-free, explicitly retained HTTPS route."""
+    if not isinstance(value, str) or len(value) > 2048 or "[" in value or "\\" in value:
+        return None
+    try:
+        path = urlsplit(value)
+        if (
+            path.scheme == "https"
+            and path.hostname
+            and path.username is None
+            and path.password is None
+            and not path.query
+            and not path.fragment
+            and not any(ord(character) < 33 for character in value)
+        ):
+            return value
+    except ValueError:
+        return None
+    return None
+
+
+def _action(payload: JsonValue) -> CallLogAuthorization | None:
+    """Expose only the server-normalized BYOA authorization fields."""
+    if not isinstance(payload, dict) or payload.get("kind") != "authorization_required":
+        return None
+    value = payload.get("authorization_url")
+    path = _safe_path(value) if payload.get("path_available") is True else None
+    question = payload.get("question")
+    return CallLogAuthorization(
+        reason=question if isinstance(question, str) else None,
+        path=path,
+        path_available=path is not None,
+    )
+
+
+def _summary(
+    row: AgentCall, *, authorization: CallLogAuthorization | None = None, last_sequence: int = 0
+) -> CallLogSummary:
+    """Render current state from authoritative lifecycle facts and preserve prior state in details."""
+    lifecycle = CallStatus(row.status)
+    target_kind = TargetKind(row.target_kind)
+    status = CallLogStatus(lifecycle.value)
+    if target_kind == TargetKind.EXTERNAL and lifecycle == CallStatus.RUNNING and row.stop_requested_at is None:
+        match row.last_execution_state:
+            case "input-required":
+                status = CallLogStatus.INPUT_REQUIRED
+            case "auth-required":
+                status = CallLogStatus.AUTHORIZATION_REQUIRED
+    if row.output_data is not None or row.log_output is not None:
+        reply = CallReplyState.RECEIVED
+    else:
+        reply = (
+            CallReplyState.PENDING if row.status in _ACTIVE and row.wait_ended_at is None else CallReplyState.NO_REPLY
+        )
+    created = _utc(row.created_at)
+    assert created is not None
+    return CallLogSummary(
+        call_id=row.id,
+        target_kind=target_kind,
+        target_id=row.target_id,
+        context_id=row.context_id,
+        previous_call_id=row.previous_call_id,
+        created_at=created,
+        last_sequence=last_sequence,
+        status=status,
+        reply_state=reply,
+        status_details=CallLogStatusDetails(
+            lifecycle_status=lifecycle,
+            reason=log_reason(row.terminal_reason),
+            last_execution_state=log_reason(row.last_execution_state),
+            wait_ended_reason=log_reason(row.wait_ended_reason),
+            stop_requested_reason=log_reason(row.stop_requested_reason),
+            stop_confirmed_source=log_reason(row.stop_confirmed_source),
+            deadline_at=_utc(row.deadline_at),
+            wait_ended_at=_utc(row.wait_ended_at),
+            stop_requested_at=_utc(row.stop_requested_at),
+            cancel_dispatched_at=_utc(row.cancel_dispatched_at),
+            stop_confirmed_at=_utc(row.stop_confirmed_at),
+            terminal_at=_utc(row.terminal_at),
+            authorization=authorization,
+        ),
+    )
+
+
+def _message(row: AgentCallMessage, target_kind: TargetKind) -> CallLogMessage:
+    """Map a single actual exchange to its stable role and event type."""
+    payload = _content(row.log_payload, row.payload)
+    role = CallLogMessageRole.SUBAGENT
+    match MessageKind(row.kind):
+        case MessageKind.SUPPLEMENT:
+            role = CallLogMessageRole.PARENT
+            kind = CallLogMessageType.SUPPLEMENT
+        case MessageKind.PROGRESS:
+            kind = CallLogMessageType.PROGRESS
+        case MessageKind.NEEDS_INPUT:
+            kind = CallLogMessageType.NEEDS_INPUT
+            discriminator = payload.get("kind") if isinstance(payload, dict) else None
+            if target_kind == TargetKind.EXTERNAL and isinstance(discriminator, str):
+                kind = _EXTERNAL_ACTIONS.get(discriminator, kind)
+                if kind == CallLogMessageType.AUTHORIZATION_REQUIRED and isinstance(payload, dict):
+                    action = _action(payload)
+                    if action is not None:
+                        payload = {
+                            **payload,
+                            "authorization_url": action.path,
+                            "path_available": action.path_available,
+                        }
+    created = _utc(row.created_at)
+    assert created is not None
+    return CallLogMessage(sequence=row.sequence, role=role, type=kind, payload=payload, created_at=created)
+
+
+def _file(row: AgentCallFile) -> CallLogFile:
+    return CallLogFile(
+        reference=build_file_reference(record_id=row.file_id),
+        name=str(sanitize_log_payload(row.name)),
+        mime_type=row.mime_type,
+        size=row.size,
+        source_url=_safe_path(row.source_url),
+    )
+
+
+def _same_source(first: ParentScope, scope: ParentScope) -> bool:
+    """Require every paged attempt to share one exact retained Parent resource."""
+    return (
+        first.tenant_id == scope.tenant_id
+        and first.app_id == scope.app_id
+        and first.root_run_id == scope.root_run_id
+        and first.parent_agent_id == scope.parent_agent_id
+        and first.principal_kind == scope.principal_kind
+        and first.principal_id == scope.principal_id
+        and first.surface == scope.surface
+        and first.conversation_id == scope.conversation_id
+        and first.workflow_run_id == scope.workflow_run_id
+        and first.parent_node_execution_id == scope.parent_node_execution_id
+        and first.parent_call_id == scope.parent_call_id
+    )
+
+
+class SQLAlchemyAgentCallLogs:
+    """Read direct events only, under preauthorized Parent scopes and exact cursor ownership."""
+
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        self._sessions = sessions
+
+    def list_direct(
+        self,
+        scopes: tuple[ParentScope, ...],
+        *,
+        limit: int,
+        after_call_id: str | None,
+        historical: bool,
+    ) -> CallLogPage:
+        """Page ordered siblings and attempts without reading their children."""
+        first = scopes[0]
+        if any(not _same_source(first, scope) for scope in scopes):
+            raise CallNotFoundError("call_unavailable")
+        with self._sessions() as session:
+            parents = tuple(_parent(session, scope, lock=False).id for scope in scopes)
+            predicates = (
+                AgentCall.tenant_id == first.tenant_id,
+                AgentCall.root_run_id == first.root_run_id,
+                AgentCall.parent_run_id.in_(parents),
+            )
+            last_sequence = (
+                select(func.max(AgentCallMessage.sequence))
+                .where(AgentCallMessage.tenant_id == AgentCall.tenant_id, AgentCallMessage.call_id == AgentCall.id)
+                .correlate(AgentCall)
+                .scalar_subquery()
+                .label("last_sequence")
+            )
+            statement = select(AgentCall, last_sequence).where(*predicates)
+            if historical:
+                statement = statement.where(AgentCall.status.not_in(_ACTIVE))
+            if after_call_id is not None:
+                anchor = session.execute(
+                    select(AgentCall.created_at, AgentCall.id).where(*predicates, AgentCall.id == after_call_id)
+                ).one_or_none()
+                if anchor is None:
+                    raise CallNotFoundError("call_unavailable")
+                statement = statement.where(
+                    or_(
+                        AgentCall.created_at > anchor.created_at,
+                        and_(AgentCall.created_at == anchor.created_at, AgentCall.id > anchor.id),
+                    )
+                )
+            rows = tuple(session.execute(statement.order_by(AgentCall.created_at, AgentCall.id).limit(limit + 1)))
+            return CallLogPage(
+                items=[_summary(row, last_sequence=sequence or 0) for row, sequence in rows[:limit]],
+                next_call_id=rows[limit - 1][0].id if len(rows) > limit else None,
+            )
+
+    def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int) -> CallLogDetail:
+        """Return the actual committed exchange, with a separate file locator and authorization history."""
+        with self._sessions() as session:
+            _, call, _ = _call(session, scope, call_id, lock=False)
+            owned = (AgentCallMessage.tenant_id == call.tenant_id, AgentCallMessage.call_id == call.id)
+            events = tuple(
+                session.scalars(
+                    select(AgentCallMessage)
+                    .where(*owned, AgentCallMessage.sequence > after_sequence)
+                    .order_by(AgentCallMessage.sequence)
+                    .limit(limit + 1)
+                )
+            )
+            kind = TargetKind(call.target_kind)
+            authorization = None
+            if kind == TargetKind.EXTERNAL:
+                auth_row = session.scalar(
+                    select(AgentCallMessage)
+                    .where(
+                        *owned,
+                        AgentCallMessage.kind == MessageKind.NEEDS_INPUT.value,
+                        AgentCallMessage.payload["kind"].as_string() == "authorization_required",
+                    )
+                    .order_by(AgentCallMessage.sequence.desc())
+                    .limit(1)
+                )
+                if auth_row is not None:
+                    authorization = _action(_content(auth_row.log_payload, auth_row.payload))
+            last_sequence = session.scalar(select(func.max(AgentCallMessage.sequence)).where(*owned)) or 0
+            summary = _summary(call, authorization=authorization, last_sequence=last_sequence)
+            files = session.scalars(
+                select(AgentCallFile)
+                .where(AgentCallFile.tenant_id == scope.tenant_id, AgentCallFile.call_id == call.id)
+                .order_by(AgentCallFile.created_at, AgentCallFile.id)
+            )
+            page = events[:limit]
+            return CallLogDetail(
+                **summary.model_dump(),
+                input=_content(call.log_input, call.input_data),
+                output=_content(call.log_output, call.output_data),
+                messages=[_message(event, kind) for event in page],
+                files=[_file(file) for file in files],
+                has_more=len(events) > limit,
+                next_sequence=page[-1].sequence if page else after_sequence,
+            )

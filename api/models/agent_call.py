@@ -48,6 +48,7 @@ class AgentCallParentRun(TypeBase, kw_only=True):
     config: Mapped[dict[str, JsonValue] | None] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     native_run_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     app_task_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    source_message_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
 
 
 class AgentCallContext(TypeBase, kw_only=True):
@@ -107,6 +108,7 @@ class AgentCall(TypeBase, kw_only=True):
     previous_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     snapshot_id: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     input_data: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
+    log_input: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     output_format: Mapped[str | None] = mapped_column(sa.String(32), default=None)
     material_ids: Mapped[list[str]] = mapped_column(AdjustedJSON(), default_factory=list, repr=False)
     dispatch_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
@@ -131,6 +133,7 @@ class AgentCall(TypeBase, kw_only=True):
     terminal_fingerprint: Mapped[str | None] = mapped_column(sa.String(64), default=None)
     terminal_reason: Mapped[str | None] = mapped_column(sa.String(96), default=None)
     output_data: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
+    log_output: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     terminal_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     delivery_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
     delivery_offered_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
@@ -157,6 +160,7 @@ class AgentCallMessage(TypeBase, kw_only=True):
     fingerprint: Mapped[str] = mapped_column(sa.String(64))
     kind: Mapped[str] = mapped_column(sa.String(32))
     payload: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
+    log_payload: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     material_ids: Mapped[list[str] | None] = mapped_column(AdjustedJSON(), default=None, repr=False)
     created_at: Mapped[datetime] = mapped_column(_CALL_DATETIME, default_factory=naive_utc_now)
 

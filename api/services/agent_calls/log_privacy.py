@@ -1,0 +1,97 @@
+"""Bound the content stored and returned by the Agent Call log projection."""
+
+import json
+import math
+import re
+
+from pydantic import JsonValue
+
+_MAX_TEXT = 16_384
+_MAX_DEPTH = 12
+_MAX_MEMBERS = 128
+_REDACTED = "[redacted]"
+_SECRET_NAMES = frozenset(
+    {
+        "access_token",
+        "agent_call_authority",
+        "api_key",
+        "auth_token",
+        "authorization",
+        "bearer",
+        "bearer_token",
+        "capability",
+        "client_secret",
+        "connection_credentials",
+        "cookie",
+        "credential",
+        "credentials",
+        "dispatch_token",
+        "inner_api_key",
+        "password",
+        "private_key",
+        "raw",
+        "refresh_token",
+        "secret",
+        "secret_key",
+        "set_cookie",
+        "signature",
+        "signed_url",
+        "storage_key",
+        "ticket",
+        "token",
+    }
+)
+_SECRET_ALIASES = frozenset(name.replace("_", "") for name in _SECRET_NAMES)
+_BEARER = re.compile(r"(?i)\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/%=-]+")
+_KEY_VALUE = re.compile(
+    r"""(?i)(\b(?:access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|"""
+    r"""password|cookie|authorization|credential|dispatch[_-]?token|capability|signature|ticket)"""
+    r"""["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&#,;{}<>]+)"""
+)
+_REASON = re.compile(r"[a-z][a-z0-9_:-]{0,95}\Z")
+
+
+def _name(key: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key).replace("-", "_").casefold()
+
+
+def _safe_text(value: str, depth: int) -> str:
+    bounded = value[:_MAX_TEXT]
+    if len(value) <= _MAX_TEXT and bounded.lstrip().startswith(("{", "[")):
+        try:
+            parsed = json.loads(bounded)
+        except (ValueError, RecursionError):
+            pass
+        else:
+            if isinstance(parsed, (dict, list)):
+                return json.dumps(sanitize_log_payload(parsed, depth=depth + 1), ensure_ascii=False)
+    result = _BEARER.sub(r"\1 [redacted]", bounded)
+    result = _KEY_VALUE.sub(r"\1[redacted]", result)
+    return result + ("[truncated]" if len(value) > _MAX_TEXT else "")
+
+
+def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
+    """Create a bounded log value without mutating the private execution payload."""
+    if depth > _MAX_DEPTH:
+        return "[truncated]"
+    if isinstance(value, dict):
+        return {
+            _safe_text(key, depth): _REDACTED
+            if _name(key).replace("_", "") in _SECRET_ALIASES
+            else sanitize_log_payload(item, depth=depth + 1)
+            for key, item in list(value.items())[:_MAX_MEMBERS]
+        }
+    if isinstance(value, list):
+        return [sanitize_log_payload(item, depth=depth + 1) for item in value[:_MAX_MEMBERS]]
+    if isinstance(value, str):
+        return _safe_text(value, depth)
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def log_reason(value: str | None) -> str | None:
+    """Expose an internal reason code without interpreting provider text as status."""
+    if value is None:
+        return None
+    return value if _REASON.fullmatch(value) else "execution_reason_unavailable"

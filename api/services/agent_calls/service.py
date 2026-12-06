@@ -69,6 +69,10 @@ class AgentCallService:
             _validate_id(scope.parent_call_id)
         if registration.dispatch_token is not None:
             _validate_id(registration.dispatch_token)
+        if registration.source_message_id is not None:
+            _validate_id(registration.source_message_id)
+            if scope.surface != ParentSurface.AGENT_APP or scope.parent_call_id is not None:
+                raise InvalidAgentCallError("invalid_parent_message_owner")
         if registration.app_task_id is not None:
             _validate_id(registration.app_task_id)
             if scope.surface != ParentSurface.AGENT_APP or scope.parent_call_id is not None:
@@ -93,6 +97,7 @@ class AgentCallService:
                 config=registration.config,
                 dispatch_token=registration.dispatch_token,
                 app_task_id=registration.app_task_id,
+                source_message_id=registration.source_message_id,
             )
         )
 

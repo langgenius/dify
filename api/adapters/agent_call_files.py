@@ -11,10 +11,10 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pydantic import BaseModel, Field, ValidationError
 
-from adapters.agent_call_launch import AgentCallLaunchGateway, agent_app_call_root_id
+from adapters.agent_call_launch import AgentCallLaunchGateway
 from extensions.ext_storage import storage
 from repositories.agent_calls.files import AgentCallFileRepository, OwnedFileContent, record_id
-from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration, agent_app_call_root_id
 from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope
 from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
 from services.agent_calls.ports import ParentExecutionAccess
@@ -307,6 +307,14 @@ class AgentCallFiles:
             file_id=file_id,
         )
         return self._download_log_content(content)
+
+    def download_native_log_file(
+        self, scope: ParentScope, *, account_id: str, call_id: str, file_id: str
+    ) -> tuple[CallFile, Iterator[bytes]]:
+        """Read a direct delivery after the current Console target log and file grants."""
+        return self._download_log_content(
+            self._repository.native_log_content(scope, account_id=account_id, call_id=call_id, file_id=file_id)
+        )
 
     @staticmethod
     def _download_log_content(content: OwnedFileContent) -> tuple[CallFile, Iterator[bytes]]:

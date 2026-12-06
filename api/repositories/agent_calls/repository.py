@@ -67,6 +67,7 @@ from services.agent_calls.contracts import (
     TerminalResult,
 )
 from services.agent_calls.external_contracts import ExternalCallState
+from services.agent_calls.log_privacy import sanitize_log_payload
 from services.agent_calls.scheduling import DispatchLimits
 from services.external_agents.runtime_contracts import SubmissionState
 
@@ -988,6 +989,7 @@ def _append_message(
         fingerprint=fingerprint,
         kind=kind.value,
         payload=deepcopy(payload),
+        log_payload=sanitize_log_payload(payload),
         material_ids=list(material_ids) if material_ids else None,
         created_at=_time(now),
     )
@@ -1078,6 +1080,7 @@ class SqlAlchemyAgentCallRepository:
                             deadline_at=deadline,
                             config=config,
                             app_task_id=registration.app_task_id,
+                            source_message_id=registration.source_message_id,
                         )
                     )
                     session.flush()
@@ -1094,10 +1097,12 @@ class SqlAlchemyAgentCallRepository:
     ) -> None:
         """Only the same admitted runtime may bind an absent legacy App task reference."""
         task_id = registration.app_task_id
+        message_id = registration.source_message_id
         if (
             existing.deadline_at != deadline
             or not _same_parent_config(existing.config, config)
             or (task_id is not None and existing.app_task_id not in (None, task_id))
+            or (message_id is not None and existing.source_message_id not in (None, message_id))
         ):
             raise IdempotencyConflictError("parent_registration_changed")
         if existing.app_task_id is None and task_id is not None:
@@ -1383,6 +1388,7 @@ class SqlAlchemyAgentCallRepository:
                     idempotency_digest=_digest(request.idempotency_key),
                     request_fingerprint=_request_fingerprint(request),
                     input_data=deepcopy(request.input_data),
+                    log_input=sanitize_log_payload(request.input_data),
                     material_ids=list(request.material_ids),
                     status=CallStatus.QUEUED.value,
                     output_format=request.output_format.value if request.output_format is not None else None,
@@ -1988,6 +1994,7 @@ class SqlAlchemyAgentCallRepository:
             call.terminal_fingerprint = fingerprint
             call.terminal_reason = "output_format_invalid" if format_invalid else terminal.reason
             call.output_data = deepcopy(terminal.output_data)
+            call.log_output = sanitize_log_payload(terminal.output_data)
             call.terminal_at = _time(now)
             if call.target_kind == TargetKind.EXTERNAL and call.context_id is not None:
                 if call.execution_ref is not None:

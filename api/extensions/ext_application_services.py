@@ -91,6 +91,8 @@ from repositories.account_activation_repository import SQLAlchemyAccountActivati
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.files import AgentCallFileRepository
+from repositories.agent_calls.log_sources import AgentCallLogSources
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
@@ -166,6 +168,7 @@ from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
 from services.agent_calls.contracts import TargetKind
 from services.agent_calls.external_execution import ExternalAgentCallWorker
+from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.native_execution import NativeAgentCallWorker
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
 from services.agent_calls.scheduling import LOCAL_TARGETS, DispatchLimits
@@ -442,6 +445,8 @@ class ApplicationServices:
     agent_call_parents: AgentCallParentRuntime
     agent_call_launch: AgentCallLaunchGateway
     agent_call_files: AgentCallFiles
+    agent_call_logs: AgentCallLogs
+    agent_call_log_sources: AgentCallLogSources
     native_agent_calls: NativeAgentCallWorker | None
     external_agent_calls: ExternalAgentCallWorker | None
     native_call_work: AgentCallRuntimeRegistration
@@ -812,6 +817,7 @@ def build_application_services(
     )
     call_parents = AgentCallParentRuntime(agent_calls)
     call_registrations = AgentCallRuntimeRegistration(database_client)
+    call_logs = AgentCallLogs(SQLAlchemyAgentCallLogs(database_client))
     call_launch = AgentCallLaunchGateway(
         calls=agent_calls,
         parents=call_parents,
@@ -821,6 +827,7 @@ def build_application_services(
         secret=dify_config.SECRET_KEY,
         app_timeout=60 * 60,
         workflow_timeout=dify_config.WORKFLOW_MAX_EXECUTION_TIME,
+        logs=call_logs,
     )
     call_files = AgentCallFiles(
         repository=AgentCallFileRepository(database_client),
@@ -1114,6 +1121,8 @@ def build_application_services(
         agent_call_parents=call_parents,
         agent_call_launch=call_launch,
         agent_call_files=call_files,
+        agent_call_logs=call_logs,
+        agent_call_log_sources=AgentCallLogSources(database_client),
         native_agent_calls=native_agent_calls,
         external_agent_calls=external_agent_calls,
         native_call_work=call_registrations,

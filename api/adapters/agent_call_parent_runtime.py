@@ -70,8 +70,18 @@ class AgentCallParentRuntime:
             temporary_configuration=temporary_configuration,
             entry_point=_END_USER_ENTRIES.get(context.dify_context.invoke_from),
         )
+        try:
+            source_message_id = str(UUID(context.idempotency_key))
+        except ValueError:
+            source_message_id = None
         self._calls.register_parent(
-            ParentRegistration(scope, deadline_at, config=config, app_task_id=context.app_task_id)
+            ParentRegistration(
+                scope,
+                deadline_at,
+                config=config,
+                app_task_id=context.app_task_id,
+                source_message_id=source_message_id,
+            )
         )
         return scope
 

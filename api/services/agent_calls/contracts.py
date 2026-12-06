@@ -100,6 +100,7 @@ class ParentRegistration:
     config: ParentCallConfig | None = None
     dispatch_token: str | None = None
     app_task_id: str | None = None
+    source_message_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

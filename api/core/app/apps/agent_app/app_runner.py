@@ -54,6 +54,7 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.entities.queue_entities import (
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueLLMChunkEvent,
@@ -84,6 +85,7 @@ from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Message, MessageAgentThought
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
+from services.agent_calls.logs import CALL_TOOL_NAMES, AgentCallThinking
 
 logger = logging.getLogger(__name__)
 
@@ -285,6 +287,7 @@ class _AgentProcessRecorder:
         message_id: str,
         queue_manager: AppQueueManager,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        use_call_ledger: bool = False,
     ) -> None:
         self._dify_context = dify_context
         self._message_id = message_id
@@ -298,6 +301,8 @@ class _AgentProcessRecorder:
         self._open_tool_by_name: dict[str, set[str]] = {}
         self._knowledge_receipts: set[str] = set()
         self._run_id: str | None = None
+        self._use_call_ledger = use_call_ledger
+        self._call_tool_ids: set[str] = set()
         self._activities: dict[str, AgentToolActivity] = {}
         self._finished_tools: set[str] = set()
         self._restore_tool_identities()
@@ -542,16 +547,30 @@ class _AgentProcessRecorder:
             return
         self._update_thought(thought_id, thought_delta=content_delta)
 
+    def _uses_call_ledger(self, name: str | None, call_id: str | None) -> bool:
+        """Keep delegation control tools out of generic Thought payloads."""
+        if not self._use_call_ledger:
+            return False
+        if name in CALL_TOOL_NAMES:
+            if call_id is not None:
+                self._call_tool_ids.add(call_id)
+            return True
+        return call_id is not None and call_id in self._call_tool_ids
+
     def _record_tool_call_delta(self, index: int, delta: dict[str, JsonValue]) -> None:
         """Persist partial tool input, retaining one row for each native identity."""
         self._close_thinking_segments()
         tool_call_id = _native_call_id(delta.get("tool_call_id"))
         tool_name = _string_or_none(delta.get("tool_name_delta"))
         args_delta = delta.get("args_delta")
+        if self._uses_call_ledger(tool_name, tool_call_id):
+            return
         thought_id = self._lookup_tool_thought(index=index, tool_call_id=tool_call_id)
         if thought_id in self._finished_tools:
             if index >= 0 and thought_id is not None:
                 self._tool_by_index[index] = thought_id
+            return
+        if self._use_call_ledger and (thought_id is None or tool_name is None):
             return
         activity = self._activity(tool_call_id=tool_call_id, tool_name=tool_name, status="started")
         if thought_id is None:
@@ -576,6 +595,8 @@ class _AgentProcessRecorder:
         self._close_thinking_segments()
         tool_call_id = _native_call_id(part.get("tool_call_id"))
         tool_name = _string_or_none(part.get("tool_name"))
+        if self._uses_call_ledger(tool_name, tool_call_id):
+            return
         thought_id = self._lookup_tool_thought(index=index, tool_call_id=tool_call_id)
         if thought_id in self._finished_tools:
             if index >= 0 and thought_id is not None:
@@ -634,6 +655,8 @@ class _AgentProcessRecorder:
     ) -> None:
         """Complete one known call once, keeping its identity for sequential replay."""
         self._close_thinking_segments()
+        if self._uses_call_ledger(tool_name, tool_call_id):
+            return
         thought_id = self._lookup_observation_thought(tool_call_id=tool_call_id, tool_name=tool_name)
         if thought_id in self._finished_tools:
             return
@@ -953,6 +976,7 @@ class AgentAppRunner:
                 binding_id=runtime.binding_id,
                 tool_labels=runtime.tool_labels,
                 close_delegation=close_delegation,
+                thinking=runtime.delegation.thinking() if runtime.delegation is not None else None,
             )
 
             terminal_usage = None
@@ -1122,6 +1146,7 @@ class AgentAppRunner:
         binding_id: str,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
         close_delegation: Callable[[], None] | None = None,
+        thinking: AgentCallThinking | None = None,
     ):
         """Consume backend events while preserving raw recorder granularity."""
         terminal = None
@@ -1130,6 +1155,7 @@ class AgentAppRunner:
             message_id=message_id,
             queue_manager=queue_manager,
             tool_labels=tool_labels,
+            use_call_ledger=thinking is not None,
         )
         text_delta_debouncer = _TextDeltaDebouncer(debounce_seconds=self._text_delta_debounce_seconds)
         last_event_id: str | None = None
@@ -1197,6 +1223,14 @@ class AgentAppRunner:
                         # becomes visible. Keep the observed runtime result.
                         terminal = internal_event
                         break
+                if thinking is not None and not queue_manager.is_stopped():
+                    force = terminal is not None or any(
+                        isinstance(item, AgentBackendStreamInternalEvent)
+                        and item.event_kind in {"function_tool_call", "function_tool_result"}
+                        for item in internal_events
+                    )
+                    for change in thinking.changes(force=force):
+                        queue_manager.publish(QueueAgentCallEvent(data=change), PublishFrom.APPLICATION_MANAGER)
                 if terminal is not None:
                     break
                 if queue_manager.is_stopped():

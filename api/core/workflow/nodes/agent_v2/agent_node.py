@@ -63,6 +63,7 @@ from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
+from services.agent_calls.logs import AgentCallThinking
 
 from .binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from .entities import DifyAgentNodeData
@@ -463,6 +464,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
                     evaluation_trace_collector=evaluation_trace_collector,
                     tool_labels=runtime_request.tool_labels,
+                    thinking=runtime_request.delegation.thinking() if runtime_request.delegation is not None else None,
                 )
                 if metadata.get("knowledge_fs_sources"):
                     yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
@@ -623,6 +625,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         stream_text: bool,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        thinking: AgentCallThinking | None = None,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
         None,
@@ -663,6 +666,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 node_execution_id=self.execution_id,
                 node_title=self.title,
                 tool_labels=tool_labels,
+                use_call_ledger=thinking is not None,
             )
             if stream_text
             else None
@@ -675,6 +679,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             stream_text=stream_text,
             evaluation_trace_collector=evaluation_trace_collector,
             projector=projector,
+            thinking=thinking,
         )
         if projector is not None:
             finish_status, finish_error = self._tool_activity_finish(
@@ -709,6 +714,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         stream_text: bool,
         projector: WorkflowAgentToolActivityProjector | None,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
+        thinking: AgentCallThinking | None = None,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
         None,
@@ -730,7 +736,34 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 stream_event_count += 1
                 if public_event.id is not None:
                     last_event_id = public_event.id
-                for internal_event in self._event_adapter.adapt(public_event):
+                adapted = self._event_adapter.adapt(public_event)
+                if thinking is not None and not self._is_graph_aborted():
+                    force = any(
+                        item.type
+                        not in (
+                            AgentBackendInternalEventType.RUN_STARTED,
+                            AgentBackendInternalEventType.AGENT_MESSAGE_DELTA,
+                            AgentBackendInternalEventType.STREAM_EVENT,
+                        )
+                        or (
+                            isinstance(item, AgentBackendStreamInternalEvent)
+                            and item.event_kind in {"function_tool_call", "function_tool_result"}
+                        )
+                        for item in adapted
+                    )
+                    for change in thinking.changes(force=force):
+                        yield AgentLogEvent(
+                            message_id=change.call_id,
+                            label="Agent Call",
+                            node_execution_id=self.execution_id,
+                            parent_id=None,
+                            error=None,
+                            status=change.status.value,
+                            data=change.model_dump(mode="json"),
+                            metadata={"type": "agent_call"},
+                            node_id=self._node_id,
+                        )
+                for internal_event in adapted:
                     if evaluation_trace_collector is not None:
                         evaluation_trace_collector.consume(internal_event)
                     if internal_event.type == AgentBackendInternalEventType.RUN_STARTED:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import starmap
 from sqlite3 import Connection as SQLiteConnection
@@ -55,7 +56,10 @@ from models.external_agent_trace import (
     ExternalAgentTraceStep as StepRow,
 )
 from models.model import App, Message, TraceAppConfig, UploadFile
+from repositories.agent_calls.repository import _call, _matching_external_invocation
 from repositories.app.tracing_config_repository import trace_settings_from_column
+from services.agent_calls.contracts import CallNotFoundError, ParentScope
+from services.external_agents.agent_call_trace import CALL_TRACE_CONTENT_KEY, CallTraceAnchor
 from services.external_agents.contracts import (
     ExternalAgentForbiddenError,
     ExternalAgentNotFoundError,
@@ -216,6 +220,19 @@ class DatabaseExternalObservationAccess:
         if scope.normal_aggregate or scope.app_ids is None:
             raise ExternalAgentForbiddenError("The workspace role does not allow App reference details.")
         return scope.app_ids
+
+    def call_internal_trace_read(self, context: RequestContext, owner: InvocationObservationOwner) -> None:
+        """Check current External target log access independently of the parent log and third-party export."""
+        if owner.origin != ExternalOrigin.AGENT_CALL or owner.tenant_id != context.active_workspace_id:
+            raise ObservationAccessDeniedError("trace_permission_denied")
+        if self._asset(context, owner.agent_id) not in {"owner", "admin", "editor"}:
+            raise ObservationAccessDeniedError("trace_permission_denied")
+        permissions = self._permissions.permissions(
+            context.active_workspace_id, context.account_id, agent_id=owner.agent_id
+        )
+        keys = permissions.agent.permission_keys_by_resource_ids([owner.agent_id]).get(owner.agent_id, ())
+        if "agent.acl.log_manage" not in keys:
+            raise ObservationAccessDeniedError("trace_permission_denied")
 
     def trace_read(self, context: RequestContext, owner: InvocationObservationOwner) -> None:
         if owner.origin == ExternalOrigin.AGENT_CALL:
@@ -610,6 +627,43 @@ class ExternalObservabilityRepository:
             usage.revision if usage else 0,
         )
 
+    def _call_trace_anchor(
+        self, session: Session, scope: ParentScope, call_id: str, *, now: datetime
+    ) -> CallTraceAnchor:
+        """Resolve the exact settled or live Call's original and retained external Invocation."""
+        try:
+            _, call, _ = _call(session, scope, call_id, lock=False)
+        except CallNotFoundError as error:
+            raise ObservationNotFoundError("trace_invocation_unavailable") from error
+        invocation_id = call.execution_ref
+        if invocation_id is None or _matching_external_invocation(session, scope, call, invocation_id) is None:
+            raise ObservationNotFoundError("trace_invocation_unavailable")
+        invocation = self._owned(session, tenant_id=scope.tenant_id, invocation_id=invocation_id, now=now)
+        return CallTraceAnchor(
+            self._owner_value(invocation), (invocation.job_config or {}).get(CALL_TRACE_CONTENT_KEY) is True
+        )
+
+    def call_trace_anchor(self, scope: ParentScope, call_id: str, *, now: datetime) -> CallTraceAnchor:
+        """Expose only durable identity and capture evidence before the current viewer is admitted."""
+        with self._sessions() as session:
+            return self._call_trace_anchor(session, scope, call_id, now=now)
+
+    def call_trace_snapshot(
+        self, scope: ParentScope, call_id: str, *, anchor: CallTraceAnchor, now: datetime
+    ) -> TraceSnapshot | None:
+        """Recheck association and retention before loading a previously admitted trace."""
+        with self._sessions() as session:
+            latest = self._call_trace_anchor(session, scope, call_id, now=now)
+            if (
+                latest.owner.id != anchor.owner.id
+                or latest.owner.agent_id != anchor.owner.agent_id
+                or latest.owner.connection_revision_id != anchor.owner.connection_revision_id
+                or latest.capture_content != anchor.capture_content
+                or not latest.owner.tracing_enabled
+            ):
+                raise ObservationNotFoundError("trace_invocation_unavailable")
+            return self._snapshot(session, tenant_id=latest.owner.tenant_id, invocation_id=latest.owner.id)
+
     def snapshot(self, *, tenant_id: str, invocation_id: str) -> TraceSnapshot | None:
         with self._sessions() as session:
             return self._snapshot(session, tenant_id=tenant_id, invocation_id=invocation_id)
@@ -623,6 +677,11 @@ class ExternalObservabilityRepository:
             )
             if not invocation.tracing_enabled or invocation.connection_revision_id != owner.connection_revision_id:
                 raise ObservationConflictError("trace_owner_changed")
+            if (
+                invocation.origin == ExternalOrigin.AGENT_CALL
+                and (invocation.job_config or {}).get(CALL_TRACE_CONTENT_KEY) is not True
+            ):
+                trace = replace(trace, steps=tuple(replace(step, error=None, raw_data={}) for step in trace.steps))
             record = session.scalar(
                 select(ExternalAgentTraceRecord).where(
                     ExternalAgentTraceRecord.tenant_id == owner.tenant_id,

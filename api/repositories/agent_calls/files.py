@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, and_, cast, func, select
+from sqlalchemy import ColumnElement, String, and_, cast, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.file_reference import build_file_reference, parse_file_reference
@@ -525,7 +525,9 @@ class AgentCallFileRepository:
             )
             if root is None:
                 raise CallFileError("permission_denied")
-            return self._log_delivery_content(session, tenant_id, account_id, root, call_id, file_id)
+            return self._log_delivery_content(
+                session, tenant_id, account_id, root, call_id, file_id, AgentCallParentRun.id == root
+            )
 
     def workflow_log_content(
         self, *, tenant_id: str, account_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
@@ -546,11 +548,46 @@ class AgentCallFileRepository:
             )
             if root is None:
                 raise CallFileError("permission_denied")
-            return self._log_delivery_content(session, tenant_id, account_id, root, call_id, file_id)
+            return self._log_delivery_content(
+                session,
+                tenant_id,
+                account_id,
+                root,
+                call_id,
+                file_id,
+                AgentCallParentRun.app_id == app_id,
+                AgentCallParentRun.workflow_run_id == workflow_run_id,
+                AgentCallParentRun.parent_call_id.is_(None),
+                AgentCallParentRun.surface == ParentSurface.WORKFLOW,
+            )
+
+    def native_log_content(
+        self, scope: ParentScope, *, account_id: str, call_id: str, file_id: str
+    ) -> OwnedFileContent:
+        """Restrict a native target's authorized log to files delivered by its direct Calls."""
+        if scope.parent_call_id is None:
+            raise CallFileError("permission_denied")
+        with self._sessions() as session:
+            _parent(session, scope, lock=False)
+            return self._log_delivery_content(
+                session,
+                scope.tenant_id,
+                account_id,
+                scope.root_run_id,
+                call_id,
+                file_id,
+                AgentCallParentRun.id == scope.parent_run_id,
+            )
 
     @staticmethod
     def _log_delivery_content(
-        session: Session, tenant_id: str, account_id: str, root_run_id: str, call_id: str, file_id: str
+        session: Session,
+        tenant_id: str,
+        account_id: str,
+        root_run_id: str,
+        call_id: str,
+        file_id: str,
+        *parent_filters: ColumnElement[bool],
     ) -> OwnedFileContent:
         """Require the original Account and exact file association independently of log access."""
         delivery = session.scalar(
@@ -569,6 +606,7 @@ class AgentCallFileRepository:
                 AgentCallParentRun.root_run_id == root_run_id,
                 AgentCallParentRun.principal_kind == PrincipalKind.ACCOUNT,
                 AgentCallParentRun.principal_id == account_id,
+                *parent_filters,
             )
         )
         if delivery is None:

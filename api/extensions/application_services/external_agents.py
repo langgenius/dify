@@ -43,6 +43,7 @@ from repositories.external_agents.workflow_bindings import ExternalWorkflowBindi
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.agent_calls.external_contracts import ExternalCallTransport
 from services.agent_calls.files import ExternalCallFileWriter
+from services.external_agents.agent_call_trace import ExternalCallInternalTrace
 from services.external_agents.asset_service import ExternalAssetService
 from services.external_agents.contracts import ExternalAgentLimits
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
@@ -91,6 +92,7 @@ class ExternalAgentServices:
     runtime: ExternalInvocationService
     repository: ExternalRuntimeRepository
     call_transport: ExternalCallTransport
+    call_internal_trace: ExternalCallInternalTrace
     execution_usage: ExternalExecutionUsageQuery
     clock: RuntimeClock
     observability: ExternalObservabilityService
@@ -248,6 +250,7 @@ def build_external_agent_services(
 
     call_transport = ExternalAgentCallAdapter(
         repository=repository,
+        observations=observation_service,
         gateway=gateway,
         now=clock.now,
         io_timeout_seconds=settings.io_timeout_seconds,
@@ -321,6 +324,7 @@ def build_external_agent_services(
         runtime=runtime,
         repository=repository,
         call_transport=call_transport,
+        call_internal_trace=ExternalCallInternalTrace(store=observations, access=observation_access),
         execution_usage=observations,
         clock=clock,
         observability=observation_service,
