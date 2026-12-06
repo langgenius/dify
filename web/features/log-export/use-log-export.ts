@@ -180,16 +180,14 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
 
   function reconcileRetry(taskId: string, latestQueryKey: QueryKey, previousUpdateCount: number) {
     const latest = queryClient.getQueryState<{ task: LogExportLatestTask | null }>(latestQueryKey)
-    const refreshedTask =
-      latest?.status === 'success' && latest.dataUpdateCount > previousUpdateCount
-        ? latest.data?.task
-        : null
-    if (!refreshedTask || (refreshedTask.task_id === taskId && refreshedTask.status !== 'failed')) {
+    const refreshed = latest?.status === 'success' && latest.dataUpdateCount > previousUpdateCount
+    const refreshedTask = refreshed ? (latest.data?.task ?? null) : undefined
+    if (!refreshed || (refreshedTask?.task_id === taskId && refreshedTask.status !== 'failed')) {
       setRetryStatusCheck({ pending: false, error: latest?.error })
       return
     }
     setRetryStatusCheck(null)
-    if (refreshedTask.task_id !== taskId) setProgress(null)
+    if (refreshedTask && refreshedTask.task_id !== taskId) setProgress(null)
   }
 
   function retryForProgress(

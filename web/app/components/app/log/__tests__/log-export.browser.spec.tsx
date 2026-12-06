@@ -457,6 +457,24 @@ it('keeps the reopened failed export retriable when a retry request fails', asyn
   expectRepeatedExportFilters(3)
 })
 
+it('allows retrying immediately when latest returns null after a failed retry request', async () => {
+  await submitFilteredExport('failed')
+  const { byTaskId, latest, post } = fake.console.apps.byAppId.conversationLogExports
+  await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
+
+  post.mockRejectedValueOnce(apiError({ status: 503, message: 'Unavailable' }))
+  latest.get.mockResolvedValueOnce({ task: null })
+  await retryExport.click()
+
+  await expect.element(retryExport).toBeEnabled()
+  await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
+  await retryExport.click()
+
+  await expect.element(progressReady).toBeVisible()
+  expect(byTaskId.get.mock.lastCall?.[0].params.task_id).toBe(retryTaskId)
+  expectRepeatedExportFilters(3)
+})
+
 it('starts Chatflow exports at seven days and copies the list identity filters', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations, conversationLogExports } = fake.console.apps.byAppId
