@@ -14,7 +14,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiDeleteBinLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
@@ -127,8 +126,8 @@ const renderInputCell = (
       disabled={readonly}
       className={cn(
         'h-6 min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none',
-        // oxlint-disable-next-line shadcn/no-restyle -- The table cell paints an inset focus ring around its full editable area.
-        'hover:border-transparent hover:bg-transparent focus:border-transparent focus:bg-transparent focus:ring-0',
+        // oxlint-disable-next-line shadcn/no-restyle -- The table cell paints an inset focus outline around its full editable area.
+        'hover:border-transparent hover:bg-transparent focus:border-transparent focus:bg-transparent focus:outline-none',
         'system-sm-regular text-text-secondary placeholder:text-text-quaternary',
       )}
     />
@@ -285,11 +284,11 @@ const GenericTable: FC<GenericTableProps> = ({
               <div
                 key={column.key}
                 className={cn(
-                  'flex h-full items-center pl-3',
+                  'flex h-full items-center ps-3',
                   column.width && column.width.startsWith('w-') ? 'shrink-0' : 'flex-1',
                   column.width,
                   // Add right border except for last column
-                  index < columns.length - 1 && 'border-r border-divider-regular',
+                  index < columns.length - 1 && 'border-e border-divider-regular',
                 )}
               >
                 {column.title}
@@ -318,25 +317,27 @@ const GenericTable: FC<GenericTableProps> = ({
                   <div
                     key={column.key}
                     className={cn(
-                      'shrink-0 pl-3 has-[input:focus]:ring-2 has-[input:focus]:ring-state-accent-solid has-[input:focus]:ring-inset',
+                      'shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
                       column.width,
                       // Add right border except for last column
-                      columnIndex < columns.length - 1 && 'border-r border-divider-regular',
+                      columnIndex < columns.length - 1 && 'border-e border-divider-regular',
                     )}
                   >
                     {renderCell(column, row, dataIndex)}
                   </div>
                 ))}
                 {!readonly && dataIndex !== null && hasContent && (
-                  <div className="absolute top-1/2 right-2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                  <div className="absolute inset-e-2 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                     <button
                       type="button"
                       onClick={() => removeRow(dataIndex)}
-                      className="rounded-sm p-1 focus-visible:ring-2 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                      className="rounded-sm p-1 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                       aria-label="Delete row"
                     >
-                      {/* oxlint-disable-next-line dify/prefer-tailwind-icons */}
-                      <RiDeleteBinLine className="size-3.5 text-text-destructive" />
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-delete-bin-line size-3.5 text-text-destructive"
+                      />
                     </button>
                   </div>
                 )}

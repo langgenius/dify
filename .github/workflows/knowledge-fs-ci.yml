@@ -95,6 +95,8 @@ jobs:
               - 'api/tests/unit_tests/core/workflow/test_node_runtime.py'
               - 'api/tests/unit_tests/services/enterprise/test_rbac_service.py'
               - 'api/tests/unit_tests/repositories/workspace/test_workspace_repository.py'
+              - 'api/tests/unit_tests/services/workspace/test_member_service.py'
+              - 'api/tests/unit_tests/services/workspace/test_provisioning_service.py'
               - 'api/tests/unit_tests/services/test_agent_tool_inner_service.py'
               - 'api/tests/unit_tests/services/test_vector_space_admission_service.py'
               - 'api/tests/unit_tests/services/test_knowledge_fs_capability.py'
@@ -148,7 +150,7 @@ jobs:
         run: node --test .github/scripts/knowledge-deploy-gates.test.cjs
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           python-version: '3.13'
@@ -263,6 +265,7 @@ jobs:
             api/tests/unit_tests/extensions/test_ext_celery.py
             api/tests/unit_tests/models/test_agent_config_entities.py
             api/tests/unit_tests/controllers/common/test_errors.py
+            api/tests/unit_tests/controllers/console/agent/test_api_access.py
             api/tests/unit_tests/controllers/console/datasets/test_data_source.py
             api/tests/unit_tests/controllers/console/datasets/test_datasets.py
             api/tests/unit_tests/controllers/console/test_wraps.py
@@ -275,6 +278,8 @@ jobs:
             api/tests/unit_tests/core/workflow/test_structured_output_compatibility.py
             api/tests/unit_tests/services/enterprise/test_rbac_service.py
             api/tests/unit_tests/repositories/workspace/test_workspace_repository.py
+            api/tests/unit_tests/services/workspace/test_member_service.py
+            api/tests/unit_tests/services/workspace/test_provisioning_service.py
             api/tests/unit_tests/services/test_agent_tool_inner_service.py
             api/tests/unit_tests/services/test_vector_space_admission_service.py
             api/tests/unit_tests/services/test_tidb_binding_service.py
@@ -435,7 +440,7 @@ jobs:
 
   final:
     name: KnowledgeFS CI
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs:
       - check-changes
       - quality
@@ -504,7 +509,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           python-version: '3.13'

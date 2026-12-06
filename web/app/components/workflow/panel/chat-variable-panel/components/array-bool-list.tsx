@@ -56,10 +56,7 @@ const ArrayValueList: FC<Props> = ({ className, list, onChange }) => {
         <div className="flex items-center space-x-1" key={index}>
           <BoolValue value={item} onChange={handleChange(index)} />
 
-          <RemoveButton
-            className="bg-gray-100! p-2! hover:bg-gray-200!"
-            onClick={handleItemRemove(index)}
-          />
+          <RemoveButton onClick={handleItemRemove(index)} />
         </div>
       ))}
       <Button variant="tertiary" className="w-full" onClick={handleItemAdd}>

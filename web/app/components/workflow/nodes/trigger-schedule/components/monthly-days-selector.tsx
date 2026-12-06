@@ -6,7 +6,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 const dayToggleClassName =
-  'rounded-lg border border-divider-subtle bg-components-option-card-option-bg py-1 text-xs text-text-tertiary outline-state-accent-solid transition-colors hover:border-divider-regular hover:text-text-secondary focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid data-pressed:border-util-colors-blue-brand-blue-brand-600 data-pressed:text-text-secondary data-pressed:hover:border-util-colors-blue-brand-blue-brand-600'
+  'rounded-lg border border-divider-subtle bg-components-option-card-option-bg py-1 text-xs text-text-tertiary outline-offset-2 transition-colors hover:border-divider-regular hover:text-text-secondary data-pressed:border-util-colors-blue-brand-blue-brand-600 data-pressed:text-text-secondary data-pressed:hover:border-util-colors-blue-brand-blue-brand-600'
 
 type MonthlyDaysSelectorProps = {
   disabled?: boolean
@@ -39,7 +39,7 @@ const MonthlyDaysSelector = ({ selectedDays, onChange, disabled }: MonthlyDaysSe
 
   return (
     <Fieldset className="space-y-2">
-      <FieldsetLegend className="mb-2 py-0 text-xs font-medium text-text-tertiary">
+      <FieldsetLegend className="mb-2 text-xs font-medium text-text-tertiary">
         {t(($) => $['nodes.triggerSchedule.days'], { ns: 'workflowIntegrations' })}
       </FieldsetLegend>
 
@@ -61,8 +61,8 @@ const MonthlyDaysSelector = ({ selectedDays, onChange, disabled }: MonthlyDaysSe
                   <Infotip>
                     <InfotipTrigger
                       aria-labelledby={lastDayLabelId}
-                      className="absolute inset-e-1 top-1/2 size-3 -translate-y-1/2"
-                      iconSize="small"
+                      className="absolute inset-e-1 top-1/2 -translate-y-1/2"
+                      size="sm"
                     />
                     <InfotipContent aria-labelledby={lastDayLabelId}>
                       {t(($) => $['nodes.triggerSchedule.lastDayTooltip'], {

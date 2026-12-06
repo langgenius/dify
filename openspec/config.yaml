@@ -1,0 +1,19 @@
+schema: behavior-driven
+
+context: |
+  Write OpenSpec artifacts in English.
+  Canonical specs describe current behavior. Record proposed behavior changes as delta specs under openspec/changes/.
+  Follow the nearest AGENTS.md for implementation and verification guidance.
+
+rules:
+  proposal:
+    - State what is in scope, what is out of scope, and which capabilities are affected.
+    - Call out breaking changes when applicable.
+  specs:
+    - Write requirements in terms of observable behavior, not implementation details.
+    - Include scenarios for meaningful failure and compatibility cases, not just the happy path.
+  design:
+    - Explain consequential decisions and trade-offs rather than restating the spec.
+    - Describe compatibility, rollout, and migration only where the change affects them.
+  tasks:
+    - Make each task independently checkable and name the targeted verification for changed behavior.

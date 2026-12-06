@@ -1,5 +1,6 @@
 from http import HTTPStatus
 
+from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 
 
@@ -18,6 +19,54 @@ class AppNotFoundError(BaseHTTPException):
     error_code = "app_not_found"
     description = "App not found."
     code = 404
+
+
+class LogExportLimitReachedHTTPError(BaseHTTPException):
+    error_code = "log_export_limit_reached"
+    description = "There is already an active log export for this requester and app."
+    code = HTTPStatus.TOO_MANY_REQUESTS
+
+
+class LogExportTaskNotCancelableHTTPError(BaseHTTPException):
+    error_code = "log_export_task_not_cancelable"
+    description = "Only queued log export tasks can be canceled."
+    code = HTTPStatus.CONFLICT
+
+
+class ConversationLogExportTaskNotFoundHTTPError(BaseHTTPException):
+    error_code = "conversation_log_export_task_not_found"
+    description = "Conversation log export task not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class ConversationLogExportTaskNotReadyHTTPError(BaseHTTPException):
+    error_code = "conversation_log_export_task_not_ready"
+    description = "The conversation log export is not ready for download."
+    code = HTTPStatus.CONFLICT
+
+
+class ConversationLogExportFileNotFoundHTTPError(BaseHTTPException):
+    error_code = "conversation_log_export_file_not_found"
+    description = "Conversation log export file not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class WorkflowLogExportTaskNotFoundHTTPError(BaseHTTPException):
+    error_code = "workflow_log_export_task_not_found"
+    description = "Workflow log export task not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class WorkflowLogExportTaskNotReadyHTTPError(BaseHTTPException):
+    error_code = "workflow_log_export_task_not_ready"
+    description = "The Workflow log export is not ready for download."
+    code = HTTPStatus.CONFLICT
+
+
+class WorkflowLogExportFileNotFoundHTTPError(BaseHTTPException):
+    error_code = "workflow_log_export_file_not_found"
+    description = "Workflow log export file not found."
+    code = HTTPStatus.NOT_FOUND
 
 
 class AppTriggerNotFoundError(BaseHTTPException):
@@ -134,6 +183,15 @@ class DraftWorkflowNotSync(BaseHTTPException):
     code = 409
 
 
+class SecretVariableResetUnsupportedHTTPError(BaseHTTPException):
+    error_code = "secret_variable_reset_unsupported"
+    description = (
+        "This Secret variable cannot be restored to its last run value. "
+        "Rerun the node that produced it to generate a new value."
+    )
+    code = HTTPStatus.CONFLICT
+
+
 class TracingConfigNotFoundError(BaseHTTPException):
     error_code = "trace_config_not_found"
     description = "Tracing configuration not found."
@@ -224,3 +282,20 @@ class TracingConfigConflictError(BaseHTTPException):
     error_code = "tracing_config_conflict"
     description = "Tracing configuration changed. Refresh and try again."
     code = 409
+
+
+class TriggerNodeLimitDetails(ResponseModel):
+    count: int
+    limit: int
+
+
+class TriggerNodeLimitExceededError(BaseHTTPException):
+    error_code = "trigger_node_limit_exceeded"
+    description = "The workflow has more trigger nodes than the workspace plan allows."
+    code = HTTPStatus.FORBIDDEN
+    details_model = TriggerNodeLimitDetails
+
+    def __init__(self, *, count: int, limit: int) -> None:
+        super().__init__()
+        assert self.data is not None
+        self.data["details"] = TriggerNodeLimitDetails(count=count, limit=limit).model_dump(mode="json")

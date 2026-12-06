@@ -2,13 +2,11 @@
 
 import type { TFunction } from 'i18next'
 import type { FC } from 'react'
-import type { ResolvedTheme } from '@/features/theme/theme'
 import type { TriggerMetadata } from '@/models/log'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
 
 type TriggerByDisplayProps = {
@@ -39,21 +37,9 @@ const getTriggerDisplayName = (
   return nameMap[triggeredFrom] || triggeredFrom
 }
 
-const getPluginIcon = (metadata: TriggerMetadata | undefined, theme: ResolvedTheme) => {
-  if (!metadata) return null
-
-  const icon =
-    theme === 'dark' ? metadata.icon_dark || metadata.icon : metadata.icon || metadata.icon_dark
-
-  if (!icon) return null
-
-  return <BlockIcon type={BlockEnum.TriggerPlugin} size="md" toolIcon={icon} />
-}
-
 const getTriggerIcon = (
   triggeredFrom: WorkflowRunTriggeredFrom,
   metadata: TriggerMetadata | undefined,
-  theme: ResolvedTheme,
 ) => {
   switch (triggeredFrom) {
     case 'webhook':
@@ -76,7 +62,12 @@ const getTriggerIcon = (
       )
     case 'plugin':
       return (
-        getPluginIcon(metadata, theme) || <BlockIcon type={BlockEnum.TriggerPlugin} size="md" />
+        <BlockIcon
+          type={BlockEnum.TriggerPlugin}
+          size="md"
+          toolIcon={metadata?.icon || metadata?.icon_dark || undefined}
+          toolIconDark={metadata?.icon_dark || undefined}
+        />
       )
     case 'debugging':
       return (
@@ -118,10 +109,9 @@ const TriggerByDisplay: FC<TriggerByDisplayProps> = ({
   triggerMetadata,
 }) => {
   const { t } = useTranslation(['appLog'])
-  const theme = useResolvedTheme()
 
   const displayName = getTriggerDisplayName(triggeredFrom, t, triggerMetadata)
-  const icon = getTriggerIcon(triggeredFrom, triggerMetadata, theme)
+  const icon = getTriggerIcon(triggeredFrom, triggerMetadata)
 
   return (
     <div className={`flex items-center gap-1.5 ${className}`}>

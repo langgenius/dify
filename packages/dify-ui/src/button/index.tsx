@@ -1,12 +1,16 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Returns the class names of `Button` for a variant, size, and tone, so a link can share the
+ * button's look without button semantics.
+ */
 const buttonVariants = cva(
   [
     focusRingClassName,
@@ -20,6 +24,7 @@ const buttonVariants = cva(
           'hover:bg-components-button-primary-bg-hover hover:shadow-xs hover:shadow-shadow-shadow-3 hover:inset-ring-components-button-primary-border-hover',
           // The fill is the focus ring's color, so a band of the text color separates the two.
           // It sits inside the ring so the indicator does not grow and get clipped by a container.
+          // oxlint-disable-next-line dify/no-focus-ring -- Primary button paints a 1px inner contrast separator inside the outer 2px outline.
           'focus-visible:inset-ring-1 focus-visible:inset-ring-components-button-primary-text',
           'data-disabled:bg-components-button-primary-bg-disabled data-disabled:text-components-button-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-primary-border-disabled',
         ],
@@ -49,6 +54,10 @@ const buttonVariants = cva(
           'data-disabled:text-components-button-secondary-accent-text-disabled',
         ],
       },
+      /**
+       * The height, padding, and type scale of the button.
+       * @default 'medium'
+       */
       size: {
         small: 'h-6 gap-1 rounded-md px-2.25 text-xs font-medium',
         medium: 'h-8 gap-1 rounded-lg px-3.5 text-[13px] leading-4 font-medium',
@@ -71,6 +80,7 @@ const buttonVariants = cva(
         class: [
           'bg-components-button-destructive-primary-bg text-components-button-destructive-primary-text inset-ring-components-button-destructive-primary-border',
           'hover:bg-components-button-destructive-primary-bg-hover hover:inset-ring-components-button-destructive-primary-border-hover',
+          // oxlint-disable-next-line dify/no-focus-ring -- Destructive primary button recolors the 1px inner contrast separator inside the outer 2px outline.
           'focus-visible:inset-ring-components-button-destructive-primary-text',
           'data-disabled:bg-components-button-destructive-primary-bg-disabled data-disabled:text-components-button-destructive-primary-text-disabled data-disabled:shadow-none data-disabled:inset-ring-components-button-destructive-primary-bg-disabled',
         ],
@@ -113,8 +123,35 @@ const buttonVariants = cva(
   },
 )
 
+type ButtonVariantProps = NonNullableVariantProps<typeof buttonVariants>
+type AccentButtonVariant = 'secondary-accent' | 'ghost-accent'
+type DestructiveCapableButtonVariant = Exclude<
+  NonNullable<ButtonVariantProps['variant']>,
+  AccentButtonVariant
+>
+
+type ButtonAppearanceProps =
+  | {
+      /**
+       * The visual emphasis of the button.
+       * The accent variants cannot be combined with `tone="destructive"`.
+       * @default 'secondary'
+       */
+      variant?: DestructiveCapableButtonVariant | undefined
+      /**
+       * Whether the button represents a destructive action.
+       * @default 'default'
+       */
+      tone?: NonNullable<ButtonVariantProps['tone']> | undefined
+    }
+  | {
+      variant: AccentButtonVariant
+      tone?: 'default' | undefined
+    }
+
 type ButtonProps = BaseButton.Props &
-  VariantProps<typeof buttonVariants> & {
+  Omit<ButtonVariantProps, 'variant' | 'tone'> &
+  ButtonAppearanceProps & {
     /**
      * Marks an action as pending, blocks activation, and keeps the button focusable by default.
      * Keep a non-empty visible label. If that label changes while loading, give it a stable ID and
@@ -123,6 +160,14 @@ type ButtonProps = BaseButton.Props &
     loading?: boolean
   }
 
+/**
+ * A styled button that triggers an action.
+ * Renders a `<button>` element.
+ *
+ * Setting `loading` disables activation and keeps the button focusable by default.
+ *
+ * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
+ */
 function Button({
   className,
   variant,
@@ -148,7 +193,7 @@ function Button({
       {children}
       {loading && (
         <i
-          className="i-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
+          className="i-dify-ui-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
           aria-hidden="true"
         />
       )}

@@ -6,13 +6,13 @@ import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/co
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react'
-import { setUserId, setUserProperties } from '@/app/components/base/amplitude'
 import {
   flushRegistrationSuccess,
   getRegistrationSuccessSnapshot,
   subscribeRegistrationSuccess,
 } from '@/app/components/base/amplitude/registration-tracking'
 import { useAmplitudeInitialized } from '@/app/components/base/amplitude/use-amplitude-initialized'
+import { setUserId, setUserProperties } from '@/app/components/base/amplitude/utils'
 import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { zendeskRuntime } from '@/app/components/base/zendesk/runtime'
 import { ZENDESK_FIELD_IDS } from '@/config'
@@ -150,14 +150,14 @@ function ZendeskConversationSync() {
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const { data: versionData } = useQuery(
     consoleQuery.version.get.queryOptions({
-      input: accountProfile.meta.currentVersion
-        ? {
-            query: {
-              current_version: accountProfile.meta.currentVersion,
-            },
-          }
-        : skipToken,
-      enabled: !systemFeatures.brandingEnabled,
+      input:
+        !systemFeatures.brandingEnabled && accountProfile.meta.currentVersion
+          ? {
+              query: {
+                current_version: accountProfile.meta.currentVersion,
+              },
+            }
+          : skipToken,
     }),
   )
   const langGeniusVersionInfo = getLangGeniusVersionInfo({

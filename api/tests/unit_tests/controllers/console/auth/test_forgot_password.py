@@ -105,16 +105,19 @@ def test_send_parses_input_and_serializes_service_result(app: Flask, service: Fa
     }
 
 
-def test_send_defaults_unsupported_language(app: Flask, service: FakeForgotPasswordService) -> None:
+@pytest.mark.parametrize(("language", "expected"), [(None, "en-US"), ("ja-JP", "ja-JP")])
+def test_send_uses_requested_mail_locale_or_english(
+    app: Flask, service: FakeForgotPasswordService, language: str | None, expected: str
+) -> None:
     with app.test_request_context(
         "/forgot-password",
         method="POST",
-        json={"email": "user@example.com", "language": "fr-FR"},
+        json={"email": "user@example.com", "language": language},
     ):
         forgot_password.ForgotPasswordSendEmailApi().post()
 
     assert service.send_arguments is not None
-    assert service.send_arguments["language"] == "en-US"
+    assert service.send_arguments["language"] == expected
 
 
 @pytest.mark.parametrize(

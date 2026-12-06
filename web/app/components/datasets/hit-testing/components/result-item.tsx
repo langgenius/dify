@@ -43,6 +43,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
   }, [files])
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated footer trigger exposes keyboard activation while card-surface clicks open details and ignore nested interactive elements.
     <div
       className={cn('cursor-pointer rounded-xl bg-chat-bubble-bg pt-3 hover:shadow-lg')}
       onClick={(event) => {
@@ -76,7 +77,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
               type="button"
               aria-expanded={!isFold}
               className={cn(
-                'inline-flex h-6 cursor-pointer items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
+                'inline-flex h-6 items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
                 isFold && 'bg-workflow-process-bg ps-1',
               )}
               onClick={(e) => {

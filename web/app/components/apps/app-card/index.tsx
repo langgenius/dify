@@ -1,20 +1,23 @@
 'use client'
 
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppListDialogHandles } from '../app-list-dialogs'
 import type { WorkflowOnlineUser } from '@/models/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { uniqBy } from 'es-toolkit'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AppTypeIcon } from '@/app/components/app/type-selector'
-import AppIcon from '@/app/components/base/app-icon'
-import { UserAvatarList } from '@/app/components/base/user-avatar-list'
+import AppCardSummary from '@/app/components/app/app-card-summary'
+import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { AppCardTags } from '@/features/tag-management/components/app-card-tags'
+import { TagSelector } from '@/features/tag-management/tag-selector'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
+import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import {
   getAppACLCapabilities,
@@ -29,6 +32,7 @@ const EMPTY_ONLINE_USERS: WorkflowOnlineUser[] = []
 
 type AppCardProps = {
   app: AppPartial
+  dialogs: AppListDialogHandles
   onDelete: (item: HTMLLIElement | null) => void
   onlineUsers?: WorkflowOnlineUser[]
   onOpenTagManagement?: () => void
@@ -41,6 +45,7 @@ type AppCardProps = {
 export const AppCard = memo(
   ({
     app,
+    dialogs,
     onDelete,
     onlineUsers = EMPTY_ONLINE_USERS,
     onOpenTagManagement,
@@ -106,17 +111,14 @@ export const AppCard = memo(
     }, [app.mode, app.workflow_kind, t])
 
     const onlinePresenceUsers = useMemo(() => {
-      return onlineUsers
-        .map((user, index) => {
-          const id = user.user_id || user.sid || `${app.id}-online-${index}`
-          const name = user.username || user.user_id || user.sid || `${index + 1}`
-          return {
-            id,
-            name,
-            avatar_url: user.avatar || null,
-          }
-        })
-        .filter((user) => Boolean(user.id))
+      return uniqBy(
+        onlineUsers.map((user, index) => ({
+          id: user.user_id || user.sid || `${app.id}-online-${index}`,
+          name: user.username || user.user_id || user.sid || `${index + 1}`,
+          avatarUrl: user.avatar || null,
+        })),
+        (user) => user.id,
+      )
     }, [app.id, onlineUsers])
     const appNameId = useId()
     const appDescriptionId = useId()
@@ -124,48 +126,39 @@ export const AppCard = memo(
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
     const appCardClassName = cn(
       'inline-flex h-full w-full touch-manipulation flex-col rounded-xl outline-hidden',
-      isPreviewOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+      isPreviewOnly && 'cursor-not-allowed opacity-60',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
+    const intentHandlers = usePrefetchOnIntent({
+      enabled: !isPreviewOnly && Boolean(app.id),
+      onPrefetch: (prefetch) => {
+        prefetch(
+          consoleQuery.apps.byAppId.get.queryOptions({
+            input: { params: { app_id: app.id } },
+          }),
+        )
+      },
+    })
     const appCardContent = (
       <>
-        <div className="flex shrink-0 items-center gap-3 ps-4 pe-4 pt-4 pb-2">
-          <div className="relative shrink-0">
-            <AppIcon size="large" icon={app} />
-            <AppTypeIcon
-              type={app.mode}
-              wrapperClassName="absolute -bottom-0.5 -right-0.5 w-4 h-4 shadow-sm"
-              className="size-3"
-            />
-          </div>
-          <div className="flex w-0 grow flex-col gap-1 py-px">
-            <div className="flex items-center text-sm/5 font-semibold text-text-secondary">
-              <div id={appNameId} className="truncate">
-                {app.name}
-              </div>
-            </div>
-            <div className="truncate system-2xs-medium-uppercase text-text-tertiary">
-              {appModeLabel}
-            </div>
-          </div>
+        <AppCardSummary
+          app={app}
+          nameId={appNameId}
+          descriptionId={appDescriptionId}
+          typeLabel={appModeLabel}
+        >
           {onlinePresenceUsers.length > 0 && (
             <div className="ms-3 flex shrink-0 items-start">
-              <UserAvatarList
-                users={onlinePresenceUsers}
+              <CollaboratorAvatarStack
+                collaborators={onlinePresenceUsers}
                 size="xxs"
                 maxVisible={3}
-                className="justify-end"
               />
             </div>
           )}
-        </div>
-        <div className="shrink-0 px-4 py-1 system-xs-regular text-text-tertiary">
-          <div id={appDescriptionId} className="line-clamp-2 min-h-8">
-            {app.description}
-          </div>
-        </div>
+        </AppCardSummary>
         <div className="mt-6.5 flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-2 pb-3 system-xs-regular text-text-tertiary">
           <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
             {app.author_name && (
@@ -184,9 +177,9 @@ export const AppCard = memo(
       <li
         ref={itemRef}
         className={cn(
-          "group relative isolate col-span-1 h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid has-[>button:focus-visible]:after:inset-ring-2 has-[>button:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
+          "group relative isolate col-span-1 h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
           !isPreviewOnly &&
-            'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]',
+            'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
         {isPreviewOnly ? (
@@ -204,6 +197,7 @@ export const AppCard = memo(
         ) : (
           <AppCardInteractions
             app={app}
+            dialogs={dialogs}
             onDelete={() => onDelete(itemRef.current)}
             stepByStepTourActionMenuOpen={stepByStepTourActionMenuOpen}
             stepByStepTourActionMenuHighlightPart={stepByStepTourActionMenuHighlightPart}
@@ -215,16 +209,18 @@ export const AppCard = memo(
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={appCardClassName}
+              {...intentHandlers}
             >
               {appCardContent}
             </StudioListLink>
           </AppCardInteractions>
         )}
         <div className="absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start">
-          <AppCardTags
-            appId={app.id}
-            appName={app.name}
-            tags={app.tags ?? []}
+          <TagSelector
+            type="app"
+            targetId={app.id}
+            contextLabel={app.name}
+            value={app.tags ?? []}
             canBindOrUnbindTags={canBindOrUnbindTags}
             onOpenTagManagement={onOpenTagManagement}
           />

@@ -23,9 +23,10 @@ from clients.agent_backend import (
 from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
+from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
-from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder
+from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
@@ -62,6 +63,7 @@ from services.tracing.adapters import CeleryTraceEmitter
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture(autouse=True)
@@ -123,6 +125,7 @@ class CapturingPluginLayerBuilder:
         # hard-coded to a placeholder like ``VALIDATION``.
         self.last_invoke_from: InvokeFrom | None = None
         self.knowledge_fs_spaces = ()
+        self.tool_labels: dict[str, I18nObjectDict] = {}
 
     def build_layers(self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=()):
         assert tenant_id == "tenant-1"
@@ -131,8 +134,8 @@ class CapturingPluginLayerBuilder:
         self.last_invoke_from = invoke_from
         self.knowledge_fs_spaces = knowledge_fs_spaces
         if not tools.dify_tools:
-            return SimpleNamespace(plugin_tools=None, core_tools=None, exposed_tool_names=lambda: [])
-        return SimpleNamespace(
+            return WorkflowAgentToolLayers()
+        return WorkflowAgentToolLayers(
             plugin_tools=DifyPluginToolsLayerConfig(
                 tools=[
                     DifyPluginToolConfig(
@@ -150,7 +153,7 @@ class CapturingPluginLayerBuilder:
                 ]
             ),
             core_tools=None,
-            exposed_tool_names=lambda: ["current_time"],
+            tool_labels=self.tool_labels,
         )
 
 
@@ -160,7 +163,7 @@ class FakeCoreLayerBuilder:
         assert app_id == "app-1"
         assert user_id == "user-1"
         del tools, invoke_from
-        return SimpleNamespace(
+        return WorkflowAgentToolLayers(
             plugin_tools=None,
             core_tools=DifyCoreToolsLayerConfig(
                 tools=[
@@ -176,7 +179,6 @@ class FakeCoreLayerBuilder:
                     )
                 ]
             ),
-            exposed_tool_names=lambda: ["transcribe"],
         )
 
 
@@ -416,6 +418,7 @@ def test_single_step_loads_variables_referenced_only_by_knowledge_filters(
         user_inputs={},
         variable_pool=pool,
         variable_loader=DraftVariableLoader(),
+        knowledge_retrieval=make_knowledge_retriever(),
         execution_driver=None,
     )
     if operator != "=":
@@ -454,6 +457,7 @@ def test_single_step_legacy_agent_v2_does_not_resolve_new_agent_binding(monkeypa
         user_id="user-id",
         user_inputs={},
         variable_pool=VariablePool(),
+        knowledge_retrieval=make_knowledge_retriever(),
         execution_driver=None,
     )
     assert isinstance(node, LegacyAgentNode)
@@ -594,6 +598,7 @@ def test_build_captures_credential_free_tool_snapshot_only_for_evaluation(
 ) -> None:
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=False)
     tools_builder = CapturingPluginLayerBuilder()
+    tools_builder.tool_labels["current_time"] = I18nObject(en_US="Friendly clock", zh_Hans="当前时间").to_dict()
     context = _context()
     context.snapshot.config_snapshot.tools = AgentSoulToolsConfig.model_validate(
         {
@@ -620,12 +625,19 @@ def test_build_captures_credential_free_tool_snapshot_only_for_evaluation(
     )
 
     assert normal_result.available_tools == ()
+    assert normal_result.tool_labels["current_time"]["zh_Hans"] == "当前时间"
+    assert "Friendly clock" not in normal_result.request.model_dump_json()
+    assert "tool_labels" not in normal_result.request.metadata
     assert len(evaluation_result.available_tools) == 1
     tool = evaluation_result.available_tools[0]
     assert tool.tool_ref == "plugin:langgenius/time/time/current_time"
     assert tool.name == "current_time"
+    assert tool.display_name == "Friendly clock"
     assert tool.description == "Get current time."
     assert tool.input_schema == {"type": "object", "properties": {}, "required": []}
+    tools_builder.tool_labels["current_time"]["en_US"] = "Changed after prepare"
+    assert normal_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
+    assert evaluation_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
 
 
 def test_build_forwards_service_api_invoke_from_to_injected_plugin_layer_builder():
@@ -822,6 +834,90 @@ def test_build_maps_agent_soul_shell_settings_to_shell_layer(monkeypatch: pytest
         "dify_tool_names": [],
         "cli_tool_count": 1,
     }
+
+
+def test_build_redacts_inline_secret_env_values_from_logged_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
+    context = _context()
+    snapshot = AgentConfigSnapshot(
+        id="snapshot-1",
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        version=1,
+        config_snapshot=AgentSoulConfig(
+            prompt={"system_prompt": "You are careful."},
+            model=AgentSoulModelConfig(
+                plugin_id="langgenius/openai",
+                model_provider="openai",
+                model="gpt-test",
+            ),
+            tools={
+                "cli_tools": [
+                    {
+                        "name": "gh",
+                        "install_commands": ["apt-get install -y gh"],
+                        "env": {
+                            "variables": [{"name": "GH_HOST", "value": "github.internal"}],
+                            "secret_refs": [
+                                {"name": "GH_PAT", "value": "ghp-inline-tool-secret"},
+                                {"name": "GITHUB_TOKEN", "value": "tool-secret-value"},
+                            ],
+                        },
+                    }
+                ]
+            },
+            env={
+                "variables": [
+                    {"name": "PROJECT_NAME", "value": "demo-project-val"},
+                    {"name": "EMPTY_FLAG", "value": ""},
+                ],
+                "secret_refs": [
+                    {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+                    {"name": "DEMO_SECRET", "value": "dummy-value-123"},
+                ],
+            },
+        ),
+    )
+    context = replace(context, snapshot=snapshot)
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    dumped = result.request.model_dump(mode="json")
+    shell_config = {layer["name"]: layer for layer in dumped["composition"]["layers"]}[DIFY_SHELL_LAYER_ID]["config"]
+    assert shell_config["env"] == [
+        {"name": "PROJECT_NAME", "value": "demo-project-val"},
+        {"name": "EMPTY_FLAG", "value": ""},
+        {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        {"name": "DEMO_SECRET", "value": "dummy-value-123"},
+    ]
+    assert shell_config["cli_tools"][0]["env"] == [
+        {"name": "GH_HOST", "value": "github.internal"},
+        {"name": "GH_PAT", "value": "ghp-inline-tool-secret"},
+        {"name": "GITHUB_TOKEN", "value": "tool-secret-value"},
+    ]
+    redacted_layers = {layer["name"]: layer for layer in result.redacted_request["composition"]["layers"]}
+    redacted_shell_config = redacted_layers[DIFY_SHELL_LAYER_ID]["config"]
+    assert redacted_shell_config["env"] == [
+        {"name": "PROJECT_NAME", "value": "[REDACTED]"},
+        {"name": "EMPTY_FLAG", "value": "[REDACTED]"},
+        {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        {"name": "DEMO_SECRET", "value": "[REDACTED]"},
+    ]
+    assert redacted_shell_config["cli_tools"][0]["env"] == [
+        {"name": "GH_HOST", "value": "[REDACTED]"},
+        {"name": "GH_PAT", "value": "[REDACTED]"},
+        {"name": "GITHUB_TOKEN", "value": "[REDACTED]"},
+    ]
+    serialized_redacted = json.dumps(result.redacted_request)
+    for plaintext_value in (
+        "demo-project-val",
+        "postgres://user:pass@db/app",
+        "dummy-value-123",
+        "github.internal",
+        "ghp-inline-tool-secret",
+        "tool-secret-value",
+    ):
+        assert plaintext_value not in serialized_redacted
 
 
 def test_build_shell_layer_config_accepts_legacy_fallback_keys():
