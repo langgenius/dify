@@ -82,6 +82,7 @@ from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -672,9 +673,9 @@ def build_application_services(
         trial_apps=trial_apps,
         trial_enabled=trial_app_enabled,
     )
-    recommended_app_packages = RecommendedAppPackageService(
-        sources=database_catalog, exporter=RosterAgentPackageExporter()
-    )
+    agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
+    agent_package_exporter = RosterAgentPackageExporter(store=agent_roster_repository)
+    recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,
         workspace_roles=workspace_repository,
@@ -707,6 +708,7 @@ def build_application_services(
         database_client=database_client,
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
+        agent_packages=agent_package_exporter,
         repository=console_apps,
         rbac_members=rbac.members,
         tracing_configs=tracing_configs,
@@ -1001,7 +1003,7 @@ def build_application_services(
         agent_resource_collection=build_agent_resource_collection_service(database_client=database_client),
         agent_versions=build_agent_version_service(database_client=database_client),
         agent_invite_options=build_agent_invite_options_service(
-            database_client=database_client, rbac_members=rbac.members
+            store=agent_roster_repository, rbac_members=rbac.members
         ),
         agent_observability=agent_observability,
         agent_log_exports=LogExportTaskService(

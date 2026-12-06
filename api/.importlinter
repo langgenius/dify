@@ -2144,9 +2144,33 @@ name = Agent roster persistence depends on contracts rather than application ser
 type = forbidden
 source_modules =
     repositories.agent.agent_roster_repository
+    repositories.agent.agent_package_resources
+    repositories.agent.agent_skill_bindings
 forbidden_modules =
     services.agent.roster_service
     services.agent.invite_options
+    services.agent.dsl_service
+    services.agent.roster_package_exporter
+    services.agent.package_resource_exporter
+allow_indirect_imports = True
+
+[importlinter:contract:agent-package-export-service-boundary]
+name = Agent package exports use detached source records rather than persistence
+type = forbidden
+source_modules =
+    services.agent.package_export_store
+    services.agent.roster_package_exporter
+    services.agent.package_resource_exporter
+forbidden_modules =
+    controllers
+    core.db.session_factory
+    flask
+    models.agent
+    models.model
+    models.skill
+    models.tools
+    repositories
+    sqlalchemy
 allow_indirect_imports = True
 
 [importlinter:contract:agent-invite-options-service-boundary]
