@@ -26,7 +26,7 @@ from clients.agent_backend import (
     AgentBackendValidationError,
 )
 from core.agent.workspace import AgentWorkspaceNotFoundError
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import bind_file_access_scope
 from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.agent_log_events import (
@@ -464,7 +464,15 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
                     evaluation_trace_collector=evaluation_trace_collector,
                     tool_labels=runtime_request.tool_labels,
-                    thinking=runtime_request.delegation.thinking() if runtime_request.delegation is not None else None,
+                    use_call_ledger=runtime_request.delegation is not None
+                    and runtime_request.delegation.logs is not None,
+                    thinking=(
+                        runtime_request.delegation.thinking()
+                        if runtime_request.delegation is not None
+                        and dify_ctx.invoke_from == InvokeFrom.DEBUGGER
+                        and dify_ctx.user_from == UserFrom.ACCOUNT
+                        else None
+                    ),
                 )
                 if metadata.get("knowledge_fs_sources"):
                     yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
@@ -626,6 +634,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
         thinking: AgentCallThinking | None = None,
+        use_call_ledger: bool = False,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
         None,
@@ -666,7 +675,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 node_execution_id=self.execution_id,
                 node_title=self.title,
                 tool_labels=tool_labels,
-                use_call_ledger=thinking is not None,
+                use_call_ledger=use_call_ledger,
             )
             if stream_text
             else None

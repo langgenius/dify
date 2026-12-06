@@ -212,12 +212,14 @@ class AgentCallThinking:
                 else []
             )
             changes: list[CallLogDetail] = []
+            observed: dict[str, tuple[CallLogSummary, int]] = {}
             for item in (*page.items, *tail):
                 old = self._previous.get(item.call_id)
                 if old is None or old != (item, item.last_sequence):
                     detail = self._logs.detail(self._scope, item.call_id, after_sequence=old[1] if old else 0)
-                    self._previous[item.call_id] = item, detail.next_sequence
+                    observed[item.call_id] = item, detail.next_sequence
                     changes.append(detail)
+            self._previous.update(observed)
             return tuple(changes)
         except Exception:
             logger.warning("Could not refresh Agent Call Thinking for Parent %s", self._scope.parent_run_id)
