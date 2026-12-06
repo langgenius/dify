@@ -668,6 +668,75 @@ class TestStructuredOutput:
         # The streamed text itself is untouched, so the reasoning still reaches the UI.
         assert "".join(str(chunk.delta.message.content) for chunk in chunks[:-1]) == "".join(deltas)
 
+    @staticmethod
+    def _stream_with_finish_reason(deltas: Sequence[str], finish_reason: str) -> list[LLMResultChunk]:
+        return [
+            LLMResultChunk(
+                model="gpt-4",
+                delta=LLMResultChunkDelta(
+                    index=index,
+                    message=AssistantPromptMessage(content=delta),
+                    finish_reason=finish_reason if index == len(deltas) - 1 else None,
+                ),
+                prompt_messages=[UserPromptMessage(content="hi")],
+            )
+            for index, delta in enumerate(deltas)
+        ]
+
+    @pytest.mark.parametrize("finish_reason", ["length", "max_tokens", "MAX_TOKENS"])
+    def test_invoke_llm_with_structured_output_stream_rejects_output_cut_by_token_limit(
+        self, finish_reason: str
+    ) -> None:
+        model_schema = make_model_schema("gpt-4")
+        model_schema.features = []
+        model_schema.parameter_rules = []
+        # Repairing this text would silently drop the items the model never got to write.
+        deltas = ['{"items": [{"name": "a"}, ', '{"name": "b"}, {"na']
+
+        generator = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=model_schema,
+            model_instance=_ModelInstance(iter(self._stream_with_finish_reason(deltas, finish_reason))),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={},
+            stream=True,
+        )
+
+        with pytest.raises(OutputParserError, match="output token limit"):
+            list(generator)
+
+    def test_invoke_llm_with_structured_output_stream_parses_complete_json_at_token_limit(self) -> None:
+        model_schema = make_model_schema("gpt-4")
+        model_schema.features = []
+        model_schema.parameter_rules = []
+
+        generator = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=model_schema,
+            model_instance=_ModelInstance(iter(self._stream_with_finish_reason(['{"key": ', '"value"}'], "length"))),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={},
+            stream=True,
+        )
+
+        assert list(generator)[-1].structured_output == {"key": "value"}
+
+    def test_invoke_llm_with_structured_output_stream_still_repairs_when_not_truncated(self) -> None:
+        model_schema = make_model_schema("gpt-4")
+        model_schema.features = []
+        model_schema.parameter_rules = []
+
+        generator = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=model_schema,
+            model_instance=_ModelInstance(iter(self._stream_with_finish_reason(['{"key": ', '"value"'], "stop"))),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={},
+            stream=True,
+        )
+
+        assert list(generator)[-1].structured_output == {"key": "value"}
+
     def test_invoke_llm_with_structured_output_stream_no_id_events(self) -> None:
         model_schema = make_model_schema("gpt-4")
         model_schema.features = []
