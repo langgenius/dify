@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -498,3 +499,29 @@ def test_provider_rejection_before_task_exists_remains_definitive(harness: _Harn
         row = session.get_one(ExternalAgentInvocation, attempt.permit.call_id)
         assert row.submission_state == SubmissionState.REJECTED
         assert _TOKEN not in json.dumps(row.response_payload)
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        ("  ", "invalid_external_input"),
+        ({"file_id": "not-owned-by-this-call"}, "external_material_policy_unavailable"),
+    ],
+)
+def test_unusable_supplement_keeps_the_original_task_and_never_posts(
+    harness: _Harness, answer: JsonValue, reason: str
+) -> None:
+    attempt = harness.prepare()
+    harness.requester.responses.append(response({"task": _input_required()}))
+    request = harness.adapter.submit(attempt)
+
+    blocked = harness.adapter.supplement(attempt, 5, answer)
+    assert blocked.state == ExternalCallState.INPUT_REQUIRED
+    assert blocked.task_id == request.task_id
+    assert blocked.action == request.action
+    assert blocked.version > request.version
+    assert blocked.reason == reason
+    assert not blocked.can_supplement
+    assert harness.adapter.supplement(attempt, 5, "Do not send a second answer") == blocked
+    assert [method for method, _, _ in harness.requester.requests] == ["POST"]
+    assert harness.adapter.recover(attempt.scope, attempt.permit.call_id) == blocked

@@ -9,6 +9,7 @@ from pydantic import JsonValue, TypeAdapter
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
+from models.account import Tenant
 from models.external_agent import ExternalAgentInvocation
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
@@ -29,6 +30,7 @@ from services.agent_calls.contracts import (
 )
 from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState, ExternalCancelReceipt
 from services.agent_calls.external_execution import ExternalAgentCallWorker
+from services.agent_calls.scheduling import TERMINAL_GRACE, DispatchLimits
 from services.agent_calls.service import AgentCallService
 
 
@@ -172,11 +174,20 @@ class Execution:
 
 @pytest.fixture
 def execution(sqlite_session_factory: sessionmaker[Session]) -> Execution:
-    repository = SqlAlchemyAgentCallRepository(sqlite_session_factory)
+    repository = SqlAlchemyAgentCallRepository(
+        sqlite_session_factory,
+        dispatch_limits=lambda _: DispatchLimits(5, frozenset({TargetKind.EXTERNAL})),
+        call_timeout=timedelta(seconds=30),
+    )
     clock = Clock(naive_utc_now())
     calls = AgentCallService(repository, ConnectedRevision(_id()), clock=clock)
+    with sqlite_session_factory.begin() as session:
+        tenant = Tenant(name="External Call workspace")
+        session.add(tenant)
+        session.flush()
+        tenant_id = tenant.id
     scope = ParentScope(
-        _id(),
+        tenant_id,
         _id(),
         _id(),
         _id(),
@@ -279,3 +290,34 @@ def test_lost_receipt_uses_original_invocation_and_never_submits_again(execution
     assert execution.tick(call_id)
     assert calls.get_call(scope, call_id).execution_ref == call_id
     assert execution.provider.submitted == [call_id]
+
+
+def test_deadline_ends_local_wait_without_claiming_remote_cancellation(execution: Execution) -> None:
+    execution.provider.initial.append(ExternalCallState.WORKING)
+    execution.provider.next_state = ExternalCallState.WORKING
+    calls, scope = execution.calls, execution.scope
+    call_id = calls.admit(scope, AdmissionRequest("expiring", execution.target, "request")).call_id
+    assert execution.tick(call_id)
+    task = execution.provider.snapshots[call_id].task_id
+
+    execution.clock.now += timedelta(seconds=30)
+    assert execution.tick(call_id)
+    assert execution.provider.cancels == [(call_id, task)]
+    expired = calls.get_call(scope, call_id)
+    assert expired.cancel_dispatched_at is not None
+    assert expired.stop_requested_reason == "deadline_exceeded"
+    assert expired.stop_confirmed_at is None
+    assert expired.last_execution_state == "working"
+    assert calls.peek_delivery(scope, call_id).kind == DeliveryKind.ENDED
+
+    execution.clock.now += TERMINAL_GRACE
+    assert not execution.tick(call_id)
+    assert calls.get_call(scope, call_id).status == CallStatus.STOP_UNCONFIRMED
+    assert execution.provider.cancels == [(call_id, task)]
+    execution.provider.next_state = ExternalCallState.CANCELLED
+    assert not execution.tick(call_id)
+    confirmed = calls.get_call(scope, call_id)
+    assert confirmed.status == CallStatus.STOPPED
+    assert confirmed.stop_confirmed_source == "a2a_task_state"
+    assert confirmed.last_execution_state == "canceled"
+    assert execution.provider.cancels == [(call_id, task)]
