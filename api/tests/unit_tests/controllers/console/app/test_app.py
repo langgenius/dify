@@ -49,9 +49,6 @@ from controllers.console.app import (
     statistic as statistic_module,
 )
 from controllers.console.app import (
-    workflow as workflow_module,
-)
-from controllers.console.app import (
     workflow_app_log as workflow_app_log_module,
 )
 from controllers.console.app import (
@@ -70,10 +67,10 @@ from controllers.console.app.response import app_detail_response
 from controllers.console.app.site import AppSiteUpdatePayload
 from controllers.console.app.workflow import (
     AdvancedChatWorkflowRunPayload,
-    EnvironmentVariableUpdatePayload,
     SyncDraftWorkflowPayload,
 )
 from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
+from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
 from libs.login import AccountWithTenant
@@ -590,50 +587,6 @@ class TestAppApisCases:
         def test_environment_variable_patch_payload_rejects_ambiguous_mutations(self, payload: dict) -> None:
             with pytest.raises(ValidationError):
                 EnvironmentVariableUpdatePayload.model_validate(payload)
-
-        def test_environment_variable_collection_post_routes_patch_to_service(
-            self, database_app: Flask, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            api = workflow_module.EnvironmentVariableCollectionApi()
-            method = unwrap(api.post)
-            captured: dict = {}
-
-            class DummyWorkflowService:
-                def patch_draft_workflow_environment_variables(self, **kwargs) -> None:
-                    captured.update(kwargs)
-
-                def update_draft_workflow_environment_variables(self, **_kwargs) -> None:
-                    raise AssertionError("patch request must not use full replacement")
-
-            monkeypatch.setattr(workflow_module, "WorkflowService", DummyWorkflowService)
-
-            with database_app.test_request_context(
-                "/",
-                json={
-                    "environment_variables": [{"id": "env-a", "name": "a", "value_type": "string", "value": "new-a"}],
-                    "patch": True,
-                    "deleted_environment_variable_ids": ["env-b"],
-                },
-            ):
-                result = method(
-                    api,
-                    EnvironmentVariableUpdatePayload(
-                        environment_variables=[{"id": "env-a", "name": "a", "value_type": "string", "value": "new-a"}],
-                        patch=True,
-                        deleted_environment_variable_ids=["env-b"],
-                    ),
-                    _make_account(),
-                    app_model=_make_app(),
-                )
-
-            assert result == {"result": "success"}
-            assert [(variable.id, variable.value) for variable in captured["environment_variables"]] == [
-                ("env-a", "new-a")
-            ]
-            assert captured["deleted_environment_variable_ids"] == ["env-b"]
-            assert captured["app_model"].id == _APP_APIS_APP_ID
-            assert captured["account"].id == USER_ID
-            assert captured["session"].get_bind() is db.engine
 
     class TestWrapsEndpoints:
         def test_get_app_model_context(self):

@@ -18,12 +18,13 @@ There is no canonical spec for draft variables yet. This change adds one that re
 - **Correction 5 (offloaded values):** when a variable whose value is stored as a file is deleted or reset, the stored file is removed only after the change is saved. A failure to remove the file is logged and does not fail the request.
 - **Correction 6 (value that does not fit the type):** an edit whose value does not fit the variable's type is rejected as an invalid request. Today only file-shape mistakes are; other mismatches are a server error.
 - **Correction 7 (reset after the node was removed):** resetting a node variable whose node is no longer in the draft is rejected as an invalid request. Today it is a server error.
+- **Definition edits:** the two app operations that replace or patch the conversation-variable and environment-variable definitions of the draft move to the same standard, with an app-owned use case. Their results are unchanged; a malformed body is now reported before a missing app.
 - **Documentation:** every operation declares the errors it can return, and the pipeline operations share the request models of the app operations. The wire format is unchanged.
 
 Out of scope:
 
 - How the workflow runtime saves and loads draft variables during a run.
-- The two app operations that edit conversation-variable and environment-variable definitions of the draft. They move to the app workflow controller unchanged.
+- Definition edits through the OpenAPI surface, which keep using the workflow service.
 - Any change to who may use the inspector.
 
 ## Capabilities

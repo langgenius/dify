@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from domain.workflow.draft_variables import DraftVariableGroup
+from machinery.context import RequestContext
 
 type DraftVariableJson = str | int | float | bool | dict[str, "DraftVariableJson"] | list["DraftVariableJson"] | None
 
@@ -166,3 +167,21 @@ class DraftVariableStore(Protocol):
     def environment_variables(self, *, tenant_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
         """Raise ``DraftWorkflowMissingError`` when the draft no longer exists."""
         ...
+
+    def fill_conversation_defaults(self, scope: DraftVariableScope, *, workflow_id: str) -> None:
+        """Give every conversation variable defined on the owner's draft a draft value.
+
+        Existing draft values are kept. Raise ``DraftWorkflowMissingError`` when the draft no
+        longer exists for the owner.
+        """
+        ...
+
+
+class DraftOwnerReader(Protocol):
+    """Resolves an owner inside the caller's active workspace.
+
+    Implementations raise their owner area's not-found error when the owner does not exist in
+    that workspace or does not support draft variables.
+    """
+
+    def find_draft_owner(self, context: RequestContext, owner_id: str) -> DraftOwner: ...

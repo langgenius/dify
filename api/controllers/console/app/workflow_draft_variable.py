@@ -1,18 +1,20 @@
 """Console endpoints of the draft-variable inspector for chatflow and workflow apps.
 
-The conversation-variable and environment-variable listings share their routes with the
-operations that edit those definitions on the draft, so they live with them in ``workflow.py``.
+The conversation-variable and environment-variable routes also carry the operations that edit
+those definitions on the draft workflow.
 """
 
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
 from flask import Response
 from flask_restx import Resource
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
+from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import PlainApp, RBACCheck
-from controllers.common.schema import query_params_from_model
+from controllers.common.schema import query_params_from_model, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
     AppNotFoundError,
@@ -24,6 +26,7 @@ from controllers.console.draft_variable_transport import (
     WorkflowDraftVariableListQuery,
     WorkflowDraftVariableUpdatePayload,
     draft_variable_admission,
+    dump_environment_variables,
     dump_page,
     dump_reset,
     dump_variable,
@@ -33,6 +36,7 @@ from controllers.console.draft_variable_transport import (
 from controllers.console.wraps import RBACPermission, model_validate
 from extensions.ext_application_services import application_services
 from fields.workflow_draft_variable_fields import (
+    EnvironmentVariableListResponse,
     WorkflowDraftVariableListResponse,
     WorkflowDraftVariableListWithoutValueResponse,
     WorkflowDraftVariableResponse,
@@ -40,6 +44,8 @@ from fields.workflow_draft_variable_fields import (
 from libs.external_api import error_responses
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
+from services.app.draft_definition_contracts import DraftDefinitionRejectedError
+from services.app.draft_definitions import AppDraftDefinitions
 from services.app.draft_variables import AppDraftVariables
 from services.workflow.draft_variables.errors import DraftWorkflowMissingError
 
@@ -50,9 +56,90 @@ app_draft_variable_editor = draft_variable_admission(
     documented_owner_error=AppNotFoundError,
 )
 
+_app_definition_editor = draft_variable_admission(
+    rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
+    owner_not_found=ConsoleAppNotFoundError,
+    owner_http_error=lambda error: AppNotFoundError(str(error)),
+    documented_owner_error=AppNotFoundError,
+)
+
+
+class WorkflowVariableItemPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    name: str | None = None
+    value_type: str | None = None
+    value: Any | None = None
+    description: str | None = None
+
+
+class ConversationVariableItemPayload(WorkflowVariableItemPayload):
+    pass
+
+
+class EnvironmentVariableItemPayload(WorkflowVariableItemPayload):
+    pass
+
+
+class ConversationVariableUpdatePayload(BaseModel):
+    conversation_variables: list[ConversationVariableItemPayload] = Field(
+        ...,
+        description="Conversation variables for the draft workflow",
+    )
+
+
+class EnvironmentVariableUpdatePayload(BaseModel):
+    environment_variables: list[EnvironmentVariableItemPayload] = Field(
+        ...,
+        description="Environment variables for the draft workflow",
+    )
+    patch: bool = Field(
+        default=False,
+        description="Treat environment_variables as per-ID upserts instead of replacing the full collection",
+    )
+    deleted_environment_variable_ids: list[str] = Field(
+        default_factory=list,
+        description="Environment variable IDs to delete when patch is true",
+    )
+
+    @model_validator(mode="after")
+    def validate_patch(self) -> Self:
+        """Validate the per-variable patch contract without changing legacy replacement requests."""
+        if not self.patch:
+            if self.deleted_environment_variable_ids:
+                raise ValueError("deleted_environment_variable_ids requires patch=true")
+            return self
+
+        upsert_ids = [variable.id for variable in self.environment_variables]
+        if any(not variable_id for variable_id in upsert_ids):
+            raise ValueError("patched environment variables require an id")
+        if len(set(upsert_ids)) != len(upsert_ids):
+            raise ValueError("patched environment variable ids must be unique")
+        if any(not variable_id for variable_id in self.deleted_environment_variable_ids):
+            raise ValueError("deleted environment variable ids must not be empty")
+        if len(set(self.deleted_environment_variable_ids)) != len(self.deleted_environment_variable_ids):
+            raise ValueError("deleted environment variable ids must be unique")
+        if set(upsert_ids).intersection(self.deleted_environment_variable_ids):
+            raise ValueError("an environment variable cannot be upserted and deleted in the same patch")
+        return self
+
+
+register_schema_models(
+    console_ns,
+    ConversationVariableItemPayload,
+    ConversationVariableUpdatePayload,
+    EnvironmentVariableItemPayload,
+    EnvironmentVariableUpdatePayload,
+)
+
 
 def _draft_variables() -> AppDraftVariables:
     return application_services().draft_variables.apps
+
+
+def _draft_definitions() -> AppDraftDefinitions:
+    return application_services().draft_variables.app_definitions
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/variables")
@@ -192,3 +279,98 @@ class SystemVariableCollectionApi(Resource):
     @app_draft_variable_editor
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
         return dump_variables(_draft_variables().list_system(context, str(app_id)))
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflows/draft/conversation-variables")
+class ConversationVariableCollectionApi(Resource):
+    @error_responses(NotFoundError)
+    @console_ns.doc("get_conversation_variables")
+    @console_ns.doc(description="Get conversation variables for workflow")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(
+        200,
+        "Conversation variables retrieved successfully",
+        console_ns.models[WorkflowDraftVariableListResponse.__name__],
+    )
+    @console_ns.response(404, "Draft workflow not found")
+    @app_draft_variable_editor
+    def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
+        """List the member's conversation draft variables, creating missing ones from the defined defaults."""
+        try:
+            return dump_variables(_draft_variables().list_conversation(context, str(app_id)))
+        except DraftWorkflowMissingError as error:
+            raise NotFoundError(description=f"draft workflow not found, id={app_id}") from error
+
+    @error_responses(InvalidArgumentError)
+    @console_ns.expect(console_ns.models[ConversationVariableUpdatePayload.__name__])
+    @console_ns.doc("update_conversation_variables")
+    @console_ns.doc(description="Update conversation variables for workflow draft")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(
+        200,
+        "Conversation variables updated successfully",
+        console_ns.models[SimpleResultResponse.__name__],
+    )
+    @_app_definition_editor
+    @model_validate(ConversationVariableUpdatePayload)
+    def post(
+        self, req_data: ConversationVariableUpdatePayload, context: RequestContext, app_id: UUID
+    ) -> dict[str, str]:
+        """Replace the conversation variables defined on a chatflow draft."""
+        try:
+            _draft_definitions().replace_conversation_variables(
+                context,
+                str(app_id),
+                [variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.conversation_variables],
+            )
+        except DraftDefinitionRejectedError as error:
+            raise InvalidArgumentError(description=str(error)) from error
+        return {"result": "success"}
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflows/draft/environment-variables")
+class EnvironmentVariableCollectionApi(Resource):
+    @error_responses(DraftWorkflowNotExist)
+    @console_ns.doc("get_environment_variables")
+    @console_ns.doc(description="Get environment variables for workflow")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(
+        200,
+        "Environment variables retrieved successfully",
+        console_ns.models[EnvironmentVariableListResponse.__name__],
+    )
+    @console_ns.response(404, "Draft workflow not found")
+    @app_draft_variable_editor
+    def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
+        return dump_environment_variables(_draft_variables().environment_variables(context, str(app_id)))
+
+    @error_responses(InvalidArgumentError)
+    @console_ns.expect(console_ns.models[EnvironmentVariableUpdatePayload.__name__])
+    @console_ns.doc("update_environment_variables")
+    @console_ns.doc(description="Update environment variables for workflow draft")
+    @console_ns.doc(params={"app_id": "Application ID"})
+    @console_ns.response(
+        200,
+        "Environment variables updated successfully",
+        console_ns.models[SimpleResultResponse.__name__],
+    )
+    @_app_definition_editor
+    @model_validate(EnvironmentVariableUpdatePayload)
+    def post(self, req_data: EnvironmentVariableUpdatePayload, context: RequestContext, app_id: UUID) -> dict[str, str]:
+        """Replace the environment variables of a draft, or patch them by identifier when ``patch`` is set."""
+        definitions = [
+            variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.environment_variables
+        ]
+        try:
+            if req_data.patch:
+                _draft_definitions().patch_environment_variables(
+                    context,
+                    str(app_id),
+                    upserts=definitions,
+                    deleted_ids=req_data.deleted_environment_variable_ids,
+                )
+            else:
+                _draft_definitions().replace_environment_variables(context, str(app_id), definitions)
+        except DraftDefinitionRejectedError as error:
+            raise InvalidArgumentError(description=str(error)) from error
+        return {"result": "success"}

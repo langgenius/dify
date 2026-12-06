@@ -8,14 +8,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.file_access import DatabaseFileAccessController
 from extensions.ext_storage import Storage
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
-from repositories.app.draft_owner_repository import SQLAlchemyAppDraftOwners
+from repositories.app.draft_definition_repository import SQLAlchemyAppDraftDefinitions
 from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDraftOwners
 from repositories.snippet.draft_owner_repository import SQLAlchemySnippetDraftOwners
 from repositories.workflow.draft_variable_repository import SQLAlchemyDraftVariableStore
-from services.app.conversation_defaults_adapter import RuntimeConversationDefaults
+from services.app.draft_definition_contracts import DraftDefinitionApps
+from services.app.draft_definitions import AppDraftDefinitions
 from services.app.draft_variables import AppDraftVariables
 from services.rag_pipeline.draft_variables import PipelineDraftVariables
-from services.snippet_draft_variables import SnippetDraftVariables
+from services.snippet.draft_variables import SnippetDraftVariables
+from services.workflow.draft_variables.contracts import DraftOwnerReader
 from services.workflow.draft_variables.editing import DraftVariableEditing
 
 logger = logging.getLogger(__name__)
@@ -23,9 +25,13 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class DraftVariableServices:
-    """One use-case object per owner kind; each is called only by its owner's transport layer."""
+    """One use-case object per owner kind; each is called only by its owner's transport layer.
+
+    ``app_definitions`` edits the variable definitions stored on an app's draft workflow.
+    """
 
     apps: AppDraftVariables
+    app_definitions: AppDraftDefinitions
     snippets: SnippetDraftVariables
     pipelines: PipelineDraftVariables
 
@@ -33,6 +39,8 @@ class DraftVariableServices:
 def build_draft_variable_services(
     *,
     database_client: sessionmaker[Session],
+    app_owners: DraftOwnerReader,
+    app_references: DraftDefinitionApps,
     node_executions: DifyAPIWorkflowNodeExecutionRepository,
     storage: Storage,
 ) -> DraftVariableServices:
@@ -53,10 +61,9 @@ def build_draft_variable_services(
         )
     )
     return DraftVariableServices(
-        apps=AppDraftVariables(
-            owners=SQLAlchemyAppDraftOwners(session_factory=database_client),
-            variables=variables,
-            conversation_defaults=RuntimeConversationDefaults(session_factory=database_client),
+        apps=AppDraftVariables(owners=app_owners, variables=variables),
+        app_definitions=AppDraftDefinitions(
+            apps=app_references, definitions=SQLAlchemyAppDraftDefinitions(session_factory=database_client)
         ),
         snippets=SnippetDraftVariables(
             owners=SQLAlchemySnippetDraftOwners(session_factory=database_client), variables=variables

@@ -230,3 +230,29 @@ The system SHALL let the member delete one draft variable, all variables of one 
 - **GIVEN** a variable whose value is stored as a file and the file storage is failing
 - **WHEN** the member deletes the variable
 - **THEN** the variable is removed, the request succeeds, and the failure is logged
+
+### Requirement: Edit the variable definitions of an app draft
+
+The system SHALL let an editor replace the conversation variables defined on a chatflow draft, and replace or patch by identifier the environment variables defined on a chatflow or workflow draft. With Enterprise RBAC, the editor SHALL hold edit permission on the app.
+
+#### Scenario: Conversation variables are replaced
+
+- **GIVEN** a chatflow app with a draft workflow
+- **WHEN** the editor sends a new list of conversation variables
+- **THEN** the draft defines exactly those variables
+
+#### Scenario: Conversation variables on a workflow app
+
+- **WHEN** the editor sends conversation variables for a workflow app
+- **THEN** the app is reported as not found
+
+#### Scenario: Environment patch
+
+- **GIVEN** a draft that defines environment variables A, B, and C
+- **WHEN** the editor patches with a new value for B, a new variable D, and the identifier of C to delete
+- **THEN** the draft defines A, B with the new value, and D, in that order
+
+#### Scenario: Rejected definitions
+
+- **WHEN** a definition is malformed, a patch would leave two variables with the same name, or the app has no draft workflow
+- **THEN** the request is rejected as invalid and the draft is unchanged

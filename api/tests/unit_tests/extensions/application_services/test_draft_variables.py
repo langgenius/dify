@@ -12,15 +12,16 @@ from extensions.ext_storage import Storage
 from extensions.storage.base_storage import BaseStorage
 from graphon.variables.segments import StringSegment
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile
-from repositories.app.draft_owner_repository import SQLAlchemyAppDraftOwners
+from repositories.app.console_repository import ConsoleAppRepository
+from repositories.app.draft_definition_repository import SQLAlchemyAppDraftDefinitions
 from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDraftOwners
 from repositories.snippet.draft_owner_repository import SQLAlchemySnippetDraftOwners
 from repositories.workflow.draft_variable_repository import SQLAlchemyDraftVariableStore
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.app.conversation_defaults_adapter import RuntimeConversationDefaults
+from services.app.draft_definitions import AppDraftDefinitions
 from services.app.draft_variables import AppDraftVariables
 from services.rag_pipeline.draft_variables import PipelineDraftVariables
-from services.snippet_draft_variables import SnippetDraftVariables
+from services.snippet.draft_variables import SnippetDraftVariables
 from services.workflow.draft_variables.contracts import DraftVariableScope
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -102,18 +103,26 @@ def test_each_owner_gets_its_own_use_case_over_one_shared_store(
 ) -> None:
     node_executions = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory)
     storage = _storage(_RecordingStorage(available=True))
+    app_owners = ConsoleAppRepository(session_factory=sqlite_session_factory)
 
     services = build_draft_variable_services(
-        database_client=sqlite_session_factory, node_executions=node_executions, storage=storage
+        database_client=sqlite_session_factory,
+        app_owners=app_owners,
+        app_references=app_owners,
+        node_executions=node_executions,
+        storage=storage,
     )
 
     assert isinstance(services.apps, AppDraftVariables)
     assert isinstance(services.snippets, SnippetDraftVariables)
     assert isinstance(services.pipelines, PipelineDraftVariables)
-    assert isinstance(services.apps._owners, SQLAlchemyAppDraftOwners)
+    assert services.apps._owners is app_owners
+    assert isinstance(services.app_definitions, AppDraftDefinitions)
+    assert services.app_definitions._apps is app_owners
+    assert isinstance(services.app_definitions._definitions, SQLAlchemyAppDraftDefinitions)
+    assert services.app_definitions._definitions._session_factory is sqlite_session_factory
     assert isinstance(services.snippets._owners, SQLAlchemySnippetDraftOwners)
     assert isinstance(services.pipelines._owners, SQLAlchemyPipelineDraftOwners)
-    assert isinstance(services.apps._conversation_defaults, RuntimeConversationDefaults)
     assert services.apps._variables is services.snippets._variables is services.pipelines._variables
     store = services.apps._variables._store
     assert isinstance(store, SQLAlchemyDraftVariableStore)
@@ -128,6 +137,8 @@ def test_deleting_a_variable_removes_its_stored_value_from_object_storage(
     runner = _RecordingStorage(available=True)
     services = build_draft_variable_services(
         database_client=sqlite_session_factory,
+        app_owners=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        app_references=ConsoleAppRepository(session_factory=sqlite_session_factory),
         node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory),
         storage=_storage(runner),
     )
@@ -143,6 +154,8 @@ def test_an_unreachable_object_storage_is_logged_and_does_not_fail_the_delete(
 ) -> None:
     services = build_draft_variable_services(
         database_client=sqlite_session_factory,
+        app_owners=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        app_references=ConsoleAppRepository(session_factory=sqlite_session_factory),
         node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory),
         storage=_storage(_RecordingStorage(available=False)),
     )

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
-from controllers.console.app import workflow, workflow_draft_variable
+from controllers.console.app import workflow_draft_variable
 from controllers.console.datasets.rag_pipeline import rag_pipeline_draft_variable
 from controllers.console.snippets import snippet_workflow_draft_variable
 from controllers.console.wraps import _is_setup_completed
@@ -35,7 +35,7 @@ from models.dataset import Pipeline
 from models.engine import db
 from models.model import App, AppMode
 from models.snippet import CustomizedSnippet
-from models.workflow import WorkflowDraftVariable
+from models.workflow import Workflow, WorkflowDraftVariable
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_workflow
 
@@ -85,8 +85,8 @@ _APP = _Owner(
     variable=workflow_draft_variable.VariableApi,
     reset=workflow_draft_variable.VariableResetApi,
     system=workflow_draft_variable.SystemVariableCollectionApi,
-    environment=workflow.EnvironmentVariableCollectionApi,
-    conversation=workflow.ConversationVariableCollectionApi,
+    environment=workflow_draft_variable.EnvironmentVariableCollectionApi,
+    conversation=workflow_draft_variable.ConversationVariableCollectionApi,
 )
 _SNIPPET = _Owner(
     name="snippet",
@@ -551,3 +551,137 @@ def test_app_conversation_listing_creates_draft_values_from_the_defined_defaults
     assert [(item["type"], item["name"], item["value"]) for item in first] == [("conversation", "topic", "default")]
     assert [item["id"] for item in second] == [item["id"] for item in first]
     assert harness.variable_exists(first[0]["id"])
+
+
+def _environment(harness: _Harness, app_id: str) -> list[tuple[str, str]]:
+    items = harness.request("GET", _APP, app_id, "environment-variables").get_json()["items"]
+    return [(item["name"], item["value"]) for item in items]
+
+
+def _definition(name: str, value: str, *, variable_id: str | None = None) -> dict[str, object]:
+    return {"id": variable_id or str(uuid4()), "name": name, "value_type": "string", "value": value}
+
+
+def test_app_conversation_definitions_are_replaced_on_the_chatflow_draft(harness: _Harness) -> None:
+    app_id = harness.create_owner(_APP)
+    harness.create_draft(_APP, app_id)
+
+    response = harness.request(
+        "POST", _APP, app_id, "conversation-variables", json={"conversation_variables": [_definition("mood", "calm")]}
+    )
+
+    assert (response.status_code, response.get_json()) == (HTTPStatus.OK, {"result": "success"})
+    listed = harness.request("GET", _APP, app_id, "conversation-variables").get_json()["items"]
+    assert [(item["name"], item["value"]) for item in listed] == [("mood", "calm")]
+
+
+def test_only_chatflows_define_conversation_variables(harness: _Harness) -> None:
+    app_id = harness.create_owner(_APP, mode=AppMode.WORKFLOW)
+    harness.create_draft(_APP, app_id)
+
+    response = harness.request(
+        "POST", _APP, app_id, "conversation-variables", json={"conversation_variables": [_definition("mood", "calm")]}
+    )
+
+    assert (response.status_code, response.get_json()["code"]) == (HTTPStatus.NOT_FOUND, "app_not_found")
+    assert response.get_json()["message"].startswith("App mode is not in the supported list: {'advanced-chat'}")
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("conversation-variables", {"conversation_variables": []}),
+        ("environment-variables", {"environment_variables": []}),
+        ("environment-variables", {"environment_variables": [], "patch": True}),
+    ],
+)
+def test_definition_edits_need_a_draft_workflow_and_a_visible_app(
+    harness: _Harness, path: str, body: dict[str, object]
+) -> None:
+    without_draft = harness.request("POST", _APP, harness.create_owner(_APP), path, json=body)
+    unknown_app = harness.request("POST", _APP, str(uuid4()), path, json=body)
+
+    assert (without_draft.status_code, without_draft.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
+    assert without_draft.get_json()["message"] == "No draft workflow found."
+    assert (unknown_app.status_code, unknown_app.get_json()["code"]) == (HTTPStatus.NOT_FOUND, "app_not_found")
+
+
+def test_app_environment_definitions_are_replaced_for_chatflows_and_workflows(harness: _Harness) -> None:
+    for mode in (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW):
+        app_id = harness.create_owner(_APP, mode=mode)
+        harness.create_draft(_APP, app_id)
+
+        response = harness.request(
+            "POST", _APP, app_id, "environment-variables", json={"environment_variables": [_definition("zone", "b")]}
+        )
+
+        assert (response.status_code, response.get_json()) == (HTTPStatus.OK, {"result": "success"})
+        assert _environment(harness, app_id) == [("zone", "b")]
+
+
+def test_an_environment_patch_upserts_and_deletes_by_identifier_and_keeps_the_rest(harness: _Harness) -> None:
+    app_id = harness.create_owner(_APP)
+    harness.create_draft(_APP, app_id)
+    kept, changed, removed = (str(uuid4()) for _ in range(3))
+    seeded = [
+        _definition("kept", "1", variable_id=kept),
+        _definition("changed", "2", variable_id=changed),
+        _definition("removed", "3", variable_id=removed),
+    ]
+    harness.request("POST", _APP, app_id, "environment-variables", json={"environment_variables": seeded})
+
+    response = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={
+            "environment_variables": [_definition("changed", "20", variable_id=changed), _definition("added", "4")],
+            "patch": True,
+            "deleted_environment_variable_ids": [removed],
+        },
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert _environment(harness, app_id) == [("kept", "1"), ("changed", "20"), ("added", "4")]
+
+
+def test_rejected_definitions_are_invalid_requests_and_change_nothing(harness: _Harness) -> None:
+    app_id = harness.create_owner(_APP)
+    harness.create_draft(_APP, app_id)
+
+    nameless = harness.request(
+        "POST", _APP, app_id, "environment-variables", json={"environment_variables": [{"value_type": "string"}]}
+    )
+    duplicate_name = harness.request(
+        "POST",
+        _APP,
+        app_id,
+        "environment-variables",
+        json={"environment_variables": [_definition("region", "us")], "patch": True},
+    )
+
+    assert (nameless.status_code, nameless.get_json()["message"]) == (HTTPStatus.BAD_REQUEST, "missing name")
+    assert duplicate_name.status_code == HTTPStatus.BAD_REQUEST
+    assert duplicate_name.get_json()["message"] == "Environment variable names must be unique."
+    assert _environment(harness, app_id) == [("region", "eu")]
+
+
+def test_definition_edits_are_for_editors_only(harness: _Harness) -> None:
+    app_id = harness.create_owner(_APP)
+    harness.create_draft(_APP, app_id)
+    harness.set_role(TenantAccountRole.NORMAL)
+
+    responses = [
+        harness.request("POST", _APP, app_id, "conversation-variables", json={"conversation_variables": []}),
+        harness.request("POST", _APP, app_id, "environment-variables", json={"environment_variables": []}),
+    ]
+
+    assert [response.status_code for response in responses] == [HTTPStatus.FORBIDDEN, HTTPStatus.FORBIDDEN]
+    assert _environment_as_stored(harness, app_id) == ["region"]
+
+
+def _environment_as_stored(harness: _Harness, app_id: str) -> list[str]:
+    with harness.session_factory() as session:
+        draft = session.scalars(select(Workflow).where(Workflow.app_id == app_id)).one()
+        return [variable.name for variable in draft.environment_variables]

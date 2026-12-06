@@ -522,6 +522,31 @@ def test_delete_node_and_delete_all_stay_inside_the_member_scope(database: _Data
     assert database.variable(foreign) is not None
 
 
+def test_conversation_defaults_fill_missing_variables_and_keep_existing_values(database: _Database) -> None:
+    workflow_id = database.add_workflow(conversation_default="default")
+    database.store.fill_conversation_defaults(SCOPE, workflow_id=workflow_id)
+    [created] = database.store.list_node(SCOPE, DraftVariableGroup.CONVERSATION.value)
+    database.store.update(
+        SCOPE, created.id, DraftVariablePatch(name=None, value="edited"), expected_value_type=created.stored_value_type
+    )
+
+    database.store.fill_conversation_defaults(SCOPE, workflow_id=workflow_id)
+
+    [kept] = database.store.list_node(SCOPE, DraftVariableGroup.CONVERSATION.value)
+    assert (created.name, created.value) == ("topic", "default")
+    assert (kept.id, kept.value) == (created.id, "edited")
+
+
+def test_conversation_defaults_need_the_draft_workflow_of_the_owner(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    other_owner = DraftVariableScope(tenant_id=SCOPE.tenant_id, owner_id="owner-2", user_id=SCOPE.user_id)
+
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.fill_conversation_defaults(other_owner, workflow_id=workflow_id)
+    with pytest.raises(DraftWorkflowMissingError):
+        database.store.fill_conversation_defaults(SCOPE, workflow_id="missing")
+
+
 def test_environment_variables_are_listed_in_the_inspector_shape(database: _Database) -> None:
     workflow_id = database.add_workflow()
 

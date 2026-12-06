@@ -5,12 +5,13 @@ own package, binds it to its own owner reader, and is the only entry point of th
 transport layer. This module holds no owner-specific rule.
 """
 
-from typing import ClassVar, Protocol
+from typing import ClassVar
 
 from domain.workflow.draft_variables import DraftVariableGroup
 from machinery.context import RequestContext
 from services.workflow.draft_variables.contracts import (
     DraftOwner,
+    DraftOwnerReader,
     DraftVariableDetail,
     DraftVariablePage,
     DraftVariablePatch,
@@ -19,16 +20,6 @@ from services.workflow.draft_variables.contracts import (
 )
 from services.workflow.draft_variables.editing import DraftVariableEditing
 from services.workflow.draft_variables.errors import DraftWorkflowMissingError
-
-
-class DraftOwnerReader(Protocol):
-    """Resolves an owner inside the caller's active workspace.
-
-    Implementations raise their owner area's not-found error when the owner does not exist in
-    that workspace or does not support draft variables.
-    """
-
-    def find(self, context: RequestContext, owner_id: str) -> DraftOwner: ...
 
 
 class OwnerDraftVariables:
@@ -42,7 +33,7 @@ class OwnerDraftVariables:
 
     def page(self, context: RequestContext, owner_id: str, *, page: int, limit: int) -> DraftVariablePage:
         """List variables without values; the owner must have a draft workflow."""
-        owner = self._owners.find(context, owner_id)
+        owner = self._owners.find_draft_owner(context, owner_id)
         require_draft_workflow(owner)
         return self._variables.page(self._scope(context, owner), page=page, limit=limit)
 
@@ -62,7 +53,7 @@ class OwnerDraftVariables:
         return self._variables.list_group(self._owned_scope(context, owner_id), DraftVariableGroup.SYSTEM)
 
     def environment_variables(self, context: RequestContext, owner_id: str) -> tuple[EnvironmentVariableView, ...]:
-        owner = self._owners.find(context, owner_id)
+        owner = self._owners.find_draft_owner(context, owner_id)
         return self._variables.environment_variables(
             tenant_id=context.active_workspace_id, workflow_id=require_draft_workflow(owner)
         )
@@ -80,12 +71,12 @@ class OwnerDraftVariables:
 
     def reset(self, context: RequestContext, owner_id: str, variable_id: str) -> DraftVariableDetail | None:
         """Restore a variable from its source; None means the variable was removed instead."""
-        owner = self._owners.find(context, owner_id)
+        owner = self._owners.find_draft_owner(context, owner_id)
         workflow_id = require_draft_workflow(owner)
         return self._variables.reset(self._scope(context, owner), variable_id, workflow_id=workflow_id)
 
     def _owned_scope(self, context: RequestContext, owner_id: str) -> DraftVariableScope:
-        return self._scope(context, self._owners.find(context, owner_id))
+        return self._scope(context, self._owners.find_draft_owner(context, owner_id))
 
     def _scope(self, context: RequestContext, owner: DraftOwner) -> DraftVariableScope:
         return DraftVariableScope(

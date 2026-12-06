@@ -37,7 +37,8 @@ from fields.workflow_draft_variable_fields import (
 )
 from libs.external_api import error_responses
 from machinery.context import RequestContext
-from services.snippet_draft_variables import SnippetDraftVariables, SnippetNotFoundError
+from services.errors.snippet import SnippetNotFoundError
+from services.snippet.draft_variables import SnippetDraftVariables
 from services.workflow.draft_variables.errors import DraftWorkflowMissingError
 
 _snippet_editor = draft_variable_admission(

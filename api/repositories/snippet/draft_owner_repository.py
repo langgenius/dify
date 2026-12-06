@@ -9,9 +9,8 @@ from enums import WorkflowKind
 from machinery.context import RequestContext
 from models.snippet import CustomizedSnippet
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
-from services.snippet_draft_variables import SnippetNotFoundError
-from services.workflow.draft_variables.contracts import DraftOwner
-from services.workflow.draft_variables.owner_use_cases import DraftOwnerReader
+from services.errors.snippet import SnippetNotFoundError
+from services.workflow.draft_variables.contracts import DraftOwner, DraftOwnerReader
 
 
 class SQLAlchemySnippetDraftOwners(DraftOwnerReader):
@@ -19,7 +18,7 @@ class SQLAlchemySnippetDraftOwners(DraftOwnerReader):
         self._session_factory = session_factory
 
     @override
-    def find(self, context: RequestContext, owner_id: str) -> DraftOwner:
+    def find_draft_owner(self, context: RequestContext, owner_id: str) -> DraftOwner:
         with self._session_factory() as session:
             snippet_id = session.scalar(
                 select(CustomizedSnippet.id).where(

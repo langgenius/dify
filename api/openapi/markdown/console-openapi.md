@@ -5580,6 +5580,8 @@ Get conversation variables for workflow
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/conversation-variables
+**Replace the conversation variables defined on a chatflow draft**
+
 Update conversation variables for workflow draft
 
 #### Parameters
@@ -5620,6 +5622,8 @@ Get environment variables for workflow
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/environment-variables
+**Replace the environment variables of a draft, or patch them by identifier when ``patch`` is set**
+
 Update environment variables for workflow draft
 
 #### Parameters

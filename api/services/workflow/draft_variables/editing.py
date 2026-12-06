@@ -59,6 +59,9 @@ class DraftVariableEditing:
     def environment_variables(self, *, tenant_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
         return self._store.environment_variables(tenant_id=tenant_id, workflow_id=workflow_id)
 
+    def fill_conversation_defaults(self, scope: DraftVariableScope, *, workflow_id: str) -> None:
+        self._store.fill_conversation_defaults(scope, workflow_id=workflow_id)
+
 
 def _canvas_node_id(node_id: str) -> str:
     if DraftVariableGroup.of_node_id(node_id) is not DraftVariableGroup.NODE:

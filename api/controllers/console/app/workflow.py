@@ -3,7 +3,6 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal, NotRequired, Self, TypedDict
-from uuid import UUID
 
 from flask import abort, request
 from flask_restx import Resource
@@ -24,7 +23,7 @@ import services
 from configs import dify_config
 from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
-from controllers.common.errors import InvalidArgumentError, NotFoundError
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, NewAppResponse, SimpleResultResponse
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import (
@@ -42,9 +41,7 @@ from controllers.console.app.error import (
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
 from controllers.console.app.test_credentials import test_credential_errors
-from controllers.console.app.workflow_draft_variable import app_draft_variable_editor
 from controllers.console.app.wraps import get_app_model, with_session
-from controllers.console.draft_variable_transport import dump_environment_variables, dump_variables
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.wraps import (
     RBACPermission,
@@ -77,7 +74,6 @@ from factories import file_factory, variable_factory
 from fields.base import ResponseModel
 from fields.conversation_variable_fields import WorkflowConversationVariableResponse
 from fields.member_fields import SimpleAccount
-from fields.workflow_draft_variable_fields import EnvironmentVariableListResponse, WorkflowDraftVariableListResponse
 from fields.workflow_run_fields import (
     WorkflowRunNodeExecutionResponse,
     node_execution_response_source,
@@ -92,7 +88,6 @@ from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
 from libs.helper import TimestampField, dump_response, to_timestamp, uuid_value
 from libs.login import login_required
-from machinery.context import RequestContext
 from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
@@ -110,7 +105,6 @@ from services.errors.evaluation import (
 from services.errors.llm import InvokeRateLimitError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
-from services.workflow.draft_variables.errors import DraftWorkflowMissingError
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_ref_service import WorkflowRefService
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
@@ -2188,194 +2182,3 @@ class WorkflowOnlineUsersApi(Resource):
         ]
 
         return WorkflowOnlineUsersResponse.model_validate({"data": results}).model_dump(mode="json")
-
-
-class WorkflowVariableItemPayload(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    id: str | None = None
-    name: str | None = None
-    value_type: str | None = None
-    value: Any | None = None
-    description: str | None = None
-
-
-class ConversationVariableItemPayload(WorkflowVariableItemPayload):
-    pass
-
-
-class EnvironmentVariableItemPayload(WorkflowVariableItemPayload):
-    pass
-
-
-class ConversationVariableUpdatePayload(BaseModel):
-    conversation_variables: list[ConversationVariableItemPayload] = Field(
-        ...,
-        description="Conversation variables for the draft workflow",
-    )
-
-
-class EnvironmentVariableUpdatePayload(BaseModel):
-    environment_variables: list[EnvironmentVariableItemPayload] = Field(
-        ...,
-        description="Environment variables for the draft workflow",
-    )
-    patch: bool = Field(
-        default=False,
-        description="Treat environment_variables as per-ID upserts instead of replacing the full collection",
-    )
-    deleted_environment_variable_ids: list[str] = Field(
-        default_factory=list,
-        description="Environment variable IDs to delete when patch is true",
-    )
-
-    @model_validator(mode="after")
-    def validate_patch(self) -> Self:
-        """Validate the per-variable patch contract without changing legacy replacement requests."""
-        if not self.patch:
-            if self.deleted_environment_variable_ids:
-                raise ValueError("deleted_environment_variable_ids requires patch=true")
-            return self
-
-        upsert_ids = [variable.id for variable in self.environment_variables]
-        if any(not variable_id for variable_id in upsert_ids):
-            raise ValueError("patched environment variables require an id")
-        if len(set(upsert_ids)) != len(upsert_ids):
-            raise ValueError("patched environment variable ids must be unique")
-        if any(not variable_id for variable_id in self.deleted_environment_variable_ids):
-            raise ValueError("deleted environment variable ids must not be empty")
-        if len(set(self.deleted_environment_variable_ids)) != len(self.deleted_environment_variable_ids):
-            raise ValueError("deleted environment variable ids must be unique")
-        if set(upsert_ids).intersection(self.deleted_environment_variable_ids):
-            raise ValueError("an environment variable cannot be upserted and deleted in the same patch")
-        return self
-
-
-register_schema_models(
-    console_ns,
-    ConversationVariableItemPayload,
-    ConversationVariableUpdatePayload,
-    EnvironmentVariableItemPayload,
-    EnvironmentVariableUpdatePayload,
-)
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/conversation-variables")
-class ConversationVariableCollectionApi(Resource):
-    @error_responses(NotFoundError)
-    @console_ns.doc("get_conversation_variables")
-    @console_ns.doc(description="Get conversation variables for workflow")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Conversation variables retrieved successfully",
-        console_ns.models[WorkflowDraftVariableListResponse.__name__],
-    )
-    @console_ns.response(404, "Draft workflow not found")
-    @app_draft_variable_editor
-    def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
-        """List the member's conversation draft variables, creating missing ones from the defined defaults."""
-        try:
-            return dump_variables(application_services().draft_variables.apps.list_conversation(context, str(app_id)))
-        except DraftWorkflowMissingError as error:
-            raise NotFoundError(description=f"draft workflow not found, id={app_id}") from error
-
-    @console_ns.expect(console_ns.models[ConversationVariableUpdatePayload.__name__])
-    @console_ns.doc("update_conversation_variables")
-    @console_ns.doc(description="Update conversation variables for workflow draft")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Conversation variables updated successfully",
-        console_ns.models[SimpleResultResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
-    @with_current_user
-    @get_app_model(mode=AppMode.ADVANCED_CHAT)
-    @model_validate(ConversationVariableUpdatePayload)
-    def post(self, req_data: ConversationVariableUpdatePayload, current_user: Account, app_model: App):
-        workflow_service = WorkflowService()
-
-        conversation_variables_list = [
-            variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.conversation_variables
-        ]
-        conversation_variables = [
-            variable_factory.build_conversation_variable_from_mapping(obj) for obj in conversation_variables_list
-        ]
-
-        workflow_service.update_draft_workflow_conversation_variables(
-            app_model=app_model,
-            account=current_user,
-            conversation_variables=conversation_variables,
-            session=db.session(),
-        )
-
-        return {"result": "success"}
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/environment-variables")
-class EnvironmentVariableCollectionApi(Resource):
-    @error_responses(DraftWorkflowNotExist)
-    @console_ns.doc("get_environment_variables")
-    @console_ns.doc(description="Get environment variables for workflow")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Environment variables retrieved successfully",
-        console_ns.models[EnvironmentVariableListResponse.__name__],
-    )
-    @console_ns.response(404, "Draft workflow not found")
-    @app_draft_variable_editor
-    def get(self, context: RequestContext, app_id: UUID) -> dict[str, Any]:
-        return dump_environment_variables(
-            application_services().draft_variables.apps.environment_variables(context, str(app_id))
-        )
-
-    @console_ns.expect(console_ns.models[EnvironmentVariableUpdatePayload.__name__])
-    @console_ns.doc("update_environment_variables")
-    @console_ns.doc(description="Update environment variables for workflow draft")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Environment variables updated successfully",
-        console_ns.models[SimpleResultResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
-    @with_current_user
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    @model_validate(EnvironmentVariableUpdatePayload)
-    def post(self, req_data: EnvironmentVariableUpdatePayload, current_user: Account, app_model: App):
-        workflow_service = WorkflowService()
-
-        environment_variables_list = [
-            variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.environment_variables
-        ]
-        environment_variables = [
-            variable_factory.build_environment_variable_from_mapping(obj) for obj in environment_variables_list
-        ]
-
-        if req_data.patch:
-            workflow_service.patch_draft_workflow_environment_variables(
-                app_model=app_model,
-                account=current_user,
-                environment_variables=environment_variables,
-                deleted_environment_variable_ids=req_data.deleted_environment_variable_ids,
-                session=db.session(),
-            )
-        else:
-            workflow_service.update_draft_workflow_environment_variables(
-                app_model=app_model,
-                account=current_user,
-                environment_variables=environment_variables,
-                session=db.session(),
-            )
-
-        return {"result": "success"}

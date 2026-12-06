@@ -4691,6 +4691,8 @@ export const get79 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 /**
+ * Replace the conversation variables defined on a chatflow draft
+ *
  * Update conversation variables for workflow draft
  */
 export const post52 = oc
@@ -4700,6 +4702,7 @@ export const post52 = oc
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftConversationVariables',
     path: '/apps/{app_id}/workflows/draft/conversation-variables',
+    summary: 'Replace the conversation variables defined on a chatflow draft',
     tags: ['console'],
   })
   .input(
@@ -4736,6 +4739,8 @@ export const get80 = oc
   })
 
 /**
+ * Replace the environment variables of a draft, or patch them by identifier when ``patch`` is set
+ *
  * Update environment variables for workflow draft
  */
 export const post53 = oc
@@ -4745,6 +4750,8 @@ export const post53 = oc
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftEnvironmentVariables',
     path: '/apps/{app_id}/workflows/draft/environment-variables',
+    summary:
+      'Replace the environment variables of a draft, or patch them by identifier when ``patch`` is set',
     tags: ['console'],
   })
   .input(

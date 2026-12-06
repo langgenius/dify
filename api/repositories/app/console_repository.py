@@ -51,6 +51,7 @@ from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
+from repositories.workflow.draft_variable_repository import find_draft_workflow_id
 from services.agent.errors import (
     AgentAccessNotReadyError,
     AgentNameConflictError,
@@ -94,12 +95,15 @@ from services.errors.app import AppDiscoveryNotFoundError
 from services.errors.base import NoPermissionError
 from services.openapi.visibility import apply_openapi_gate
 from services.retention.log_export_command import AppLogExportTarget
+from services.workflow.draft_variables.contracts import DraftOwner, DraftOwnerReader
 
 logger = logging.getLogger(__name__)
 
 type ConsumerAppRow = tuple[App, str | None, datetime | None, datetime | None, datetime | None]
 
 _app_trace_settings_adapter = TypeAdapter(AppTraceSettings)
+
+_DRAFT_APP_MODES = frozenset({AppMode.ADVANCED_CHAT, AppMode.WORKFLOW})
 
 
 class StageTargetEvaluationCleanup(Protocol):
@@ -146,9 +150,24 @@ def console_app_actor(session: Session, context: RequestContext) -> Account:
     return account
 
 
-class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
+class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerReader):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    @override
+    def find_draft_owner(self, context: RequestContext, owner_id: str) -> DraftOwner:
+        """Resolve a chatflow or workflow app and its draft workflow inside the caller's workspace."""
+        with self._session_factory() as session:
+            app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=owner_id)
+            if app is None:
+                raise ConsoleAppNotFoundError("App not found.")
+            if app.mode not in _DRAFT_APP_MODES:
+                supported = {mode.value for mode in _DRAFT_APP_MODES}
+                raise ConsoleAppNotFoundError(f"App mode is not in the supported list: {supported}")
+            return DraftOwner(
+                owner_id=app.id,
+                workflow_id=find_draft_workflow_id(session, tenant_id=context.active_workspace_id, owner_id=app.id),
+            )
 
     def get_log_export_target(self, app_id: str) -> AppLogExportTarget:
         """Load a trusted server operator's visible App and any bound Agent in its actual workspace."""

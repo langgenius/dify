@@ -16,12 +16,14 @@
 ## 3. Transport
 
 - [x] 3.1 Shared request models, admission factory, and error translation
-- [x] 3.2 Rewrite the three controllers; move the two mixed App route classes to `workflow.py`
+- [x] 3.2 Rewrite the three controllers
+- [x] 3.4 Refactor the two App definition-editing operations onto `AppDraftDefinitions`
 - [x] 3.3 Move response models to `fields/workflow_draft_variable_fields.py` and document real errors
 
 ## 4. Removal
 
 - [x] 4.1 Delete the console methods, list class, and error classes of `WorkflowDraftVariableService`
+- [x] 4.3 Delete the two replaced definition methods of `WorkflowService`
 - [x] 4.2 Delete the tests of the removed code
 
 ## 5. Verification

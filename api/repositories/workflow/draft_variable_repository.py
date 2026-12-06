@@ -54,6 +54,7 @@ from services.workflow.draft_variables.errors import (
     InvalidDraftVariableValueError,
     SecretDraftVariableResetError,
 )
+from services.workflow_draft_variable_service import WorkflowDraftVariableService
 
 _ENVIRONMENT_VARIABLE_TYPE = "env"
 
@@ -180,6 +181,17 @@ class SQLAlchemyDraftVariableStore(DraftVariableStore):
                     WorkflowDraftVariable.user_id == scope.user_id,
                 )
                 .execution_options(synchronize_session=False)
+            )
+
+    @override
+    def fill_conversation_defaults(self, scope: DraftVariableScope, *, workflow_id: str) -> None:
+        with self._session_factory.begin() as session:
+            workflow = _require_workflow(session, tenant_id=scope.tenant_id, workflow_id=workflow_id)
+            if workflow.app_id != scope.owner_id:
+                raise DraftWorkflowMissingError
+            # The runtime writes the same rows before a debug run; its batch upsert is the single writer.
+            WorkflowDraftVariableService(session).prefill_conversation_variable_default_values(
+                workflow, user_id=scope.user_id
             )
 
     @override

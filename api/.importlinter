@@ -2448,7 +2448,7 @@ source_modules =
     domain.workflow.draft_variables
     services.workflow.draft_variables
     services.app.draft_variables
-    services.snippet_draft_variables
+    services.snippet.draft_variables
     services.rag_pipeline.draft_variables
 forbidden_modules =
     configs
@@ -2491,7 +2491,7 @@ source_modules =
     controllers.console.app.workflow_draft_variable
 forbidden_modules =
     services.rag_pipeline.draft_variables
-    services.snippet_draft_variables
+    services.snippet.draft_variables
 allow_indirect_imports = True
 
 [importlinter:contract:snippet-draft-variable-owner-boundary]
@@ -2511,5 +2511,40 @@ source_modules =
     controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable
 forbidden_modules =
     services.app.draft_variables
-    services.snippet_draft_variables
+    services.snippet.draft_variables
+allow_indirect_imports = True
+
+[importlinter:contract:draft-variable-persistence-boundary]
+name = Draft-variable persistence depends on contracts and errors rather than use-case modules
+type = forbidden
+source_modules =
+    repositories.workflow.draft_variable_repository
+    repositories.snippet.draft_owner_repository
+    repositories.app.draft_definition_repository
+forbidden_modules =
+    controllers
+    services.app.draft_definitions
+    services.app.draft_variables
+    services.rag_pipeline.draft_variables
+    services.snippet.draft_variables
+    services.workflow.draft_variables.editing
+    services.workflow.draft_variables.owner_use_cases
+allow_indirect_imports = True
+
+[importlinter:contract:app-draft-definition-boundary]
+name = App draft definition use case and contracts do not import frameworks, persistence or transport
+type = forbidden
+source_modules =
+    services.app.draft_definitions
+    services.app.draft_definition_contracts
+    services.workflow.environment_variable_patch
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
 allow_indirect_imports = True

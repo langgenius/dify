@@ -13,8 +13,7 @@ from models.dataset import Dataset, Pipeline
 from models.workflow import Workflow
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.workflow.draft_variables.contracts import DraftOwner
-from services.workflow.draft_variables.owner_use_cases import DraftOwnerReader
+from services.workflow.draft_variables.contracts import DraftOwner, DraftOwnerReader
 
 
 def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
@@ -116,7 +115,7 @@ class SQLAlchemyPipelineDraftOwners(DraftOwnerReader):
         self._session_factory = session_factory
 
     @override
-    def find(self, context: RequestContext, owner_id: str) -> DraftOwner:
+    def find_draft_owner(self, context: RequestContext, owner_id: str) -> DraftOwner:
         with self._session_factory() as session:
             pipeline_id = session.scalar(
                 select(Pipeline.id).where(Pipeline.id == owner_id, Pipeline.tenant_id == context.active_workspace_id)
