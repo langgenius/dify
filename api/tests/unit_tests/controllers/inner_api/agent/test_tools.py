@@ -4,7 +4,6 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -233,7 +232,8 @@ def test_scoped_core_tool_records_verified_producer_and_protects_legacy_access(
     monkeypatch.setattr("core.tools.tool_file_manager.remote_fetcher.make_request", fetch_provider_file)
 
     args = _payload()
-    caller = cast(dict[str, object], args["caller"])
+    caller = args["caller"]
+    assert isinstance(caller, dict)
     caller.update(
         {
             "tenant_id": launch.scope.tenant_id,

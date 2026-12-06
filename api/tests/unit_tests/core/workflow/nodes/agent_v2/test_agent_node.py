@@ -2,7 +2,7 @@ import hashlib
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast, override
 from unittest.mock import MagicMock, patch
@@ -19,6 +19,7 @@ from dify_agent.protocol import (
     RunEvent,
     RunFailedEvent,
     RunFailedEventData,
+    RunLayerSpec,
     RunStartedEvent,
     RunSucceededEvent,
     RunSucceededEventData,
@@ -35,7 +36,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunch
 from clients.agent_backend import (
@@ -105,6 +106,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.agent_config_entities import (
     AgentSoulConfig,
     AgentSoulModelConfig,
@@ -112,8 +114,19 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
 )
 from models.tools import ToolFile
-from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from models.workflow import WorkflowRun
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+)
 from services.agent_calls.files import RunFileOwner
+from services.agent_calls.service import AgentCallService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -2010,31 +2023,27 @@ def test_enabled_routes_reject_default_value_before_execution():
         _node(binding_resolver=resolver, error_strategy=ErrorStrategy.DEFAULT_VALUE)
 
 
-class _WorkflowOutputDelegation:
-    def __init__(self, scope: ParentScope) -> None:
-        self.scope = scope
+class _WorkflowOutputOnlyPolicy:
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        raise AssertionError("An output-only scenario cannot admit another Call")
 
-    def acknowledge(self, native_run_id: str, snapshot: SessionSnapshot | None) -> None:
-        pass
-
-    def close(self) -> None:
-        pass
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        raise AssertionError("An output-only scenario cannot dispatch another Call")
 
 
 class _WorkflowFileRunRequestBuilder(WorkflowAgentRuntimeRequestBuilder):
-    def __init__(self, scope: ParentScope) -> None:
+    def __init__(self, delegation: AgentCallLaunch) -> None:
         super().__init__()
-        self._scope = scope
+        self._delegation = delegation
 
     @override
     def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
-        return replace(
-            super().build(context),
-            delegation=cast(AgentCallLaunch, _WorkflowOutputDelegation(self._scope)),
-        )
+        return replace(super().build(context), delegation=self._delegation)
 
 
-@pytest.mark.parametrize("sqlite_session", [(ToolFile,)], indirect=True)
+@pytest.mark.parametrize("sqlite_session", [(ToolFile, AgentCall, AgentCallParentRun, WorkflowRun)], indirect=True)
 @pytest.mark.parametrize("foreign_is_declared", [False, True])
 def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
     sqlite_session: Session, foreign_is_declared: bool, monkeypatch: pytest.MonkeyPatch
@@ -2050,6 +2059,14 @@ def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
         principal_id="user-1",
         surface=ParentSurface.WORKFLOW,
         workflow_run_id=root_run_id,
+    )
+    calls = SqlAlchemyAgentCallRepository(sessionmaker(bind=sqlite_session.get_bind()))
+    calls.register_parent(ParentRegistration(parent, datetime.now(UTC) + timedelta(minutes=5)))
+    delegation = AgentCallLaunch(
+        scope=parent,
+        calls=AgentCallService(calls, _WorkflowOutputOnlyPolicy()),
+        layer=RunLayerSpec(name="agent_call", config={}),
+        names={},
     )
     owned, delivered, foreign = (
         ToolFile(
@@ -2094,7 +2111,7 @@ def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
     node = _node(
         tenant_id=tenant_id,
         declared_outputs=declarations,
-        runtime_request_builder=_WorkflowFileRunRequestBuilder(parent),
+        runtime_request_builder=_WorkflowFileRunRequestBuilder(delegation),
         agent_backend_client=client,
         output_adapter=WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
         file_validator=AgentOutputFileTenantValidator(),
