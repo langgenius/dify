@@ -27,8 +27,8 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 ### Application slice
 
-- [x] 2.4 Add `services/rag_pipeline/dsl/contracts.py` (commands, the result union, port records, the seven ports) and `errors.py` (the domain errors re-exported, plus the application errors). Verify: `make type-check`.
-- [x] 2.5 Add `importing.py` with `import_pipeline`, `confirm_import` and `create_dataset_from_dsl`. Verify: targeted tests `services/rag_pipeline/dsl/test_importing.py` with in-memory fakes: every failure of design decision 5 with its exact message, the order of checks, pending without workflow validation, effects only after save, a logged cache failure after save, and an unexpected exception that is not turned into `ImportFailed`.
+- [x] 2.4 Add `services/rag_pipeline/dsl/contracts.py` (commands, the result union, port records, the seven ports) and `errors.py` (the operation errors, separate from the domain's document errors). Verify: `make type-check`.
+- [x] 2.5 Add `importing.py` with `import_pipeline`, `confirm_import` and `import_as_new_dataset`. Verify: targeted tests `services/rag_pipeline/dsl/test_importing.py` with in-memory fakes: every failure of design decision 5 with its exact message, the order of checks, pending without workflow validation, effects only after save, a logged cache failure after save, and an unexpected exception that is not turned into `ImportFailed`.
 - [x] 2.6 Add `exporting.py` with `export` and `check_dependencies`. Verify: targeted tests `test_exporting.py`: with and without secrets, default icon, both export failures, unknown pipeline, nothing remembered.
 
 ### Persistence
@@ -43,7 +43,7 @@ Verification commands run from the repository root unless noted. "Targeted tests
 ### Composition and consumers
 
 - [x] 2.10 Add `PipelineDslServices` and `build_pipeline_dsl_services` to `extensions/application_services/rag_pipeline.py` and expose `pipeline_dsl` on `ApplicationServices`. Verify: new `test_build_application_services_wires_pipeline_dsl` in `extensions/test_ext_application_services.py`.
-- [x] 2.11 Move `rag_pipeline_datasets.py` to `create_dataset_from_dsl` (call site only). Verify: targeted tests `controllers/console/datasets/rag_pipeline/test_rag_pipeline_datasets.py`: same `201` and body, both RBAC calls still made, a failed import leaves no rows.
+- [x] 2.11 Move `rag_pipeline_datasets.py` to its own use case, `PipelineDatasetFromDslService` in `services/rag_pipeline/dataset_from_dsl.py`. Verify: targeted tests `controllers/console/datasets/rag_pipeline/test_rag_pipeline_datasets.py` (same `201` and body), `services/rag_pipeline/test_dataset_from_dsl.py` (restricted to the creator only after a completed import) and `services/rag_pipeline/test_dsl_adapters.py` (both RBAC calls, in order, only with RBAC).
 - [x] 2.12 Give `publish_customized_pipeline_template` the `context` and `dsl_export` arguments and map `PipelineExportError` in its controller. Verify: the publish-template cases in `services/rag_pipeline/test_rag_pipeline.py` and the controller test: the stored template YAML is unchanged, and both export failures still return `invalid_param` with today's message.
 
 ### Transport

@@ -1,49 +1,31 @@
-"""Expected failures of the knowledge pipeline DSL slice.
+"""Expected failures of the knowledge pipeline DSL use cases.
 
-Every failure a caller can cause or a dependency can report is one of these types, and each carries the
-message the caller is shown. An import use case turns a ``PipelineDslError`` into a failed import. Any
-other exception is a fault and is not caught.
-
-The document's own rules raise the domain's errors, which are the same classes re-exported here, so
-callers outside the slice import from this module only.
+These are failures of an operation: its source, its target, a pending import, a dependency record, an
+export. Each carries the message the caller is shown. Failures of the document itself are the domain's
+``PipelineDslError``, defined in ``domain.rag_pipeline.errors``. An import use case turns both kinds
+into a failed import. Any other exception is a fault and is not caught.
 """
 
-from domain.rag_pipeline.errors import (
-    ChunkStructureConflictError,
-    InvalidPipelineDslError,
-    PipelineDslError,
-    PipelineDslWorkflowError,
-)
+
+class PipelineDslOperationError(Exception):
+    """An import, confirmation, dependency check or export was refused for a reason outside the document."""
 
 
-class PipelineDslSourceError(PipelineDslError):
+class PipelineDslSourceError(PipelineDslOperationError):
     """The DSL source is missing, too large, empty, or could not be fetched."""
 
 
-class PipelineNotFoundError(PipelineDslError):
+class PipelineNotFoundError(PipelineDslOperationError):
     """The pipeline does not exist in the caller's workspace."""
 
 
-class PendingImportError(PipelineDslError):
+class PendingImportError(PipelineDslOperationError):
     """The pending import is unknown, expired, unreadable, or belongs to another caller."""
 
 
-class PipelineDslDependencyError(PipelineDslError):
+class PipelineDslDependencyError(PipelineDslOperationError):
     """The dependency record remembered for a pipeline cannot be read."""
 
 
-class PipelineExportError(PipelineDslError):
+class PipelineExportError(PipelineDslOperationError):
     """The pipeline cannot be exported in its current state."""
-
-
-__all__ = [
-    "ChunkStructureConflictError",
-    "InvalidPipelineDslError",
-    "PendingImportError",
-    "PipelineDslDependencyError",
-    "PipelineDslError",
-    "PipelineDslSourceError",
-    "PipelineDslWorkflowError",
-    "PipelineExportError",
-    "PipelineNotFoundError",
-]

@@ -9,18 +9,15 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper import encrypter
-from domain.rag_pipeline.dsl import ImportPhase, PipelineDsl, PipelineIcon
+from domain.rag_pipeline.dsl import PipelineDsl, PipelineIcon, build_export_document
+from domain.rag_pipeline.errors import ChunkStructureConflictError, PipelineDslWorkflowError
 from models.dataset import Dataset, DatasetCollectionBinding, Pipeline
 from models.enums import DatasetRuntimeMode, DataSourceType
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
-from services.rag_pipeline.dsl.contracts import PipelineImportWrite, RagPipelineDatasetSettings
-from services.rag_pipeline.dsl.errors import (
-    ChunkStructureConflictError,
-    PipelineDslWorkflowError,
-    PipelineExportError,
-    PipelineNotFoundError,
-)
+from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
+from services.rag_pipeline.dsl.contracts import ImportWriteRules, PipelineImportWrite
+from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
 from tests.helpers.unit.model_factories import make_dataset, make_workflow
 
 WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
@@ -28,6 +25,21 @@ OTHER_WORKSPACE_ID = "00000000-0000-0000-0000-000000000002"
 ACCOUNT_ID = "00000000-0000-0000-0000-000000000011"
 PIPELINE_ID = "00000000-0000-0000-0000-000000000021"
 UNKNOWN_PIPELINE_ID = "00000000-0000-0000-0000-000000000099"
+
+DIRECT = ImportWriteRules(
+    target_required=True,
+    fallback_dataset_name="Untitled",
+    number_dataset_name=True,
+    keep_published_chunk_structure=True,
+    replace_dataset_settings=False,
+)
+CONFIRMED = ImportWriteRules(
+    target_required=False,
+    fallback_dataset_name="",
+    number_dataset_name=False,
+    keep_published_chunk_structure=False,
+    replace_dataset_settings=True,
+)
 
 HIGH_QUALITY = RagPipelineDatasetSettings(
     chunk_structure="text_model",
@@ -46,6 +58,20 @@ ECONOMY = RagPipelineDatasetSettings(
     keyword_number=7,
     retrieval_model={"search_method": "keyword_search", "top_k": 2},
 )
+
+
+WORKFLOW_WITH_SECRET: dict[str, object] = {
+    "graph": {"nodes": [], "edges": []},
+    "environment_variables": [
+        {"id": "env-1", "name": "token", "value_type": "secret", "value": "s3cret"},
+        {
+            "id": "env-2",
+            "name": "shared_model",
+            "value_type": "llm",
+            "value": {"provider": "langgenius/openai/openai", "name": "gpt", "mode": "chat"},
+        },
+    ],
+}
 
 
 @pytest.fixture(autouse=True)
@@ -69,7 +95,7 @@ def repository(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyPipel
 
 def _write(
     *,
-    phase: ImportPhase = ImportPhase.DIRECT,
+    rules: ImportWriteRules = DIRECT,
     target_pipeline_id: str | None = None,
     pipeline: dict[str, object] | None = None,
     workflow: dict[str, object] | None = None,
@@ -85,7 +111,7 @@ def _write(
     return PipelineImportWrite(
         workspace_id=WORKSPACE_ID,
         account_id=ACCOUNT_ID,
-        phase=phase,
+        rules=rules,
         target_pipeline_id=target_pipeline_id,
         metadata=dsl.metadata(),
         icon=icon or PipelineIcon(icon="🤖", icon_type="emoji"),
@@ -262,7 +288,7 @@ class TestNewPipeline:
         sqlite_session.add(make_dataset(dataset_id=None, tenant_id=WORKSPACE_ID, name="FAQ", created_by=ACCOUNT_ID))
         sqlite_session.commit()
 
-        written = repository.save_import(_write(phase=ImportPhase.CONFIRMED))
+        written = repository.save_import(_write(rules=CONFIRMED))
 
         assert sqlite_session.get_one(Dataset, written.dataset_id).name == "FAQ"
 
@@ -302,7 +328,7 @@ class TestNewPipeline:
     def test_a_confirmed_import_with_an_unknown_target_creates_a_pipeline(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:
-        written = repository.save_import(_write(phase=ImportPhase.CONFIRMED, target_pipeline_id=UNKNOWN_PIPELINE_ID))
+        written = repository.save_import(_write(rules=CONFIRMED, target_pipeline_id=UNKNOWN_PIPELINE_ID))
 
         assert written.pipeline_id != UNKNOWN_PIPELINE_ID
         assert _only(sqlite_session, Pipeline).id == written.pipeline_id
@@ -342,9 +368,7 @@ class TestOverwrite:
     ) -> None:
         _seed_pipeline(sqlite_session, published=True)
 
-        written = repository.save_import(
-            _write(phase=ImportPhase.CONFIRMED, target_pipeline_id=PIPELINE_ID, settings=(ECONOMY,))
-        )
+        written = repository.save_import(_write(rules=CONFIRMED, target_pipeline_id=PIPELINE_ID, settings=(ECONOMY,)))
 
         dataset = _only(sqlite_session, Dataset)
         assert written.dataset_created is False
@@ -493,7 +517,7 @@ class TestExportSource:
     ) -> None:
         _seed_pipeline(sqlite_session)
 
-        source = repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
+        source = repository.read_export_source(WORKSPACE_ID, PIPELINE_ID)
 
         assert (source.name, source.description, source.icon) == ("Existing knowledge", "old", {"icon": "📙"})
         assert source.workflow["graph"] == {"nodes": [{"id": "old"}], "edges": []}
@@ -507,35 +531,37 @@ class TestExportSource:
         assert source.dependency_source.graph == {"nodes": [{"id": "old"}], "edges": []}
         assert source.dependency_source.llm_environment_models == {}
 
-    def test_secrets_are_masked_unless_asked_for_and_llm_models_are_listed(
+    def test_the_draft_is_read_with_its_secrets_and_llm_models_are_listed(
         self, repository: SQLAlchemyPipelineDslRepository
     ) -> None:
-        written = repository.save_import(
-            _write(
-                workflow={
-                    "graph": {},
-                    "environment_variables": [
-                        {"id": "env-1", "name": "token", "value_type": "secret", "value": "s3cret"},
-                        {
-                            "id": "env-2",
-                            "name": "shared_model",
-                            "value_type": "llm",
-                            "value": {"provider": "langgenius/openai/openai", "name": "gpt", "mode": "chat"},
-                        },
-                    ],
-                }
-            )
-        )
+        written = repository.save_import(_write(workflow=WORKFLOW_WITH_SECRET))
 
-        masked = repository.read_export_source(WORKSPACE_ID, written.pipeline_id, include_secret=False)
-        unmasked = repository.read_export_source(WORKSPACE_ID, written.pipeline_id, include_secret=True)
+        source = repository.read_export_source(WORKSPACE_ID, written.pipeline_id)
 
-        assert masked.workflow["environment_variables"][0]["value"] == ""
-        assert unmasked.workflow["environment_variables"][0]["value"] == "s3cret"
-        assert masked.workflow["environment_variables"][1]["value_type"] == "llm"
-        assert masked.dependency_source.llm_environment_models == {
+        assert source.workflow["environment_variables"][0]["value"] == "s3cret"
+        assert source.workflow["environment_variables"][1]["value_type"] == "llm"
+        assert source.dependency_source.llm_environment_models == {
             "shared_model": {"provider": "langgenius/openai/openai", "name": "gpt", "mode": "chat"}
         }
+
+    def test_an_export_without_secrets_carries_what_the_stored_draft_serializes_without_them(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        written = repository.save_import(_write(workflow=WORKFLOW_WITH_SECRET))
+        source = repository.read_export_source(WORKSPACE_ID, written.pipeline_id)
+
+        exported = build_export_document(
+            name=source.name,
+            description=source.description,
+            icon=source.icon,
+            workflow=source.workflow,
+            dependencies=[],
+            include_secret=False,
+            export_reference=str,
+        )
+
+        draft = sqlite_session.scalars(select(Workflow).where(Workflow.app_id == written.pipeline_id)).one()
+        assert exported["workflow"] == draft.to_dict(include_secret=False)
 
     @pytest.mark.parametrize(
         ("workspace_id", "pipeline_id"),
@@ -551,7 +577,7 @@ class TestExportSource:
         _seed_pipeline(sqlite_session)
 
         with pytest.raises(PipelineNotFoundError):
-            repository.read_export_source(workspace_id, pipeline_id, include_secret=False)
+            repository.read_export_source(workspace_id, pipeline_id)
 
     def test_a_pipeline_without_a_knowledge_base_cannot_be_exported(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
@@ -559,7 +585,7 @@ class TestExportSource:
         _seed_pipeline(sqlite_session, dataset_name=None)
 
         with pytest.raises(PipelineExportError) as error:
-            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
+            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID)
 
         assert str(error.value) == "Missing dataset for rag pipeline"
 
@@ -569,7 +595,7 @@ class TestExportSource:
         _seed_pipeline(sqlite_session, with_draft=False)
 
         with pytest.raises(PipelineExportError) as error:
-            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
+            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID)
 
         assert str(error.value) == "Missing draft workflow configuration, please check."
 

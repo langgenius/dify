@@ -12,8 +12,9 @@ Invariants:
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any, Self
+
+import yaml
 
 from domain.rag_pipeline.errors import (
     ChunkStructureConflictError,
@@ -21,6 +22,7 @@ from domain.rag_pipeline.errors import (
     PipelineDslWorkflowError,
 )
 from graphon.enums import BuiltinNodeTypes
+from graphon.variables.types import SegmentType
 
 CURRENT_PIPELINE_DSL_VERSION = "0.1.0"
 PIPELINE_DSL_KIND = "rag_pipeline"
@@ -31,56 +33,6 @@ _DEFAULT_EXPORT_ICON_TYPE = "emoji"
 _DEFAULT_EXPORT_ICON_BACKGROUND = "#FFEAD5"
 
 type JsonMapping = Mapping[str, Any]
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ImportPhaseTraits:
-    """The facts that differ between importing a document directly and confirming a held one."""
-
-    fallback_dataset_name: str
-    """The knowledge base name used for a pipeline without a name. Empty keeps the name empty."""
-    uniquifies_dataset_name: bool
-    """Whether a new knowledge base gets a numeric suffix that is unique in the workspace."""
-    enforces_published_chunk_structure: bool
-    """Whether a published pipeline refuses a document with another chunk structure."""
-    overwrites_existing_dataset_settings: bool
-    """Whether an existing knowledge base takes the document's chunk structure, technique and retrieval settings."""
-    fails_on_missing_target: bool
-    """Whether an unknown target pipeline fails the import. Otherwise a new pipeline is created."""
-
-
-class ImportPhase(StrEnum):
-    """How a document reaches the write: straight from the request, or from a confirmed pending import."""
-
-    # Everything that differs between the two paths travels with the member itself.
-    traits: ImportPhaseTraits
-
-    def __new__(cls, value: str, traits: ImportPhaseTraits) -> Self:
-        member = str.__new__(cls, value)
-        member._value_ = value
-        member.traits = traits
-        return member
-
-    DIRECT = (
-        "direct",
-        ImportPhaseTraits(
-            fallback_dataset_name="Untitled",
-            uniquifies_dataset_name=True,
-            enforces_published_chunk_structure=True,
-            overwrites_existing_dataset_settings=False,
-            fails_on_missing_target=True,
-        ),
-    )
-    CONFIRMED = (
-        "confirmed",
-        ImportPhaseTraits(
-            fallback_dataset_name="",
-            uniquifies_dataset_name=False,
-            enforces_published_chunk_structure=False,
-            overwrites_existing_dataset_settings=True,
-            fails_on_missing_target=False,
-        ),
-    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -180,6 +132,15 @@ class PipelineDsl:
     """The workflow part as written. ``require_workflow`` validates it."""
 
     @classmethod
+    def from_yaml(cls, content: str) -> Self:
+        """Read a document's text. Raises ``InvalidPipelineDslError`` when it is not YAML, and as ``parse`` does."""
+        try:
+            document = yaml.safe_load(content)
+        except yaml.YAMLError as error:
+            raise InvalidPipelineDslError(f"Invalid YAML format: {error}") from error
+        return cls.parse(document)
+
+    @classmethod
     def parse(cls, document: object) -> Self:
         """Validate a parsed YAML document's envelope.
 
@@ -270,11 +231,19 @@ def build_export_document(
     """Build the exported document from a pipeline's stored values.
 
     ``icon`` is the knowledge base's stored icon, or None when it has none. ``workflow`` is the draft
-    workflow's content, already masked by the caller when secrets are excluded. Credential references on
-    tool nodes and agent tools are removed unless ``include_secret`` is set. Knowledge base ids in
-    retrieval nodes are always replaced with ``export_reference`` of the id. Inputs are not changed.
+    workflow's content as stored, secrets included. Unless ``include_secret`` is set, the values of secret
+    environment variables are blanked and credential references on tool nodes and agent tools are
+    removed. Knowledge base ids in retrieval nodes are always replaced with ``export_reference`` of the
+    id. Inputs are not changed.
     """
     graph = workflow.get("graph", {})
+    if not include_secret and "environment_variables" in workflow:
+        workflow = {
+            **workflow,
+            "environment_variables": [
+                _without_secret_value(variable) for variable in workflow["environment_variables"]
+            ],
+        }
     return {
         "version": CURRENT_PIPELINE_DSL_VERSION,
         "kind": PIPELINE_DSL_KIND,
@@ -321,6 +290,12 @@ def _exported_node(
     if not include_secret and node_type == BuiltinNodeTypes.AGENT:
         exported = _without_agent_tool_credentials(exported)
     return {**node, "data": exported}
+
+
+def _without_secret_value(variable: JsonMapping) -> JsonMapping:
+    if variable.get("value_type") != SegmentType.SECRET:
+        return variable
+    return {**variable, "value": ""}
 
 
 def _without_agent_tool_credentials(data: dict[str, Any]) -> dict[str, Any]:

@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.helper.name_generator import generate_incremental_name
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
-from domain.rag_pipeline.dsl import require_chunk_structure_kept
+from domain.rag_pipeline.dsl import PipelineWorkflowDsl, require_chunk_structure_kept
+from domain.rag_pipeline.errors import PipelineDslWorkflowError
 from factories import variable_factory
 from graphon.variables.exc import VariableError
 from graphon.variables.variables import VariableBase
@@ -23,20 +24,15 @@ from repositories.knowledge.dataset_read_repository import get_or_create_dataset
 from repositories.knowledge.pipeline_query_repository import pipeline_dataset_query
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.errors.file import UploadFileReferenceNotFoundError
+from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 from services.rag_pipeline.dsl.contracts import (
     PipelineDslRepository,
     PipelineExportSource,
     PipelineImportWrite,
     PipelineImportWritten,
-    PipelineWorkflowDsl,
-    RagPipelineDatasetSettings,
     WorkflowDependencySource,
 )
-from services.rag_pipeline.dsl.errors import (
-    PipelineDslWorkflowError,
-    PipelineExportError,
-    PipelineNotFoundError,
-)
+from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
 
 
 def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
@@ -146,14 +142,13 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
             return _find_pipeline(session, workspace_id, pipeline_id) is not None
 
     def save_import(self, write: PipelineImportWrite) -> PipelineImportWritten:
-        traits = write.phase.traits
         with self._session_factory.begin() as session:
             target = (
                 _find_pipeline(session, write.workspace_id, write.target_pipeline_id)
                 if write.target_pipeline_id
                 else None
             )
-            if target is None and write.target_pipeline_id and traits.fails_on_missing_target:
+            if target is None and write.target_pipeline_id and write.rules.target_required:
                 raise PipelineNotFoundError("Pipeline not found")
             dataset = (
                 session.scalar(pipeline_dataset_query(write.workspace_id, target.id)) if target is not None else None
@@ -173,7 +168,7 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
                 pipeline_id=pipeline.id, dataset_id=dataset.id, dataset_created=dataset_created
             )
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
+    def read_export_source(self, workspace_id: str, pipeline_id: str) -> PipelineExportSource:
         with self._session_factory() as session:
             pipeline = _find_pipeline(session, workspace_id, pipeline_id)
             if pipeline is None:
@@ -188,7 +183,7 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
                 name=dataset.name,
                 description=pipeline.description,
                 icon=dataset.icon_info,
-                workflow=workflow.to_dict(include_secret=include_secret),
+                workflow=workflow.to_dict(include_secret=True),
                 dependency_source=WorkflowDependencySource(
                     graph=workflow.graph_dict,
                     llm_environment_models={
@@ -309,15 +304,15 @@ def _stage_dataset(
 ) -> Dataset:
     """Create the pipeline's knowledge base, or apply one Knowledge Index node's settings to it.
 
-    What an existing knowledge base takes from the document depends on the import phase. Raises
-    ``ChunkStructureConflictError`` when the phase protects a published pipeline's chunk structure.
+    What an existing knowledge base takes from the document is stated by the write's rules. Raises
+    ``ChunkStructureConflictError`` when they protect a published pipeline's chunk structure.
     """
-    traits = write.phase.traits
+    rules = write.rules
     if dataset is None:
-        name = pipeline.name or traits.fallback_dataset_name
+        name = pipeline.name or rules.fallback_dataset_name
         dataset = Dataset(
             tenant_id=write.workspace_id,
-            name=_unique_dataset_name(session, write.workspace_id, name) if traits.uniquifies_dataset_name else name,
+            name=_unique_dataset_name(session, write.workspace_id, name) if rules.number_dataset_name else name,
             description=pipeline.description,
             icon_info=write.icon.stored(),
             indexing_technique=IndexTechniqueType(settings.indexing_technique),
@@ -328,13 +323,13 @@ def _stage_dataset(
             chunk_structure=settings.chunk_structure,
         )
     else:
-        if traits.enforces_published_chunk_structure:
+        if rules.keep_published_chunk_structure:
             require_chunk_structure_kept(
                 published=pipeline.is_published,
                 current=dataset.chunk_structure,
                 incoming=settings.chunk_structure,
             )
-        if traits.overwrites_existing_dataset_settings:
+        if rules.replace_dataset_settings:
             dataset.indexing_technique = IndexTechniqueType(settings.indexing_technique)
             dataset.retrieval_model = settings.retrieval_model
             dataset.runtime_mode = DatasetRuntimeMode.RAG_PIPELINE

@@ -2446,6 +2446,7 @@ name = Pipeline DSL use cases and contracts are framework and persistence neutra
 type = forbidden
 source_modules =
     services.rag_pipeline.dsl
+    services.rag_pipeline.dataset_from_dsl
 forbidden_modules =
     configs
     controllers
@@ -2459,7 +2460,7 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:rag-pipeline-dsl-domain-privacy]
-name = Other slices reach the pipeline DSL domain through the slice's application contracts
+name = Only the pipeline DSL slice, its adapters and its repository import the pipeline DSL domain
 type = forbidden
 source_modules =
     controllers
@@ -2473,7 +2474,9 @@ forbidden_modules =
     domain.rag_pipeline.errors
 ignore_imports =
     services.rag_pipeline.dsl.** -> domain.rag_pipeline.**
+    services.rag_pipeline.dsl_adapters -> domain.rag_pipeline.errors
     repositories.knowledge.rag_pipeline_repository -> domain.rag_pipeline.dsl
+    repositories.knowledge.rag_pipeline_repository -> domain.rag_pipeline.errors
 allow_indirect_imports = True
 
 [importlinter:contract:console-rag-pipeline-dsl-transport-boundary]

@@ -174,6 +174,7 @@ from services.rag_pipeline.dsl_adapters import (
     KnowledgeConfigurationSettingsReader,
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
+    restrict_pipeline_dataset_to_creator,
     sync_pipeline_dataset_creator_access,
 )
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
@@ -581,6 +582,11 @@ def test_build_application_services_wires_pipeline_dsl(
     assert exporting._pipelines is importing._pipelines
     assert exporting._dependencies is importing._dependencies
     assert importing._dependencies._records is importing._pending_imports
+
+    dataset_creation = services.pipeline_dsl.dataset_creation
+    assert dataset_creation._importer is importing
+    assert dataset_creation._restrict_to_creator is restrict_pipeline_dataset_to_creator
+    assert services.pipeline_dsl.template_dsl is exporting
 
 
 def test_build_application_services_wires_api_based_extension_boundary(

@@ -7,7 +7,8 @@ from redis import RedisError
 
 from core.plugin.entities.plugin import PluginDependency
 from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
-from services.rag_pipeline.dsl.contracts import ImportMode, PendingPipelineImport
+from services.entities.dsl_import_status import ImportMode
+from services.rag_pipeline.dsl.contracts import PendingPipelineImport
 from services.rag_pipeline.dsl.errors import PendingImportError, PipelineDslDependencyError
 
 # Both records exactly as the implementation this store replaced wrote them.

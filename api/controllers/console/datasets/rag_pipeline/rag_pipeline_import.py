@@ -26,9 +26,9 @@ from fields.rag_pipeline_fields import RagPipelineImportResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.entities.dsl_import_status import ImportMode
 from services.rag_pipeline.dsl.contracts import (
     ImportFailed,
-    ImportMode,
     ImportPending,
     ImportPipelineCommand,
     PipelineImportResult,

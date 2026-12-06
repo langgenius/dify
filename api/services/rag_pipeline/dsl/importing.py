@@ -6,51 +6,66 @@ Invariants:
   are valid. The pipeline, its draft workflow and its knowledge base are then written in one transaction.
 - Effects that cannot join that transaction happen after it commits and never fail the import: the
   dependency record, the removal of a confirmed pending import, and creator access.
-- Only ``PipelineDslError`` becomes a failed import. Any other exception is a fault and propagates.
+- Only the domain's ``PipelineDslError`` and this slice's ``PipelineDslOperationError`` become a failed
+  import. Any other exception is a fault and propagates.
+- The two ways a document reaches the write, directly or from a confirmed pending import, differ only in
+  the ``ImportWriteRules`` this module gives the write. Nothing else knows which way it came.
 """
 
 import logging
 import uuid
 from functools import partial
 
-import yaml
-
-from domain.rag_pipeline.dsl import PipelineDsl
+from domain.rag_pipeline.dsl import CURRENT_PIPELINE_DSL_VERSION, PipelineDsl, PipelineIcon
+from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslError
 from libs.dsl_dataset_reference import restore_dataset_reference
 from machinery.context import RequestContext
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
+from services.entities.dsl_import_status import ImportMode, ImportStatus
 from services.rag_pipeline.dsl.contracts import (
-    CURRENT_PIPELINE_DSL_VERSION,
-    CreateDatasetFromDslCommand,
+    DatasetIconChoice,
     DslSourceFetcher,
     GrantDatasetCreatorAccess,
     ImportCompleted,
     ImportFailed,
-    ImportMode,
     ImportPending,
-    ImportPhase,
     ImportPipelineCommand,
-    ImportStatus,
+    ImportWriteRules,
     KnowledgeIndexSettingsReader,
     PendingImportStore,
     PendingPipelineImport,
     PipelineDependencies,
     PipelineDslRepository,
-    PipelineIcon,
     PipelineImportResult,
     PipelineImportWrite,
     PipelineImportWritten,
 )
 from services.rag_pipeline.dsl.errors import (
-    InvalidPipelineDslError,
     PendingImportError,
-    PipelineDslError,
+    PipelineDslOperationError,
     PipelineDslSourceError,
     PipelineNotFoundError,
 )
 
 logger = logging.getLogger(__name__)
+
+type _ImportRefusal = PipelineDslError | PipelineDslOperationError
+
+_DIRECT_IMPORT = ImportWriteRules(
+    target_required=True,
+    fallback_dataset_name="Untitled",
+    number_dataset_name=True,
+    keep_published_chunk_structure=True,
+    replace_dataset_settings=False,
+)
+_CONFIRMED_IMPORT = ImportWriteRules(
+    target_required=False,
+    fallback_dataset_name="",
+    number_dataset_name=False,
+    keep_published_chunk_structure=False,
+    replace_dataset_settings=True,
+)
 
 
 class PipelineDslImportService:
@@ -90,18 +105,18 @@ class PipelineDslImportService:
                 target_pipeline_id=command.target_pipeline_id,
                 icon=None,
             )
-        except PipelineDslError as error:
+        except (PipelineDslError, PipelineDslOperationError) as error:
             return _failed(import_id, error)
         self._grant_access_to_created_dataset(context, result)
         return result
 
-    def create_dataset_from_dsl(
-        self, context: RequestContext, command: CreateDatasetFromDslCommand
+    def import_as_new_dataset(
+        self, context: RequestContext, *, yaml_content: str, icon: DatasetIconChoice
     ) -> PipelineImportResult:
-        """Create a knowledge base and its pipeline from an inline document, with the caller's icon.
+        """Import an inline document as a new pipeline whose knowledge base takes the caller's icon.
 
         Same results as ``import_pipeline``, except that access to the new knowledge base is left to the
-        caller, which sets its visibility first.
+        caller, which decides its visibility first.
         """
         import_id = str(uuid.uuid4())
         try:
@@ -110,12 +125,17 @@ class PipelineDslImportService:
                 import_id=import_id,
                 mode=ImportMode.YAML_CONTENT,
                 content=self._resolve_source(
-                    ImportPipelineCommand(mode=ImportMode.YAML_CONTENT, yaml_content=command.yaml_content)
+                    ImportPipelineCommand(mode=ImportMode.YAML_CONTENT, yaml_content=yaml_content)
                 ),
                 target_pipeline_id=None,
-                icon=command.icon,
+                icon=PipelineIcon(
+                    icon=icon.icon,
+                    icon_type=icon.icon_type,
+                    icon_background=icon.icon_background,
+                    icon_url=icon.icon_url,
+                ),
             )
-        except PipelineDslError as error:
+        except (PipelineDslError, PipelineDslOperationError) as error:
             return _failed(import_id, error)
 
     def confirm_import(self, context: RequestContext, import_id: str) -> PipelineImportResult:
@@ -133,15 +153,15 @@ class PipelineDslImportService:
                 context.account_id,
             ):
                 raise PendingImportError("Import information expired or does not exist")
-            dsl = _parse(pending.yaml_content)
+            dsl = PipelineDsl.from_yaml(pending.yaml_content)
             written = self._save(
                 context,
                 dsl,
-                phase=ImportPhase.CONFIRMED,
+                rules=_CONFIRMED_IMPORT,
                 target_pipeline_id=pending.target_pipeline_id,
                 icon=None,
             )
-        except PipelineDslError as error:
+        except (PipelineDslError, PipelineDslOperationError) as error:
             return _failed(import_id, error)
         self._pending_imports.consume(import_id)
         result = ImportCompleted(
@@ -151,6 +171,7 @@ class PipelineDslImportService:
             dataset_id=written.dataset_id,
             dataset_created=written.dataset_created,
             imported_dsl_version=dsl.version,
+            current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
         )
         self._grant_access_to_created_dataset(context, result)
         return result
@@ -177,10 +198,11 @@ class PipelineDslImportService:
         target_pipeline_id: str | None,
         icon: PipelineIcon | None,
     ) -> PipelineImportResult:
-        """Import a document's text. Raises ``PipelineDslError`` with nothing written."""
-        dsl = _parse(content)
+        """Import a document's text. Raises an import refusal with nothing written."""
+        dsl = PipelineDsl.from_yaml(content)
         status = check_version_compatibility(dsl.version, CURRENT_PIPELINE_DSL_VERSION)
         if status == ImportStatus.FAILED:
+            # The version policy is shared by every DSL kind, so it is not the pipeline domain's to own.
             raise InvalidPipelineDslError(f"Invalid DSL version: {dsl.version}")
         workspace_id = context.active_workspace_id
         if target_pipeline_id and not self._pipelines.pipeline_exists(workspace_id, target_pipeline_id):
@@ -196,10 +218,15 @@ class PipelineDslImportService:
                     target_pipeline_id=target_pipeline_id,
                 ),
             )
-            return ImportPending(import_id=import_id, pipeline_id=target_pipeline_id, imported_dsl_version=dsl.version)
+            return ImportPending(
+                import_id=import_id,
+                pipeline_id=target_pipeline_id,
+                imported_dsl_version=dsl.version,
+                current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
+            )
 
         declared = self._dependencies.validate(dsl.dependencies)
-        written = self._save(context, dsl, phase=ImportPhase.DIRECT, target_pipeline_id=target_pipeline_id, icon=icon)
+        written = self._save(context, dsl, rules=_DIRECT_IMPORT, target_pipeline_id=target_pipeline_id, icon=icon)
         if declared:
             self._dependencies.remember(written.pipeline_id, declared)
         return ImportCompleted(
@@ -209,6 +236,7 @@ class PipelineDslImportService:
             dataset_id=written.dataset_id,
             dataset_created=written.dataset_created,
             imported_dsl_version=dsl.version,
+            current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
         )
 
     def _save(
@@ -216,7 +244,7 @@ class PipelineDslImportService:
         context: RequestContext,
         dsl: PipelineDsl,
         *,
-        phase: ImportPhase,
+        rules: ImportWriteRules,
         target_pipeline_id: str | None,
         icon: PipelineIcon | None,
     ) -> PipelineImportWritten:
@@ -232,7 +260,7 @@ class PipelineDslImportService:
             PipelineImportWrite(
                 workspace_id=context.active_workspace_id,
                 account_id=context.account_id,
-                phase=phase,
+                rules=rules,
                 target_pipeline_id=target_pipeline_id,
                 metadata=metadata,
                 icon=icon or metadata.icon,
@@ -258,15 +286,6 @@ def _inline_content(content: str) -> str:
     return content
 
 
-def _parse(content: str) -> PipelineDsl:
-    """Parse a document's text into a DSL with a valid envelope. Raises ``InvalidPipelineDslError``."""
-    try:
-        document = yaml.safe_load(content)
-    except yaml.YAMLError as error:
-        raise InvalidPipelineDslError(f"Invalid YAML format: {error}") from error
-    return PipelineDsl.parse(document)
-
-
-def _failed(import_id: str, error: PipelineDslError) -> ImportFailed:
+def _failed(import_id: str, error: _ImportRefusal) -> ImportFailed:
     logger.warning("Knowledge pipeline DSL import %s failed: %s", import_id, error)
-    return ImportFailed(import_id=import_id, error=str(error))
+    return ImportFailed(import_id=import_id, error=str(error), current_dsl_version=CURRENT_PIPELINE_DSL_VERSION)

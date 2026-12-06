@@ -1,5 +1,7 @@
 """Export use cases over in-memory ports."""
 
+import dataclasses
+
 import pytest
 import yaml
 
@@ -108,13 +110,20 @@ def test_the_exported_document_is_unchanged_by_the_rewrite(service: PipelineDslE
     assert service.export(request_context(), PIPELINE_ID, include_secret=False) == EXPORTED_DOCUMENT
 
 
-def test_secrets_are_read_and_kept_only_on_request(
-    service: PipelineDslExportService, pipelines: InMemoryPipelines
-) -> None:
-    document = yaml.safe_load(service.export(request_context(), PIPELINE_ID, include_secret=True))
+def test_secrets_are_kept_only_on_request(service: PipelineDslExportService, pipelines: InMemoryPipelines) -> None:
+    stored = _source()
+    secret = {"name": "token", "value_type": "secret", "value": "s3cret"}
+    pipelines.export_sources[(WORKSPACE_ID, PIPELINE_ID)] = dataclasses.replace(
+        stored, workflow={**stored.workflow, "environment_variables": [secret]}
+    )
 
-    assert pipelines.export_reads == [(WORKSPACE_ID, PIPELINE_ID, True)]
-    assert document["workflow"]["graph"]["nodes"][1]["data"]["credential_id"] == "cred-1"
+    kept = yaml.safe_load(service.export(request_context(), PIPELINE_ID, include_secret=True))["workflow"]
+    shared = yaml.safe_load(service.export(request_context(), PIPELINE_ID, include_secret=False))["workflow"]
+
+    assert kept["environment_variables"] == [secret]
+    assert kept["graph"]["nodes"][1]["data"]["credential_id"] == "cred-1"
+    assert shared["environment_variables"] == [{**secret, "value": ""}]
+    assert "credential_id" not in shared["graph"]["nodes"][1]["data"]
 
 
 def test_a_pipeline_of_another_workspace_is_not_found(service: PipelineDslExportService) -> None:

@@ -21,13 +21,12 @@ from controllers.console.datasets.rag_pipeline.rag_pipeline_import import (
 )
 from controllers.console.wraps import RBACPermission
 from machinery.context import RequestContext
+from services.entities.dsl_import_status import ImportMode, ImportStatus
 from services.rag_pipeline.dsl.contracts import (
     ImportCompleted,
     ImportFailed,
-    ImportMode,
     ImportPending,
     ImportPipelineCommand,
-    ImportStatus,
     PipelineImportResult,
 )
 from services.rag_pipeline.dsl.errors import (
@@ -47,6 +46,7 @@ COMPLETED = ImportCompleted(
     dataset_id="dataset-1",
     dataset_created=True,
     imported_dsl_version="0.1.0",
+    current_dsl_version="0.1.0",
 )
 MISSING_DEPENDENCY = {
     "type": "marketplace",
@@ -202,19 +202,22 @@ class TestImport:
                     dataset_id="dataset-1",
                     dataset_created=False,
                     imported_dsl_version="0.0.9",
+                    current_dsl_version="0.1.0",
                 ),
                 200,
                 {"status": "completed-with-warnings", "imported_dsl_version": "0.0.9", "dataset_id": "dataset-1"},
                 id="warnings",
             ),
             pytest.param(
-                ImportPending(import_id="import-1", pipeline_id=None, imported_dsl_version="0.2.0"),
+                ImportPending(
+                    import_id="import-1", pipeline_id=None, imported_dsl_version="0.2.0", current_dsl_version="0.1.0"
+                ),
                 202,
                 {"status": "pending", "pipeline_id": None, "dataset_id": None, "imported_dsl_version": "0.2.0"},
                 id="pending",
             ),
             pytest.param(
-                ImportFailed(import_id="import-1", error="Pipeline not found"),
+                ImportFailed(import_id="import-1", error="Pipeline not found", current_dsl_version="0.1.0"),
                 400,
                 {
                     "status": "failed",
@@ -259,7 +262,14 @@ class TestConfirm:
         ("result", "status"),
         [
             (COMPLETED, 200),
-            (ImportFailed(import_id="import-1", error="Import information expired or does not exist"), 400),
+            (
+                ImportFailed(
+                    import_id="import-1",
+                    error="Import information expired or does not exist",
+                    current_dsl_version="0.1.0",
+                ),
+                400,
+            ),
         ],
         ids=["completed", "failed"],
     )

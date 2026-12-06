@@ -4,21 +4,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from machinery.context import RequestContext
+from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 from services.rag_pipeline.dsl.contracts import (
     DeclaredDependencies,
     PendingPipelineImport,
     PipelineExportSource,
     PipelineImportWrite,
     PipelineImportWritten,
-    RagPipelineDatasetSettings,
 )
-from services.rag_pipeline.dsl.errors import (
-    InvalidPipelineDslError,
-    PipelineDslSourceError,
-    PipelineDslWorkflowError,
-    PipelineNotFoundError,
-)
+from services.rag_pipeline.dsl.errors import PipelineDslSourceError, PipelineNotFoundError
 
 WORKSPACE_ID = "11111111-1111-1111-1111-111111111111"
 ACCOUNT_ID = "22222222-2222-2222-2222-222222222222"
@@ -43,7 +39,7 @@ class InMemoryPipelines:
     )
     save_error: Exception | None = None
     writes: list[PipelineImportWrite] = field(default_factory=list)
-    export_reads: list[tuple[str, str, bool]] = field(default_factory=list)
+    export_reads: list[tuple[str, str]] = field(default_factory=list)
 
     def pipeline_exists(self, workspace_id: str, pipeline_id: str) -> bool:
         return (workspace_id, pipeline_id) in self.existing
@@ -54,8 +50,8 @@ class InMemoryPipelines:
         self.writes.append(write)
         return self.written
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
-        self.export_reads.append((workspace_id, pipeline_id, include_secret))
+    def read_export_source(self, workspace_id: str, pipeline_id: str) -> PipelineExportSource:
+        self.export_reads.append((workspace_id, pipeline_id))
         source = self.export_sources.get((workspace_id, pipeline_id))
         if source is None:
             raise PipelineNotFoundError("Pipeline not found")

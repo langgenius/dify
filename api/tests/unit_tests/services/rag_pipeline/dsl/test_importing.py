@@ -4,28 +4,23 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from domain.rag_pipeline.dsl import PipelineIcon
+from domain.rag_pipeline.errors import ChunkStructureConflictError, PipelineDslWorkflowError
 from machinery.context import RequestContext
 from services.dsl_content import DSL_MAX_SIZE
+from services.entities.dsl_import_status import ImportMode, ImportStatus
 from services.rag_pipeline.dsl.contracts import (
-    CreateDatasetFromDslCommand,
+    DatasetIconChoice,
     ImportCompleted,
     ImportFailed,
-    ImportMode,
     ImportPending,
-    ImportPhase,
     ImportPipelineCommand,
-    ImportStatus,
+    ImportWriteRules,
     PendingPipelineImport,
-    PipelineIcon,
     PipelineImportResult,
     PipelineImportWritten,
 )
-from services.rag_pipeline.dsl.errors import (
-    ChunkStructureConflictError,
-    PendingImportError,
-    PipelineDslWorkflowError,
-    PipelineNotFoundError,
-)
+from services.rag_pipeline.dsl.errors import PendingImportError, PipelineNotFoundError
 from services.rag_pipeline.dsl.importing import PipelineDslImportService
 from tests.helpers.unit.services.pipeline_dsl_fakes import (
     ACCOUNT_ID,
@@ -40,6 +35,20 @@ from tests.helpers.unit.services.pipeline_dsl_fakes import (
 )
 
 TARGET_ID = "55555555-5555-5555-5555-555555555555"
+DIRECT_RULES = ImportWriteRules(
+    target_required=True,
+    fallback_dataset_name="Untitled",
+    number_dataset_name=True,
+    keep_published_chunk_structure=True,
+    replace_dataset_settings=False,
+)
+CONFIRMED_RULES = ImportWriteRules(
+    target_required=False,
+    fallback_dataset_name="",
+    number_dataset_name=False,
+    keep_published_chunk_structure=False,
+    replace_dataset_settings=True,
+)
 # Exported by workspace WORKSPACE_ID for dataset 22222222-2222-2222-2222-222222222222.
 EXPORTED_REFERENCE = "SBcsvtvAKthTeDGMGHNA4hW8NdUuvwkWLTKZsyUc1oS2tIDHEcBWqpWLQvzip0xo"
 
@@ -123,7 +132,7 @@ class TestDirectImport:
         assert result.imported_dsl_version == "0.1.0"
         [write] = slice_.pipelines.writes
         assert (write.workspace_id, write.account_id) == (WORKSPACE_ID, ACCOUNT_ID)
-        assert write.phase is ImportPhase.DIRECT
+        assert write.rules == DIRECT_RULES
         assert write.target_pipeline_id is None
         assert (write.metadata.name, write.metadata.description) == ("FAQ", "about")
         assert write.icon == PipelineIcon(icon="🤖")
@@ -177,7 +186,9 @@ class TestDirectImport:
         result = slice_.import_content(_dsl(extra="dependencies:\n  - type: marketplace\n"))
 
         assert result == ImportFailed(
-            import_id=result.import_id, error="Chunk structure is not compatible with the published pipeline"
+            import_id=result.import_id,
+            error="Chunk structure is not compatible with the published pipeline",
+            current_dsl_version="0.1.0",
         )
         slice_.assert_nothing_written()
 
@@ -233,7 +244,7 @@ class TestRefusedDocuments:
     ) -> None:
         result = slice_.import_content(content)
 
-        assert result == ImportFailed(import_id=result.import_id, error=error)
+        assert result == ImportFailed(import_id=result.import_id, error=error, current_dsl_version="0.1.0")
         slice_.assert_nothing_written()
 
     def test_invalid_yaml_reports_the_parser_message(self, slice_: Slice) -> None:
@@ -246,7 +257,9 @@ class TestRefusedDocuments:
     def test_an_unknown_target_is_not_found(self, slice_: Slice, target: str) -> None:
         result = slice_.import_content(_dsl(), target_pipeline_id=target)
 
-        assert result == ImportFailed(import_id=result.import_id, error="Pipeline not found")
+        assert result == ImportFailed(
+            import_id=result.import_id, error="Pipeline not found", current_dsl_version="0.1.0"
+        )
         slice_.assert_nothing_written()
 
     def test_a_target_in_another_workspace_is_not_found(self, slice_: Slice) -> None:
@@ -254,7 +267,9 @@ class TestRefusedDocuments:
 
         result = slice_.import_content(_dsl(), target_pipeline_id=TARGET_ID)
 
-        assert result == ImportFailed(import_id=result.import_id, error="Pipeline not found")
+        assert result == ImportFailed(
+            import_id=result.import_id, error="Pipeline not found", current_dsl_version="0.1.0"
+        )
 
     def test_a_missing_pipeline_is_reported_before_an_unparseable_version(self, slice_: Slice) -> None:
         result = slice_.import_content("version: abc\n")
@@ -274,7 +289,9 @@ class TestRefusedDocuments:
 
         result = slice_.import_content(_dsl(), target_pipeline_id=TARGET_ID)
 
-        assert result == ImportFailed(import_id=result.import_id, error="Pipeline not found")
+        assert result == ImportFailed(
+            import_id=result.import_id, error="Pipeline not found", current_dsl_version="0.1.0"
+        )
 
 
 class TestImportFromLink:
@@ -299,7 +316,7 @@ class TestImportFromLink:
     def test_a_link_that_yields_no_document_fails(self, slice_: Slice, url: str | None, error: str) -> None:
         result = slice_.import_url(url)
 
-        assert result == ImportFailed(import_id=result.import_id, error=error)
+        assert result == ImportFailed(import_id=result.import_id, error=error, current_dsl_version="0.1.0")
         slice_.assert_nothing_written()
 
 
@@ -309,7 +326,9 @@ class TestPendingImport:
 
         result = slice_.import_content(content)
 
-        assert result == ImportPending(import_id=result.import_id, pipeline_id=None, imported_dsl_version="0.2.0")
+        assert result == ImportPending(
+            import_id=result.import_id, pipeline_id=None, imported_dsl_version="0.2.0", current_dsl_version="0.1.0"
+        )
         assert slice_.pending_imports.held == {
             result.import_id: PendingPipelineImport(
                 workspace_id=WORKSPACE_ID,
@@ -364,9 +383,10 @@ class TestConfirmImport:
             dataset_id="dataset-1",
             dataset_created=True,
             imported_dsl_version="0.2.0",
+            current_dsl_version="0.1.0",
         )
         [write] = slice_.pipelines.writes
-        assert write.phase is ImportPhase.CONFIRMED
+        assert write.rules == CONFIRMED_RULES
         assert write.target_pipeline_id == TARGET_ID
         assert slice_.pending_imports.consumed == ["import-1"]
         assert slice_.creator_access.granted == [(request_context(), "dataset-1")]
@@ -382,7 +402,9 @@ class TestConfirmImport:
     def test_an_unknown_import_fails(self, slice_: Slice) -> None:
         result = slice_.service.confirm_import(request_context(), "import-1")
 
-        assert result == ImportFailed(import_id="import-1", error="Import information expired or does not exist")
+        assert result == ImportFailed(
+            import_id="import-1", error="Import information expired or does not exist", current_dsl_version="0.1.0"
+        )
 
     @pytest.mark.parametrize(
         "context",
@@ -394,7 +416,9 @@ class TestConfirmImport:
 
         result = slice_.service.confirm_import(context, "import-1")
 
-        assert result == ImportFailed(import_id="import-1", error="Import information expired or does not exist")
+        assert result == ImportFailed(
+            import_id="import-1", error="Import information expired or does not exist", current_dsl_version="0.1.0"
+        )
         assert "import-1" in slice_.pending_imports.held
         assert slice_.pipelines.writes == []
 
@@ -403,7 +427,9 @@ class TestConfirmImport:
 
         result = slice_.service.confirm_import(request_context(), "import-1")
 
-        assert result == ImportFailed(import_id="import-1", error="Invalid import information")
+        assert result == ImportFailed(
+            import_id="import-1", error="Invalid import information", current_dsl_version="0.1.0"
+        )
 
     def test_a_failed_write_keeps_the_import_for_a_retry(self, slice_: Slice) -> None:
         self._hold(slice_)
@@ -411,7 +437,7 @@ class TestConfirmImport:
 
         result = slice_.service.confirm_import(request_context(), "import-1")
 
-        assert result == ImportFailed(import_id="import-1", error="missing value type")
+        assert result == ImportFailed(import_id="import-1", error="missing value type", current_dsl_version="0.1.0")
         assert "import-1" in slice_.pending_imports.held
         assert slice_.pending_imports.consumed == []
         assert slice_.creator_access.granted == []
@@ -421,42 +447,40 @@ class TestConfirmImport:
 
         result = slice_.service.confirm_import(request_context(), "import-1")
 
-        assert result == ImportFailed(import_id="import-1", error="Missing workflow data for rag pipeline")
+        assert result == ImportFailed(
+            import_id="import-1", error="Missing workflow data for rag pipeline", current_dsl_version="0.1.0"
+        )
 
 
-class TestCreateDatasetFromDsl:
-    ICON = PipelineIcon(icon="📊", icon_type="emoji", icon_background="#CAFFDA")
+class TestImportAsNewDataset:
+    ICON = DatasetIconChoice(icon="📊", icon_type="emoji", icon_background="#CAFFDA")
 
     def test_the_callers_icon_replaces_the_documents(self, slice_: Slice) -> None:
-        result = slice_.service.create_dataset_from_dsl(
-            request_context(), CreateDatasetFromDslCommand(yaml_content=_dsl(), icon=self.ICON)
-        )
+        result = slice_.service.import_as_new_dataset(request_context(), yaml_content=_dsl(), icon=self.ICON)
 
         assert isinstance(result, ImportCompleted)
         [write] = slice_.pipelines.writes
-        assert write.icon == self.ICON
-        assert write.phase is ImportPhase.DIRECT
+        assert write.icon == PipelineIcon(icon="📊", icon_type="emoji", icon_background="#CAFFDA")
+        assert write.rules == DIRECT_RULES
         assert write.target_pipeline_id is None
 
     def test_access_to_the_new_knowledge_base_is_left_to_the_caller(self, slice_: Slice) -> None:
-        slice_.service.create_dataset_from_dsl(
-            request_context(), CreateDatasetFromDslCommand(yaml_content=_dsl(), icon=self.ICON)
-        )
+        slice_.service.import_as_new_dataset(request_context(), yaml_content=_dsl(), icon=self.ICON)
 
         assert slice_.creator_access.granted == []
 
     def test_empty_content_fails_like_an_inline_import(self, slice_: Slice) -> None:
-        result = slice_.service.create_dataset_from_dsl(
-            request_context(), CreateDatasetFromDslCommand(yaml_content="", icon=self.ICON)
-        )
+        result = slice_.service.import_as_new_dataset(request_context(), yaml_content="", icon=self.ICON)
 
         assert result == ImportFailed(
-            import_id=result.import_id, error="yaml_content is required when import_mode is yaml-content"
+            import_id=result.import_id,
+            error="yaml_content is required when import_mode is yaml-content",
+            current_dsl_version="0.1.0",
         )
 
     def test_a_newer_version_is_held(self, slice_: Slice) -> None:
-        result = slice_.service.create_dataset_from_dsl(
-            request_context(), CreateDatasetFromDslCommand(yaml_content=_dsl(version="0.2.0"), icon=self.ICON)
+        result = slice_.service.import_as_new_dataset(
+            request_context(), yaml_content=_dsl(version="0.2.0"), icon=self.ICON
         )
 
         assert isinstance(result, ImportPending)

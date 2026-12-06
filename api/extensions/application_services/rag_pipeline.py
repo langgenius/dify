@@ -12,21 +12,25 @@ from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDsl
 from services.dsl_source import fetch_yaml_url
 from services.knowledge.datasets.task_gateway import dispatch_dataset_index_update_after_commit
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.rag_pipeline.dataset_from_dsl import PipelineDatasetFromDslService
 from services.rag_pipeline.dsl.exporting import PipelineDslExportService
 from services.rag_pipeline.dsl.importing import PipelineDslImportService
 from services.rag_pipeline.dsl_adapters import (
     KnowledgeConfigurationSettingsReader,
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
+    restrict_pipeline_dataset_to_creator,
     sync_pipeline_dataset_creator_access,
 )
-from services.rag_pipeline.rag_pipeline import RagPipelineService
+from services.rag_pipeline.rag_pipeline import PipelineDslExporter, RagPipelineService
 
 
 @dataclass(frozen=True, slots=True)
 class PipelineDslServices:
     importing: PipelineDslImportService
     exporting: PipelineDslExportService
+    dataset_creation: PipelineDatasetFromDslService
+    template_dsl: PipelineDslExporter
 
 
 def build_pipeline_dsl_services(
@@ -39,16 +43,22 @@ def build_pipeline_dsl_services(
         find_missing=DependenciesAnalysisService.get_leaked_dependencies,
         resolve=DependenciesAnalysisService.generate_dependencies,
     )
+    importing = PipelineDslImportService(
+        pipelines=pipelines,
+        pending_imports=import_store,
+        dependencies=dependencies,
+        knowledge_index_settings=KnowledgeConfigurationSettingsReader(),
+        sources=RemoteDslSourceFetcher(fetch_yaml_url=fetch_yaml_url),
+        grant_creator_access=sync_pipeline_dataset_creator_access,
+    )
+    exporting = PipelineDslExportService(pipelines=pipelines, dependencies=dependencies)
     return PipelineDslServices(
-        importing=PipelineDslImportService(
-            pipelines=pipelines,
-            pending_imports=import_store,
-            dependencies=dependencies,
-            knowledge_index_settings=KnowledgeConfigurationSettingsReader(),
-            sources=RemoteDslSourceFetcher(fetch_yaml_url=fetch_yaml_url),
-            grant_creator_access=sync_pipeline_dataset_creator_access,
+        importing=importing,
+        exporting=exporting,
+        dataset_creation=PipelineDatasetFromDslService(
+            importer=importing, restrict_to_creator=restrict_pipeline_dataset_to_creator
         ),
-        exporting=PipelineDslExportService(pipelines=pipelines, dependencies=dependencies),
+        template_dsl=exporting,
     )
 
 

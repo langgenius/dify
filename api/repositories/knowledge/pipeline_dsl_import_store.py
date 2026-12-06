@@ -15,7 +15,8 @@ from pydantic import BaseModel, ValidationError
 from redis import RedisError
 
 from core.plugin.entities.plugin import PluginDependency
-from services.rag_pipeline.dsl.contracts import ImportMode, PendingImportStore, PendingPipelineImport
+from services.entities.dsl_import_status import ImportMode
+from services.rag_pipeline.dsl.contracts import PendingImportStore, PendingPipelineImport
 from services.rag_pipeline.dsl.errors import PendingImportError, PipelineDslDependencyError
 
 logger = logging.getLogger(__name__)

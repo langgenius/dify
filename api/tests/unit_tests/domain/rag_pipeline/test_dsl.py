@@ -6,7 +6,6 @@ import pytest
 
 from domain.rag_pipeline.dsl import (
     CURRENT_PIPELINE_DSL_VERSION,
-    ImportPhase,
     PipelineDsl,
     PipelineIcon,
     build_export_document,
@@ -170,22 +169,16 @@ class TestWorkflow:
         assert str(error.value) == "DSL is not valid, please check the Knowledge Index node."
 
 
+class TestFromYaml:
+    def test_text_is_read_as_a_document(self) -> None:
+        assert PipelineDsl.from_yaml("version: 0.2.0\nrag_pipeline: {name: FAQ}\n").version == "0.2.0"
+
+    def test_text_that_is_not_yaml_is_refused(self) -> None:
+        with pytest.raises(InvalidPipelineDslError, match="^Invalid YAML format: "):
+            PipelineDsl.from_yaml("a: [unclosed")
+
+
 class TestImportRules:
-    def test_the_two_phases_differ_in_every_trait(self) -> None:
-        direct, confirmed = ImportPhase.DIRECT.traits, ImportPhase.CONFIRMED.traits
-
-        assert (direct.fallback_dataset_name, confirmed.fallback_dataset_name) == ("Untitled", "")
-        assert (direct.uniquifies_dataset_name, confirmed.uniquifies_dataset_name) == (True, False)
-        assert (direct.enforces_published_chunk_structure, confirmed.enforces_published_chunk_structure) == (
-            True,
-            False,
-        )
-        assert (direct.overwrites_existing_dataset_settings, confirmed.overwrites_existing_dataset_settings) == (
-            False,
-            True,
-        )
-        assert (direct.fails_on_missing_target, confirmed.fails_on_missing_target) == (True, False)
-
     def test_a_published_pipeline_keeps_its_chunk_structure(self) -> None:
         with pytest.raises(ChunkStructureConflictError) as error:
             require_chunk_structure_kept(published=True, current="text_model", incoming="hierarchical_model")
@@ -285,6 +278,25 @@ class TestExportDocument:
                 },
             },
         )
+
+    @pytest.mark.parametrize(("include_secret", "exported_value"), [(False, ""), (True, "s3cret")])
+    def test_secret_variable_values_are_blanked_unless_secrets_are_included(
+        self, include_secret: bool, exported_value: str
+    ) -> None:
+        plain = {"name": "limit", "value_type": "number", "value": 3}
+        secret = {"name": "token", "value_type": "secret", "value": "s3cret"}
+
+        document = build_export_document(
+            name="FAQ",
+            description="",
+            icon=None,
+            workflow={**self._workflow(), "environment_variables": [plain, secret]},
+            dependencies=[],
+            include_secret=include_secret,
+            export_reference=str.upper,
+        )
+
+        assert document["workflow"]["environment_variables"] == [plain, {**secret, "value": exported_value}]
 
     def test_the_input_workflow_is_not_changed(self) -> None:
         workflow = self._workflow()

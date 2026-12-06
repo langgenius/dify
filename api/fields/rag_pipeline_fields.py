@@ -3,14 +3,8 @@
 from typing import Self
 
 from fields.base import ResponseModel
-from services.rag_pipeline.dsl.contracts import (
-    CURRENT_PIPELINE_DSL_VERSION,
-    ImportCompleted,
-    ImportFailed,
-    ImportPending,
-    ImportStatus,
-    PipelineImportResult,
-)
+from services.entities.dsl_import_status import ImportStatus
+from services.rag_pipeline.dsl.contracts import ImportCompleted, ImportFailed, ImportPending, PipelineImportResult
 
 
 class RagPipelineImportResponse(ResponseModel):
@@ -30,7 +24,7 @@ class RagPipelineImportResponse(ResponseModel):
                 return cls(
                     id=result.import_id,
                     status=ImportStatus.FAILED,
-                    current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
+                    current_dsl_version=result.current_dsl_version,
                     imported_dsl_version="",
                     error=result.error,
                 )
@@ -39,7 +33,7 @@ class RagPipelineImportResponse(ResponseModel):
                     id=result.import_id,
                     status=ImportStatus.PENDING,
                     pipeline_id=result.pipeline_id,
-                    current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
+                    current_dsl_version=result.current_dsl_version,
                     imported_dsl_version=result.imported_dsl_version,
                 )
             case ImportCompleted():
@@ -48,6 +42,6 @@ class RagPipelineImportResponse(ResponseModel):
                     status=result.status,
                     pipeline_id=result.pipeline_id,
                     dataset_id=result.dataset_id,
-                    current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
+                    current_dsl_version=result.current_dsl_version,
                     imported_dsl_version=result.imported_dsl_version,
                 )

@@ -105,7 +105,7 @@ class _DslExporter:
 
 @dataclass(frozen=True)
 class _PipelineDslServices:
-    exporting: _DslExporter
+    template_dsl: _DslExporter
 
 
 @dataclass(frozen=True)
@@ -120,7 +120,7 @@ _DSL_EXPORTER = _DslExporter()
 def _services_with_datasets(datasets: _DatasetAccessRecorder | None = None) -> _ApplicationServices:
     return _ApplicationServices(
         knowledge=_KnowledgeServices(datasets=datasets or _DatasetAccessRecorder()),
-        pipeline_dsl=_PipelineDslServices(exporting=_DSL_EXPORTER),
+        pipeline_dsl=_PipelineDslServices(template_dsl=_DSL_EXPORTER),
     )
 
 

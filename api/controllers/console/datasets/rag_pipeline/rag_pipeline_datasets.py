@@ -2,7 +2,6 @@ from flask_restx import Resource
 from pydantic import BaseModel
 from werkzeug.exceptions import Forbidden
 
-from configs import dify_config
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.datasets.permission_keys import get_dataset_permission_keys
@@ -25,10 +24,9 @@ from libs.login import login_required
 from machinery.context import RequestContext
 from models import Account
 from models.dataset import DatasetPermissionEnum
-from services.enterprise import rbac_service as enterprise_rbac_service
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
-from services.rag_pipeline.dsl.contracts import CreateDatasetFromDslCommand, ImportCompleted, PipelineIcon
-from services.rbac import contracts as rbac_contracts
+from services.rag_pipeline.dataset_from_dsl import CreateDatasetFromDslCommand
+from services.rag_pipeline.dsl.contracts import DatasetIconChoice
 
 DEFAULT_RAG_PIPELINE_DATASET_ICON = IconInfo(
     icon="📙",
@@ -71,7 +69,7 @@ class CreateRagPipelineDatasetApi(Resource):
         if not current_user.is_dataset_editor:
             raise Forbidden()
         icon = req_data.icon_info or DEFAULT_RAG_PIPELINE_DATASET_ICON
-        result = application_services().pipeline_dsl.importing.create_dataset_from_dsl(
+        result = application_services().pipeline_dsl.dataset_creation.create(
             RequestContext(
                 request_id=get_request_id(),
                 trace_id=get_trace_id(),
@@ -80,7 +78,7 @@ class CreateRagPipelineDatasetApi(Resource):
             ),
             CreateDatasetFromDslCommand(
                 yaml_content=req_data.yaml_content,
-                icon=PipelineIcon(
+                icon=DatasetIconChoice(
                     icon=icon.icon,
                     icon_type=icon.icon_type,
                     icon_background=icon.icon_background,
@@ -88,22 +86,6 @@ class CreateRagPipelineDatasetApi(Resource):
                 ),
             ),
         )
-        dataset_id = result.dataset_id if isinstance(result, ImportCompleted) else None
-
-        if dify_config.RBAC_ENABLED and dataset_id is not None:
-            enterprise_rbac_service.RBACService.DatasetAccess.replace_whitelist(
-                current_tenant_id,
-                current_user.id,
-                dataset_id,
-                rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=False),
-            )
-            enterprise_rbac_service.try_sync_creator_access_policy_member_bindings(
-                current_tenant_id,
-                current_user.id,
-                rbac_contracts.RBACResourceType.DATASET,
-                dataset_id,
-            )
-
         return RagPipelineImportResponse.from_result(result).model_dump(mode="json"), 201
 
 

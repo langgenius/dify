@@ -2,55 +2,19 @@
 
 Records are immutable values that cross the slice boundary. Ports are owned by the use cases in this
 package; the pipeline repository, the pending-import store and the kernel-facing adapters implement them.
-Other slices take what they need from here, not from the domain package.
+
+Every name here is defined here. Domain types appear in the signatures of the persistence port, whose
+adapter maps them, and are imported from the domain by whoever needs them.
 """
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NewType, Protocol
 
-from domain.rag_pipeline.dsl import (
-    CURRENT_PIPELINE_DSL_VERSION,
-    KNOWLEDGE_INDEX_NODE_TYPE,
-    ImportPhase,
-    PipelineIcon,
-    PipelineMetadata,
-    PipelineWorkflowDsl,
-)
+from domain.rag_pipeline.dsl import PipelineIcon, PipelineMetadata, PipelineWorkflowDsl
 from machinery.context import RequestContext
 from services.entities.dsl_import_status import ImportMode, ImportStatus
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
-
-__all__ = [
-    "CURRENT_PIPELINE_DSL_VERSION",
-    "KNOWLEDGE_INDEX_NODE_TYPE",
-    "CreateDatasetFromDslCommand",
-    "DeclaredDependencies",
-    "DslSourceFetcher",
-    "GrantDatasetCreatorAccess",
-    "ImportCompleted",
-    "ImportFailed",
-    "ImportMode",
-    "ImportPending",
-    "ImportPhase",
-    "ImportPipelineCommand",
-    "ImportStatus",
-    "KnowledgeIndexSettingsReader",
-    "PendingImportStore",
-    "PendingPipelineImport",
-    "PipelineDependencies",
-    "PipelineDslExporter",
-    "PipelineDslRepository",
-    "PipelineExportSource",
-    "PipelineIcon",
-    "PipelineImportResult",
-    "PipelineImportWrite",
-    "PipelineImportWritten",
-    "PipelineMetadata",
-    "PipelineWorkflowDsl",
-    "RagPipelineDatasetSettings",
-    "WorkflowDependencySource",
-]
 
 DeclaredDependencies = NewType("DeclaredDependencies", tuple[Mapping[str, object], ...])
 """Plugin dependencies a document declares, validated by ``PipelineDependencies.validate``."""
@@ -73,12 +37,13 @@ class ImportPipelineCommand:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class CreateDatasetFromDslCommand:
-    """A request to create a knowledge base and its pipeline from an inline document."""
+class DatasetIconChoice:
+    """The knowledge base icon a caller chose. None means the field was not given."""
 
-    yaml_content: str
-    icon: PipelineIcon
-    """The knowledge base icon. It replaces the icon the document states."""
+    icon: str | None = None
+    icon_type: str | None = None
+    icon_background: str | None = None
+    icon_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -87,6 +52,7 @@ class ImportFailed:
 
     import_id: str
     error: str
+    current_dsl_version: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -97,6 +63,7 @@ class ImportPending:
     pipeline_id: str | None
     """The pipeline the caller asked to overwrite, or None."""
     imported_dsl_version: str
+    current_dsl_version: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -111,6 +78,7 @@ class ImportCompleted:
     dataset_created: bool
     """Whether this import created the knowledge base, as opposed to updating an existing one."""
     imported_dsl_version: str
+    current_dsl_version: str
 
 
 type PipelineImportResult = ImportFailed | ImportPending | ImportCompleted
@@ -128,12 +96,28 @@ class PendingPipelineImport:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ImportWriteRules:
+    """What the use case decided about one write. The two import paths differ only in these."""
+
+    target_required: bool
+    """Whether a target pipeline that is gone fails the write. Otherwise a new pipeline is created."""
+    fallback_dataset_name: str
+    """The name of a new knowledge base whose pipeline has no name. Empty keeps the name empty."""
+    number_dataset_name: bool
+    """Whether a new knowledge base's name gets a numeric suffix that is unique in the workspace."""
+    keep_published_chunk_structure: bool
+    """Whether a published pipeline refuses a document with another chunk structure."""
+    replace_dataset_settings: bool
+    """Whether an existing knowledge base takes the document's chunk structure, technique and retrieval settings."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PipelineImportWrite:
     """Everything one import writes, validated before the write transaction opens."""
 
     workspace_id: str
     account_id: str
-    phase: ImportPhase
+    rules: ImportWriteRules
     target_pipeline_id: str | None
     metadata: PipelineMetadata
     icon: PipelineIcon
@@ -169,7 +153,7 @@ class PipelineExportSource:
     icon: Mapping[str, Any] | None
     """The knowledge base's stored icon, or None when it has none."""
     workflow: Mapping[str, Any]
-    """The draft workflow's content. Secret variables are masked unless the read asked for secrets."""
+    """The draft workflow's content as stored, secrets included: never export it as it is."""
     dependency_source: WorkflowDependencySource
 
 
@@ -183,14 +167,14 @@ class PipelineDslRepository(Protocol):
     def save_import(self, write: PipelineImportWrite) -> PipelineImportWritten:
         """Write the pipeline, its draft workflow and its knowledge base in one transaction.
 
-        On failure nothing is written. Raises ``PipelineNotFoundError`` when the phase requires the target
-        and it is gone, ``ChunkStructureConflictError`` when the phase protects a published pipeline's
+        On failure nothing is written. Raises ``PipelineNotFoundError`` when the rules require the target
+        and it is gone, ``ChunkStructureConflictError`` when the rules protect a published pipeline's
         chunk structure, and ``PipelineDslWorkflowError`` when a workflow variable is invalid or the
         workflow references an uploaded file the workspace does not own.
         """
         ...
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
+    def read_export_source(self, workspace_id: str, pipeline_id: str) -> PipelineExportSource:
         """Read what an export needs.
 
         Raises ``PipelineNotFoundError`` when the workspace has no such pipeline, and
@@ -264,16 +248,5 @@ class DslSourceFetcher(Protocol):
 
         Raises ``PipelineDslSourceError``, with the message the importer is shown, when the link cannot be
         fetched or what it returns is too large, not UTF-8 text, or empty.
-        """
-        ...
-
-
-class PipelineDslExporter(Protocol):
-    """What other slices need from this one: a pipeline as a DSL document."""
-
-    def export(self, context: RequestContext, pipeline_id: str, *, include_secret: bool) -> str:
-        """Return the pipeline as YAML.
-
-        Raises ``PipelineNotFoundError`` and ``PipelineExportError``.
         """
         ...

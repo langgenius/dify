@@ -13,7 +13,7 @@ from services.rag_pipeline.dsl.errors import PipelineNotFoundError
 
 
 class PipelineDslExportService:
-    """Exports pipelines of the caller's workspace. Implements ``PipelineDslExporter``."""
+    """Exports pipelines of the caller's workspace."""
 
     def __init__(self, *, pipelines: PipelineDslRepository, dependencies: PipelineDependencies) -> None:
         self._pipelines = pipelines
@@ -31,7 +31,7 @@ class PipelineDslExportService:
         cannot be declared.
         """
         workspace_id = context.active_workspace_id
-        source = self._pipelines.read_export_source(workspace_id, pipeline_id, include_secret=include_secret)
+        source = self._pipelines.read_export_source(workspace_id, pipeline_id)
         document = build_export_document(
             name=source.name,
             description=source.description,

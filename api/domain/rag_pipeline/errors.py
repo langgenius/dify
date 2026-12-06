@@ -2,7 +2,7 @@
 
 
 class PipelineDslError(Exception):
-    """Base class of every expected failure of the pipeline DSL slice, in the domain and around it."""
+    """A document breaks a rule of the pipeline DSL. Failures of an operation around it are not domain errors."""
 
 
 class InvalidPipelineDslError(PipelineDslError):

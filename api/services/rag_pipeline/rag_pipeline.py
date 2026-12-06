@@ -98,7 +98,6 @@ from services.knowledge.datasets.contracts import (
 )
 from services.knowledge.datasets.model_configuration import KnowledgeModelConfigurationGateway
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.rag_pipeline.dsl.contracts import PipelineDslExporter
 from services.rag_pipeline.pipeline_template.pipeline_template_factory import PipelineTemplateRetrievalFactory
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from services.workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader
@@ -111,6 +110,18 @@ from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 from services.workflow_run_agg import WorkflowRunAgg
 
 logger = logging.getLogger(__name__)
+
+
+class PipelineDslExporter(Protocol):
+    """What publishing a customized template needs from the pipeline DSL slice: a pipeline as a document."""
+
+    def export(self, context: RequestContext, pipeline_id: str, *, include_secret: bool) -> str:
+        """Return the pipeline as YAML.
+
+        Raises the DSL slice's ``PipelineNotFoundError`` and ``PipelineExportError``.
+        """
+        ...
+
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
