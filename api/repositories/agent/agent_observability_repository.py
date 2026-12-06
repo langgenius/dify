@@ -577,6 +577,8 @@ class AgentObservabilityQueries:
         stmt = (
             self._select_webapp_log_rows(app=app, params=params, source_filter=source_filter)
             .add_columns(
+                EndUser.session_id.label("from_end_user_session_id"),
+                Account.name.label("from_account_name"),
                 func.count(Message.id).label("message_count"),
                 func.max(Message.created_at).label("created_at"),
                 func.max(Message.updated_at).label("updated_at"),
@@ -585,7 +587,16 @@ class AgentObservabilityQueries:
                     sa.case((or_(Message.error.is_not(None), Message.status == MessageStatus.ERROR), 1), else_=0)
                 ).label("failed_count"),
             )
-            .group_by(Conversation.id)
+            .outerjoin(
+                EndUser,
+                and_(
+                    EndUser.id == Conversation.from_end_user_id,
+                    EndUser.tenant_id == app.tenant_id,
+                    EndUser.app_id == app.id,
+                ),
+            )
+            .outerjoin(Account, Account.id == Conversation.from_account_id)
+            .group_by(Conversation.id, EndUser.session_id, Account.name)
         )
         rows = list(self._session.execute(stmt).all())
         feedback_rates = self._list_conversation_feedback_rates(
@@ -595,6 +606,8 @@ class AgentObservabilityQueries:
         return [
             self._serialize_conversation_log(
                 conversation=row[0],
+                from_end_user_session_id=row.from_end_user_session_id,
+                from_account_name=row.from_account_name,
                 message_count=row.message_count,
                 paused_count=row.paused_count,
                 failed_count=row.failed_count,
@@ -1023,6 +1036,8 @@ class AgentObservabilityQueries:
         cls,
         *,
         conversation: Conversation,
+        from_end_user_session_id: str | None,
+        from_account_name: str | None,
         message_count: int,
         paused_count: int,
         failed_count: int,
@@ -1039,6 +1054,8 @@ class AgentObservabilityQueries:
             "title": conversation.name,
             "end_user_id": conversation.from_end_user_id,
             "account_id": conversation.from_account_id,
+            "from_end_user_session_id": from_end_user_session_id,
+            "from_account_name": from_account_name,
             "message_count": int(message_count or 0),
             "user_rate": user_rate,
             "operation_rate": operation_rate,
