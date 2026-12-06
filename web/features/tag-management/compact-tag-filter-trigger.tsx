@@ -55,8 +55,9 @@ export function CompactTagFilterTrigger({
         </span>
         {!!selectedCount && (
           <span className="flex min-w-0 items-center gap-x-0.5 py-1 system-sm-medium">
-            {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- The popup lists every selected tag in full. */}
-            <span className="truncate text-text-secondary">{summary}</span>
+            <span className="truncate text-text-secondary" title={summary}>
+              {summary}
+            </span>
             {overflow && (
               <span className="shrink-0 system-xs-medium text-text-tertiary">{overflow}</span>
             )}
