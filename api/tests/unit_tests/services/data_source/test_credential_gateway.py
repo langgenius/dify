@@ -537,6 +537,7 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
         refresher=refresher,
         refresh_lock=lock,
         provider_manager=PluginDatasourceManager(),
+        request_actor_id=lambda: "actor",
     )
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = [
