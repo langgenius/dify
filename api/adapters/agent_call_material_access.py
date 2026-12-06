@@ -81,7 +81,8 @@ class RuntimeCallMaterialAccess:
                     for row in resources
                 ]
         except CallFileError as error:
-            return str(error)
+            reason = str(error)
+            return "material_not_available" if reason == "file_deleted" else reason
         except CallNotFoundError:
             return "material_scope_unavailable"
         except SQLAlchemyError:

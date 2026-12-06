@@ -1,9 +1,8 @@
 """Tenant-scope validator for file refs produced by Agent backend outputs.
 
 Agent outputs can point at tenant-owned ``upload_files`` or ``tool_files``
-records. Sandbox-originated output uploads become ``ToolFile`` rows, so the
-validator must accept both storage record families while still rejecting any
-cross-tenant or malformed identifier. ``PerOutputTypeChecker`` accepts a
+records. Protected ToolFiles additionally require a scoped publication grant
+from the admitted run. Cross-tenant and malformed identifiers are rejected. ``PerOutputTypeChecker`` accepts a
 ``FileTenantValidator`` Protocol so unit tests can stub the check without
 hitting Postgres.
 """
@@ -12,17 +11,47 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import DataError, SQLAlchemyError
+from sqlalchemy.sql import Select
 
+from core.app.file_access import get_current_file_access_scope
 from core.db.session_factory import session_factory
 from graphon.file import FileTransferMethod
 from models import ToolFile
 from models.model import UploadFile
 
 
+def scoped_tool_file_output(*, file_id: str, tenant_id: str) -> Select[tuple[ToolFile]]:
+    """Constrain a ToolFile request to legacy records or explicit verified output grants."""
+    scope = get_current_file_access_scope()
+    granted = scope.granted_tool_file_ids if scope is not None and scope.tenant_id == tenant_id else frozenset()
+    return select(ToolFile).where(
+        ToolFile.id == file_id,
+        ToolFile.tenant_id == tenant_id,
+        or_(ToolFile.agent_run_id.is_(None), ToolFile.id.in_(granted)),
+    )
+
+
+def legacy_output_grants(tenant_id: str, candidates: frozenset[str]) -> frozenset[str]:
+    """Keep an existing grant for legacy files while reauthorizing protected output files."""
+    if not candidates:
+        return frozenset()
+    try:
+        with session_factory.create_session() as session:
+            return frozenset(
+                session.scalars(
+                    select(ToolFile.id).where(
+                        ToolFile.tenant_id == tenant_id, ToolFile.id.in_(candidates), ToolFile.agent_run_id.is_(None)
+                    )
+                )
+            )
+    except SQLAlchemyError:
+        return frozenset()
+
+
 class DatabaseFileTenantValidator:
-    """Production ``FileTenantValidator`` backed by file ownership tables.
+    """Production ``FileTenantValidator`` backed by file ownership tables and workflow grants.
 
     Returns ``False`` (rejects the file) on any pathological input: empty
     file_id/tenant_id, non-UUID file_id format, DB errors. The Agent backend
@@ -50,7 +79,7 @@ class DatabaseFileTenantValidator:
                 if transfer_method in {FileTransferMethod.LOCAL_FILE, FileTransferMethod.DATASOURCE_FILE}:
                     owner_tenant_id = session.scalar(select(UploadFile.tenant_id).where(UploadFile.id == file_id))
                 elif transfer_method == FileTransferMethod.TOOL_FILE:
-                    owner_tenant_id = session.scalar(select(ToolFile.tenant_id).where(ToolFile.id == file_id))
+                    return session.scalar(scoped_tool_file_output(file_id=file_id, tenant_id=tenant_id)) is not None
                 else:
                     return False
         except (DataError, SQLAlchemyError):

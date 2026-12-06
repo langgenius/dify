@@ -8,7 +8,6 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from adapters.agent_call_files import FileAuthority
 from configs import dify_config
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
@@ -22,7 +21,7 @@ from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
-from services.agent_calls.files import CallFileError
+from services.agent_calls.files import CallFileError, FileAuthorityPayload
 from services.file_request_service import FileRequestService
 
 
@@ -38,24 +37,12 @@ class AgentFileRequestHttpError(BaseHTTPException):
         super().__init__(description)
 
 
-class AgentCallFileAuthorityPayload(BaseModel):
-    run_id: str = Field(min_length=32, max_length=36)
-    capability: str | None = Field(default=None, max_length=101, repr=False)
-    call_id: str | None = Field(default=None, max_length=36)
-    dispatch_token: str | None = Field(default=None, max_length=36, repr=False)
-
-    model_config = ConfigDict(extra="forbid")
-
-    def claims(self) -> FileAuthority:
-        return FileAuthority(self.run_id, self.capability, self.call_id, self.dispatch_token)
-
-
 class AgentFileUploadRequestPayload(RequestRequestUploadFile):
     tenant_id: str
     user_id: str
     user_from: Literal["account", "end-user"] | None = None
     max_size: int = Field(ge=0, description="Maximum upload size in bytes")
-    agent_call_authority: AgentCallFileAuthorityPayload | None = None
+    agent_call_authority: FileAuthorityPayload | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -76,7 +63,7 @@ class AgentFileDownloadRequestPayload(BaseModel):
     ]
     file: RequestDownloadFileMapping
     for_frontend: bool = True
-    agent_call_authority: AgentCallFileAuthorityPayload | None = None
+    agent_call_authority: FileAuthorityPayload | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -120,7 +107,7 @@ class AgentFileUploadRequestApi(Resource):
         except ValidationError as exc:
             raise AgentFileRequestHttpError(
                 error_code="invalid_request",
-                description=str(exc),
+                description="Invalid Agent file request.",
                 status_code=400,
             ) from exc
 
@@ -158,7 +145,7 @@ class AgentFileUploadRequestApi(Resource):
         except ValueError as exc:
             raise AgentFileRequestHttpError(
                 error_code="user_not_found",
-                description=str(exc),
+                description="Invalid Agent file request.",
                 status_code=404,
             ) from exc
 
@@ -185,7 +172,7 @@ class AgentFileDownloadRequestApi(Resource):
         except ValidationError as exc:
             raise AgentFileRequestHttpError(
                 error_code="invalid_request",
-                description=str(exc),
+                description="Invalid Agent file request.",
                 status_code=400,
             ) from exc
 
@@ -223,7 +210,7 @@ class AgentFileDownloadRequestApi(Resource):
         except ValueError as exc:
             raise AgentFileRequestHttpError(
                 error_code="file_not_accessible",
-                description=str(exc),
+                description="Invalid Agent file request.",
                 status_code=404,
             ) from exc
 

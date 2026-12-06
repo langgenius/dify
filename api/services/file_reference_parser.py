@@ -156,7 +156,7 @@ def referenced_candidate_ids(
     return referenced
 
 
-def trusted_upload_file_ids(payload: object) -> set[str]:
+def trusted_upload_file_ids(payload: object, *, include_opaque_references: bool = True) -> set[str]:
     """Extract UploadFile identities only from explicit persisted file shapes.
 
     Arbitrary payload strings and UUID-looking values are intentionally ignored:
@@ -167,6 +167,8 @@ def trusted_upload_file_ids(payload: object) -> set[str]:
     references are plain strings and must resolve to tenant files. Ids found
     only in Markdown image links are ``TextLinkedUploadFileId`` values: they
     still count as references, but writers treat a missing file as tolerable.
+    Snapshot writers can exclude ambiguous locators when identifying strictly
+    typed UploadFile references.
     """
 
     file_ids: set[str] = set()
@@ -218,7 +220,8 @@ def trusted_upload_file_ids(payload: object) -> set[str]:
                 visit(nested)
             return
         if isinstance(value, str):
-            for reference in _CANONICAL_FILE_REFERENCE_PATTERN.findall(value):
+            references = _CANONICAL_FILE_REFERENCE_PATTERN.findall(value) if include_opaque_references else ()
+            for reference in references:
                 if not is_canonical_file_reference(reference):
                     continue
                 file_id = resolve_file_record_id(reference)

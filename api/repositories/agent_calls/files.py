@@ -13,7 +13,14 @@ from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage, AgentC
 from models.model import Conversation, Message, UploadFile
 from models.tools import ToolFile
 from models.workflow import WorkflowAppLog, WorkflowRun
-from services.agent_calls.contracts import DispatchInput, MessageKind, ParentScope, ParentSurface, TargetKind
+from services.agent_calls.contracts import (
+    DispatchInput,
+    MessageKind,
+    ParentScope,
+    ParentSurface,
+    PrincipalKind,
+    TargetKind,
+)
 from services.agent_calls.files import CallFile, CallFileError, RunFileOwner
 
 from .repository import (
@@ -90,6 +97,7 @@ def selected_materials(
     references: tuple[str, ...],
     *,
     grants: frozenset[str] | None = None,
+    require_all: bool = True,
 ) -> tuple[UploadFile | ToolFile, ...]:
     """Resolve only uploads already granted to this run or ToolFiles it owns or received."""
     if not references:
@@ -119,12 +127,12 @@ def selected_materials(
         else {}
     )
     result = {**tools, **uploads}
-    if len(result) != len(ids):
+    if require_all and len(result) != len(ids):
         reason = (
             "file_deleted" if set(ids).issubset(set(uploads) | set(tools) | grants) else "material_scope_unavailable"
         )
         raise CallFileError(reason)
-    return tuple(result[file_id] for file_id in ids)
+    return tuple(result[file_id] for file_id in ids if file_id in result)
 
 
 class AgentCallFileRepository:
@@ -237,6 +245,19 @@ class AgentCallFileRepository:
             if not local_file and isinstance(resource, ToolFile):
                 return OwnedFileContent(describe_tool_file(resource), resource.file_key)
             raise CallFileError("permission_denied")
+
+    def supplement_materials(
+        self, owner: RunFileOwner, references: tuple[str, ...]
+    ) -> tuple[tuple[str, OwnedFileContent], ...]:
+        """Resolve a delivered supplement's members while the original child retains access."""
+        with self._sessions() as session:
+            self._owned_run(session, owner, now=naive_utc_now(), lock=False, writing=True)
+            return tuple(
+                ("local_file", self._upload_content(session, owner.scope, item.id))
+                if isinstance(item, UploadFile)
+                else ("tool_file", OwnedFileContent(describe_tool_file(item), item.file_key))
+                for item in selected_materials(session, owner.scope, references, require_all=False)
+            )
 
     @staticmethod
     def _upload_content(session: Session, scope: ParentScope, file_id: str) -> OwnedFileContent:
@@ -470,6 +491,7 @@ class AgentCallFileRepository:
         self,
         *,
         tenant_id: str,
+        account_id: str,
         app_id: str,
         agent_id: str,
         conversation_id: str,
@@ -490,6 +512,8 @@ class AgentCallFileRepository:
                     AgentCallParentRun.tenant_id == tenant_id,
                     AgentCallParentRun.app_id == app_id,
                     AgentCallParentRun.parent_agent_id == agent_id,
+                    AgentCallParentRun.principal_kind == PrincipalKind.ACCOUNT,
+                    AgentCallParentRun.principal_id == account_id,
                     AgentCallParentRun.parent_call_id.is_(None),
                     AgentCallParentRun.surface == ParentSurface.AGENT_APP,
                     Conversation.app_id == app_id,
@@ -501,10 +525,10 @@ class AgentCallFileRepository:
             )
             if root is None:
                 raise CallFileError("permission_denied")
-            return self._log_delivery_content(session, tenant_id, root, call_id, file_id)
+            return self._log_delivery_content(session, tenant_id, account_id, root, call_id, file_id)
 
     def workflow_log_content(
-        self, *, tenant_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
+        self, *, tenant_id: str, account_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
     ) -> OwnedFileContent:
         """Require a retained Workflow app log for the actual delegation root."""
         with self._sessions() as session:
@@ -522,21 +546,29 @@ class AgentCallFileRepository:
             )
             if root is None:
                 raise CallFileError("permission_denied")
-            return self._log_delivery_content(session, tenant_id, root, call_id, file_id)
+            return self._log_delivery_content(session, tenant_id, account_id, root, call_id, file_id)
 
     @staticmethod
     def _log_delivery_content(
-        session: Session, tenant_id: str, root_run_id: str, call_id: str, file_id: str
+        session: Session, tenant_id: str, account_id: str, root_run_id: str, call_id: str, file_id: str
     ) -> OwnedFileContent:
-        """Check the exact Call-file association before looking up any storage locator."""
+        """Require the original Account and exact file association independently of log access."""
         delivery = session.scalar(
             select(AgentCallFile)
             .join(AgentCall, (AgentCall.id == AgentCallFile.call_id) & (AgentCall.tenant_id == AgentCallFile.tenant_id))
+            .join(
+                AgentCallParentRun,
+                (AgentCallParentRun.id == AgentCall.parent_run_id)
+                & (AgentCallParentRun.tenant_id == AgentCall.tenant_id),
+            )
             .where(
                 AgentCallFile.tenant_id == tenant_id,
                 AgentCallFile.call_id == call_id,
                 AgentCallFile.file_id == file_id,
                 AgentCall.root_run_id == root_run_id,
+                AgentCallParentRun.root_run_id == root_run_id,
+                AgentCallParentRun.principal_kind == PrincipalKind.ACCOUNT,
+                AgentCallParentRun.principal_id == account_id,
             )
         )
         if delivery is None:
@@ -544,4 +576,39 @@ class AgentCallFileRepository:
         file = session.scalar(select(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id))
         if file is None:
             raise CallFileError("file_deleted")
+        if file.user_id != account_id:
+            raise CallFileError("permission_denied")
         return OwnedFileContent(describe_delivery(delivery), file.file_key)
+
+    def workflow_output_tool_ids(
+        self, scope: ParentScope, native_run_id: str, candidates: frozenset[str]
+    ) -> frozenset[str]:
+        """Resolve scoped outputs against the actual Workflow Parent run and its Call deliveries."""
+        if not candidates:
+            return frozenset()
+        with self._sessions() as session:
+            parent = _parent(session, scope, lock=False)
+            if parent.native_run_id != str(UUID(native_run_id)) or scope.workflow_run_id is None:
+                raise CallFileError("permission_denied")
+            delivered = (
+                select(AgentCallFile.file_id)
+                .join(
+                    AgentCall,
+                    (AgentCall.id == AgentCallFile.call_id) & (AgentCall.tenant_id == AgentCallFile.tenant_id),
+                )
+                .where(
+                    AgentCallFile.tenant_id == scope.tenant_id,
+                    AgentCall.parent_run_id == scope.parent_run_id,
+                    AgentCall.root_run_id == scope.root_run_id,
+                )
+            )
+            return frozenset(
+                session.scalars(
+                    select(ToolFile.id).where(
+                        ToolFile.tenant_id == scope.tenant_id,
+                        ToolFile.id.in_(candidates),
+                        ToolFile.agent_run_id.is_not(None),
+                        (ToolFile.agent_run_id == parent.native_run_id) | ToolFile.id.in_(delivered),
+                    )
+                )
+            )

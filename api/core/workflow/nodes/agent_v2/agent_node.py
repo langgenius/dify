@@ -27,6 +27,7 @@ from clients.agent_backend import (
 )
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+from core.app.file_access import bind_file_access_scope
 from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.agent_log_events import (
     AgentLogEvent,
@@ -71,6 +72,11 @@ from .output_failure_orchestrator import (
     OutputFailureDecision,
     OutputFailureKind,
     OutputFailureOrchestrator,
+)
+from .output_file_access import (
+    WorkflowOutputFileAuthority,
+    grant_published_tool_files,
+    workflow_output_file_scope,
 )
 from .output_type_checker import OutputTypeCheckOutcome, PerOutputTypeChecker
 from .runtime_request_builder import (
@@ -131,6 +137,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         session_store: WorkflowAgentWorkspaceStore,
         root_runtime_state: RuntimeState | None = None,
         root_graph_config: Mapping[str, Any] | None = None,
+        output_file_authority: WorkflowOutputFileAuthority | None = None,
     ) -> None:
         super().__init__(
             node_id=node_id,
@@ -148,6 +155,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._event_adapter = event_adapter
         self._output_adapter = output_adapter
         self._type_checker = type_checker
+        self._output_file_authority = output_file_authority
         self._failure_orchestrator = failure_orchestrator
         self._session_store = session_store
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
@@ -516,13 +524,22 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     runtime_request.delegation.close()
 
             success_event = terminal_event
+            parent_scope = runtime_request.delegation.scope if runtime_request.delegation is not None else None
+            file_scope, authorized_files = workflow_output_file_scope(
+                dify_ctx,
+                terminal_event.output,
+                parent_scope,
+                create_response.run_id,
+                self._output_file_authority,
+            )
             if custom_outputs:
                 # ──── Stage 4: per-output type check ────
-                type_check = self._type_checker.check(
-                    declared_outputs=custom_outputs,
-                    raw_output=terminal_event.output,
-                    tenant_id=dify_ctx.tenant_id,
-                )
+                with bind_file_access_scope(file_scope):
+                    type_check = self._type_checker.check(
+                        declared_outputs=custom_outputs,
+                        raw_output=terminal_event.output,
+                        tenant_id=dify_ctx.tenant_id,
+                    )
                 self._record_type_check_metadata(metadata, type_check)
 
                 if type_check.has_failures:
@@ -583,8 +600,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     output=success_event.output
                 ).model_dump(mode="json")
 
-            yield StreamCompletedEvent(
-                node_run_result=self._output_adapter.build_success_result(
+            with bind_file_access_scope(file_scope):
+                node_result = self._output_adapter.build_success_result(
                     event=success_event,
                     edge_source_handle=edge_source_handle,
                     inputs=inputs,
@@ -592,7 +609,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     metadata=metadata,
                     declared_outputs=custom_outputs,
                 )
-            )
+            grant_published_tool_files(node_result.outputs, authorized_files, parent_scope, create_response.run_id)
+            yield StreamCompletedEvent(node_run_result=node_result)
             return
 
     def _consume_event_stream(

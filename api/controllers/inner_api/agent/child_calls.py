@@ -9,11 +9,12 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from werkzeug.exceptions import BadRequest, NotFound
 
+from adapters.agent_call_files import AgentCallFiles
 from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
 from extensions.ext_application_services import application_services
-from services.agent_calls.contracts import AgentCallError, CallStatus, MessageKind
+from services.agent_calls.contracts import AgentCallError, CallMessage, CallStatus, MessageKind
 from services.agent_calls.files import CallFileError, RunFileOwner
 
 
@@ -100,13 +101,26 @@ class NativeChildRuntimeApi(Resource):
         return {
             "kind": "ready",
             "messages": [
-                {
-                    "sequence": message.sequence,
-                    "payload": message.payload,
-                    **({"material_ids": list(message.material_ids)} if message.material_ids else {}),
-                }
+                _supplement_message(
+                    services.agent_call_files, RunFileOwner(work.scope, str(args.run_id), call_id), message
+                )
                 for message in page.items
             ],
             "next_sequence": page.next_sequence,
             "has_more": page.has_more,
         }
+
+
+def _supplement_message(files: AgentCallFiles, owner: RunFileOwner, message: CallMessage) -> dict[str, object]:
+    """Deliver text even if a previously selected attachment no longer has a readable grant."""
+    response: dict[str, object] = {"sequence": message.sequence, "payload": message.payload}
+    if message.material_ids:
+        response["material_ids"] = list(message.material_ids)
+        try:
+            materials, missing = files.supplement_materials(owner, message.material_ids)
+            response["materials"] = materials
+            if missing:
+                response["material_status"] = "material_unavailable"
+        except AgentCallError:
+            response.update(materials=[], material_status="material_unavailable")
+    return response

@@ -14,13 +14,14 @@ from typing import Literal, cast, override
 from uuid import UUID
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator, model_validator
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from dify_agent.agent_stub.protocol import is_canonical_dify_file_reference
 from dify_agent.layers.agent_call.client import CallArtifact
 from dify_agent.layers.agent_files import upload_call_artifact
 from dify_agent.runtime.cancellation import RunScopeClosed
@@ -64,10 +65,28 @@ class ChildMailboxError(RuntimeError):
     """A fixed safe error, without peer bodies, URLs or private attempt values."""
 
 
+class _Material(BaseModel):
+    transfer_method: Literal["local_file", "tool_file"]
+    reference: str = Field(max_length=512)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("reference")
+    @classmethod
+    def canonical_reference(cls, value: str) -> str:
+        if not is_canonical_dify_file_reference(value):
+            raise ValueError("Invalid supplement file reference")
+        return value
+
+
 class _Message(BaseModel):
     sequence: int = Field(gt=0, strict=True)
     payload: JsonValue
     material_ids: list[str] = Field(default_factory=list, max_length=100, exclude_if=lambda value: not value)
+    materials: list[_Material] = Field(default_factory=list, max_length=100, exclude_if=lambda value: not value)
+    material_status: Literal["material_unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     model_config = ConfigDict(extra="forbid")
 
@@ -96,12 +115,21 @@ class _Question(BaseModel):
         return value
 
 
-class _ArtifactPath(BaseModel):
-    """Only a sandbox-relative path, never a file UUID or delivery credential."""
+class _ArtifactSelection(BaseModel):
+    """Select one workspace file or a stored file produced by this child."""
 
-    path: str = Field(min_length=1, max_length=1024)
+    path: str | None = Field(default=None, min_length=1, max_length=1024)
+    reference: str | None = Field(default=None, min_length=1, max_length=512)
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> _ArtifactSelection:
+        if (self.path is None) == (self.reference is None):
+            raise ValueError("Provide one workspace path or one canonical Dify file reference")
+        if self.reference is not None and not is_canonical_dify_file_reference(self.reference):
+            raise ValueError("Invalid artifact file reference")
+        return self
 
 
 type _ChildAction = Literal["read", "request_input", "publish_artifact"]
@@ -123,7 +151,8 @@ class Capability(AbstractCapability[Deps]):
                 name="request_parent_input",
                 description=(
                     "Ask the calling Parent Agent a question, preserving any partial artifacts, and wait for its "
-                    "supplement. A timeout does not cancel this Call or imply a Parent answer."
+                    "supplement. To open a supplement file, use dify-agent file download with its transfer_method "
+                    "and reference from materials. A timeout does not cancel this Call or imply a Parent answer."
                 ),
                 json_schema=_Question.model_json_schema(),
                 takes_ctx=True,
@@ -135,11 +164,11 @@ class Capability(AbstractCapability[Deps]):
                 self.deliver_file,
                 name="deliver_agent_call_file",
                 description=(
-                    "Deliver a regular file from this workspace to the calling Parent. "
-                    "Provide a relative path. When an output directory is assigned, use that directory. "
-                    "A local path by itself is not a delivered file."
+                    "Deliver a file to the calling Parent. Provide either a relative workspace path "
+                    "or the canonical Dify file reference returned by a tool in this run. "
+                    "When an output directory is assigned, use it for workspace paths."
                 ),
-                json_schema=_ArtifactPath.model_json_schema(),
+                json_schema=_ArtifactSelection.model_json_schema(),
                 takes_ctx=True,
                 sequential=True,
             )
@@ -257,22 +286,34 @@ class Capability(AbstractCapability[Deps]):
         messages, cursor = await self._drain(ctx.deps, budget=budget)
         if messages:
             ctx.enqueue(UserPromptPart(content=_PREFIX + json.dumps(messages, ensure_ascii=False)))
+            if any(isinstance(message, dict) and message.get("materials") for message in messages):
+                ctx.enqueue(
+                    UserPromptPart(
+                        content="Open a supplement file with dify-agent file download TRANSFER_METHOD REFERENCE "
+                        "using its transfer_method and reference from materials."
+                    )
+                )
         self._advance(ctx.deps, cursor)
         return request_context
 
     async def deliver_file(self, ctx: RunContext[Deps], **kwargs: object) -> dict[str, JsonValue]:
-        """Persist the workspace file under this exact native run before offering its locator."""
+        """Offer a stored file only after the API confirms this run produced it."""
         try:
-            artifact = _ArtifactPath.model_validate(kwargs)
-            shell_session = ctx.deps.resources.shells.get("shell")
-            if shell_session is None:
-                return {"kind": "unavailable", "reason": "agent_call_artifact_workspace_unavailable"}
-            mapping = await upload_call_artifact(
-                shell_session,
-                artifact.path,
-                max_size=ctx.deps.services.agent_file_upload_max_bytes,
-            )
-            reference = mapping.reference
+            artifact = _ArtifactSelection.model_validate(kwargs)
+        except ValidationError:
+            return {"kind": "unavailable", "reason": "agent_call_artifact_selection_invalid"}
+        try:
+            reference = artifact.reference
+            if artifact.path is not None:
+                shell_session = ctx.deps.resources.shells.get("shell")
+                if shell_session is None:
+                    return {"kind": "unavailable", "reason": "agent_call_artifact_workspace_unavailable"}
+                mapping = await upload_call_artifact(
+                    shell_session,
+                    artifact.path,
+                    max_size=ctx.deps.services.agent_file_upload_max_bytes,
+                )
+                reference = mapping.reference
             if reference is None:
                 raise ChildMailboxError("agent_call_artifact_reference_unavailable")
             response = await self._assigned(

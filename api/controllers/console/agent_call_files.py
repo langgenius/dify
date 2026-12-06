@@ -57,6 +57,7 @@ class AgentLogCallFileApi(Resource):
             app_id = services.agent_tracing_configs.resolve_app_id(context, str(agent_id))
             file, stream = services.agent_call_files.download_agent_log_file(
                 tenant_id=context.active_workspace_id,
+                account_id=context.account_id,
                 app_id=app_id,
                 agent_id=str(agent_id),
                 conversation_id=str(conversation_id),
@@ -88,6 +89,7 @@ class WorkflowLogCallFileApi(Resource):
             scope = services.workflow_app_logs.get_log_scope(context, str(app_id))
             file, stream = services.agent_call_files.download_workflow_log_file(
                 tenant_id=scope.tenant_id,
+                account_id=context.account_id,
                 app_id=scope.app_id,
                 workflow_run_id=str(workflow_run_id),
                 call_id=str(call_id),

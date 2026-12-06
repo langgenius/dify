@@ -31,7 +31,7 @@ from models.agent import (
 )
 from models.agent_call import AgentCallContext
 from models.workflow import WorkflowNodeExecutionModel
-from repositories.file.upload_file_repository import lock_added_upload_file_references
+from repositories.file.upload_file_repository import lock_added_snapshot_upload_references
 from services.agent.resource_collection_store import (
     AgentDeletionInvariantError,
     AgentResourceCollectionError,
@@ -296,8 +296,8 @@ class AgentWorkspaceRepository:
         )
         if binding is None:
             raise AgentWorkspaceNotFoundError("ACTIVE Binding is unavailable")
-        lock_added_upload_file_references(
-            session=self._session,
+        lock_added_snapshot_upload_references(
+            self._session,
             tenant_id=tenant_id,
             previous=binding.session_snapshot,
             current=session_snapshot,

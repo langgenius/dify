@@ -1,11 +1,36 @@
 """Detached records for the files an Agent Call has actually received."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from .contracts import AgentCallError, DispatchInput, ParentScope
+
+
+@dataclass(frozen=True, slots=True)
+class FileAuthority:
+    """Private launch assertions received only from the trusted Agent runtime."""
+
+    run_id: str
+    capability: str | None = field(default=None, repr=False)
+    call_id: str | None = None
+    dispatch_token: str | None = field(default=None, repr=False)
+
+
+class FileAuthorityPayload(BaseModel):
+    """Wire claims that must be matched to an actual execution before use."""
+
+    run_id: str = Field(min_length=32, max_length=36)
+    capability: str | None = Field(default=None, max_length=101, repr=False)
+    call_id: str | None = Field(default=None, max_length=36)
+    dispatch_token: str | None = Field(default=None, max_length=36, repr=False)
+
+    model_config = ConfigDict(extra="forbid")
+
+    def claims(self) -> FileAuthority:
+        """Convert transport claims for subsequent authentication."""
+        return FileAuthority(self.run_id, self.capability, self.call_id, self.dispatch_token)
 
 
 @dataclass(frozen=True, slots=True)

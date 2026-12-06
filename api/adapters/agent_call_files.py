@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import IO
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -17,22 +16,12 @@ from extensions.ext_storage import storage
 from repositories.agent_calls.files import AgentCallFileRepository, OwnedFileContent, record_id
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope
-from services.agent_calls.files import CallFile, CallFileError, RunFileOwner
+from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
 from services.agent_calls.ports import ParentExecutionAccess
 from services.errors.file import FileTooLargeError
 from services.file_upload_policy import configured_file_upload_policy
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class FileAuthority:
-    """Private launch assertions received only from the trusted Agent runtime."""
-
-    run_id: str
-    capability: str | None = field(default=None, repr=False)
-    call_id: str | None = None
-    dispatch_token: str | None = field(default=None, repr=False)
 
 
 class _Ticket(BaseModel):
@@ -185,8 +174,23 @@ class AgentCallFiles:
         except FileNotFoundError as exc:
             raise CallFileError("file_deleted") from exc
 
+    def supplement_materials(
+        self, owner: RunFileOwner, references: tuple[str, ...]
+    ) -> tuple[list[dict[str, str]], bool]:
+        """Return only canonical, live attachments and report any unavailable members."""
+        self._require_access(owner.scope)
+        members = self._repository.supplement_materials(owner, references)
+        available = [
+            {"transfer_method": kind, "reference": member.description.reference}
+            for kind, member in members
+            if storage.exists(member.storage_key)
+        ]
+        return available, len(available) != len({record_id(reference) for reference in references})
+
     def publish_child(self, owner: RunFileOwner, reference: str) -> CallFile:
         """Publish a stored, child-owned file while its Call is still live."""
+        if not reference.startswith("dify-file-ref:"):
+            raise CallFileError("invalid_material_reference")
         self._require_access(owner.scope)
         file_id = record_id(reference)
         content = self._repository.content(owner, file_id, local_file=False)
@@ -268,6 +272,7 @@ class AgentCallFiles:
         self,
         *,
         tenant_id: str,
+        account_id: str,
         app_id: str,
         agent_id: str,
         conversation_id: str,
@@ -278,6 +283,7 @@ class AgentCallFiles:
         """Stream one result file after resource admission on the Agent log."""
         content = self._repository.agent_log_content(
             tenant_id=tenant_id,
+            account_id=account_id,
             app_id=app_id,
             agent_id=agent_id,
             conversation_id=conversation_id,
@@ -289,11 +295,12 @@ class AgentCallFiles:
         return self._download_log_content(content)
 
     def download_workflow_log_file(
-        self, *, tenant_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
+        self, *, tenant_id: str, account_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
     ) -> tuple[CallFile, Iterator[bytes]]:
         """Stream one result file after resource admission on the Workflow log."""
         content = self._repository.workflow_log_content(
             tenant_id=tenant_id,
+            account_id=account_id,
             app_id=app_id,
             workflow_run_id=workflow_run_id,
             call_id=call_id,
@@ -309,3 +316,19 @@ class AgentCallFiles:
             return content.description, storage.load(content.storage_key, stream=True)
         except FileNotFoundError as exc:
             raise CallFileError("file_deleted") from exc
+
+    def workflow_output_download_uri(self, owner: RunFileOwner, file_id: str) -> str:
+        """Authorize a new transport ticket for a verified Workflow output reference."""
+        self._require_access(owner.scope)
+        _, uri = self.download_uri(owner, file_id, local_file=False)
+        return uri
+
+    def workflow_output_tool_ids(
+        self, scope: ParentScope, native_run_id: str, candidates: frozenset[str]
+    ) -> frozenset[str]:
+        """Return protected files that this verified Workflow Parent may publish."""
+        try:
+            self._require_access(scope)
+            return self._repository.workflow_output_tool_ids(scope, native_run_id, candidates)
+        except (AgentCallError, ValueError):
+            return frozenset()

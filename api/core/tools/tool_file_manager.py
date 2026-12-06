@@ -6,6 +6,8 @@ import os
 import time
 import urllib.parse
 from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from mimetypes import guess_extension, guess_type
 from uuid import uuid4
 
@@ -25,6 +27,36 @@ from models.model import MessageFile
 from models.tools import ToolFile
 
 logger = logging.getLogger(__name__)
+
+
+_producer: ContextVar[tuple[str, str, str] | None] = ContextVar("agent_tool_file_producer", default=None)
+
+
+@contextmanager
+def bind_agent_tool_file_producer(tenant_id: str, user_id: str, run_id: str) -> Generator[None]:
+    """Mark new ToolFiles created by this already authorized operation."""
+    token = _producer.set((tenant_id, user_id, run_id))
+    try:
+        yield
+    finally:
+        _producer.reset(token)
+
+
+def _agent_producer(tenant_id: str, user_id: str) -> str | None:
+    """Keep new provenance on bytes owned by the verified tool invocation actor."""
+    producer = _producer.get()
+    return producer[2] if producer is not None and producer[:2] == (tenant_id, user_id) else None
+
+
+def _file_origin(url: str) -> str | None:
+    """Record the origin of a managed file without retaining signed URL credentials."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            return f"{parsed.scheme}://{parsed.netloc.rsplit('@', 1)[-1]}"
+    except ValueError:
+        return None
+    return None
 
 
 class ToolFileManager:
@@ -96,6 +128,7 @@ class ToolFileManager:
                 name=present_filename,
                 size=len(file_binary),
                 original_url=None,
+                agent_run_id=_agent_producer(tenant_id, user_id),
             )
 
             session.add(tool_file)
@@ -130,6 +163,7 @@ class ToolFileManager:
         filename = f"{unique_name}{extension}"
         filepath = f"tools/{tenant_id}/{filename}"
         storage.save(filepath, blob)
+        producer_id = _agent_producer(tenant_id, user_id)
         with session_factory.create_session() as session:
             tool_file = ToolFile(
                 user_id=user_id,
@@ -137,9 +171,10 @@ class ToolFileManager:
                 conversation_id=conversation_id,
                 file_key=filepath,
                 mimetype=mimetype,
-                original_url=file_url,
+                original_url=_file_origin(file_url) if producer_id else file_url,
                 name=filename,
                 size=len(blob),
+                agent_run_id=producer_id,
             )
 
             session.add(tool_file)
