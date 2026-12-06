@@ -106,12 +106,14 @@ class PipelineWorkflowDsl:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PipelineMetadata:
-    """What a document says about the pipeline itself."""
+    """What a document says about the pipeline itself.
+
+    A ``name`` or ``description`` of None means the document gives none: an overwrite keeps the existing
+    value.
+    """
 
     name: str | None
-    """The pipeline name. None means the document gives none: an overwrite keeps the existing name."""
     description: str | None
-    """The pipeline description. None means the document gives none, with the same meaning as for the name."""
     icon: PipelineIcon
 
 
@@ -121,15 +123,15 @@ class PipelineDsl:
 
     Only the envelope is validated on construction. The parts are validated when they are asked for, so a
     document that is held for confirmation is not rejected for a part nobody has read yet.
+
+    The three parts are kept as written: ``metadata`` validates ``pipeline_source``, ``require_workflow``
+    validates ``workflow_source``, and the plugin runtime's adapter validates ``dependencies``.
     """
 
     version: str
     pipeline_source: object
-    """The pipeline data as written. ``metadata`` validates it."""
     dependencies: object
-    """Declared plugin dependencies as written. The plugin runtime's adapter validates them."""
     workflow_source: object
-    """The workflow part as written. ``require_workflow`` validates it."""
 
     @classmethod
     def from_yaml(cls, content: str) -> Self:

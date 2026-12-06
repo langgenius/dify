@@ -1,6 +1,6 @@
 """Response models for knowledge pipeline endpoints."""
 
-from typing import Self
+from typing import TypedDict
 
 from fields.base import ResponseModel
 from services.entities.dsl_import_status import ImportStatus
@@ -16,32 +16,47 @@ class RagPipelineImportResponse(ResponseModel):
     imported_dsl_version: str
     error: str = ""
 
-    @classmethod
-    def from_result(cls, result: PipelineImportResult) -> Self:
-        """Present an import result. Each variant fills only the fields it has; the rest keep their defaults."""
-        match result:
-            case ImportFailed():
-                return cls(
-                    id=result.import_id,
-                    status=ImportStatus.FAILED,
-                    current_dsl_version=result.current_dsl_version,
-                    imported_dsl_version="",
-                    error=result.error,
-                )
-            case ImportPending():
-                return cls(
-                    id=result.import_id,
-                    status=ImportStatus.PENDING,
-                    pipeline_id=result.pipeline_id,
-                    current_dsl_version=result.current_dsl_version,
-                    imported_dsl_version=result.imported_dsl_version,
-                )
-            case ImportCompleted():
-                return cls(
-                    id=result.import_id,
-                    status=result.status,
-                    pipeline_id=result.pipeline_id,
-                    dataset_id=result.dataset_id,
-                    current_dsl_version=result.current_dsl_version,
-                    imported_dsl_version=result.imported_dsl_version,
-                )
+
+class RagPipelineImportFields(TypedDict):
+    id: str
+    status: ImportStatus
+    pipeline_id: str | None
+    dataset_id: str | None
+    current_dsl_version: str
+    imported_dsl_version: str
+    error: str
+
+
+def rag_pipeline_import_fields(result: PipelineImportResult) -> RagPipelineImportFields:
+    """The ``RagPipelineImportResponse`` fields of an import result; a variant leaves the fields it lacks empty."""
+    match result:
+        case ImportFailed():
+            return RagPipelineImportFields(
+                id=result.import_id,
+                status=ImportStatus.FAILED,
+                pipeline_id=None,
+                dataset_id=None,
+                current_dsl_version=result.current_dsl_version,
+                imported_dsl_version="",
+                error=result.error,
+            )
+        case ImportPending():
+            return RagPipelineImportFields(
+                id=result.import_id,
+                status=ImportStatus.PENDING,
+                pipeline_id=result.pipeline_id,
+                dataset_id=None,
+                current_dsl_version=result.current_dsl_version,
+                imported_dsl_version=result.imported_dsl_version,
+                error="",
+            )
+        case ImportCompleted():
+            return RagPipelineImportFields(
+                id=result.import_id,
+                status=result.status,
+                pipeline_id=result.pipeline_id,
+                dataset_id=result.dataset_id,
+                current_dsl_version=result.current_dsl_version,
+                imported_dsl_version=result.imported_dsl_version,
+                error="",
+            )

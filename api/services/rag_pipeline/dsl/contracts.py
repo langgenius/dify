@@ -25,15 +25,17 @@ type GrantDatasetCreatorAccess = Callable[[RequestContext, str], None]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ImportPipelineCommand:
-    """A request to import a document, inline or from a link, as a new pipeline or over an existing one."""
+    """A request to import a document, inline or from a link, as a new pipeline or over an existing one.
+
+    ``yaml_content`` is the document, required when ``mode`` is ``YAML_CONTENT``. ``yaml_url`` is where to
+    fetch it, required when ``mode`` is ``YAML_URL``. ``target_pipeline_id`` is the pipeline to overwrite;
+    None creates a new pipeline and knowledge base.
+    """
 
     mode: ImportMode
     yaml_content: str | None = None
-    """The document. Required when ``mode`` is ``YAML_CONTENT``."""
     yaml_url: str | None = None
-    """Where to fetch the document. Required when ``mode`` is ``YAML_URL``."""
     target_pipeline_id: str | None = None
-    """The pipeline to overwrite. None creates a new pipeline and knowledge base."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -57,26 +59,31 @@ class ImportFailed:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ImportPending:
-    """The document's version needs the caller's confirmation. It is held and nothing else was written."""
+    """The document's version needs the caller's confirmation. It is held and nothing else was written.
+
+    ``pipeline_id`` is the pipeline the caller asked to overwrite, or None.
+    """
 
     import_id: str
     pipeline_id: str | None
-    """The pipeline the caller asked to overwrite, or None."""
     imported_dsl_version: str
     current_dsl_version: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ImportCompleted:
-    """The pipeline and its knowledge base were written."""
+    """The pipeline and its knowledge base were written.
+
+    ``status`` is ``COMPLETED``, or ``COMPLETED_WITH_WARNINGS`` for a document of an older minor version.
+    ``dataset_created`` tells whether this import created the knowledge base, as opposed to updating an
+    existing one.
+    """
 
     import_id: str
     status: ImportStatus
-    """``COMPLETED``, or ``COMPLETED_WITH_WARNINGS`` for a document of an older minor version."""
     pipeline_id: str
     dataset_id: str
     dataset_created: bool
-    """Whether this import created the knowledge base, as opposed to updating an existing one."""
     imported_dsl_version: str
     current_dsl_version: str
 
@@ -97,23 +104,33 @@ class PendingPipelineImport:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ImportWriteRules:
-    """What the use case decided about one write. The two import paths differ only in these."""
+    """What the use case decided about one write. The two import paths differ only in these.
+
+    - ``target_required``: a target pipeline that is gone fails the write. Otherwise a new pipeline is created.
+    - ``fallback_dataset_name``: the name of a new knowledge base whose pipeline has no name. Empty keeps
+      the name empty.
+    - ``number_dataset_name``: a new knowledge base's name gets a numeric suffix that is unique in the
+      workspace.
+    - ``keep_published_chunk_structure``: a published pipeline refuses a document with another chunk
+      structure.
+    - ``replace_dataset_settings``: an existing knowledge base takes the document's chunk structure,
+      technique and retrieval settings.
+    """
 
     target_required: bool
-    """Whether a target pipeline that is gone fails the write. Otherwise a new pipeline is created."""
     fallback_dataset_name: str
-    """The name of a new knowledge base whose pipeline has no name. Empty keeps the name empty."""
     number_dataset_name: bool
-    """Whether a new knowledge base's name gets a numeric suffix that is unique in the workspace."""
     keep_published_chunk_structure: bool
-    """Whether a published pipeline refuses a document with another chunk structure."""
     replace_dataset_settings: bool
-    """Whether an existing knowledge base takes the document's chunk structure, technique and retrieval settings."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PipelineImportWrite:
-    """Everything one import writes, validated before the write transaction opens."""
+    """Everything one import writes, validated before the write transaction opens.
+
+    ``icon`` is the icon of a knowledge base this import creates. ``knowledge_index_settings`` holds the
+    settings of each Knowledge Index node in graph order and is never empty.
+    """
 
     workspace_id: str
     account_id: str
@@ -121,10 +138,8 @@ class PipelineImportWrite:
     target_pipeline_id: str | None
     metadata: PipelineMetadata
     icon: PipelineIcon
-    """The icon of a knowledge base this import creates."""
     workflow: PipelineWorkflowDsl
     knowledge_index_settings: tuple[RagPipelineDatasetSettings, ...]
-    """The settings of each Knowledge Index node in graph order. Never empty."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -134,26 +149,30 @@ class PipelineImportWritten:
     dataset_created: bool
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True)
 class WorkflowDependencySource:
-    """What plugin dependencies of a draft workflow are derived from. Holds unmasked values: never export it."""
+    """What plugin dependencies of a draft workflow are derived from. Holds unmasked values: never export it.
+
+    ``llm_environment_models`` is the model selection of each LLM environment variable, by variable name.
+    """
 
     graph: Mapping[str, Any]
     llm_environment_models: Mapping[str, Mapping[str, Any]]
-    """The model selection of each LLM environment variable, by variable name."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PipelineExportSource:
-    """A pipeline's stored values, read in one short transaction."""
+    """A pipeline's stored values, read in one short transaction.
+
+    ``name`` is the knowledge base name, which is the name the document carries. ``icon`` is the knowledge
+    base's stored icon, or None when it has none. ``workflow`` is the draft workflow's content as stored,
+    secrets included: never export it as it is.
+    """
 
     name: str
-    """The knowledge base name, which is the name the document carries."""
     description: str
     icon: Mapping[str, Any] | None
-    """The knowledge base's stored icon, or None when it has none."""
     workflow: Mapping[str, Any]
-    """The draft workflow's content as stored, secrets included: never export it as it is."""
     dependency_source: WorkflowDependencySource
 
 

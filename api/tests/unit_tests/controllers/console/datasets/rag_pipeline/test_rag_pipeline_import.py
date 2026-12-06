@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from inspect import unwrap
+from inspect import getclosurevars, unwrap
 
 import pytest
 from flask import Flask
@@ -98,8 +98,13 @@ class _PipelineDslServices:
 
 
 @dataclass(frozen=True)
-class _ApplicationServices:
+class _KnowledgeServices:
     pipeline_dsl: _PipelineDslServices
+
+
+@dataclass(frozen=True)
+class _ApplicationServices:
+    knowledge: _KnowledgeServices
 
 
 @pytest.fixture
@@ -119,8 +124,15 @@ def exports() -> RecordingExports:
 
 @pytest.fixture(autouse=True)
 def application_services(monkeypatch: pytest.MonkeyPatch, imports: RecordingImports, exports: RecordingExports) -> None:
-    services = _ApplicationServices(pipeline_dsl=_PipelineDslServices(importing=imports, exporting=exports))
+    services = _ApplicationServices(
+        knowledge=_KnowledgeServices(pipeline_dsl=_PipelineDslServices(importing=imports, exporting=exports))
+    )
     monkeypatch.setattr(module, "application_services", lambda: services)
+
+
+def _admitted(view: Callable[..., object]) -> Callable[..., JsonResponseWithStatus]:
+    """The view as admission calls it: request validation still runs, admission does not."""
+    return unwrap(view, stop=lambda layer: "model" in getclosurevars(layer).nonlocals)
 
 
 class TestAdmission:
@@ -146,7 +158,7 @@ class TestImport:
     def _post(self, app: Flask, payload: dict[str, object]) -> JsonResponseWithStatus:
         api = RagPipelineImportApi()
         with app.test_request_context("/", method="POST", json=payload):
-            return unwrap(api.post)(api, CONTEXT)
+            return _admitted(api.post)(api, CONTEXT)
 
     def test_a_completed_import_is_200_with_the_established_body(self, app: Flask, imports: RecordingImports) -> None:
         response, status = self._post(
@@ -325,7 +337,7 @@ class TestExport:
     def _get(self, app: Flask, query: str = "") -> JsonResponseWithStatus:
         api = RagPipelineExportApi()
         with app.test_request_context(f"/{query}", method="GET"):
-            return unwrap(api.get)(api, CONTEXT, "pipeline-1")
+            return _admitted(api.get)(api, CONTEXT, "pipeline-1")
 
     def test_the_document_is_returned_as_data(self, app: Flask, exports: RecordingExports) -> None:
         assert self._get(app) == ({"data": "version: 0.1.0\n"}, 200)

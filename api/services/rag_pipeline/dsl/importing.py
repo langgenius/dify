@@ -18,9 +18,9 @@ from functools import partial
 
 from domain.rag_pipeline.dsl import CURRENT_PIPELINE_DSL_VERSION, PipelineDsl, PipelineIcon
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslError
-from libs.dsl_dataset_reference import restore_dataset_reference
 from machinery.context import RequestContext
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
+from services.dsl_dataset_reference import restore_dataset_reference
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_import_status import ImportMode, ImportStatus
 from services.rag_pipeline.dsl.contracts import (

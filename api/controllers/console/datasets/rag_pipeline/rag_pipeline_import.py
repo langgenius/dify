@@ -1,5 +1,7 @@
 """Console endpoints for importing and exporting knowledge pipeline DSL documents."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from http import HTTPStatus
 
 from flask_restx import Resource
@@ -17,12 +19,12 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.datasets.error import PipelineNotFoundError as PipelineNotFoundHttpError
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import RBACPermission, validate_request
+from controllers.console.wraps import RBACPermission, model_validate
 from core.plugin.entities.plugin import PluginDependency
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from fields.rag_pipeline_fields import RagPipelineImportResponse
+from fields.rag_pipeline_fields import RagPipelineImportResponse, rag_pipeline_import_fields
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -80,6 +82,17 @@ register_response_schema_models(
 )
 
 
+@contextmanager
+def _pipeline_dsl_errors() -> Generator[None]:
+    """Translate the failures of reading a pipeline for export or for its dependency check."""
+    try:
+        yield
+    except PipelineNotFoundError as error:
+        raise PipelineNotFoundHttpError() from error
+    except (PipelineDslDependencyError, PipelineExportError) as error:
+        raise InvalidArgumentError(str(error)) from error
+
+
 def _import_response(result: PipelineImportResult) -> JsonResponseWithStatus:
     """Serialize an import result with the status its variant maps to."""
     match result:
@@ -89,7 +102,7 @@ def _import_response(result: PipelineImportResult) -> JsonResponseWithStatus:
             status = HTTPStatus.ACCEPTED
         case _:
             status = HTTPStatus.OK
-    return RagPipelineImportResponse.from_result(result).model_dump(mode="json"), status
+    return dump_response(RagPipelineImportResponse, rag_pipeline_import_fields(result)), status
 
 
 @console_ns.route("/rag/pipelines/imports")
@@ -102,10 +115,10 @@ class RagPipelineImportApi(Resource):
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace())],
     )
-    def post(self, context: RequestContext) -> JsonResponseWithStatus:
-        payload = validate_request(RagPipelineImportPayload)
-        result = application_services().pipeline_dsl.importing.import_pipeline(
-            context,
+    @model_validate(RagPipelineImportPayload)
+    def post(self, payload: RagPipelineImportPayload, request_context: RequestContext) -> JsonResponseWithStatus:
+        result = application_services().knowledge.pipeline_dsl.importing.import_pipeline(
+            request_context,
             ImportPipelineCommand(
                 mode=payload.mode,
                 yaml_content=payload.yaml_content,
@@ -124,8 +137,10 @@ class RagPipelineImportConfirmApi(Resource):
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace())],
     )
-    def post(self, context: RequestContext, import_id: str) -> JsonResponseWithStatus:
-        return _import_response(application_services().pipeline_dsl.importing.confirm_import(context, import_id))
+    def post(self, request_context: RequestContext, import_id: str) -> JsonResponseWithStatus:
+        return _import_response(
+            application_services().knowledge.pipeline_dsl.importing.confirm_import(request_context, import_id)
+        )
 
 
 @console_ns.route("/rag/pipelines/imports/<string:pipeline_id>/check-dependencies")
@@ -140,13 +155,11 @@ class RagPipelineImportCheckDependenciesApi(Resource):
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.DATASET_READONLY, DatasetByPipeline())],
     )
-    def get(self, context: RequestContext, pipeline_id: str) -> JsonResponseWithStatus:
-        try:
-            missing = application_services().pipeline_dsl.exporting.check_dependencies(context, pipeline_id)
-        except PipelineNotFoundError as error:
-            raise PipelineNotFoundHttpError() from error
-        except PipelineDslDependencyError as error:
-            raise InvalidArgumentError(str(error)) from error
+    def get(self, request_context: RequestContext, pipeline_id: str) -> JsonResponseWithStatus:
+        with _pipeline_dsl_errors():
+            missing = application_services().knowledge.pipeline_dsl.exporting.check_dependencies(
+                request_context, pipeline_id
+            )
         return dump_response(RagPipelineImportCheckDependenciesResponse, {"leaked_dependencies": missing}), 200
 
 
@@ -159,14 +172,12 @@ class RagPipelineExportApi(Resource):
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.DATASET_IMPORT_EXPORT_DSL, DatasetByPipeline())],
     )
-    def get(self, context: RequestContext, pipeline_id: str) -> JsonResponseWithStatus:
-        query = validate_request(IncludeSecretQuery)
-        try:
-            document = application_services().pipeline_dsl.exporting.export(
-                context, pipeline_id, include_secret=query.include_secret == "true"
+    @model_validate(IncludeSecretQuery)
+    def get(
+        self, query: IncludeSecretQuery, request_context: RequestContext, pipeline_id: str
+    ) -> JsonResponseWithStatus:
+        with _pipeline_dsl_errors():
+            document = application_services().knowledge.pipeline_dsl.exporting.export(
+                request_context, pipeline_id, include_secret=query.include_secret == "true"
             )
-        except PipelineNotFoundError as error:
-            raise PipelineNotFoundHttpError() from error
-        except PipelineExportError as error:
-            raise InvalidArgumentError(str(error)) from error
         return dump_response(SimpleDataResponse, {"data": document}), 200

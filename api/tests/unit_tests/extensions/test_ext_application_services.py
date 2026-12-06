@@ -168,15 +168,15 @@ from services.oauth_device_application_service import OAuthDeviceApplicationServ
 from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
-from services.rag_pipeline.dsl.exporting import PipelineDslExportService
-from services.rag_pipeline.dsl.importing import PipelineDslImportService
-from services.rag_pipeline.dsl_adapters import (
+from services.rag_pipeline.dsl.adapters import (
     KnowledgeConfigurationSettingsReader,
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
     restrict_pipeline_dataset_to_creator,
     sync_pipeline_dataset_creator_access,
 )
+from services.rag_pipeline.dsl.exporting import PipelineDslExportService
+from services.rag_pipeline.dsl.importing import PipelineDslImportService
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.tag_application_service import TagApplicationService
@@ -568,8 +568,8 @@ def test_build_application_services_wires_pipeline_dsl(
         redis=_redis(),
     )
 
-    importing = services.pipeline_dsl.importing
-    exporting = services.pipeline_dsl.exporting
+    importing = services.knowledge.pipeline_dsl.importing
+    exporting = services.knowledge.pipeline_dsl.exporting
     assert isinstance(importing, PipelineDslImportService)
     assert isinstance(exporting, PipelineDslExportService)
     assert isinstance(importing._pipelines, SQLAlchemyPipelineDslRepository)
@@ -583,10 +583,10 @@ def test_build_application_services_wires_pipeline_dsl(
     assert exporting._dependencies is importing._dependencies
     assert importing._dependencies._records is importing._pending_imports
 
-    dataset_creation = services.pipeline_dsl.dataset_creation
+    dataset_creation = services.knowledge.pipeline_dsl.dataset_creation
     assert dataset_creation._importer is importing
     assert dataset_creation._restrict_to_creator is restrict_pipeline_dataset_to_creator
-    assert services.pipeline_dsl.template_dsl is exporting
+    assert services.knowledge.pipeline_dsl.template_dsl is exporting
 
 
 def test_build_application_services_wires_api_based_extension_boundary(

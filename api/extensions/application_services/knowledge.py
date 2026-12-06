@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from extensions.application_services.rag_pipeline import PipelineDslServices, build_pipeline_dsl_services
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import generate_text_hash
 from repositories.app.console_repository import ConsoleAppRepository
@@ -118,6 +119,7 @@ class KnowledgeServices:
     segments: DatasetSegmentApplicationService
     pipeline_generator: PipelineGenerator
     upgrades: KnowledgeUpgradeApplicationService
+    pipeline_dsl: PipelineDslServices
 
 
 def build_dataset_api_key_service(
@@ -246,6 +248,7 @@ def build_knowledge_services(
         tidb_fulltext=dify_config.TIDB_VECTOR_ENABLE_FULLTEXT_SEARCH,
     )
     return KnowledgeServices(
+        pipeline_dsl=build_pipeline_dsl_services(database_client=database_client, redis=redis),
         inner_retrieval=InnerKnowledgeRetrievalService(
             scope=SQLAlchemyInnerKnowledgeRetrievalScope(session_factory=database_client),
             retrieval=retrieval,

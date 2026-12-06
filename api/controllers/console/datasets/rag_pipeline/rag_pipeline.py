@@ -268,7 +268,7 @@ class PublishCustomizedPipelineTemplateApi(Resource):
                 current_user,
                 session=session,
                 context=context,
-                dsl_export=application_services().pipeline_dsl.template_dsl,
+                dsl_export=application_services().knowledge.pipeline_dsl.template_dsl,
             )
         except (RagPipelineResourceNotFoundError, PipelineNotFoundError) as exc:
             raise NotFound(str(exc)) from exc

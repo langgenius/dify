@@ -2445,7 +2445,10 @@ allow_indirect_imports = True
 name = Pipeline DSL use cases and contracts are framework and persistence neutral
 type = forbidden
 source_modules =
-    services.rag_pipeline.dsl
+    services.rag_pipeline.dsl.contracts
+    services.rag_pipeline.dsl.errors
+    services.rag_pipeline.dsl.exporting
+    services.rag_pipeline.dsl.importing
     services.rag_pipeline.dataset_from_dsl
 forbidden_modules =
     configs
@@ -2459,27 +2462,7 @@ forbidden_modules =
     tasks
     werkzeug
 
-[importlinter:contract:rag-pipeline-dsl-domain-privacy]
-name = Only the pipeline DSL slice, its adapters and its repository import the pipeline DSL domain
-type = forbidden
-source_modules =
-    controllers
-    core
-    extensions
-    repositories
-    services
-    tasks
-forbidden_modules =
-    domain.rag_pipeline.dsl
-    domain.rag_pipeline.errors
-ignore_imports =
-    services.rag_pipeline.dsl.** -> domain.rag_pipeline.**
-    services.rag_pipeline.dsl_adapters -> domain.rag_pipeline.errors
-    repositories.knowledge.rag_pipeline_repository -> domain.rag_pipeline.dsl
-    repositories.knowledge.rag_pipeline_repository -> domain.rag_pipeline.errors
-allow_indirect_imports = True
-
-[importlinter:contract:console-rag-pipeline-dsl-transport-boundary]
+[importlinter:contract:console-rag-pipeline-dsl-controller-boundary]
 name = Console pipeline DSL import and export reach persistence through the composition root
 type = forbidden
 source_modules =

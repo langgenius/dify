@@ -13,15 +13,15 @@ from services.dsl_source import fetch_yaml_url
 from services.knowledge.datasets.task_gateway import dispatch_dataset_index_update_after_commit
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.rag_pipeline.dataset_from_dsl import PipelineDatasetFromDslService
-from services.rag_pipeline.dsl.exporting import PipelineDslExportService
-from services.rag_pipeline.dsl.importing import PipelineDslImportService
-from services.rag_pipeline.dsl_adapters import (
+from services.rag_pipeline.dsl.adapters import (
     KnowledgeConfigurationSettingsReader,
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
     restrict_pipeline_dataset_to_creator,
     sync_pipeline_dataset_creator_access,
 )
+from services.rag_pipeline.dsl.exporting import PipelineDslExportService
+from services.rag_pipeline.dsl.importing import PipelineDslImportService
 from services.rag_pipeline.rag_pipeline import PipelineDslExporter, RagPipelineService
 
 

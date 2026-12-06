@@ -23,7 +23,7 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 ### Domain
 
-- [x] 2.3 Add `api/domain/rag_pipeline/{dsl,errors}.py` and `api/libs/dsl_dataset_reference.py` as in design decision 2. Verify: targeted tests `domain/rag_pipeline/`, including the 1.2 golden values, the two-step validation, all five `ImportPhase` traits and the export rules; the `domain-boundary` contract passes.
+- [x] 2.3 Add `api/domain/rag_pipeline/{dsl,errors}.py` and `api/services/dsl_dataset_reference.py` as in design decision 2. Verify: targeted tests `domain/rag_pipeline/`, including the 1.2 golden values, the two-step validation, all five `ImportPhase` traits and the export rules; the `domain-boundary` contract passes.
 
 ### Application slice
 
@@ -38,12 +38,12 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 ### Adapters
 
-- [x] 2.9 Add `services/rag_pipeline/dsl_adapters.py`: the fetcher, the settings reader, `PluginPipelineDependencies` with dependency extraction split per node type, and the creator-access function. List the exception types `remote_fetcher` and the SSRF proxy raise by reading them, and translate each. Verify: targeted tests `services/rag_pipeline/test_dsl_adapters.py`: fetch success, error status, invalid URL, stream error, blocked host; settings validation message unchanged; dependency extraction equals the old output for the fixture graphs; an invalid node is skipped and another fault is not.
+- [x] 2.9 Add `services/rag_pipeline/dsl/adapters.py`: the fetcher, the settings reader, `PluginPipelineDependencies` with dependency extraction split per node type, and the creator-access function. List the exception types `remote_fetcher` and the SSRF proxy raise by reading them, and translate each. Verify: targeted tests `services/rag_pipeline/dsl/test_adapters.py`: fetch success, error status, invalid URL, stream error, blocked host; settings validation message unchanged; dependency extraction equals the old output for the fixture graphs; an invalid node is skipped and another fault is not.
 
 ### Composition and consumers
 
-- [x] 2.10 Add `PipelineDslServices` and `build_pipeline_dsl_services` to `extensions/application_services/rag_pipeline.py` and expose `pipeline_dsl` on `ApplicationServices`. Verify: new `test_build_application_services_wires_pipeline_dsl` in `extensions/test_ext_application_services.py`.
-- [x] 2.11 Move `rag_pipeline_datasets.py` to its own use case, `PipelineDatasetFromDslService` in `services/rag_pipeline/dataset_from_dsl.py`. Verify: targeted tests `controllers/console/datasets/rag_pipeline/test_rag_pipeline_datasets.py` (same `201` and body), `services/rag_pipeline/test_dataset_from_dsl.py` (restricted to the creator only after a completed import) and `services/rag_pipeline/test_dsl_adapters.py` (both RBAC calls, in order, only with RBAC).
+- [x] 2.10 Add `PipelineDslServices` and `build_pipeline_dsl_services` to `extensions/application_services/rag_pipeline.py` and expose it as `pipeline_dsl` on the knowledge group. Verify: new `test_build_application_services_wires_pipeline_dsl` in `extensions/test_ext_application_services.py`.
+- [x] 2.11 Move `rag_pipeline_datasets.py` to its own use case, `PipelineDatasetFromDslService` in `services/rag_pipeline/dataset_from_dsl.py`. Verify: targeted tests `controllers/console/datasets/rag_pipeline/test_rag_pipeline_datasets.py` (same `201` and body), `services/rag_pipeline/test_dataset_from_dsl.py` (restricted to the creator only after a completed import) and `services/rag_pipeline/dsl/test_adapters.py` (both RBAC calls, in order, only with RBAC).
 - [x] 2.12 Give `publish_customized_pipeline_template` the `context` and `dsl_export` arguments and map `PipelineExportError` in its controller. Verify: the publish-template cases in `services/rag_pipeline/test_rag_pipeline.py` and the controller test: the stored template YAML is unchanged, and both export failures still return `invalid_param` with today's message.
 
 ### Transport
@@ -68,19 +68,19 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 Paths are relative to `api/tests/unit_tests/`. Homes per requirement:
 
-| Requirement                                                        | Test file                                                                                                                |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Admit pipeline DSL operations for workspace editors                | `controllers/console/datasets/rag_pipeline/test_rag_pipeline_import.py`                                                  |
-| Read a DSL document from inline content or a link                  | `services/rag_pipeline/dsl/test_importing.py`, `services/rag_pipeline/test_dsl_adapters.py`                              |
-| Accept only a well-formed pipeline DSL document                    | `domain/rag_pipeline/test_dsl.py`, `services/rag_pipeline/dsl/test_importing.py`                                         |
-| Decide from the DSL version whether an import needs confirmation   | `services/rag_pipeline/dsl/test_importing.py`                                                                            |
-| Create a pipeline and its draft workflow from a DSL                | `repositories/knowledge/test_rag_pipeline_repository.py`, `domain/rag_pipeline/test_dsl.py`                              |
-| Create the pipeline's knowledge base from its Knowledge Index node | `repositories/knowledge/test_rag_pipeline_repository.py`, `services/rag_pipeline/test_dsl_adapters.py`                   |
-| Overwrite an existing pipeline from a DSL                          | `repositories/knowledge/test_rag_pipeline_repository.py`                                                                 |
-| Hold a pending import for its owner                                | `repositories/knowledge/test_pipeline_dsl_import_store.py`, `services/rag_pipeline/dsl/test_importing.py`                |
-| Confirm a pending import                                           | `services/rag_pipeline/dsl/test_importing.py`, `repositories/knowledge/test_rag_pipeline_repository.py`                  |
-| Report the declared plugins an imported pipeline lacks             | `services/rag_pipeline/dsl/test_exporting.py`, `services/rag_pipeline/test_dsl_adapters.py`                              |
-| Export a pipeline as a DSL document                                | `services/rag_pipeline/dsl/test_exporting.py`, `domain/rag_pipeline/test_dsl.py`                                         |
-| Protect secrets and workspace references in exported documents     | `domain/rag_pipeline/test_dsl.py`, `domain/rag_pipeline/test_dataset_reference.py`                                       |
-| Create a knowledge base from a DSL                                 | `services/rag_pipeline/dsl/test_importing.py`, `controllers/console/datasets/rag_pipeline/test_rag_pipeline_datasets.py` |
-| Report import failures without exposing internal faults            | `services/rag_pipeline/dsl/test_importing.py`, `controllers/console/datasets/rag_pipeline/test_rag_pipeline_import.py`   |
+| Requirement                                                        | Test file                                                                                                                  |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Admit pipeline DSL operations for workspace editors                | `controllers/console/datasets/rag_pipeline/test_rag_pipeline_import.py`                                                    |
+| Read a DSL document from inline content or a link                  | `services/rag_pipeline/dsl/test_importing.py`, `services/rag_pipeline/dsl/test_adapters.py`, `services/test_dsl_source.py` |
+| Accept only a well-formed pipeline DSL document                    | `domain/rag_pipeline/test_dsl.py`, `services/rag_pipeline/dsl/test_importing.py`                                           |
+| Decide from the DSL version whether an import needs confirmation   | `services/rag_pipeline/dsl/test_importing.py`                                                                              |
+| Create a pipeline and its draft workflow from a DSL                | `repositories/knowledge/test_rag_pipeline_repository.py`, `domain/rag_pipeline/test_dsl.py`                                |
+| Create the pipeline's knowledge base from its Knowledge Index node | `repositories/knowledge/test_rag_pipeline_repository.py`, `services/rag_pipeline/dsl/test_adapters.py`                     |
+| Overwrite an existing pipeline from a DSL                          | `repositories/knowledge/test_rag_pipeline_repository.py`                                                                   |
+| Hold a pending import for its owner                                | `repositories/knowledge/test_pipeline_dsl_import_store.py`, `services/rag_pipeline/dsl/test_importing.py`                  |
+| Confirm a pending import                                           | `services/rag_pipeline/dsl/test_importing.py`, `repositories/knowledge/test_rag_pipeline_repository.py`                    |
+| Report the declared plugins an imported pipeline lacks             | `services/rag_pipeline/dsl/test_exporting.py`, `services/rag_pipeline/dsl/test_adapters.py`                                |
+| Export a pipeline as a DSL document                                | `services/rag_pipeline/dsl/test_exporting.py`, `domain/rag_pipeline/test_dsl.py`                                           |
+| Protect secrets and workspace references in exported documents     | `domain/rag_pipeline/test_dsl.py`, `services/test_dsl_dataset_reference.py`                                                |
+| Create a knowledge base from a DSL                                 | `services/rag_pipeline/dsl/test_importing.py`, `controllers/console/datasets/rag_pipeline/test_rag_pipeline_datasets.py`   |
+| Report import failures without exposing internal faults            | `services/rag_pipeline/dsl/test_importing.py`, `controllers/console/datasets/rag_pipeline/test_rag_pipeline_import.py`     |

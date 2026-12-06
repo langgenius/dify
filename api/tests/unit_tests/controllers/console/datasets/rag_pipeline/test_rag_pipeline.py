@@ -94,11 +94,6 @@ class _DatasetAccessRecorder:
             raise self.error
 
 
-@dataclass(frozen=True)
-class _KnowledgeServices:
-    datasets: _DatasetAccessRecorder
-
-
 class _DslExporter:
     """Stands for the exporter the handler hands on; the publish service is replaced, so nothing is exported."""
 
@@ -109,9 +104,14 @@ class _PipelineDslServices:
 
 
 @dataclass(frozen=True)
+class _KnowledgeServices:
+    datasets: _DatasetAccessRecorder
+    pipeline_dsl: _PipelineDslServices
+
+
+@dataclass(frozen=True)
 class _ApplicationServices:
     knowledge: _KnowledgeServices
-    pipeline_dsl: _PipelineDslServices
 
 
 _DSL_EXPORTER = _DslExporter()
@@ -119,8 +119,10 @@ _DSL_EXPORTER = _DslExporter()
 
 def _services_with_datasets(datasets: _DatasetAccessRecorder | None = None) -> _ApplicationServices:
     return _ApplicationServices(
-        knowledge=_KnowledgeServices(datasets=datasets or _DatasetAccessRecorder()),
-        pipeline_dsl=_PipelineDslServices(template_dsl=_DSL_EXPORTER),
+        knowledge=_KnowledgeServices(
+            datasets=datasets or _DatasetAccessRecorder(),
+            pipeline_dsl=_PipelineDslServices(template_dsl=_DSL_EXPORTER),
+        ),
     )
 
 

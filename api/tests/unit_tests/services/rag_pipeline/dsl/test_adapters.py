@@ -8,15 +8,15 @@ import pytest
 from core.plugin.entities.plugin import PluginDependency
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from services.dsl_source import YamlUrlFetchError
-from services.rag_pipeline import dsl_adapters
-from services.rag_pipeline.dsl.contracts import WorkflowDependencySource
-from services.rag_pipeline.dsl.errors import PipelineDslSourceError, PipelineExportError
-from services.rag_pipeline.dsl_adapters import (
+from services.rag_pipeline.dsl import adapters as dsl_adapters
+from services.rag_pipeline.dsl.adapters import (
     KnowledgeConfigurationSettingsReader,
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
     restrict_pipeline_dataset_to_creator,
 )
+from services.rag_pipeline.dsl.contracts import WorkflowDependencySource
+from services.rag_pipeline.dsl.errors import PipelineDslSourceError, PipelineExportError
 from services.rbac.contracts import RBACResourceType, ReplaceMemberBindings
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.services.pipeline_dsl_fakes import ACCOUNT_ID, WORKSPACE_ID, request_context

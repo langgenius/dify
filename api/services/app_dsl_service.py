@@ -43,7 +43,6 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from libs.datetime_utils import naive_utc_now
-from libs.dsl_dataset_reference import export_dataset_reference, restore_dataset_reference
 from libs.url_utils import github_blob_to_raw_url
 from machinery.context import RequestContext
 from models import Account, App, AppMode
@@ -64,6 +63,7 @@ from services.agent.session_policy import (
 )
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
+from services.dsl_dataset_reference import export_dataset_reference, restore_dataset_reference
 from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService

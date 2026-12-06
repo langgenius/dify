@@ -17,11 +17,13 @@ type RestrictDatasetToCreator = Callable[[RequestContext, str], None]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CreateDatasetFromDslCommand:
-    """A request to create a knowledge base and its pipeline from an inline document."""
+    """A request to create a knowledge base and its pipeline from an inline document.
+
+    ``icon`` is the knowledge base icon. It replaces the icon the document states.
+    """
 
     yaml_content: str
     icon: DatasetIconChoice
-    """The knowledge base icon. It replaces the icon the document states."""
 
 
 class NewDatasetImporter(Protocol):

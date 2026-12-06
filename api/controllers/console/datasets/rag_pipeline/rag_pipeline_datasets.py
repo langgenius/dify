@@ -1,32 +1,32 @@
+"""Console endpoints for creating the knowledge base of a knowledge pipeline."""
+
 from flask_restx import Resource
 from pydantic import BaseModel
-from werkzeug.exceptions import Forbidden
 
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.datasets.permission_keys import get_dataset_permission_keys
-from controllers.console.wraps import (
-    account_initialization_required,
-    cloud_edition_billing_rate_limit_check,
-    model_validate,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
-)
-from core.logging.context import get_request_id, get_trace_id
+from controllers.console.flask_admission import console_account_admission
+from controllers.console.wraps import model_validate
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
-from fields.dataset_fields import (
-    DatasetDetailResponse,
-)
-from fields.rag_pipeline_fields import RagPipelineImportResponse
+from fields.dataset_fields import DatasetDetailResponse
+from fields.rag_pipeline_fields import RagPipelineImportResponse, rag_pipeline_import_fields
 from libs.helper import dump_response
-from libs.login import login_required
 from machinery.context import RequestContext
-from models import Account
 from models.dataset import DatasetPermissionEnum
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
 from services.rag_pipeline.dataset_from_dsl import CreateDatasetFromDslCommand
 from services.rag_pipeline.dsl.contracts import DatasetIconChoice
+
+_DATASET_EDIT_ROLES = frozenset(
+    {
+        TenantAccountRole.OWNER,
+        TenantAccountRole.ADMIN,
+        TenantAccountRole.EDITOR,
+        TenantAccountRole.DATASET_OPERATOR,
+    }
+)
 
 DEFAULT_RAG_PIPELINE_DATASET_ICON = IconInfo(
     icon="📙",
@@ -52,30 +52,14 @@ class CreateRagPipelineDatasetApi(Resource):
         "RAG pipeline dataset import started",
         console_ns.models[RagPipelineImportResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_DATASET_EDIT_ROLES, billing_rate_limit="knowledge")
     @model_validate(RagPipelineDatasetImportPayload)
     def post(
-        self,
-        req_data: RagPipelineDatasetImportPayload,
-        current_tenant_id: str,
-        current_user: Account,
+        self, req_data: RagPipelineDatasetImportPayload, request_context: RequestContext
     ) -> JsonResponseWithStatus:
-        # The role of the current user in the ta table must be admin, owner, or editor, or dataset_operator
-        if not current_user.is_dataset_editor:
-            raise Forbidden()
         icon = req_data.icon_info or DEFAULT_RAG_PIPELINE_DATASET_ICON
-        result = application_services().pipeline_dsl.dataset_creation.create(
-            RequestContext(
-                request_id=get_request_id(),
-                trace_id=get_trace_id(),
-                account_id=current_user.id,
-                active_workspace_id=current_tenant_id,
-            ),
+        result = application_services().knowledge.pipeline_dsl.dataset_creation.create(
+            request_context,
             CreateDatasetFromDslCommand(
                 yaml_content=req_data.yaml_content,
                 icon=DatasetIconChoice(
@@ -86,30 +70,16 @@ class CreateRagPipelineDatasetApi(Resource):
                 ),
             ),
         )
-        return RagPipelineImportResponse.from_result(result).model_dump(mode="json"), 201
+        return dump_response(RagPipelineImportResponse, rag_pipeline_import_fields(result)), 201
 
 
 @console_ns.route("/rag/pipeline/empty-dataset")
 class CreateEmptyRagPipelineDatasetApi(Resource):
     @console_ns.response(201, "RAG pipeline dataset created", console_ns.models[DatasetDetailResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @with_current_user
-    @with_current_tenant_id
-    def post(self, current_tenant_id: str, current_user: Account) -> JsonResponseWithStatus:
-        # The role of the current user in the ta table must be admin, owner, or editor, or dataset_operator
-        if not current_user.is_dataset_editor:
-            raise Forbidden()
-        context = RequestContext(
-            request_id=get_request_id(),
-            trace_id=get_trace_id(),
-            account_id=current_user.id,
-            active_workspace_id=current_tenant_id,
-        )
+    @console_account_admission(allowed_roles=_DATASET_EDIT_ROLES, billing_rate_limit="knowledge")
+    def post(self, request_context: RequestContext) -> JsonResponseWithStatus:
         dataset = application_services().knowledge.datasets.create_rag_pipeline_dataset(
-            context,
+            request_context,
             values={
                 "name": "",
                 "description": "",
@@ -120,5 +90,5 @@ class CreateEmptyRagPipelineDatasetApi(Resource):
         )
         return dump_response(
             DatasetDetailResponse,
-            {**dataset, "permission_keys": get_dataset_permission_keys(context, dataset["id"])},
+            {**dataset, "permission_keys": get_dataset_permission_keys(request_context, dataset["id"])},
         ), 201

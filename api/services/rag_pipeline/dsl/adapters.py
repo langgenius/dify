@@ -3,8 +3,8 @@
 The use cases in ``services.rag_pipeline.dsl`` know nothing about the workflow kernel, the plugin runtime
 or HTTP. These adapters do, and translate every expected failure of those into the slice's errors.
 
-This module sits beside the ``dsl`` package, not inside it, because the package's import contract forbids
-``core`` and ``models``, which these adapters need.
+The slice's import contract names its application modules one by one and leaves this module out, because
+these adapters need ``core`` and ``configs``, which the application modules must not import.
 """
 
 import logging

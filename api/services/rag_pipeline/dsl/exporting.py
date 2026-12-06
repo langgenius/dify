@@ -6,8 +6,8 @@ from functools import partial
 import yaml
 
 from domain.rag_pipeline.dsl import build_export_document
-from libs.dsl_dataset_reference import export_dataset_reference
 from machinery.context import RequestContext
+from services.dsl_dataset_reference import export_dataset_reference
 from services.rag_pipeline.dsl.contracts import PipelineDependencies, PipelineDslRepository
 from services.rag_pipeline.dsl.errors import PipelineNotFoundError
 

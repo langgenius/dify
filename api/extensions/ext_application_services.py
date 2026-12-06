@@ -61,7 +61,6 @@ from extensions.application_services.knowledge import (
 )
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
-from extensions.application_services.rag_pipeline import PipelineDslServices, build_pipeline_dsl_services
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.application_services.tracing import TracingServices, build_tracing_services
@@ -454,7 +453,6 @@ class ApplicationServices:
     log_export_email_repository: LogExportEmailRepository
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
-    pipeline_dsl: PipelineDslServices
     app_scoped_end_users: AppScopedEndUserServices
     webapp_access: WebAppAccessQueryService
     web_authentication: WebAuthenticationService
@@ -1066,7 +1064,6 @@ def build_application_services(
         ),
         data_sources=data_sources,
         knowledge=knowledge,
-        pipeline_dsl=build_pipeline_dsl_services(database_client=database_client, redis=redis),
         app_scoped_end_users=app_scoped_end_users,
         webapp_access=webapp_access,
         web_authentication=WebAuthenticationService(
