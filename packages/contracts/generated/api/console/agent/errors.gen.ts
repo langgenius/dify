@@ -685,11 +685,11 @@ export const get26Errors = { agent_not_found_error: { status: 404, data: zAgentN
 
 export const get27Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
-export const get28Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
-
 export const get29Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
-export const get30Errors = {
+export const get30Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+
+export const get31Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
 }
@@ -705,19 +705,12 @@ export const post18Errors = {
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
 }
 
-export const get31Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+export const get32Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
 export const post19Errors = {
   agent_backend_unreachable: { status: 502, data: zAgentBackendUnreachableError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   binding_file_download_unavailable: { status: 502, data: zBindingFileDownloadUnavailableError },
-  inspector_unavailable: { status: 503, data: zInspectorUnavailableError },
-  no_active_binding: { status: 404, data: zNoActiveBindingError },
-}
-
-export const get32Errors = {
-  agent_backend_unreachable: { status: 502, data: zAgentBackendUnreachableError },
-  agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   inspector_unavailable: { status: 503, data: zInspectorUnavailableError },
   no_active_binding: { status: 404, data: zNoActiveBindingError },
 }
@@ -730,13 +723,20 @@ export const get33Errors = {
 }
 
 export const get34Errors = {
+  agent_backend_unreachable: { status: 502, data: zAgentBackendUnreachableError },
+  agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  inspector_unavailable: { status: 503, data: zInspectorUnavailableError },
+  no_active_binding: { status: 404, data: zNoActiveBindingError },
+}
+
+export const get35Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   no_active_binding: { status: 404, data: zNoActiveBindingError },
 }
 
-export const get35Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+export const get36Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
-export const get36Errors = {
+export const get37Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -763,7 +763,7 @@ export const post21Errors = {
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
 
-export const get38Errors = {
+export const get39Errors = {
   tracing_provider_unavailable: { status: 400, data: zTracingProviderUnavailableError },
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
@@ -775,7 +775,7 @@ export const delete5Errors = {
   unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
 }
 
-export const get39Errors = {
+export const get40Errors = {
   app_not_found: { status: 404, data: zAppNotFoundError },
   tracing_config_processing_failed: { status: 500, data: zTracingConfigProcessingFailedError },
   tracing_provider_unavailable: { status: 400, data: zTracingProviderUnavailableError },
@@ -815,7 +815,7 @@ export const post23Errors = {
   tracing_source_not_found: { status: 404, data: zTracingSourceNotFoundError },
 }
 
-export const get40Errors = {
+export const get41Errors = {
   tracing_node_not_found: { status: 404, data: zTracingNodeNotFoundError },
   tracing_source_not_found: { status: 404, data: zTracingSourceNotFoundError },
 }
@@ -825,23 +825,23 @@ export const post24Errors = {
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
 }
 
-export const get41Errors = {
+export const get42Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
 }
 
-export const get42Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+export const get43Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
 export const delete6Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
-export const get43Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+export const get44Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
 export const put4Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
 }
 
-export const get44Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
+export const get45Errors = { agent_not_found_error: { status: 404, data: zAgentNotFoundError } }
 
 export const post25Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },

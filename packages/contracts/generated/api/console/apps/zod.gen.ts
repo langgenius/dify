@@ -9165,6 +9165,20 @@ export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsQuery = z.object({
 export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   zWorkflowLogExportIdentitySearchResponse
 
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdPath =
+  z.object({
+    app_id: z.uuid(),
+    call_id: z.uuid(),
+    file_id: z.uuid(),
+    workflow_run_id: z.uuid(),
+  })
+
+/**
+ * Delivered Agent Call file
+ */
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponse =
+  z.record(z.string(), z.unknown())
+
 export const zPostAppsByAppIdWorkflowLogExportsBody = zWorkflowLogExportCreatePayload
 
 export const zPostAppsByAppIdWorkflowLogExportsPath = z.object({

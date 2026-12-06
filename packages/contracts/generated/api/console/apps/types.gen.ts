@@ -8714,6 +8714,36 @@ export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses = {
 export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses[keyof GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses]
 
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdData = {
+  body?: never
+  path: {
+    app_id: string
+    call_id: string
+    file_id: string
+    workflow_run_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}'
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors = {
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdError =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponse =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponses[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponses]
+
 export type PostAppsByAppIdWorkflowLogExportsData = {
   body: WorkflowLogExportCreatePayload
   path: {

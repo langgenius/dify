@@ -5190,6 +5190,21 @@ export const zGetAgentByAgentIdLogsByConversationIdMessagesQuery = z.object({
  */
 export const zGetAgentByAgentIdLogsByConversationIdMessagesResponse = zAgentLogMessageListResponse
 
+export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdPath =
+  z.object({
+    agent_id: z.uuid(),
+    call_id: z.uuid(),
+    conversation_id: z.uuid(),
+    file_id: z.uuid(),
+    message_id: z.uuid(),
+  })
+
+/**
+ * Delivered Agent Call file
+ */
+export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse =
+  z.record(z.string(), z.unknown())
+
 export const zGetAgentByAgentIdMessagesByMessageIdPath = z.object({
   agent_id: z.uuid(),
   message_id: z.uuid(),

@@ -1670,6 +1670,26 @@ Download a completed Agent log CSV from object storage or the Console API
 | 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| conversation_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| message_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered Agent Call file |  |
+| 403 | Insufficient permission or file outside the requested log | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Delivered file deleted | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /agent/{agent_id}/messages/{message_id}
 Get Agent App message details by ID
 
@@ -4840,6 +4860,25 @@ Search identities in the visible logs of a Workflow app
 | 200 | Matching identities | **application/json**: [WorkflowLogExportIdentitySearchResponse](#workflowlogexportidentitysearchresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 422 | Unprocessable Entity | **application/json**: [UnprocessableEntityError](#unprocessableentityerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| workflow_run_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered Agent Call file |  |
+| 403 | Insufficient permission or file outside the requested log | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Delivered file deleted | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflow-log-exports

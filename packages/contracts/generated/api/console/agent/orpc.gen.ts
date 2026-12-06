@@ -137,6 +137,8 @@ import {
   zGetAgentByAgentIdLogExportsPreviewPath,
   zGetAgentByAgentIdLogExportsPreviewQuery,
   zGetAgentByAgentIdLogExportsPreviewResponse,
+  zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdPath,
+  zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse,
   zGetAgentByAgentIdLogsByConversationIdMessagesPath,
   zGetAgentByAgentIdLogsByConversationIdMessagesQuery,
   zGetAgentByAgentIdLogsByConversationIdMessagesResponse,
@@ -1630,10 +1632,49 @@ export const identityOptions = {
   get: get27,
 }
 
+export const get28 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId:
+      'getAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileId',
+    path: '/agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params:
+        zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdPath,
+    }),
+  )
+  .output(
+    zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse,
+  )
+
+export const byFileId = {
+  get: get28,
+}
+
+export const files3 = {
+  byFileId,
+}
+
+export const byCallId = {
+  files: files3,
+}
+
+export const agentCalls = {
+  byCallId,
+}
+
+export const byMessageId2 = {
+  agentCalls,
+}
+
 /**
  * Return the admitted Agent's messages for a conversation
  */
-export const get28 = oc
+export const get29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1652,7 +1693,8 @@ export const get28 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const messages = {
-  get: get28,
+  get: get29,
+  byMessageId: byMessageId2,
 }
 
 export const byConversationId = {
@@ -1662,7 +1704,7 @@ export const byConversationId = {
 /**
  * Return the admitted Agent's conversation logs
  */
-export const get29 = oc
+export const get30 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1678,7 +1720,7 @@ export const get29 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const logs = {
-  get: get29,
+  get: get30,
   identityOptions,
   byConversationId,
 }
@@ -1686,7 +1728,7 @@ export const logs = {
 /**
  * Get Agent App message details by ID
  */
-export const get30 = oc
+export const get31 = oc
   .route({
     description: 'Get Agent App message details by ID',
     inputStructure: 'detailed',
@@ -1702,12 +1744,12 @@ export const get30 = oc
     app_unavailable: { status: 400, data: zAppUnavailableError },
   })
 
-export const byMessageId2 = {
-  get: get30,
+export const byMessageId3 = {
+  get: get31,
 }
 
 export const messages2 = {
-  byMessageId: byMessageId2,
+  byMessageId: byMessageId3,
 }
 
 /**
@@ -1742,7 +1784,7 @@ export const publish = {
 /**
  * List workflow apps that reference this Agent App's bound Agent (read-only)
  */
-export const get31 = oc
+export const get32 = oc
   .route({
     description: "List workflow apps that reference this Agent App's bound Agent (read-only)",
     inputStructure: 'detailed',
@@ -1756,7 +1798,7 @@ export const get31 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const referencingWorkflows = {
-  get: get31,
+  get: get32,
 }
 
 /**
@@ -1793,7 +1835,7 @@ export const download4 = {
 /**
  * Read a text/binary preview file in an Agent App conversation sandbox
  */
-export const get32 = oc
+export const get33 = oc
   .route({
     description: 'Read a text/binary preview file in an Agent App conversation sandbox',
     inputStructure: 'detailed',
@@ -1817,13 +1859,13 @@ export const get32 = oc
   })
 
 export const read = {
-  get: get32,
+  get: get33,
 }
 
 /**
  * List a directory in an Agent App conversation sandbox
  */
-export const get33 = oc
+export const get34 = oc
   .route({
     description: 'List a directory in an Agent App conversation sandbox',
     inputStructure: 'detailed',
@@ -1846,8 +1888,8 @@ export const get33 = oc
     no_active_binding: { status: 404, data: zNoActiveBindingError },
   })
 
-export const files3 = {
-  get: get33,
+export const files4 = {
+  get: get34,
   download: download4,
   read,
 }
@@ -1855,7 +1897,7 @@ export const files3 = {
 /**
  * Get basic information for an Agent App conversation sandbox
  */
-export const get34 = oc
+export const get35 = oc
   .route({
     description: 'Get basic information for an Agent App conversation sandbox',
     inputStructure: 'detailed',
@@ -1872,14 +1914,14 @@ export const get34 = oc
   })
 
 export const sandbox = {
-  get: get34,
-  files: files3,
+  get: get35,
+  files: files4,
 }
 
 /**
  * Return Agent monitoring data using the admitted account's timezone
  */
-export const get35 = oc
+export const get36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1898,7 +1940,7 @@ export const get35 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const summary = {
-  get: get35,
+  get: get36,
 }
 
 export const statistics = {
@@ -1910,7 +1952,7 @@ export const statistics = {
  *
  * Get available TTS voices for an Agent and language
  */
-export const get36 = oc
+export const get37 = oc
   .route({
     description: 'Get available TTS voices for an Agent and language',
     inputStructure: 'detailed',
@@ -1936,7 +1978,7 @@ export const get36 = oc
   })
 
 export const voices = {
-  get: get36,
+  get: get37,
 }
 
 /**
@@ -1979,7 +2021,7 @@ export const textToAudio = {
   voices,
 }
 
-export const get37 = oc
+export const get38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2010,11 +2052,11 @@ export const post21 = oc
   })
 
 export const trace = {
-  get: get37,
+  get: get38,
   post: post21,
 }
 
-export const get38 = oc
+export const get39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2035,7 +2077,7 @@ export const get38 = oc
   })
 
 export const traceCapabilities = {
-  get: get38,
+  get: get39,
 }
 
 export const delete5 = oc
@@ -2061,7 +2103,7 @@ export const delete5 = oc
     unsupported_tracing_provider: { status: 400, data: zUnsupportedTracingProviderError },
   })
 
-export const get39 = oc
+export const get40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2143,7 +2185,7 @@ export const post22 = oc
 
 export const traceConfig = {
   delete: delete5,
-  get: get39,
+  get: get40,
   patch,
   post: post22,
 }
@@ -2180,7 +2222,7 @@ export const retry = {
   post: post23,
 }
 
-export const get40 = oc
+export const get41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2200,13 +2242,13 @@ export const get40 = oc
     tracing_source_not_found: { status: 404, data: zTracingSourceNotFoundError },
   })
 
-export const byMessageId3 = {
-  get: get40,
+export const byMessageId4 = {
+  get: get41,
   retry,
 }
 
 export const traceRuns = {
-  byMessageId: byMessageId3,
+  byMessageId: byMessageId4,
 }
 
 export const post24 = oc
@@ -2228,7 +2270,7 @@ export const restore = {
   post: post24,
 }
 
-export const get41 = oc
+export const get42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2244,11 +2286,11 @@ export const get41 = oc
   })
 
 export const byVersionId = {
-  get: get41,
+  get: get42,
   restore,
 }
 
-export const get42 = oc
+export const get43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2261,7 +2303,7 @@ export const get42 = oc
   .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
 
 export const versions = {
-  get: get42,
+  get: get43,
   byVersionId,
 }
 
@@ -2285,7 +2327,7 @@ export const delete6 = oc
 /**
  * Return the admitted Agent's detail and its Build conversation
  */
-export const get43 = oc
+export const get44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2319,7 +2361,7 @@ export const put4 = oc
 
 export const byAgentId = {
   delete: delete6,
-  get: get43,
+  get: get44,
   put: put4,
   apiAccess,
   apiEnable,
@@ -2350,7 +2392,7 @@ export const byAgentId = {
   versions,
 }
 
-export const get44 = oc
+export const get45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2379,7 +2421,7 @@ export const post25 = oc
   })
 
 export const agent = {
-  get: get44,
+  get: get45,
   post: post25,
   inviteOptions,
   byAgentId,

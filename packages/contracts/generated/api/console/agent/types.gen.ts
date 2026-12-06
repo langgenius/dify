@@ -4577,6 +4577,40 @@ export type GetAgentByAgentIdLogsByConversationIdMessagesResponses = {
 export type GetAgentByAgentIdLogsByConversationIdMessagesResponse =
   GetAgentByAgentIdLogsByConversationIdMessagesResponses[keyof GetAgentByAgentIdLogsByConversationIdMessagesResponses]
 
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdData =
+  {
+    body?: never
+    path: {
+      agent_id: string
+      call_id: string
+      conversation_id: string
+      file_id: string
+      message_id: string
+    }
+    query?: never
+    url: '/agent/{agent_id}/logs/{conversation_id}/messages/{message_id}/agent-calls/{call_id}/files/{file_id}'
+  }
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdErrors =
+  {
+    403: ErrorResponse
+    404: ErrorResponse
+    default: ErrorResponse
+  }
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdError =
+  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdErrors[keyof GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdErrors]
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponses =
+  {
+    200: {
+      [key: string]: unknown
+    }
+  }
+
+export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse =
+  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponses[keyof GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponses]
+
 export type GetAgentByAgentIdMessagesByMessageIdData = {
   body?: never
   path: {
