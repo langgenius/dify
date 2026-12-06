@@ -14,7 +14,7 @@ import { getTemplateImportSource } from '@/app/components/explore/template-impor
 import { EducationExpireNotice } from '@/app/education/expire-notice'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useImportDSL } from '@/hooks/use-import-dsl'
+import { useImportDSL } from '@/features/app-creation/use-import-dsl'
 import { DSLImportMode } from '@/models/app'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -23,9 +23,12 @@ import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { List } from './list'
 
-const DSLConfirmModal = dynamic(() => import('../app/create-from-dsl-modal/dsl-confirm-modal'), {
-  ssr: false,
-})
+const DSLConfirmModal = dynamic(
+  () => import('@/features/app-creation/dsl-version-confirm-dialog'),
+  {
+    ssr: false,
+  },
+)
 const TryApp = dynamic(() => import('../explore/try-app'), { ssr: false })
 const ImportFromMarketplaceTemplateModal = dynamic(
   () => import('./import-from-marketplace-template-modal'),
@@ -49,6 +52,8 @@ const AppsContent = () => {
     'source' | 'templateId'
   > | null>(null)
   const [isShowTryAppPanel, setIsShowTryAppPanel] = useState(false)
+  const [hasOpenedTryApp, setHasOpenedTryApp] = useState(false)
+  if (isShowTryAppPanel && currApp && !hasOpenedTryApp) setHasOpenedTryApp(true)
   const hideTryAppPanel = useCallback(() => {
     setIsShowTryAppPanel(false)
   }, [])
@@ -104,6 +109,14 @@ const AppsContent = () => {
   }, [])
 
   const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
+  const [hasOpenedDSLConfirm, setHasOpenedDSLConfirm] = useState(false)
+  if (showDSLConfirmModal && !hasOpenedDSLConfirm) setHasOpenedDSLConfirm(true)
+  const isTemplateModalOpen = Boolean(canCreateApp && templateId && !templateDismissedRef.current)
+  const [retainedTemplateId, setRetainedTemplateId] = useState<string | null>(() =>
+    isTemplateModalOpen ? templateId : null,
+  )
+  if (isTemplateModalOpen && templateId && templateId !== retainedTemplateId)
+    setRetainedTemplateId(templateId)
 
   const handleCloseTemplateModal = useCallback(() => {
     templateDismissedRef.current = true
@@ -159,12 +172,9 @@ const AppsContent = () => {
       hideTryAppPanel()
 
       try {
-        const detail = await consoleClient.explore.apps.byAppId.get(
-          {
-            params: { app_id: currApp.app_id },
-          },
-          { context: { silent: true } },
-        )
+        const detail = await consoleClient.explore.apps.byAppId.get({
+          params: { app_id: currApp.app_id },
+        })
         currentCreateAppModeRef.current = detail.mode
         const payload = {
           ...getTemplateImportSource(detail),
@@ -199,8 +209,9 @@ const AppsContent = () => {
       <EducationExpireNotice />
       <div className="relative flex h-0 shrink-0 grow flex-col overflow-hidden bg-background-body">
         <List onCreateLearnDify={handleCreateLearnDify} onTryLearnDify={openTryAppPanel} />
-        {isShowTryAppPanel && currApp && (
+        {hasOpenedTryApp && currApp && (
           <TryApp
+            open={isShowTryAppPanel}
             appId={currApp.app_id}
             canTrial={currApp.can_trial}
             categories={currApp.categories}
@@ -211,8 +222,9 @@ const AppsContent = () => {
           />
         )}
 
-        {showDSLConfirmModal && (
+        {hasOpenedDSLConfirm && (
           <DSLConfirmModal
+            open={showDSLConfirmModal}
             versions={versions}
             onCancel={() => setShowDSLConfirmModal(false)}
             onConfirm={onConfirmDSL}
@@ -254,9 +266,10 @@ const AppsContent = () => {
           </DialogContent>
         </Dialog>
 
-        {canCreateApp && templateId && !templateDismissedRef.current && (
+        {retainedTemplateId && (
           <ImportFromMarketplaceTemplateModal
-            templateId={templateId}
+            open={isTemplateModalOpen}
+            templateId={retainedTemplateId}
             onClose={handleCloseTemplateModal}
             onConfirm={handleMarketplaceTemplateConfirm}
           />

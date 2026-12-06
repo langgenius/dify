@@ -1,0 +1,20 @@
+{% extends "_base_email.html" %}
+{% block document_title %}{{ copy.document_title }}{% endblock %}
+{% block content %}
+      <h1 class="title">{{ copy.heading }}</h1>
+      <p class="text">{{ copy.greeting }}</p>
+      <p class="text">{{ copy.reason }}</p>
+      <ul class="card-list">
+        {% for dataset_name, document_count in knowledge_details %}
+        <li>{{ copy.knowledge_detail.format(dataset_name=dataset_name, document_count=document_count) }}</li>
+        {% endfor %}
+      </ul>
+      <p class="text">{{ copy.reenable_hint }}</p>
+      <div class="action">
+        <a href="{{ url }}" class="button">{{ copy.button }}</a>
+      </div>
+      <div class="signoff">
+        <p class="text">{{ copy.signoff }}</p>
+        <p class="text">{{ copy.team }}</p>
+      </div>
+{% endblock %}

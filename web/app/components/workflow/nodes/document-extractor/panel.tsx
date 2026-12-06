@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { TextLink } from '@/app/components/base/text-link'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { LanguagesSupported } from '@/i18n/language'
@@ -61,9 +62,9 @@ const Panel: FC<NodePanelProps<DocExtractorNodeType>> = ({ id, data }) => {
                 ns: 'workflow',
                 types: supportTypesShowNames,
               })}
-              <a className="text-text-accent" href={link} target="_blank" rel="noopener noreferrer">
+              <TextLink href={link} target="_blank">
                 {t(($) => $[`${i18nPrefix}.learnMore`], { ns: 'workflow' })}
-              </a>
+              </TextLink>
             </div>
           </>
         </Field>

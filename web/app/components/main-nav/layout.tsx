@@ -1,7 +1,6 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import type { MainNavProps } from './types'
 import type { DetailSidebarMode } from '@/app/components/detail-sidebar/cookie'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue } from 'jotai'
@@ -19,14 +18,12 @@ import { MAIN_CONTENT_ID, SkipLink } from './skip-link'
 type MainNavLayoutProps = {
   children: ReactNode
   detailSidebar?: ReactNode
-  initialPlatform?: MainNavProps['initialPlatform']
   initialDetailSidebarMode: DetailSidebarMode
 }
 
 const MainNavLayout = ({
   children,
   detailSidebar,
-  initialPlatform,
   initialDetailSidebarMode,
 }: MainNavLayoutProps) => {
   useHydrateAtoms([[detailSidebarModeAtom, initialDetailSidebarMode]])
@@ -52,14 +49,13 @@ const MainNavLayout = ({
       {showMainNav && (
         <>
           <MainNavMobileBar />
-          <MainNav className="max-md:hidden" initialPlatform={initialPlatform} />
+          <MainNav className="max-md:hidden" />
         </>
       )}
       <main
         id={MAIN_CONTENT_ID}
-        tabIndex={-1}
         className={cn(
-          'flex min-h-0 min-w-0 grow flex-col overflow-hidden outline-hidden focus:outline-hidden focus-visible:outline-hidden',
+          'flex min-h-0 min-w-0 grow flex-col overflow-hidden',
           pathname.startsWith('/integrations/') && 'max-md:overflow-y-auto',
         )}
       >

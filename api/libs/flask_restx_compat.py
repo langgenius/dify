@@ -9,6 +9,7 @@ spec export fail or succeed in the same way.
 import hashlib
 import json
 from collections.abc import Mapping
+from http import HTTPStatus
 from typing import Protocol, TypeGuard, cast, runtime_checkable
 
 from flask import current_app
@@ -20,6 +21,8 @@ from flask_restx.utils import not_none
 
 BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY = "dify-binary-response-media-types"
 _BINARY_RESPONSE_MEDIA_TYPES_EXTENSION = f"x-{BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY}"
+TYPED_EVENT_STREAM_RESPONSE_VENDOR_KEY = "dify-typed-event-stream-response"
+_TYPED_EVENT_STREAM_RESPONSE_EXTENSION = f"x-{TYPED_EVENT_STREAM_RESPONSE_VENDOR_KEY}"
 _HTTP_METHODS = {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
 
 
@@ -44,6 +47,10 @@ def _add_transport_response_schemas(payload: dict[str, object]) -> None:
                 continue
 
             binary_media_types = operation.pop(_BINARY_RESPONSE_MEDIA_TYPES_EXTENSION, [])
+            # Keep this extension so finalization is idempotent. The offline
+            # exporter finalizes the already-finalized Flask-RESTX payload once
+            # more before writing it.
+            typed_event_stream_schema = operation.get(_TYPED_EVENT_STREAM_RESPONSE_EXTENSION)
             normalized_binary_media_types = {
                 _normalize_media_type(media_type) for media_type in binary_media_types if isinstance(media_type, str)
             }
@@ -51,17 +58,24 @@ def _add_transport_response_schemas(payload: dict[str, object]) -> None:
             responses = operation.get("responses")
             if not isinstance(responses, dict):
                 continue
-            for response in responses.values():
+            for status, response in responses.items():
                 if not isinstance(response, dict):
                     continue
                 content = response.get("content")
                 if not isinstance(content, dict):
                     continue
-                for media_type, media in content.items():
+                for media_type, media in list(content.items()):
                     if not isinstance(media_type, str) or not isinstance(media, dict):
                         continue
                     normalized_media_type = _normalize_media_type(media_type)
                     if normalized_media_type == "text/event-stream":
+                        if isinstance(typed_event_stream_schema, str):
+                            if isinstance(status, str) and (status == "2XX" or status.startswith("2")):
+                                media["schema"] = {"$ref": f"#/components/schemas/{typed_event_stream_schema}"}
+                                continue
+                            content.pop(media_type)
+                            content["application/json"] = media
+                            continue
                         # Flask-RESTX attaches the status response model to every
                         # produced media type. The model describes the blocking
                         # JSON body; the SSE transport itself is always text.
@@ -170,16 +184,17 @@ def _merge_registered_schemas(payload: dict[str, object], registered_models: Map
     return cast(dict[str, object], replaced_payload)
 
 
-def finalize_openapi_payload(
-    payload: dict[str, object], *, registered_models: Mapping[str, object] | None = None
-) -> dict[str, object]:
-    """Apply the shared finalization used by live and exported OpenAPI specs."""
+def finalize_openapi_payload(payload: dict[str, object]) -> dict[str, object]:
+    """Return the shared final form used by live and exported OpenAPI specs.
 
-    if registered_models is not None:
-        payload = _merge_registered_schemas(payload, registered_models)
+    Sorting rebuilds the document's dicts and lists, so the subsequent transport
+    and operation ID updates leave the source unchanged.
+    """
+
+    payload = cast(dict[str, object], sort_openapi_arrays(payload))
     _add_transport_response_schemas(payload)
     _deduplicate_operation_ids(payload)
-    return cast(dict[str, object], sort_openapi_arrays(payload))
+    return payload
 
 
 def _is_inline_field_map(value: object) -> TypeGuard[dict[object, object]]:
@@ -268,8 +283,9 @@ def _inline_model_name(nested_fields: dict[object, object]) -> str:
 class DocumentFinisher(Protocol):
     """An Api that rewrites its finished OpenAPI document to say what Flask-RESTX cannot.
 
-    Runs last in ``Swagger.as_dict``, so the live ``openapi.json``, the spec generator
-    and every test that reads the document see the same result.
+    Runs after Flask-RESTX serialization and model merging. Its result receives
+    one final normalization pass, so the live ``openapi.json``, the spec
+    generator and every test that reads the document see the same result.
     """
 
     def finish_document(self, document: dict[str, object]) -> dict[str, object]: ...
@@ -375,17 +391,19 @@ def install_swagger_compatibility() -> None:
             return responses
 
         for status, response in responses.items():
-            if not isinstance(response, dict) or str(status).startswith("2"):
+            status_code = str(status)
+            if not isinstance(response, dict) or status_code.startswith("2"):
                 continue
-            content = response.get("content")
-            if not isinstance(content, dict) or not content:
-                response["content"] = {"application/json": {}}
-                continue
-            schemas = [media for media in content.values() if isinstance(media, dict) and "schema" in media]
-            if schemas:
-                response["content"] = {"application/json": schemas[0]}
+            if status_code == str(HTTPStatus.NOT_MODIFIED):
+                response.pop("content", None)
             else:
-                response["content"] = {"application/json": {}}
+                content = response.get("content")
+                schemas = (
+                    [media for media in content.values() if isinstance(media, dict) and "schema" in media]
+                    if isinstance(content, dict)
+                    else []
+                )
+                response["content"] = {"application/json": schemas[0] if schemas else {}}
         return responses
 
     def serialize_resource_with_explicit_operation_tags(self: Swagger, ns, resource, url, route_doc=None, **kwargs):
@@ -439,10 +457,11 @@ def install_swagger_compatibility() -> None:
         include_all_models = current_app.config.get("RESTX_INCLUDE_ALL_MODELS", False)
         current_app.config["RESTX_INCLUDE_ALL_MODELS"] = False
         try:
-            payload = finalize_openapi_payload(original_as_dict(self), registered_models=self.api.models)
+            payload = _merge_registered_schemas(original_as_dict(self), self.api.models)
             if isinstance(self.api, DocumentFinisher):
                 payload = self.api.finish_document(payload)
-            return payload
+            # Finishers can add typed error details with order-insensitive arrays.
+            return finalize_openapi_payload(payload)
         finally:
             current_app.config["RESTX_INCLUDE_ALL_MODELS"] = include_all_models
 

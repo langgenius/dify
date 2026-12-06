@@ -11,9 +11,8 @@ import {
   renderLexicalEditor,
   waitForEditorReady,
 } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
-import NoteEditorContext from '../context'
 import { useFormatDetector } from '../plugins/format-detector-plugin/hooks'
-import { createNoteEditorStore } from '../store'
+import { createNoteEditorStore, NoteEditorContext } from '../store'
 
 export async function renderNoteHook<T>(useHook: () => T) {
   const store = createNoteEditorStore()

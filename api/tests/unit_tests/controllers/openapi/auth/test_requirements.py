@@ -23,14 +23,24 @@ import libs.oauth_bearer as oauth_bearer_module
 import libs.rate_limit as rate_limit_module
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import Scope, TokenType
-from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, RBACPermission, Workspace
+from controllers.common.rbac import (
+    AgentBehindApp,
+    DatasetId,
+    PlainApp,
+    RBACCheck,
+    RBACPermission,
+    ResourceLocator,
+    Workspace,
+)
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._app_settings import REGULAR_MODES
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi._contract import CapRequestBody, op_of
 from controllers.openapi._errors import (
+    FileTransfersDisabled,
     OpenApiErrorCode,
     OpenApiErrorFormatter,
+    PrivateAppAccessDenied,
     ServiceApiDisabled,
     SkillsDisabled,
     WebAppAccessRequiresEE,
@@ -40,15 +50,21 @@ from controllers.openapi.app_info import AgentServiceApiApi, ServiceApiApi
 from controllers.openapi.auth import subjects
 from controllers.openapi.auth.context import RouteContractError
 from controllers.openapi.auth.requirements import (
+    SET_AGENT_WEBAPP_ACCESS_OP,
+    SET_WEBAPP_ACCESS_OP,
     CheckAppAccess,
     CheckAppApiEnabled,
     CheckAppMode,
     CheckAppQuota,
+    CheckDocumentsUploadQuota,
+    CheckFileTransfersEnabled,
+    CheckKnowledgeRateLimit,
     CheckPluginInstallSetting,
     CheckRBACPermission,
     CheckScope,
     CheckSkillEnabled,
     CheckSubject,
+    CheckVectorSpaceQuota,
     CheckWebAppAuthEnterprise,
     CheckWorkspaceInvitationQuota,
     CheckWorkspaceMember,
@@ -195,6 +211,21 @@ class TestRequirementsCases:
         with pytest.raises(SkillsDisabled):
             CheckSkillEnabled().run(subject, ctx, sqlite_session)
 
+    @staticmethod
+    @pytest.mark.parametrize("mcp", [True, False], ids=["mcp on", "mcp off"])
+    def test_transfers_are_off_exactly_when_the_mcp_endpoint_is_off(
+        sqlite_session: Session, config_overrides: Callable[..., None], mcp: bool
+    ) -> None:
+        subject = account_subject()
+        ctx = make_ctx(sqlite_session, subject=subject)
+        config_overrides(OPENAPI_MCP_ENABLED=mcp)
+
+        if mcp:
+            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
+            return
+        with pytest.raises(FileTransfersDisabled):
+            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
+
     class TestCheckRBACPermission:
         @staticmethod
         def _requirement() -> CheckRBACPermission:
@@ -326,6 +357,26 @@ class TestRequirementsCases:
                 with patch(ACCESS_MODE, return_value=webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value)):
                     with pytest.raises(Forbidden, match="cannot resolve user for private app check"):
                         CheckAppAccess().run(subject, ctx, sqlite_session)
+
+        def test_refuses_a_private_app_with_a_typed_error_whose_hint_names_both_access_ops(
+            self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            persist(sqlite_session, make_app())
+            subject = account_subject()
+            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            monkeypatch.setattr(FEATURES, lambda: system_features(webapp_auth=False))
+            monkeypatch.setattr(ACCESS_MODE, lambda **_: webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value))
+            monkeypatch.setattr(f"{WEBAPP_AUTH}.is_user_allowed_to_access_webapp", lambda **_: False)
+
+            with pytest.raises(PrivateAppAccessDenied) as refused:
+                CheckAppAccess().run(subject, ctx, sqlite_session)
+
+            assert refused.value.code == 403
+            assert refused.value.error_code == OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED
+            assert refused.value.hint is not None
+            assert SET_WEBAPP_ACCESS_OP in refused.value.hint
+            assert SET_AGENT_WEBAPP_ACCESS_OP in refused.value.hint
+            assert refused.value.hints is None
 
 
 """The /openapi/v1 allow/deny matrix, and a snapshot of the generated document.
@@ -492,7 +543,7 @@ DENY_API_DISABLED = Expect(403, ServiceApiDisabled.description)
 DENY_UNKNOWN_APP = Expect(404, "app not found")
 DENY_ACCESS_MODE = Expect(403, "subject_not_allowed_for_access_mode")
 DENY_MODE_UNRESOLVED = Expect(403, "app or access mode not loaded")
-DENY_PRIVATE_APP = Expect(403, "user_not_allowed_for_private_app")
+DENY_PRIVATE_APP = Expect(403, PrivateAppAccessDenied.description)
 DENY_EDITION = Expect(404, note="endpoint-level edition gate, raised before the bearer is read")
 DENY_LICENSE = Expect(403, "license_invalid")
 DENY_RBAC = Expect(403, note="bare werkzeug Forbidden from enforce_rbac_checks")
@@ -578,7 +629,32 @@ ROUTES: tuple[Route, ...] = (
         "/apps/{app_id}",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
+    Route(
+        "apps.delete",
+        "DELETE",
+        "/apps/{app_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_api_keys.list",
+        "GET",
+        "/apps/{app_id}/api-keys",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_api_keys.create",
+        "POST",
+        "/apps/{app_id}/api-keys",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "app_api_keys.delete",
+        "DELETE",
+        "/apps/{app_id}/api-keys/{api_key_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
     Route("apps.list", "GET", "/apps", frozenset({Trait.ACCOUNT_PRIMARY}), query="workspace_id={workspace_id}"),
+    Route("apps.list.everywhere", "GET", "/apps", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.list", "GET", "/workspaces", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.describe", "GET", "/workspaces/{workspace_id}", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("workspaces.switch", "POST", "/workspaces/{workspace_id}:switch", frozenset({Trait.ACCOUNT_PRIMARY})),
@@ -639,6 +715,12 @@ ROUTES: tuple[Route, ...] = (
         "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
+    Route(
+        "model_providers.credential.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
     Route("tools.list", "GET", "/workspaces/{workspace_id}/tools", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route(
         "tool_providers.describe",
@@ -655,6 +737,12 @@ ROUTES: tuple[Route, ...] = (
     Route(
         "tool_providers.credential.set",
         "PATCH",
+        "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "tool_providers.credential.delete",
+        "DELETE",
         "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
@@ -685,6 +773,72 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
     Route(
+        "get.dataset",
+        "GET",
+        "/workspaces/{workspace_id}/datasets",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "create.dataset",
+        "POST",
+        "/workspaces/{workspace_id}/datasets",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "describe.dataset",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "set.dataset",
+        "PATCH",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "delete.dataset",
+        "DELETE",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "create.dataset_document",
+        "POST",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "get.dataset_document",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "describe.dataset_document",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "delete.dataset_document",
+        "DELETE",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "set.dataset_document",
+        "POST",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}:updateByText",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "get.dataset_document.indexing_status",
+        "GET",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/document-batches/{batch}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
         "models.list",
         "GET",
         "/workspaces/{workspace_id}/models",
@@ -700,6 +854,138 @@ ROUTES: tuple[Route, ...] = (
         "models.credential.set",
         "PATCH",
         "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.credential.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.credential.activate",
+        "POST",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}:activate",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "model_providers.credential.activate",
+        "POST",
+        "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}:activate",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.settings.describe",
+        "GET",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/settings",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "models.settings.set",
+        "PUT",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/settings",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "default_models.describe",
+        "GET",
+        "/workspaces/{workspace_id}/default-models/{model_type}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "default_models.set",
+        "PUT",
+        "/workspaces/{workspace_id}/default-models/{model_type}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.get",
+        "GET",
+        "/workspaces/{workspace_id}/api-tool-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.create",
+        "POST",
+        "/workspaces/{workspace_id}/api-tool-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.describe",
+        "GET",
+        "/workspaces/{workspace_id}/api-tool-providers/{provider_name}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.set",
+        "PUT",
+        "/workspaces/{workspace_id}/api-tool-providers/{provider_name}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "api_tool_providers.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/api-tool-providers/{provider_name}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.create",
+        "POST",
+        "/workspaces/{workspace_id}/mcp-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.describe",
+        "GET",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.set",
+        "PUT",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "mcp_providers.refresh",
+        "POST",
+        "/workspaces/{workspace_id}/mcp-providers/{provider_id}:refresh",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.create",
+        "POST",
+        "/workspaces/{workspace_id}/workflow-tools",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.describe",
+        "GET",
+        "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.set",
+        "PUT",
+        "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "workflow_tools.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
     Route("skills.import", "POST", "/workspaces/{workspace_id}/skills/imports", frozenset({Trait.ACCOUNT_PRIMARY})),
@@ -737,6 +1023,8 @@ ROUTES: tuple[Route, ...] = (
     Route("app_run.chat", "POST", "/apps/{app_id}/chat:run", _RUN_TRAITS),
     Route("app_run.advanced_chat", "POST", "/apps/{app_id}/advanced-chat:run", _RUN_TRAITS),
     Route("app_run.completion", "POST", "/apps/{app_id}/completion:run", _RUN_TRAITS),
+    Route("jobs.wait", "GET", "/apps/{app_id}/jobs/{job_id}:wait", _RUN_TRAITS),
+    Route("jobs.stop", "POST", "/apps/{app_id}/jobs/{job_id}:stop", _RUN_TRAITS),
     Route(
         "app_run.draft.workflow",
         "POST",
@@ -797,6 +1085,7 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
     Route("node_types.list", "GET", "/node-types", frozenset({Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE})),
+    Route("transfers.prepare", "POST", "/transfers", frozenset({Trait.ACCOUNT_PRIMARY, Trait.EXTERNAL_REACHABLE})),
     Route(
         "node_types.describe",
         "GET",
@@ -1287,6 +1576,19 @@ _DUAL_SUBJECT_RUN: dict[Case, Expect] = {
     Case.RBAC_ON_LOW_ROLE: ADMIT_NO_WORKSPACE_ROLE,
 }
 
+# The job routes skip the web-access check: a job is found only by its owner, and a draft test has no web access.
+_JOB: dict[Case, Expect] = {
+    **_DUAL_SUBJECT_RUN,
+    Case.EE_ACCOUNT_PRIVATE_REFUSED: ADMIT,
+    Case.EE_ACCOUNT_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
+    Case.EE_ACCOUNT_MODE_UNRESOLVED: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE_ALL: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE: ADMIT,
+    Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
+    Case.EE_EXTERNAL_MODE_UNRESOLVED: ADMIT,
+    Case.RBAC_ON_DENIED: ADMIT,
+}
+
 
 _ACCOUNT_READER_APP: dict[Case, Expect] = {
     Case.MEMBER: ADMIT,
@@ -1340,7 +1642,18 @@ exception is the router's own answer: an external-SSO bearer is refused outside 
 MATRIX: dict[str, dict[Case, Expect]] = {
     "describe.account": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
     "workspaces.list": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
-    "apps.list": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "apps.list": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        # The one app list admits external SSO logins; outside enterprise their pipeline refuses them.
+        Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+    },
+    # No workspace named: no membership check, so a non-member is admitted and lists only its own workspaces' apps.
+    "apps.list.everywhere": {
+        **_ACCOUNT_MEMBER_NO_ROLE,
+        Case.WRONG_SUBJECT: DENY_SSO_NEEDS_EE,
+        Case.NON_MEMBER: ADMIT,
+        Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_SCOPE,
+    },
     "workspaces.switch": dict(_ACCOUNT_MEMBER_NO_ROLE),
     # invite/remove check WORKSPACE_MEMBER_MANAGE; update_role checks WORKSPACE_ROLE_MANAGE
     # (matches check_member_permission's own add/remove vs update split)
@@ -1351,10 +1664,42 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "skills.publish": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "skills.import": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "model_providers.credential.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.credential.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.credential.activate": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "model_providers.credential.activate": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.settings.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "models.settings.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "default_models.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "default_models.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "api_tool_providers.get": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "api_tool_providers.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "api_tool_providers.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "api_tool_providers.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "api_tool_providers.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "mcp_providers.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    # MCP writes carry an RBAC check but no workspace-role gate, matching the
+    # console surface — a NORMAL member with the permission is admitted.
+    "mcp_providers.create": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "mcp_providers.set": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "mcp_providers.delete": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "mcp_providers.refresh": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "create.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "describe.dataset": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "set.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "delete.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "create.dataset_document": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "delete.dataset_document": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "get.dataset_document": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "workflow_tools.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "workflow_tools.describe": dict(_ACCOUNT_MEMBER_NO_ROLE),
+    "workflow_tools.set": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "workflow_tools.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "app_dsl.import": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "app_dsl.check": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "app_create.workflow": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "node_types.list": dict(_ANY_BEARER),
+    "transfers.prepare": dict(_ANY_BEARER),
     "app_workflow.node_run.workflow": dict(_ACCOUNT_EDITOR_APP),
     "app_info.describe.workflow": dict(_ACCOUNT_READER_SETTINGS),
     "app_info.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
@@ -1365,6 +1710,10 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "webapp.reset": dict(_ACCOUNT_EDITOR_SETTINGS),
     "webapp_access.describe": dict(_WEBAPP_ACCESS_EDITOR),
     "apps.describe": dict(_ACCOUNT_READER_APP),
+    "apps.delete": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "app_api_keys.list": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "app_api_keys.create": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "app_api_keys.delete": dict(_ACCOUNT_EDITOR_SETTINGS),
     "app_dsl.export": dict(_ACCOUNT_EDITOR_APP),
     "app_run.draft.workflow": dict(_ACCOUNT_EDITOR_APP),
     "app_workflow.run.list": dict(_ACCOUNT_READER_APP),
@@ -1381,6 +1730,8 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "app_run.chat": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.advanced_chat": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.completion": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
+    "jobs.wait": dict(_JOB),
+    "jobs.stop": dict(_JOB),
     "app_run.stop": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "app_run.stop.task": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "human_input_form.get": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
@@ -1437,6 +1788,10 @@ _REQ_ACCOUNT_WORKSPACE_READ_MEMBER = (
     CheckScope(Scope.WORKSPACE_READ),
     CheckWorkspaceMember(),
 )
+_REQ_DATASET_READ = (
+    *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    CheckRBACPermission(RBACCheck(RBACPermission.DATASET_READONLY, DatasetId())),
+)
 _REQ_SKILL_READ = (
     CheckSkillEnabled(),
     *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
@@ -1449,6 +1804,29 @@ _REQ_MEMBER_MANAGE = (
     CheckRBACPermission(RBACCheck(RBACPermission.WORKSPACE_MEMBER_MANAGE, Workspace())),
     CheckWorkspaceRole(_OWNER_ADMIN),
 )
+_DATASET_EDIT_ROLES = frozenset(
+    {
+        TenantAccountRole.OWNER,
+        TenantAccountRole.ADMIN,
+        TenantAccountRole.EDITOR,
+        TenantAccountRole.DATASET_OPERATOR,
+    }
+)
+
+
+def _req_dataset_write(
+    permission: RBACPermission, locator: ResourceLocator, *, extra: tuple[Requirement, ...] = ()
+) -> tuple[Requirement, ...]:
+    return (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckWorkspaceMember(),
+        CheckRBACPermission(RBACCheck(permission, locator)),
+        CheckWorkspaceRole(_DATASET_EDIT_ROLES),
+        *extra,
+    )
+
+
 _REQ_ROLE_MANAGE = (
     CheckSubject(allowed=_ACCOUNT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -1536,6 +1914,10 @@ def _draft_req(mode: _auth_matrix_AppMode) -> tuple[Requirement, ...]:
 
 
 _REQ_NODE_TYPES: tuple[Requirement, ...] = ()
+_REQ_TRANSFER_PREPARE = (
+    CheckFileTransfersEnabled(),
+    CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
+)
 _REQ_APP_CREATE = (
     CheckSubject(allowed=_ACCOUNT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -1583,6 +1965,16 @@ def _req_admin_write(permission: RBACPermission) -> tuple[Requirement, ...]:
     )
 
 
+def _req_member_write(permission: RBACPermission) -> tuple[Requirement, ...]:
+    """A workspace write with an RBAC check but no workspace-role gate."""
+    return (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckWorkspaceMember(),
+        CheckRBACPermission(RBACCheck(permission, Workspace())),
+    )
+
+
 def _req_skill_write(permission: RBACPermission) -> tuple[Requirement, ...]:
     return (
         CheckSkillEnabled(),
@@ -1619,12 +2011,19 @@ def _settings_req(
     return (*base, CheckWorkspaceRole(roles)) if roles is not None else base
 
 
-_RESOURCE_RUN = (
+_RESOURCE_JOB = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
-    CheckAppAccess(),
+)
+_RESOURCE_RUN = (*_RESOURCE_JOB, CheckAppAccess())
+
+# apps.list and apps.list.everywhere are one handler: a workspace is optional.
+_REQ_APPS_LIST: tuple[Requirement, ...] = (
+    CheckSubject(allowed=(AccountSubject, ResourceAccessSubject, ExternalSsoSubject)),
+    CheckScope(Scope.APPS_READ),
+    CheckWorkspaceMember(),
 )
 
 DECLARED: dict[str, tuple[Requirement, ...]] = {
@@ -1640,7 +2039,48 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "get.account.session": _REQ_ACCOUNT_FULL,
     "account.sessions.revoke_one": _REQ_ACCOUNT_FULL,
     "apps.describe": (CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)), *_REQ_APP_DESCRIBE[1:]),
-    "apps.list": (CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)), *_REQ_ACCOUNT_APPS_READ_MEMBER[1:]),
+    "apps.delete": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_DELETE, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_DELETE, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_EDITOR_UP),
+    ),
+    "app_api_keys.list": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.APPS_READ),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_EDITOR_UP),
+    ),
+    "app_api_keys.create": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_EDITOR_UP),
+    ),
+    "app_api_keys.delete": (
+        CheckSubject(allowed=_ACCOUNT),
+        CheckWorkspaceMember(),
+        CheckScope(Scope.WORKSPACE_WRITE),
+        CheckRBACPermission(
+            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp()),
+        ),
+        CheckWorkspaceRole(_OWNER_ADMIN),
+    ),
+    "apps.list": _REQ_APPS_LIST,
+    "apps.list.everywhere": _REQ_APPS_LIST,
     "workspaces.list": (
         CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
         *_REQ_ACCOUNT_WORKSPACE_READ[1:],
@@ -1659,10 +2099,12 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "model_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "model_providers.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "model_providers.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "model_providers.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
     "tools.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "tool_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "tool_providers.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "tool_providers.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "tool_providers.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
     "skills.list": _REQ_SKILL_READ,
     "skills.describe": _REQ_SKILL_READ,
     "skills.versions": _REQ_SKILL_READ,
@@ -1673,9 +2115,56 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
         CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0),
     ),
     "knowledge_bases.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "get.dataset": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "create.dataset": _req_dataset_write(
+        RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace(), extra=(CheckKnowledgeRateLimit(),)
+    ),
+    "describe.dataset": _REQ_DATASET_READ,
+    "set.dataset": _req_dataset_write(RBACPermission.DATASET_EDIT, DatasetId(), extra=(CheckKnowledgeRateLimit(),)),
+    "delete.dataset": _req_dataset_write(
+        RBACPermission.DATASET_DELETE, DatasetId(), extra=(CheckKnowledgeRateLimit(),)
+    ),
+    "create.dataset_document": _req_dataset_write(
+        RBACPermission.DATASET_USE,
+        DatasetId(),
+        extra=(CheckKnowledgeRateLimit(), CheckDocumentsUploadQuota(), CheckVectorSpaceQuota()),
+    ),
+    "get.dataset_document": _REQ_DATASET_READ,
+    "describe.dataset_document": _REQ_DATASET_READ,
+    "delete.dataset_document": _req_dataset_write(
+        RBACPermission.DATASET_DELETE_FILE, DatasetId(), extra=(CheckKnowledgeRateLimit(),)
+    ),
+    "set.dataset_document": _req_dataset_write(
+        RBACPermission.DATASET_USE,
+        DatasetId(),
+        extra=(CheckKnowledgeRateLimit(), CheckVectorSpaceQuota()),
+    ),
+    "get.dataset_document.indexing_status": _REQ_DATASET_READ,
     "models.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "models.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "models.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "models.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "models.credential.activate": _req_admin_write(RBACPermission.CREDENTIAL_USE),
+    "model_providers.credential.activate": _req_admin_write(RBACPermission.CREDENTIAL_USE),
+    "models.delete": _req_admin_write(RBACPermission.PLUGIN_MODEL_CONFIG),
+    "models.settings.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "models.settings.set": _req_admin_write(RBACPermission.PLUGIN_MODEL_CONFIG),
+    "default_models.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "default_models.set": _req_admin_write(RBACPermission.PLUGIN_MODEL_CONFIG),
+    "api_tool_providers.get": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "api_tool_providers.create": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "api_tool_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "api_tool_providers.set": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "api_tool_providers.delete": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "mcp_providers.create": _req_member_write(RBACPermission.MCP_MANAGE),
+    "mcp_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "mcp_providers.set": _req_member_write(RBACPermission.MCP_MANAGE),
+    "mcp_providers.delete": _req_member_write(RBACPermission.MCP_MANAGE),
+    "mcp_providers.refresh": _req_member_write(RBACPermission.MCP_MANAGE),
+    "workflow_tools.create": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "workflow_tools.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "workflow_tools.set": _req_admin_write(RBACPermission.TOOL_MANAGE),
+    "workflow_tools.delete": _req_admin_write(RBACPermission.TOOL_MANAGE),
     "app_dsl.import": _REQ_DSL_WORKSPACE,
     "app_dsl.check": _REQ_DSL_WORKSPACE,
     "app_dsl.import_confirm": _REQ_DSL_WORKSPACE,
@@ -1685,6 +2174,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_run.chat": _RESOURCE_RUN,
     "app_run.advanced_chat": _RESOURCE_RUN,
     "app_run.completion": _RESOURCE_RUN,
+    "jobs.wait": _RESOURCE_JOB,
+    "jobs.stop": _RESOURCE_JOB,
     "app_run.draft.workflow": _draft_req(_auth_matrix_AppMode.WORKFLOW),
     "app_run.draft.advanced_chat": _draft_req(_auth_matrix_AppMode.ADVANCED_CHAT),
     "app_workflow.run.list": _REQ_RUN_HISTORY,
@@ -1699,6 +2190,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_workflow.env.delete": _REQ_ENV_WRITE,
     "node_types.list": _REQ_NODE_TYPES,
     "node_types.describe": _REQ_NODE_TYPES,
+    "transfers.prepare": _REQ_TRANSFER_PREPARE,
     "app_create.workflow": _REQ_APP_CREATE,
     "app_create.advanced_chat": _REQ_APP_CREATE,
     "app_workflow.node_run.workflow": _draft_req(_auth_matrix_AppMode.WORKFLOW),
@@ -2001,6 +2493,7 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "task_id": str(uuid.uuid4()),
         "form_token": uuid.uuid4().hex,
         "run_id": str(uuid.uuid4()),
+        "job_id": str(uuid.uuid4()),
         "version_id": str(uuid.uuid4()),
         "skill_id": str(uuid.uuid4()),
         "env_id": str(uuid.uuid4()),
@@ -2009,7 +2502,14 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "plugin_id": "langgenius/openai",
         "provider": "langgenius/openai/openai",
         "credential_id": str(uuid.uuid4()),
+        "api_key_id": str(uuid.uuid4()),
         "model_type": "llm",
+        "provider_id": str(uuid.uuid4()),
+        "provider_name": "weather",
+        "workflow_tool_id": str(uuid.uuid4()),
+        "dataset_id": str(uuid.uuid4()),
+        "document_id": str(uuid.uuid4()),
+        "batch": str(uuid.uuid4()),
     }
     query = route.query.format(**ids)
     if scenario.foreign_workspace_query:
@@ -2204,12 +2704,35 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("patch", "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}"): frozenset(
         {"200", "422", "default"}
     ),
+    ("delete", "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}"): frozenset(
+        {"200", "default"}
+    ),
     ("get", "/workspaces/{workspace_id}/model-providers/{provider}"): frozenset({"200", "default"}),
     ("post", "/workspaces/{workspace_id}/model-providers/{provider}/credentials"): frozenset({"201", "422", "default"}),
     ("patch", "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}"): frozenset(
         {"200", "422", "default"}
     ),
+    ("delete", "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}"): frozenset(
+        {"200", "default"}
+    ),
     ("get", "/workspaces/{workspace_id}/knowledge-bases"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/datasets"): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/datasets"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "default"}),
+    ("patch", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}"): frozenset({"200", "default"}),
+    ("delete", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}"): frozenset(
+        {"200", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}:updateByText"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}/document-batches/{batch}"): frozenset({"200", "default"}),
     ("get", "/workspaces/{workspace_id}/skills"): frozenset({"200", "422", "default"}),
     ("get", "/workspaces/{workspace_id}/skills/{skill_id}"): frozenset({"200", "default"}),
     ("get", "/workspaces/{workspace_id}/skills/{skill_id}/versions"): frozenset({"200", "422", "default"}),
@@ -2223,7 +2746,44 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("patch", "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}"): frozenset(
         {"200", "422", "default"}
     ),
+    ("delete", "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}"): frozenset(
+        {"200", "422", "default"}
+    ),
+    (
+        "post",
+        "/workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}:activate",
+    ): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}:activate"): frozenset(
+        {"200", "default"}
+    ),
+    ("delete", "/workspaces/{workspace_id}/model-providers/{provider}/models"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/model-providers/{provider}/models/settings"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("put", "/workspaces/{workspace_id}/model-providers/{provider}/models/settings"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/api-tool-providers"): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/api-tool-providers"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/api-tool-providers/{provider_name}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/api-tool-providers/{provider_name}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/api-tool-providers/{provider_name}"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/mcp-providers"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/mcp-providers/{provider_id}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/mcp-providers/{provider_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/mcp-providers/{provider_id}"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/mcp-providers/{provider_id}:refresh"): frozenset({"200", "default"}),
+    ("post", "/workspaces/{workspace_id}/workflow-tools"): frozenset({"201", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}"): frozenset({"200", "default"}),
     ("get", "/_health"): frozenset({"200", "default"}),
+    ("post", "/mcp"): frozenset({"200", "default"}),
+    ("post", "/transfers"): frozenset({"201", "422", "default"}),
+    ("post", "/transfers/{transfer_id}"): frozenset({"200", "default"}),
+    ("get", "/transfers/{transfer_id}"): frozenset({"200", "default"}),
     ("get", "/_version"): frozenset({"200", "default"}),
     ("get", "/account"): frozenset({"200", "default"}),
     ("get", "/account/sessions"): frozenset({"200", "422", "default"}),
@@ -2231,6 +2791,10 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("delete", "/account/sessions/{session_id}"): frozenset({"200", "default"}),
     ("get", "/apps"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}"): frozenset({"200", "422", "default"}),
+    ("delete", "/apps/{app_id}"): frozenset({"200", "default"}),
+    ("get", "/apps/{app_id}/api-keys"): frozenset({"200", "default"}),
+    ("post", "/apps/{app_id}/api-keys"): frozenset({"201", "default"}),
+    ("delete", "/apps/{app_id}/api-keys/{api_key_id}"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/app-info/workflow"): frozenset({"200", "default"}),
     ("patch", "/apps/{app_id}/app-info/workflow"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/service-api"): frozenset({"200", "default"}),
@@ -2250,8 +2814,10 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/apps/{app_id}/dependencies:check"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/dsl"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/files"): frozenset({"201", "400", "401", "413", "415", "422", "default"}),
-    ("get", "/apps/{app_id}/human-input-forms/{form_token}"): frozenset({"200", "default"}),
-    ("post", "/apps/{app_id}/human-input-forms/{form_token}:submit"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/human-input-forms/{form_token}"): frozenset({"200", "409", "410", "default"}),
+    ("post", "/apps/{app_id}/human-input-forms/{form_token}:submit"): frozenset(
+        {"200", "400", "409", "410", "422", "default"}
+    ),
     ("get", "/apps/{app_id}/runs/{run_id}/events"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/runs/{run_id}:stop"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/tasks/{task_id}:stop"): frozenset({"200", "default"}),
@@ -2259,12 +2825,14 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("post", "/apps/{app_id}/chat:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/advanced-chat:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/completion:run"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/jobs/{job_id}:wait"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}/jobs/{job_id}:stop"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/draft/workflow:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/draft/advanced-chat:run"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs/{run_id}"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/runs/{run_id}/nodes"): frozenset({"200", "default"}),
-    ("post", "/apps/{app_id}:publish"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}:publish"): frozenset({"200", "403", "422", "default"}),
     ("get", "/apps/{app_id}/versions"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/versions/{version_id}:restore"): frozenset({"200", "default"}),
     ("get", "/apps/{app_id}/release:check"): frozenset({"200", "default"}),
@@ -2533,13 +3101,115 @@ class TestAuthMatrixCases:
             "model_providers.describe",
             "model_providers.credential.create",
             "model_providers.credential.set",
+            "model_providers.credential.delete",
+            "model_providers.credential.activate",
             "models.list",
             "models.credential.create",
             "models.credential.set",
+            "models.credential.delete",
+            "models.credential.activate",
+            "models.delete",
+            "models.settings.describe",
+            "models.settings.set",
+            "default_models.describe",
+            "default_models.set",
             "tools.list",
             "tool_providers.describe",
             "tool_providers.credential.create",
             "tool_providers.credential.set",
+            "tool_providers.credential.delete",
+            "api_tool_providers.get",
+            "api_tool_providers.create",
+            "api_tool_providers.describe",
+            "api_tool_providers.set",
+            "api_tool_providers.delete",
+            "mcp_providers.create",
+            "mcp_providers.describe",
+            "mcp_providers.set",
+            "mcp_providers.delete",
+            "mcp_providers.refresh",
+            "workflow_tools.create",
+            "workflow_tools.describe",
+            "workflow_tools.set",
+            "workflow_tools.delete",
+            "app_dsl.import",
+            "app_dsl.import_confirm",
+            "app_dsl.export",
+            "app_dsl.check",
+            "app_dsl.check_dependencies",
+            "app_create.workflow",
+            "app_create.advanced_chat",
+            "apps.delete",
+            "app_api_keys.list",
+            "app_api_keys.create",
+            "app_api_keys.delete",
+            "get.dataset",
+            "create.dataset",
+            "describe.dataset",
+            "set.dataset",
+            "delete.dataset",
+            "create.dataset_document",
+            "get.dataset_document",
+            "describe.dataset_document",
+            "delete.dataset_document",
+            "set.dataset_document",
+            "get.dataset_document.indexing_status",
+            "app_workflow.publish",
+            "app_workflow.version.list",
+            "app_workflow.version.restore",
+            "app_workflow.release_check",
+            "app_workflow.env.list",
+            "app_workflow.env.set",
+            "app_workflow.env.delete",
+            "app_info.describe.workflow",
+            "app_info.set.workflow",
+            "app_info.describe.advanced_chat",
+            "app_info.set.advanced_chat",
+            "app_info.describe.chat",
+            "app_info.set.chat",
+            "app_info.describe.agent_chat",
+            "app_info.set.agent_chat",
+            "app_info.describe.completion",
+            "app_info.set.completion",
+            "app_info.describe.agent",
+            "app_info.set.agent",
+            "service_api.describe",
+            "service_api.set",
+            "service_api.describe.agent",
+            "service_api.set.agent",
+            "webapp.describe.workflow",
+            "webapp.set.workflow",
+            "webapp.describe.advanced_chat",
+            "webapp.set.advanced_chat",
+            "webapp.describe.chat",
+            "webapp.set.chat",
+            "webapp.describe.agent_chat",
+            "webapp.set.agent_chat",
+            "webapp.describe.completion",
+            "webapp.set.completion",
+            "webapp.describe.agent",
+            "webapp.set.agent",
+            "webapp.reset",
+            "webapp.reset.agent",
+            "webapp_access.describe",
+            "webapp_access.set",
+            "webapp_access.describe.agent",
+            "webapp_access.set.agent",
+            "workspaces.describe",
+            "skills.list",
+            "skills.describe",
+            "skills.versions",
+            "skills.export",
+            "skills.publish",
+            "skills.import",
+            "knowledge_bases.list",
+            "knowledge_fs.ls",
+            "knowledge_fs.tree",
+            "knowledge_fs.grep",
+            "knowledge_fs.find",
+            "knowledge_fs.diff",
+            "knowledge_fs.cat",
+            "knowledge_fs.stat",
         }
 
     @staticmethod
@@ -2565,10 +3235,10 @@ class TestAuthMatrixCases:
 
         expected = {(route.method, _rule_path(route)) for route in ROUTES}
         assert guarded == expected
-        # The remainder is the device-flow, documentation and catalog surface. Its size is
+        # The remainder is the device-flow, documentation, catalog, MCP and transfer-byte surface. Its size is
         # pinned rather than enumerated: a list of exemptions rots silently — the one this
         # replaced still named `swagger.json`, a route that is not registered at all.
-        assert len(unguarded) == 14
+        assert len(unguarded) == 17
 
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES, ids=[route.id for route in ROUTES])

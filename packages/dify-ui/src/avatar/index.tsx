@@ -23,11 +23,27 @@ const avatarSizeVariants = cva('', {
 })
 
 const avatarClassName =
-  'relative inline-flex size-[var(--avatar-size,--spacing(8))] shrink-0 items-center justify-center overflow-hidden rounded-full align-middle text-[length:var(--avatar-font-size,var(--text-xs))] ring-components-panel-bg select-none group-[&]/avatar-group:ring-1'
+  'relative inline-flex size-[var(--avatar-size,--spacing(8))] shrink-0 items-center justify-center overflow-hidden rounded-full align-middle text-[length:var(--avatar-font-size,var(--text-xs))] border-components-panel-bg select-none group-[&]/avatar-group:border'
 
 type AvatarSize = NonNullable<VariantProps<typeof avatarSizeVariants>['size']>
-type AvatarProps = BaseAvatar.Root.Props & { size?: AvatarSize }
+type AvatarProps = BaseAvatar.Root.Props & {
+  /**
+   * The size of the avatar.
+   * Inherits the size set on a surrounding `AvatarGroup` when omitted.
+   * @default 'md'
+   */
+  size?: AvatarSize
+}
 
+/**
+ * Displays a user's profile picture, initials, or fallback icon.
+ * Renders a `<span>` element.
+ *
+ * Set `role="img"` and `aria-label` with an empty image `alt` for standalone identities, or
+ * `aria-hidden="true"` when adjacent text already names the person.
+ *
+ * Upstream: [Base UI Avatar](https://base-ui.com/react/components/avatar)
+ */
 function Avatar({ size, className, ...props }: AvatarProps) {
   return (
     <BaseAvatar.Root
@@ -71,13 +87,23 @@ function AvatarImage({ className, ...props }: AvatarImageProps) {
   )
 }
 
-type AvatarGroupProps = React.ComponentProps<'span'> & { size?: AvatarSize }
+type AvatarGroupProps = React.ComponentProps<'span'> & {
+  /**
+   * The default size of the avatars in the group.
+   * @default 'md'
+   */
+  size?: AvatarSize
+}
 
+/**
+ * Overlaps a row of avatars and sets their default `size`; an explicit `size` on a child wins.
+ * Renders a `<span>` element.
+ */
 function AvatarGroup({ size, className, ...props }: AvatarGroupProps) {
   return (
     <span
       className={cn(
-        'group/avatar-group isolate inline-flex items-center -space-x-1 align-middle',
+        'group/avatar-group isolate inline-flex items-center -space-x-1 align-middle *:z-[calc(sibling-count()-sibling-index()+1)]',
         avatarSizeVariants({ size }),
         className,
       )}
@@ -86,8 +112,19 @@ function AvatarGroup({ size, className, ...props }: AvatarGroupProps) {
   )
 }
 
-type AvatarGroupCountProps = React.ComponentProps<'span'> & { size?: AvatarSize }
+type AvatarGroupCountProps = React.ComponentProps<'span'> & {
+  /**
+   * The size of the count badge.
+   * Inherits the size set on a surrounding `AvatarGroup` when omitted.
+   * @default 'md'
+   */
+  size?: AvatarSize
+}
 
+/**
+ * Displays caller-provided overflow text such as `+2` alongside an `AvatarGroup`.
+ * Renders a `<span>` element.
+ */
 function AvatarGroupCount({ size, className, children, ...props }: AvatarGroupCountProps) {
   return (
     <span

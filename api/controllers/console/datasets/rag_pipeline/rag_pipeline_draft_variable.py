@@ -16,10 +16,13 @@ from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.app.error import (
     DraftWorkflowNotExist,
+    SecretVariableResetUnsupportedHTTPError,
 )
 from controllers.console.app.workflow_draft_variable import (
     EnvironmentVariableListResponse,
     ensure_variable_access,
+    reset_draft_variable,
+    update_draft_variable,
 )
 from controllers.console.datasets.wraps import get_rag_pipeline
 from controllers.console.wraps import (
@@ -34,6 +37,7 @@ from controllers.console.wraps import (
 from core.app.file_access import DatabaseFileAccessController
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
 from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, SYSTEM_VARIABLE_NODE_ID
+from extensions.application_services.rag_pipeline import build_rag_pipeline_service
 from extensions.ext_database import db
 from factories.file_factory import build_from_mapping, build_from_mappings
 from factories.variable_factory import build_segment_with_type
@@ -50,7 +54,6 @@ from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
 from models.dataset import Pipeline
-from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.workflow_draft_variable_service import WorkflowDraftVariableList, WorkflowDraftVariableService
 
 logger = logging.getLogger(__name__)
@@ -114,7 +117,7 @@ class RagPipelineVariableCollectionApi(Resource):
         """
 
         # fetch draft workflow by app_model
-        rag_pipeline_service = RagPipelineService(db.session())
+        rag_pipeline_service = build_rag_pipeline_service(session=db.session())
         workflow_exist = rag_pipeline_service.is_workflow_exist(pipeline=pipeline)
         if not workflow_exist:
             raise DraftWorkflowNotExist()
@@ -299,8 +302,8 @@ class RagPipelineVariableApi(Resource):
                 case _:
                     pass
             new_value = build_segment_with_type(variable.value_type, raw_value)
-        draft_var_srv.update_variable(variable, name=new_name, value=new_value)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(variable, session=session))
+        updated = update_draft_variable(draft_var_srv, variable, name=new_name, value=new_value)
+        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(updated, session=session))
 
     @console_ns.response(204, "Variable deleted successfully")
     @_api_prerequisite
@@ -322,6 +325,7 @@ class RagPipelineVariableApi(Resource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/variables/<uuid:variable_id>/reset")
 class RagPipelineVariableResetApi(Resource):
+    @error_responses(SecretVariableResetUnsupportedHTTPError)
     @console_ns.response(
         200,
         "Variable reset successfully",
@@ -335,7 +339,7 @@ class RagPipelineVariableResetApi(Resource):
             session=session,
         )
 
-        rag_pipeline_service = RagPipelineService(session)
+        rag_pipeline_service = build_rag_pipeline_service(session=session)
         draft_workflow = rag_pipeline_service.get_draft_workflow(pipeline=pipeline)
         if draft_workflow is None:
             raise NotFoundError(
@@ -349,10 +353,7 @@ class RagPipelineVariableResetApi(Resource):
             current_user_id=current_user.id,
         )
 
-        resetted = draft_var_srv.reset_variable(draft_workflow, variable)
-        if resetted is None:
-            return Response("", 204)
-        return dump_response(WorkflowDraftVariableResponse, draft_variable_response_source(resetted, session=session))
+        return reset_draft_variable(session, draft_var_srv, draft_workflow, variable)
 
 
 def _get_variable_list(
@@ -403,7 +404,7 @@ class RagPipelineEnvironmentVariableCollectionApi(Resource):
         Get draft workflow
         """
         # fetch draft workflow by app_model
-        rag_pipeline_service = RagPipelineService(db.session())
+        rag_pipeline_service = build_rag_pipeline_service(session=db.session())
         workflow = rag_pipeline_service.get_draft_workflow(pipeline=pipeline)
         if workflow is None:
             raise DraftWorkflowNotExist()

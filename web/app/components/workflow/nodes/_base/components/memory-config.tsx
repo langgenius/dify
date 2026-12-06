@@ -131,7 +131,7 @@ const MemoryConfig: FC<Props> = ({
     <div className={cn(className)}>
       <Field
         title={t(($) => $[`${i18nPrefix}.memory`], { ns: 'workflow' })}
-        tooltip={t(($) => $[`${i18nPrefix}.memoryTip`], { ns: 'workflow' })!}
+        tooltip={t(($) => $[`${i18nPrefix}.memoryTip`], { ns: 'workflow' })}
         operations={
           <Switch
             checked={!!payload}
@@ -190,7 +190,7 @@ const MemoryConfig: FC<Props> = ({
                   disabled={readonly || !payload.window?.enabled}
                 >
                   <NumberFieldGroup>
-                    <NumberFieldInput className="pr-0" />
+                    <NumberFieldInput className="pe-0" />
                   </NumberFieldGroup>
                 </NumberField>
               </Fieldset>

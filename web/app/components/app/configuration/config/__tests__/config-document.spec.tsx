@@ -1,7 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { renderWithDebugConfiguration } from '@/test/debug-configuration'
 import ConfigDocument from '../config-document'

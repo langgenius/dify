@@ -1,7 +1,9 @@
 import type { AppConfigJsonValue } from '@dify/contracts/api/console/apps/types.gen'
 import type { CodeBasedExtensionItemResponse } from '@dify/contracts/api/console/code-based-extension/types.gen'
 import type { TFunction } from 'i18next'
+import type { ComponentProps } from 'react'
 import type { ModerationConfig } from '@/models/debug'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { buildConfigurationDatasetConfigs } from '@/app/components/app/configuration/hooks/configuration-lifecycle/dataset'
@@ -18,7 +20,25 @@ import { createAppModelConfigFixture } from '@/test/fixtures/app'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { ModelModeType } from '@/types/app'
-import ModerationSettingModal from '../moderation-setting-modal'
+import FormContent from '../moderation-setting-modal'
+
+function ModerationSettingModal({
+  onCancel,
+  ...props
+}: ComponentProps<typeof FormContent> & { onCancel: () => void }) {
+  return (
+    <Dialog
+      defaultOpen
+      onOpenChange={(open) => {
+        if (!open) onCancel()
+      }}
+    >
+      <DialogContent>
+        <FormContent {...props} />
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 const mockNotify = vi.fn()
 vi.mock('@/app/notifications', () => ({
@@ -531,137 +551,155 @@ describe('ModerationSettingModal', () => {
     )
   })
 
+  async function renderCustomModerationModal(
+    initialConfig: NonNullable<ModerationConfig['config']>,
+  ) {
+    const user = userEvent.setup()
+    extensions = [
+      {
+        name: 'custom-ext',
+        label: { 'en-US': 'Custom Extension', 'zh-Hans': '自定义扩展' },
+        form_schema: [
+          {
+            variable: 'optional_token',
+            label: { 'en-US': 'Optional token', 'zh-Hans': '可选令牌' },
+            type: 'text-input',
+            required: false,
+            default: '',
+            placeholder: 'Optional token',
+            options: [],
+          },
+        ],
+      },
+    ]
+    const featuresStore = createFeaturesStore()
+    await renderModal(
+      <ModerationSettingModal
+        data={{
+          enabled: true,
+          type: 'custom-ext',
+          config: {
+            ...initialConfig,
+            inputs_config: { enabled: true, preset_response: 'Blocked' },
+            outputs_config: { enabled: false },
+          },
+        }}
+        onCancel={vi.fn()}
+        onSave={(moderation) => {
+          const { features, setFeatures } = featuresStore.getState()
+          setFeatures({ ...features, moderation })
+        }}
+      />,
+    )
+    return {
+      user,
+      featuresStore,
+      optionalToken: screen.getByPlaceholderText('Optional token'),
+    }
+  }
+
+  async function publishSavedCustomModeration(
+    featuresStore: ReturnType<typeof createFeaturesStore>,
+  ) {
+    const backendModelConfig = createAppModelConfigFixture({
+      model: { provider: 'openai', name: 'gpt-4o', mode: 'chat', completion_params: {} },
+    })
+    const config = buildPublishedConfig({
+      backendModelConfig,
+      collectionList: [],
+      datasetConfigs: buildConfigurationDatasetConfigs({ backendModelConfig, nextDataSets: [] }),
+      mode: 'chat' as const,
+      nextDataSets: [],
+    })
+    const publish = createPublishHandler({
+      appId: 'app-1',
+      chatPromptConfig: config.chatPromptConfig,
+      completionParamsState: config.completionParams,
+      completionPromptConfig: config.completionPromptConfig,
+      contextVarEmpty: false,
+      dataSets: [],
+      datasetConfigs: config.datasetConfigs,
+      externalDataToolsConfig: [],
+      hasSetBlockStatus: { history: true, query: true },
+      isAdvancedMode: false,
+      isFunctionCall: false,
+      mode: 'chat' as const,
+      modelConfig: config.modelConfig,
+      promptEmpty: false,
+      promptMode: 'simple',
+      resolvedModelModeType: ModelModeType.chat,
+      setCanReturnToSimpleMode: vi.fn(),
+      setPublishedConfig: vi.fn(),
+      t: withSelectorKey((key: string) => key) as TFunction<['appDebug', 'common']>,
+    })
+    const updateModelConfig = vi.fn<Parameters<typeof publish>[0]>().mockResolvedValue(undefined)
+    await publish(updateModelConfig, undefined, featuresStore.getState().features)
+
+    expect(updateModelConfig).toHaveBeenCalledTimes(1)
+    const moderation = updateModelConfig.mock.calls[0]?.[0].body.sensitive_word_avoidance
+    expect(moderation).toMatchObject({
+      enabled: true,
+      type: 'custom-ext',
+      config: { inputs_config: { enabled: true, preset_response: 'Blocked' } },
+    })
+    return moderation
+  }
+
+  it('publishes a saved custom moderation configuration without editing an absent optional value', async () => {
+    const { user, featuresStore, optionalToken } = await renderCustomModerationModal({})
+    expect(optionalToken).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+    const moderation = await publishSavedCustomModeration(featuresStore)
+    expect(moderation?.config).not.toHaveProperty('optional_token')
+  })
+
+  it('publishes a saved custom moderation configuration after explicitly clearing an optional value', async () => {
+    const { user, featuresStore, optionalToken } = await renderCustomModerationModal({
+      optional_token: 'old-token',
+    })
+    await user.clear(optionalToken)
+    await user.keyboard('{Enter}')
+    const moderation = await publishSavedCustomModeration(featuresStore)
+    expect(moderation?.config).toHaveProperty('optional_token', '')
+  })
+
   it.each<{
     scenario: string
     initialConfig: NonNullable<ModerationConfig['config']>
-    clear: boolean
-    expectedValue?: AppConfigJsonValue
+    expectedValue: AppConfigJsonValue
     displayedValue?: string
   }>([
-    { scenario: 'without editing an absent optional value', initialConfig: {}, clear: false },
-    {
-      scenario: 'after explicitly clearing an optional value',
-      initialConfig: { optional_token: 'old-token' },
-      clear: true,
-      expectedValue: '',
-    },
     {
       scenario: 'without editing a null extension value',
       initialConfig: { optional_token: null },
-      clear: false,
       expectedValue: null,
     },
     {
       scenario: 'without editing a false extension value',
       initialConfig: { optional_token: false },
-      clear: false,
       expectedValue: false,
     },
     {
       scenario: 'without editing a zero extension value',
       initialConfig: { optional_token: 0 },
-      clear: false,
       expectedValue: 0,
       displayedValue: '0',
     },
     {
       scenario: 'without editing a numeric extension value',
       initialConfig: { optional_token: 42 },
-      clear: false,
       expectedValue: 42,
       displayedValue: '42',
     },
   ])(
     'publishes a saved custom moderation configuration $scenario',
-    async ({ initialConfig, clear, expectedValue, displayedValue }) => {
-      const user = userEvent.setup()
-      extensions = [
-        {
-          name: 'custom-ext',
-          label: { 'en-US': 'Custom Extension', 'zh-Hans': '自定义扩展' },
-          form_schema: [
-            {
-              variable: 'optional_token',
-              label: { 'en-US': 'Optional token', 'zh-Hans': '可选令牌' },
-              type: 'text-input',
-              required: false,
-              default: '',
-              placeholder: 'Optional token',
-              options: [],
-            },
-          ],
-        },
-      ]
-      const featuresStore = createFeaturesStore()
-      await renderModal(
-        <ModerationSettingModal
-          data={{
-            enabled: true,
-            type: 'custom-ext',
-            config: {
-              ...initialConfig,
-              inputs_config: { enabled: true, preset_response: 'Blocked' },
-              outputs_config: { enabled: false },
-            },
-          }}
-          onCancel={vi.fn()}
-          onSave={(moderation) => {
-            const { features, setFeatures } = featuresStore.getState()
-            setFeatures({ ...features, moderation })
-          }}
-        />,
-      )
-      const optionalToken = screen.getByPlaceholderText('Optional token')
-      if (clear) await user.clear(optionalToken)
-      else expect(optionalToken).toHaveValue(displayedValue ?? '')
-
-      if (clear) await user.keyboard('{Enter}')
-      else await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-
-      const backendModelConfig = createAppModelConfigFixture({
-        model: { provider: 'openai', name: 'gpt-4o', mode: 'chat', completion_params: {} },
-      })
-      const config = buildPublishedConfig({
-        backendModelConfig,
-        collectionList: [],
-        datasetConfigs: buildConfigurationDatasetConfigs({ backendModelConfig, nextDataSets: [] }),
-        mode: 'chat' as const,
-        nextDataSets: [],
-      })
-      const publish = createPublishHandler({
-        appId: 'app-1',
-        chatPromptConfig: config.chatPromptConfig,
-        completionParamsState: config.completionParams,
-        completionPromptConfig: config.completionPromptConfig,
-        contextVarEmpty: false,
-        dataSets: [],
-        datasetConfigs: config.datasetConfigs,
-        externalDataToolsConfig: [],
-        hasSetBlockStatus: { history: true, query: true },
-        isAdvancedMode: false,
-        isFunctionCall: false,
-        mode: 'chat' as const,
-        modelConfig: config.modelConfig,
-        promptEmpty: false,
-        promptMode: 'simple',
-        resolvedModelModeType: ModelModeType.chat,
-        setCanReturnToSimpleMode: vi.fn(),
-        setPublishedConfig: vi.fn(),
-        t: withSelectorKey((key: string) => key) as TFunction<['appDebug', 'common']>,
-      })
-      const updateModelConfig = vi.fn<Parameters<typeof publish>[0]>().mockResolvedValue(undefined)
-      await publish(updateModelConfig, undefined, featuresStore.getState().features)
-
-      expect(updateModelConfig).toHaveBeenCalledTimes(1)
-      const moderation = updateModelConfig.mock.calls[0]?.[0].body.sensitive_word_avoidance
-      expect(moderation).toMatchObject({
-        enabled: true,
-        type: 'custom-ext',
-        config: { inputs_config: { enabled: true, preset_response: 'Blocked' } },
-      })
-      if (expectedValue !== undefined)
-        expect(moderation?.config).toHaveProperty('optional_token', expectedValue)
-      else expect(moderation?.config).not.toHaveProperty('optional_token')
+    async ({ initialConfig, expectedValue, displayedValue }) => {
+      const { user, featuresStore, optionalToken } =
+        await renderCustomModerationModal(initialConfig)
+      expect(optionalToken).toHaveValue(displayedValue ?? '')
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+      const moderation = await publishSavedCustomModeration(featuresStore)
+      expect(moderation?.config).toHaveProperty('optional_token', expectedValue)
     },
   )
 

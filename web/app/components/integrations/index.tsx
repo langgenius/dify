@@ -21,6 +21,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { Suspense, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { UpdateSettingDialog } from '@/app/components/header/account-setting/update-setting-dialog'
 import {
   buildIntegrationPath,
@@ -30,7 +31,6 @@ import {
 import { useDocLink } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
 import { STEP_BY_STEP_TOUR_TARGETS } from '../step-by-step-tour/target-registry'
 import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
@@ -56,7 +56,8 @@ const IntegrationsDocumentTitle = ({ title }: { title: string }) => {
   return null
 }
 
-const headerDescriptionDocPaths = {
+// Sections without a documentation page, such as the malware scanners, show no learn-more link.
+const headerDescriptionDocPaths: Partial<Record<IntegrationSection, DocPathWithoutLang>> = {
   provider: '/use-dify/workspace/model-providers',
   'data-source':
     '/develop-plugin/dev-guides-and-walkthroughs/datasource-plugin#data-source-plugin-types',
@@ -68,7 +69,7 @@ const headerDescriptionDocPaths = {
   trigger: '/develop-plugin/dev-guides-and-walkthroughs/trigger-plugin',
   extension: '/use-dify/workspace/api-extension/api-extension',
   'agent-strategy': '/develop-plugin/dev-guides-and-walkthroughs/agent-strategy-plugin',
-} satisfies Partial<Record<IntegrationSection, DocPathWithoutLang>>
+}
 
 type DescriptionWithLearnMoreProps = {
   children: ReactNode
@@ -84,15 +85,9 @@ const DescriptionWithLearnMore = ({ children, href, label }: DescriptionWithLear
       <span className="min-w-0 wrap-break-word whitespace-normal sm:truncate" title={title}>
         {children}
       </span>
-      <Link
-        className="inline-flex shrink-0 items-center text-text-accent"
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+      <TextLink className="shrink-0" href={href} target="_blank">
         {label}
-        <span aria-hidden className="i-ri-external-link-line size-3 [&:dir(rtl)]:-scale-x-100" />
-      </Link>
+      </TextLink>
     </span>
   )
 }
@@ -142,6 +137,7 @@ export default function IntegrationsPage({
     canDeletePlugin,
     canUpdatePlugin,
     handlePermissionChange,
+    isPermissionUpdatePending,
     isPluginCategory,
     isReferenceSettingLoading,
     permission,
@@ -161,6 +157,7 @@ export default function IntegrationsPage({
     activeItem,
     customEndpointItem,
     dataSourceItem,
+    fileScanItem,
     integrationHeader,
     providerItem,
     secondaryItems,
@@ -179,6 +176,7 @@ export default function IntegrationsPage({
     section === 'provider' ||
     section === 'data-source' ||
     section === 'custom-endpoint' ||
+    section === 'file-scan' ||
     isToolSection ||
     isPluginCategory
   const scrollAreaLabel = sectionTitle
@@ -342,6 +340,13 @@ export default function IntegrationsPage({
               onSelect={onSectionChange ? handleSelectSection : undefined}
               section={section}
             />
+            {fileScanItem && (
+              <IntegrationSidebarNavItem
+                item={fileScanItem}
+                onSelect={onSectionChange ? handleSelectSection : undefined}
+                section={section}
+              />
+            )}
           </nav>
         </div>
         {showUtilityActions && (
@@ -349,6 +354,7 @@ export default function IntegrationsPage({
             canDebugger={canDebugger}
             permission={permission}
             showPermissionQuickPanel={showPermissionQuickPanel}
+            permissionUpdatePending={isPermissionUpdatePending}
             onPermissionChange={handlePermissionChange}
           />
         )}

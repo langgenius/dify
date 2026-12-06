@@ -1,7 +1,6 @@
 {
   "appCard.try": "Chi tiết",
   "appCustomize.nameRequired": "Vui lòng nhập tên ứng dụng",
-  "appCustomize.subTitle": "Biểu tượng và tên ứng dụng",
   "appCustomize.title": "Tạo ứng dụng từ {{name}}",
   "apps.allCategories": "Tất cả",
   "apps.description": "Các mẫu sẵn sàng sử dụng từ cộng đồng và đội ngũ Dify.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Ghim",
   "sidebar.action.rename": "Đổi tên",
   "sidebar.action.unpin": "Bỏ ghim",
-  "sidebar.webApps": "Ứng dụng web",
   "tryApp.agentConfiguration": "Cấu hình Agent",
   "tryApp.category": "Danh mục",
   "tryApp.createFromSampleApp": "Tạo từ ứng dụng mẫu này",

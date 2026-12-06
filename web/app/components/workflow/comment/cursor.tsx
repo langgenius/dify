@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { memo } from 'react'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 
 export const CommentCursor: FC = memo(() => {
@@ -12,7 +12,7 @@ export const CommentCursor: FC = memo(() => {
 
   return (
     <div
-      className="pointer-events-none absolute z-30 flex size-6 items-center justify-center"
+      className="pointer-events-none absolute z-2 flex size-6 items-center justify-center"
       style={{
         left: mousePosition.elementX,
         top: mousePosition.elementY,

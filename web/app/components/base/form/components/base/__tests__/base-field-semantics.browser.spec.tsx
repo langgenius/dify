@@ -93,7 +93,7 @@ describe('BaseField semantics and guidance', () => {
 
     await expect.element(page.getByText('Read the description')).toBeVisible()
     await expect
-      .element(page.getByRole('link', { name: 'Open help docs' }))
+      .element(page.getByRole('link', { name: 'Open help docs common.operation.opensInNewTab' }))
       .toHaveAttribute('href', 'https://example.com/help')
   })
 

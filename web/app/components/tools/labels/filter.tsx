@@ -35,7 +35,7 @@ const LabelFilter: FC<LabelFilterProps> = ({ value, onChange }) => {
       <div className="relative">
         <PopoverTrigger
           className={cn(
-            'flex h-8 cursor-pointer items-center gap-0 rounded-lg bg-components-input-bg-normal py-1 ps-3 pe-2 text-start select-none hover:bg-components-input-bg-hover',
+            'flex h-8 items-center gap-0 rounded-lg bg-components-input-bg-normal py-1 ps-3 pe-2 text-start select-none hover:bg-components-input-bg-hover',
             !!value.length && 'pe-7',
           )}
         >

@@ -11,7 +11,7 @@ import * as React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmailItem from './email-item'
-import MemberList from './member-list'
+import { MemberList } from './member-list'
 
 const i18nPrefix = 'nodes.humanInput'
 
@@ -119,6 +119,7 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
 
   return (
     <div className="p-1 pt-0">
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Multi-value input surface delegates background clicks to its text input while nested controls remain independently focusable. */}
       <div
         className={cn(
           'flex max-h-24 min-h-16 flex-wrap overflow-y-auto rounded-lg border border-transparent bg-components-input-bg-normal p-2',
@@ -127,7 +128,9 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
           !disabled &&
             'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
         )}
-        onClick={setInputFocus}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setInputFocus()
+        }}
       >
         {selectedEmails.map((item) => (
           <EmailItem
