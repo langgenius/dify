@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Bitiş noktası",
   "detailPanel.endpointsDocLink": "Belgeyi görüntüleyin",
   "detailPanel.endpointsEmpty": "Uç nokta eklemek için '+' düğmesini tıklayın",
+  "detailPanel.endpointsLoadMore": "Daha fazla yükle",
   "detailPanel.endpointsTip": "Bu eklenti, uç noktalar aracılığıyla belirli işlevler sağlar ve geçerli çalışma alanı için birden çok uç nokta kümesi yapılandırabilirsiniz.",
   "detailPanel.modelNum": "{{num}} DAHİL OLAN MODELLER",
   "detailPanel.operation.back": "Geri",

@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Endpoint",
   "detailPanel.endpointsDocLink": "Lihat dokumen",
   "detailPanel.endpointsEmpty": "Klik tombol ' ' untuk menambahkan titik akhir",
+  "detailPanel.endpointsLoadMore": "Muat lebih banyak",
   "detailPanel.endpointsTip": "Plugin ini menyediakan fungsionalitas khusus melalui titik akhir, dan Anda dapat mengonfigurasi beberapa set titik akhir untuk ruang kerja saat ini.",
   "detailPanel.modelNum": "{{num}} MODEL TERMASUK",
   "detailPanel.operation.back": "Kembali",

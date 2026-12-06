@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Terminaison",
   "detailPanel.endpointsDocLink": "Voir le document",
   "detailPanel.endpointsEmpty": "Cliquez sur le bouton « + » pour ajouter un point de terminaison",
+  "detailPanel.endpointsLoadMore": "Charger plus",
   "detailPanel.endpointsTip": "Ce plug-in fournit des fonctionnalités spécifiques via des points de terminaison, et vous pouvez configurer plusieurs ensembles de points de terminaison pour l’espace de travail actuel.",
   "detailPanel.modelNum": "{{num}} MODÈLES INCLUS",
   "detailPanel.operation.back": "Retour",
