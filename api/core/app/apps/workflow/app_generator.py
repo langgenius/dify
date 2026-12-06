@@ -5,6 +5,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from flask import Flask, current_app
@@ -33,6 +34,7 @@ from core.app.entities.task_entities import (
     WorkflowAppPausedBlockingResponse,
     WorkflowAppStreamResponse,
 )
+from core.app.file_access import grant_upload_file_access
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import (
@@ -40,12 +42,14 @@ from core.helper.trace_id_helper import (
     extract_parent_trace_context_from_args,
     extract_trace_session_id_from_args,
 )
+from core.workflow.file_reference import is_canonical_file_reference, resolve_file_record_id
 from core.workflow.node_factory import get_default_root_node_id
 from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
+from graphon.file import File, FileTransferMethod
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.runtime import RuntimeState
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
@@ -212,6 +216,18 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 access_controller=self._file_access_controller,
             )
 
+            admitted_upload_ids: set[str] = set()
+
+            def collect_admitted_uploads(files: Sequence[File]) -> None:
+                admitted_upload_ids.update(
+                    file_id
+                    for file in files
+                    if file.transfer_method == FileTransferMethod.LOCAL_FILE
+                    and is_canonical_file_reference(file.reference)
+                    and (file_id := resolve_file_record_id(file.reference)) is not None
+                )
+
+            collect_admitted_uploads(system_files)
             # convert to app config
             app_config = WorkflowAppConfigManager.get_app_config(
                 app_model=app_model,
@@ -244,6 +260,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                     variables=app_config.variables,
                     tenant_id=app_model.tenant_id,
                     strict_type_validation=invoke_from == InvokeFrom.SERVICE_API,
+                    on_admitted_files=collect_admitted_uploads,
                 )
             # init application generate entity
             application_generate_entity = WorkflowAppGenerateEntity(
@@ -308,6 +325,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 root_node_id=root_node_id,
                 graph_engine_layers=graph_engine_layers,
                 pause_state_config=pause_state_config,
+                restore_file_access=partial(grant_upload_file_access, frozenset(admitted_upload_ids)),
             )
 
     def resume(
@@ -388,8 +406,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
         """
         Generate App response.
 
-        On resume, HITL submissions must already be committed. Restore their
-        EndUser file grants before capturing worker and response contexts.
+        Apply admitted Start uploads and committed HITL file grants before
+        capturing worker and response contexts.
 
         :param app_model: App
         :param workflow: Workflow
