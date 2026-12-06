@@ -380,6 +380,12 @@ function AgentRosterEditorContent({
     buildDraftActionsDisabled ||
     (isViewingVersion && versionQuery.isPending) ||
     buildDraft.isActive
+  const snapshotModel = buildDraft.agentSoulConfig?.model
+  const chatFeaturesModel = isChatFeaturesReadOnly
+    ? snapshotModel?.model_provider && snapshotModel.model
+      ? { provider: snapshotModel.model_provider, model: snapshotModel.model }
+      : undefined
+    : currentModel
   const buildConversationHasAgentResponse =
     !!conversationIds.build &&
     (conversationIds.build === completedBuildConversationId ||
@@ -600,6 +606,7 @@ function AgentRosterEditorContent({
       <AgentChatFeaturesPanel
         show={capabilities.canEdit && showChatFeatures}
         appFeatures={buildDraft.agentSoulConfig?.app_features}
+        model={chatFeaturesModel}
         disabled={isChatFeaturesReadOnly}
         onClose={() => setShowChatFeatures(false)}
       />
