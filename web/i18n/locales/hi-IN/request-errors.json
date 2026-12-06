@@ -126,7 +126,7 @@
   "code.password_mismatch": "पासवर्ड मेल नहीं खाते।",
   "code.pending_invitation_not_found": "इस वर्कस्पेस में इस ईमेल के लिए कोई लंबित निमंत्रण नहीं है।",
   "code.pipeline_not_found": "पाइपलाइन नहीं मिली।",
-  "code.provider_configuration_updated": "चैनल कॉन्फ़िगरेशन अपडेट कर दिया गया है। पेज रीफ़्रेश करें और फिर से प्रयास करें।",
+  "code.provider_configuration_updated": "सूचना चैनल का कॉन्फ़िगरेशन अपडेट हो गया है। पेज रीफ़्रेश करें और फिर से कोशिश करें।",
   "code.provider_not_support_speech_to_text": "मॉडल प्रदाता वाक् से पाठ का समर्थन नहीं करता।",
   "code.provider_not_support_text_to_speech": "मॉडल प्रदाता पाठ से वाक् का समर्थन नहीं करता।",
   "code.provider_quota_exceeded": "होस्ट किए गए मॉडल प्रदाता का कोटा समाप्त हो गया है। सेटिंग्स > मॉडल प्रदाता में अपने क्रेडेंशियल जोड़ें।",

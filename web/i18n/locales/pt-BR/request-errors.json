@@ -126,7 +126,7 @@
   "code.password_mismatch": "As senhas não coincidem.",
   "code.pending_invitation_not_found": "Não há convite pendente para este e-mail no espaço de trabalho.",
   "code.pipeline_not_found": "O pipeline não foi encontrado.",
-  "code.provider_configuration_updated": "A configuração do canal foi atualizada. Atualize a página e tente novamente.",
+  "code.provider_configuration_updated": "A configuração do canal de notificação foi atualizada. Atualize a página e tente novamente.",
   "code.provider_not_support_speech_to_text": "O fornecedor de modelo não oferece suporte a fala para texto.",
   "code.provider_not_support_text_to_speech": "O fornecedor de modelo não oferece suporte a texto para fala.",
   "code.provider_quota_exceeded": "A cota do fornecedor de modelo hospedado se esgotou. Adicione suas próprias credenciais em Configurações > Fornecedor de modelo.",

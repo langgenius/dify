@@ -126,7 +126,7 @@
   "code.password_mismatch": "De wachtwoorden komen niet overeen.",
   "code.pending_invitation_not_found": "Er is geen openstaande uitnodiging voor dit e-mailadres in de werkruimte.",
   "code.pipeline_not_found": "De pipeline is niet gevonden.",
-  "code.provider_configuration_updated": "De kanaalconfiguratie is bijgewerkt. Vernieuw de pagina en probeer het opnieuw.",
+  "code.provider_configuration_updated": "De configuratie van het meldingskanaal is bijgewerkt. Vernieuw de pagina en probeer het opnieuw.",
   "code.provider_not_support_speech_to_text": "De modelprovider ondersteunt geen spraak-naar-tekst.",
   "code.provider_not_support_text_to_speech": "De modelprovider ondersteunt geen tekst-naar-spraak.",
   "code.provider_quota_exceeded": "Het quotum van de gehoste modelprovider is op. Voeg je eigen inloggegevens toe via Settings > Model Provider.",

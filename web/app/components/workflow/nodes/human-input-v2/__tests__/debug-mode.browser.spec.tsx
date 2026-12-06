@@ -133,7 +133,7 @@ it('explains and locks the last selected channel until another is selected', asy
   )
   const email = channel('email')
   const weCom = channel('we_com')
-  const explanation = 'Keep at least one channel on'
+  const explanation = 'Keep at least one notification channel on'
   const tooltip = page.getByRole('tooltip')
 
   await configure().click()
@@ -205,7 +205,7 @@ it('does not fall back to all channels after a load failure and can retry', asyn
   await configure().click()
   const error = page.getByRole('alert')
   await expect.element(error).toBeVisible()
-  expect(error.element().textContent).toContain("Channels couldn't be loaded")
+  expect(error.element().textContent).toContain("Notification channels couldn't be loaded")
   await expect.element(page.getByRole('checkbox')).not.toBeInTheDocument()
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect.element(channel('slack')).toBeVisible()
@@ -249,7 +249,7 @@ it('shows missing-channel and imported compatibility errors', async () => {
   const view = await render(wrap({ enabled: true, channels: [] }))
   await expect
     .element(page.getByRole('alert'))
-    .toHaveTextContent('Select at least one Debug Mode channel')
+    .toHaveTextContent('Select at least one notification channel for Debug Mode')
   // Imported DSL can contain channel identifiers from a different server version.
   await view.rerender(
     wrap({ enabled: false, channels: ['email', 'legacy_channel'] } as HumanInputV2DebugMode),
@@ -257,7 +257,7 @@ it('shows missing-channel and imported compatibility errors', async () => {
   await expect
     .element(page.getByRole('alert'))
     .toHaveTextContent(
-      'Unsupported imported channels: legacy_channel. Remove or update them before running this workflow.',
+      'Unsupported imported notification channels: legacy_channel. Remove or update them before running this workflow.',
     )
 })
 

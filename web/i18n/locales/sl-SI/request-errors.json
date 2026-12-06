@@ -126,7 +126,7 @@
   "code.password_mismatch": "Gesli se ne ujemata.",
   "code.pending_invitation_not_found": "Za ta e-poštni naslov v delovnem prostoru ni čakajočega povabila.",
   "code.pipeline_not_found": "Cevovoda ni bilo mogoče najti.",
-  "code.provider_configuration_updated": "Konfiguracija kanala je bila posodobljena. Osvežite stran in poskusite znova.",
+  "code.provider_configuration_updated": "Nastavitve kanala za obvestila so bile posodobljene. Osvežite stran in poskusite znova.",
   "code.provider_not_support_speech_to_text": "Ponudnik modelov ne podpira pretvorbe govora v besedilo.",
   "code.provider_not_support_text_to_speech": "Ponudnik modelov ne podpira pretvorbe besedila v govor.",
   "code.provider_quota_exceeded": "Kvota gostujočega ponudnika modelov je porabljena. Dodajte lastne poverilnice v Nastavitve > Ponudnik modelov.",

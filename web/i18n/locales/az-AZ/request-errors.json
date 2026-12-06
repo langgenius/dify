@@ -126,7 +126,7 @@
   "code.password_mismatch": "Şifrələr uyğun gəlmir.",
   "code.pending_invitation_not_found": "İş sahəsində bu e-poçt üçün gözləyən dəvət yoxdur.",
   "code.pipeline_not_found": "Emal xətti tapılmadı.",
-  "code.provider_configuration_updated": "Kanal konfiqurasiyası yeniləndi. Səhifəni yeniləyin və yenidən cəhd edin.",
+  "code.provider_configuration_updated": "Bildiriş kanalının konfiqurasiyası yeniləndi. Səhifəni yeniləyin və yenidən cəhd edin.",
   "code.provider_not_support_speech_to_text": "Model provayderi nitqin mətnə çevrilməsini dəstəkləmir.",
   "code.provider_not_support_text_to_speech": "Model provayderi mətnin səsə çevrilməsini dəstəkləmir.",
   "code.provider_quota_exceeded": "Hostinq edilən model provayderinin kvotası bitib. Öz etimadnamələrinizi Parametrlər > Model provayderi bölməsində əlavə edin.",

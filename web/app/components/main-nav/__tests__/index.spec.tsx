@@ -146,6 +146,7 @@ let mockPathname = '/apps'
 let mockWorkspaces: TenantListItemResponse[] = []
 
 const ownerWorkspacePermissionKeys = [
+  'contact.view',
   'workspace.member.manage',
   'workspace.role.manage',
   'app_library.access',
@@ -406,6 +407,21 @@ describe('MainNav', () => {
       '/marketplace',
       '/published-apps',
     ])
+  })
+
+  it('shows the Contacts link to a directory reader with a custom workspace role', () => {
+    mockConsoleState.current = {
+      ...consoleState,
+      currentWorkspace: { ...consoleState.currentWorkspace, role: 'normal' },
+      isCurrentWorkspaceManager: false,
+      isCurrentWorkspaceOwner: false,
+      workspacePermissionKeys: ['contact.view'],
+    }
+    renderMainNav({ ...defaultMainNavSystemFeatures, rbac_enabled: true })
+    expect(screen.getByRole('link', { name: /contacts.directory.title/ })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
   })
 
   it('hides the roster entry when Agent v2 is disabled', () => {

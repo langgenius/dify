@@ -809,7 +809,6 @@ type ContactDetailsPanelState =
 
 export function ContactDetailsPanel({
   state,
-  canManage = true,
   removing = false,
   onEdit,
   onClose,
@@ -820,13 +819,13 @@ export function ContactDetailsPanel({
   id?: string
   headingRef?: Ref<HTMLHeadingElement>
   state: ContactDetailsPanelState
-  canManage?: boolean
   removing?: boolean
   onEdit: (contact: ContactView) => void
   onClose: () => void
   onRemove: (contact: ContactView) => void
 }) {
   const { i18n, t } = useTranslation(['contacts', 'common'])
+  const canManage = useContactsFeatureContext().permissions.canManageContacts
   const headingId = useId()
   const contact = state.status === 'ready' ? state.contact : undefined
 

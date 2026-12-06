@@ -188,6 +188,7 @@ from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
+from services.deployment_credential_composition import build_deployment_credential_service
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -662,6 +663,7 @@ def build_application_services(
     workspace_repository = WorkspaceRepository(session_factory=database_client)
     invitation_tokens = RedisInvitationTokenStore(redis=redis)
     workspace_members, workspace_provisioning = build_workspace_membership_services(
+        database_client=database_client,
         workspaces=workspace_repository,
         accounts=accounts,
         invitation_tokens=invitation_tokens,
@@ -1103,6 +1105,7 @@ def build_application_services(
                 workspaces=workspace_services.provisioning,
                 installation=installation_state,
                 telemetry=InstallationTelemetryGateway(session_factory=database_client),
+                credential_keys=build_deployment_credential_service(session_maker=database_client),
             ),
             lock=RedisSetupLock(client=redis),
             setup_required=deployment_edition != DeploymentEdition.CLOUD,

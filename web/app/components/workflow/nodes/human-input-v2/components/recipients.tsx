@@ -36,7 +36,7 @@ import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import VariableLabelInEditor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-editor'
 import { VarType } from '@/app/components/workflow/types'
-import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -97,7 +97,6 @@ const RecipientsContent = ({
   const inputRef = useRef<HTMLInputElement>(null)
   const activeSourceRef = useRef<HTMLButtonElement>(null)
   const variableTriggerRef = useRef<HTMLButtonElement>(null)
-  const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const contactIds = value.flatMap((recipient) =>
     recipient.type === 'contact' ? [recipient.contact_id] : [],
   )
@@ -222,25 +221,21 @@ const RecipientsContent = ({
     t,
     workspaceName,
   ])
-  const workspaceContacts = consoleQuery.workspaces.current.humanInput.v2.contacts.get
-  const workspaceCountInput =
-    workspaceId &&
-    isWorkspaceManager &&
-    (value.some((recipient) => recipient.type === 'all_workspace_contacts') ||
-      (open && results.some(({ recipient }) => recipient.type === 'all_workspace_contacts')))
-      ? { query: { group: 'workspace' as const, page: 1, limit: 1 } }
-      : skipToken
+  const memberContactCount = consoleQuery.workspaces.current.humanInput.v2.memberContacts.count.get
+  const showsWorkspaceRecipient =
+    value.some((recipient) => recipient.type === 'all_workspace_contacts') ||
+    (open && results.some(({ recipient }) => recipient.type === 'all_workspace_contacts'))
 
-  // Optional count badge; it is hidden when the count cannot load.
-  const { data: workspaceContactCount } = useQuery(
-    workspaceContacts.queryOptions({
-      input: workspaceCountInput,
-      queryKey: [...workspaceContacts.queryKey({ input: workspaceCountInput }), { workspaceId }],
+  const { data: contactCount, isError: contactCountUnavailable } = useQuery(
+    memberContactCount.queryOptions({
+      queryKey: [...memberContactCount.queryKey(), { workspaceId }],
+      enabled: Boolean(workspaceId) && showsWorkspaceRecipient,
       select: (response) => response.total,
       meta: { errorToast: false },
       retry: false,
     }),
   )
+  const workspaceContactCount = contactCountUnavailable ? undefined : contactCount
   const selectedContacts = selectedItems.flatMap((item) => (item.contact ? [item.contact] : []))
   const selectedKeys = selectedItems.map((item) => item.key)
   const isUnavailableInitiator = (recipient: HumanInputV2Recipient) =>
