@@ -89,12 +89,7 @@ function LastLogExport({
     <div
       role="group"
       aria-labelledby={headingId}
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5',
-        processing
-          ? 'rounded-xl bg-background-section p-3'
-          : 'rounded-lg bg-background-section-burn px-3 py-2.5',
-      )}
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 rounded-xl bg-background-section p-3"
     >
       <div className={cn('min-w-0 flex-1', processing ? 'space-y-0.5' : 'space-y-1')}>
         <p
