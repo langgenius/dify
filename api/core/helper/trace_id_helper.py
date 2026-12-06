@@ -44,7 +44,7 @@ def get_external_trace_id(request: Any) -> str | None:
 
     if not trace_id and getattr(request, "is_json", False):
         json_data = getattr(request, "json", None)
-        if json_data:
+        if isinstance(json_data, Mapping):
             trace_id = json_data.get("trace_id")
 
     if not trace_id:
