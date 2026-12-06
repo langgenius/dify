@@ -53,17 +53,3 @@ export async function renderConversationLogExport({
   await expect.element(trigger).toBeEnabled()
   return { screen, trigger, dialog, lastExport, activeExport }
 }
-
-export function captureLogExportDownloads() {
-  const requests: string[] = []
-  const recordDownload = (event: MouseEvent) => {
-    const href =
-      event.target instanceof Element ? event.target.closest('a')?.getAttribute('href') : null
-    if (!href?.startsWith('/log-exports/')) return
-    event.preventDefault()
-    requests.push(href)
-  }
-  document.addEventListener('click', recordDownload, true)
-  onTestFinished(() => document.removeEventListener('click', recordDownload, true))
-  return requests
-}

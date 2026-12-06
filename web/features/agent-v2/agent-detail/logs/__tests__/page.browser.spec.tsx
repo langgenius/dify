@@ -2,11 +2,17 @@ import type {
   AgentLogListResponse,
   AgentLogSourceListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
+import {
+  captureLogExportDownloads,
+  clearLogExportSubmissionStorage,
+  expectedAutoLogExportDownload,
+} from '@/features/log-export/__tests__/test-helpers'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -22,12 +28,6 @@ import { AgentLogsPage } from '../page'
 
 vi.unmock('react-i18next')
 
-// boundary: Prevent the automatic download from navigating away from the test.
-vi.mock('@/utils/download', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/download')>()),
-  downloadUrl: vi.fn(),
-}))
-
 const emptyLogs: AgentLogListResponse = {
   data: [],
   has_more: false,
@@ -40,6 +40,13 @@ const emptySources: AgentLogSourceListResponse = { data: [], groups: [] }
 const endUserId = '318c3264-a6bc-4e08-ade7-5537a5fa5e49'
 const accountId = 'd0cf95f6-d61e-45c0-baf0-70eae7bdbf68'
 const exportTaskId = '41d982c1-6581-44c9-ae35-b6a7365aa446'
+
+let downloadRequests: CapturedLogExportDownload[]
+
+beforeEach(() => {
+  clearLogExportSubmissionStorage(TEST_WORKSPACE_ID, 'agent', TEST_AGENT_ID)
+  downloadRequests = captureLogExportDownloads()
+})
 
 const fake = setupFakeApi({
   console: {
@@ -273,6 +280,13 @@ it('keeps identities selectable after narrowing the list and exports both select
       })
     const download = dialog.getByRole('link', { name: 'try downloading it again' })
     await expect.element(download).toBeVisible()
+    await expect
+      .poll(() => downloadRequests)
+      .toEqual([
+        expectedAutoLogExportDownload(
+          `/log-exports/${TEST_WORKSPACE_ID}/agent/${TEST_AGENT_ID}/${exportTaskId}`,
+        ),
+      ])
     await expect
       .element(download)
       .toHaveAttribute(

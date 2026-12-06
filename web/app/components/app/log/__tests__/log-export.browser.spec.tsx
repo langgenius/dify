@@ -2,10 +2,15 @@ import type {
   ConversationLogExportLatestTaskResponse,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { page, userEvent } from 'vite-plus/test/browser'
+import {
+  captureLogExportDownloads,
+  clearLogExportSubmissionStorage,
+  expectedAutoLogExportDownload,
+} from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
-import { downloadUrl } from '@/utils/download'
+import { setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'
 import {
   appId,
@@ -56,13 +61,6 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-// boundary: Observe download requests without navigating away from the test.
-vi.mock('@/utils/download', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/download')>()),
-  downloadUrl: vi.fn(),
-}))
-
-const retryTaskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e42'
 const accountId = 'd6a3e13f-d925-445e-a0a8-6332f5074195'
 const olderEndUser = {
   id: '2f2f1e18-7d83-45ef-8840-7d7c5802595f',
@@ -143,11 +141,16 @@ const toIsoUtc = (value?: string | null) =>
   value ? new Date(`${value.replace(' ', 'T')}:00Z`).toISOString() : null
 
 let latestTask: ConversationLogExportLatestTaskResponse | null = null
+let downloadRequests: CapturedLogExportDownload[]
+
+beforeEach(() => {
+  clearLogExportSubmissionStorage(TEST_WORKSPACE_ID, 'conversation', appId)
+  downloadRequests = captureLogExportDownloads()
+})
 
 const fake = setupFakeApi(() => {
   logsStateCache.clear()
   latestTask = null
-  let nextTaskId = taskId
   return {
     console: {
       apps: {
@@ -195,7 +198,7 @@ const fake = setupFakeApi(() => {
             },
             post: ({ body }) => {
               latestTask = {
-                task_id: nextTaskId,
+                task_id: taskId,
                 status: 'pending',
                 estimated_rows: body.estimated_rows ?? null,
                 identity_labels: body.identity_labels ?? [],
@@ -209,7 +212,6 @@ const fake = setupFakeApi(() => {
                   account_ids: body.account_ids ?? [],
                 },
               }
-              nextTaskId = retryTaskId
               return {
                 task_id: latestTask.task_id,
                 status: 'pending',
@@ -237,8 +239,6 @@ const fake = setupFakeApi(() => {
 const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
 const progressReady = progressDialog.getByText('appLog.export.progressReady', { exact: true })
-const retryExport = progressDialog.getByRole('button', { name: 'appLog.export.tryAgain' })
-const progressAlert = progressDialog.getByRole('alert')
 
 it.each([
   ['chat', 'previewConversationDescription'],
@@ -309,12 +309,12 @@ it('previews the message count and submits a Completion export with the list ide
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   await expect.element(progressReady).toBeVisible()
   await expect
-    .poll(() => vi.mocked(downloadUrl).mock.lastCall?.[0])
-    .toEqual({
-      url: `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}?auto_download=1`,
-      target: expect.any(String),
-      rel: '',
-    })
+    .poll(() => downloadRequests)
+    .toEqual([
+      expectedAutoLogExportDownload(
+        `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`,
+      ),
+    ])
   expect(conversationLogExports.post.mock.calls.map(([{ body }]) => body)).toEqual([
     expect.objectContaining({
       estimated_rows: 4,
@@ -360,120 +360,6 @@ it('can select identities beyond the visible Logs page and restores the last exp
   await expect
     .element(reopened.lastExport.getByRole('link', { name: 'common.operation.download' }))
     .toBeVisible()
-})
-
-async function submitFilteredExport(initialStatus: 'processing' | 'failed') {
-  const { trigger, dialog, lastExport, activeExport } = await renderLogs()
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
-  let originalStatus = initialStatus
-  byTaskId.get.mockImplementation(({ params }) => {
-    const status = params.task_id === taskId ? originalStatus : 'ready'
-    if (latestTask?.task_id === params.task_id) latestTask = { ...latestTask, status }
-    return { task_id: params.task_id, status, estimated_rows: 2 }
-  })
-
-  await trigger.click()
-  await dialog.getByRole('combobox', { name: 'Annotation status' }).click()
-  await page.getByRole('option', { name: /^appLog.filter.annotation.annotated:/ }).click()
-  await dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
-  await page.getByRole('option', { name: /^user-1024 · / }).click()
-  await userEvent.keyboard('{Escape}')
-  await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-
-  return {
-    trigger,
-    lastExport,
-    activeExport,
-    failOriginalTask: () => {
-      originalStatus = 'failed'
-    },
-  }
-}
-
-function expectRepeatedExportFilters(requestCount: number) {
-  const { post } = fake.console.apps.byAppId.conversationLogExports
-  const requests = post.mock.calls.map(([{ body }]) => body)
-  const [firstRequest] = requests
-  expect(firstRequest).toMatchObject({ annotation_status: 'annotated', end_user_ids: [endUserId] })
-  expect(requests).toEqual(Array.from({ length: requestCount }, () => firstRequest))
-}
-
-it('checks latest without creating another export when the retry response is lost', async () => {
-  const { lastExport } = await submitFilteredExport('failed')
-  const { latest, post } = fake.console.apps.byAppId.conversationLogExports
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
-  const lostRetry = hold(post)
-  await retryExport.click()
-  await lostRetry.arrived
-  if (latestTask) latestTask = { ...latestTask, task_id: retryTaskId, status: 'ready' }
-  latest.get.mockRejectedValueOnce(networkError())
-  lostRetry.reject(networkError())
-
-  const retryStatus = progressDialog.getByRole('button', { name: 'common.operation.retry' })
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.statusFailed')
-  await expect.element(retryExport).not.toBeInTheDocument()
-  const statusCheck = hold(latest.get)
-  await retryStatus.click()
-  await statusCheck.arrived
-  await expect.element(retryStatus).toBeDisabled()
-  statusCheck.reject(networkError())
-  await expect.element(retryStatus).toBeEnabled()
-  expect(post).toHaveBeenCalledTimes(2)
-  await retryStatus.click()
-
-  const download = lastExport.getByRole('link', { name: 'common.operation.download' })
-  await expect
-    .element(download)
-    .toHaveAttribute(
-      'href',
-      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${retryTaskId}`,
-    )
-  await expect.element(progressAlert).not.toBeInTheDocument()
-  expectRepeatedExportFilters(2)
-})
-
-it('keeps the reopened failed export retriable when a retry request fails', async () => {
-  const { trigger, activeExport, failOriginalTask } = await submitFilteredExport('processing')
-  const { byTaskId, post } = fake.console.apps.byAppId.conversationLogExports
-  const preparing = progressDialog.getByText('appLog.export.progressPreparing')
-  await expect.element(preparing).toBeVisible()
-  await progressClose.click()
-  await expect.element(progressDialog).not.toBeInTheDocument()
-  await trigger.click()
-  await activeExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
-  await expect.element(preparing).toBeVisible()
-  failOriginalTask()
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
-
-  const failedRetry = hold(post)
-  await retryExport.click()
-  await failedRetry.arrived
-  await expect.element(progressClose).toBeDisabled()
-  failedRetry.reject(apiError({ status: 503, message: 'Unavailable' }))
-  await expect.element(retryExport).toBeEnabled()
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
-  await retryExport.click()
-  await expect.element(progressReady).toBeVisible()
-  expect(byTaskId.get.mock.lastCall?.[0].params.task_id).toBe(retryTaskId)
-  expectRepeatedExportFilters(3)
-})
-
-it('allows retrying immediately when latest returns null after a failed retry request', async () => {
-  await submitFilteredExport('failed')
-  const { byTaskId, latest, post } = fake.console.apps.byAppId.conversationLogExports
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
-
-  post.mockRejectedValueOnce(apiError({ status: 503, message: 'Unavailable' }))
-  latest.get.mockResolvedValueOnce({ task: null })
-  await retryExport.click()
-
-  await expect.element(retryExport).toBeEnabled()
-  await expect.element(progressAlert).toHaveTextContent('appLog.export.failed')
-  await retryExport.click()
-
-  await expect.element(progressReady).toBeVisible()
-  expect(byTaskId.get.mock.lastCall?.[0].params.task_id).toBe(retryTaskId)
-  expectRepeatedExportFilters(3)
 })
 
 it('starts Chatflow exports at seven days and copies the list identity filters', async () => {

@@ -1,13 +1,18 @@
 import type { ConversationLogExportLatestTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
+import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { focusManager } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
+import {
+  captureLogExportDownloads,
+  clearLogExportSubmissionStorage,
+  expectedAutoLogExportDownload,
+} from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'
 import {
   appId,
-  captureLogExportDownloads,
   endUserId,
   renderConversationLogExport as renderLogs,
   sampleConversation,
@@ -51,9 +56,10 @@ const toIsoUtc = (value?: string | null) =>
   value ? new Date(`${value.replace(' ', 'T')}:00Z`).toISOString() : null
 
 let latestTask: ConversationLogExportLatestTaskResponse | null = null
-let downloadRequests: string[]
+let downloadRequests: CapturedLogExportDownload[]
 
 beforeEach(() => {
+  clearLogExportSubmissionStorage(TEST_WORKSPACE_ID, 'conversation', appId)
   downloadRequests = captureLogExportDownloads()
 })
 
@@ -471,8 +477,10 @@ it('keeps the download link available when a follow-up email status poll fails a
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   const progressDownload = dialog.getByRole('link', { name: 'try downloading it again' })
   await expect.element(progressDownload).toBeVisible()
-  const autoDownloadHref = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}?auto_download=1`
-  await expect.poll(() => downloadRequests).toEqual([autoDownloadHref])
+  const expectedAutoDownload = expectedAutoLogExportDownload(
+    `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`,
+  )
+  await expect.poll(() => downloadRequests).toEqual([expectedAutoDownload])
   await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
   await expect.element(progressDownload).toBeVisible()
 
@@ -485,5 +493,5 @@ it('keeps the download link available when a follow-up email status poll fails a
   await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
   await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
   await expect.element(progressDownload).toBeVisible()
-  expect(downloadRequests).toEqual([autoDownloadHref])
+  expect(downloadRequests).toEqual([expectedAutoDownload])
 })

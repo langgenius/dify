@@ -2,21 +2,20 @@ import type {
   WorkflowAppLogPartialResponse,
   WorkflowLogExportLatestTaskResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import {
+  captureLogExportDownloads,
+  clearLogExportSubmissionStorage,
+  expectedAutoLogExportDownload,
+} from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { downloadUrl } from '@/utils/download'
 import Logs from '../index'
-
-// boundary: Observe download requests without navigating away from the test.
-vi.mock('@/utils/download', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/download')>()),
-  downloadUrl: vi.fn(),
-}))
 
 const appId = '39fa5551-dc66-483f-9f30-44c178f75983'
 const taskId = '419fd6d3-861f-4159-a7fe-7220fe78a5e2'
@@ -42,6 +41,13 @@ const logs: WorkflowAppLogPartialResponse[] = [
     created_by_account: { id: accountId, name: 'Mia Chen', email: 'mia@example.test' },
   },
 ]
+
+let downloadRequests: CapturedLogExportDownload[]
+
+beforeEach(() => {
+  clearLogExportSubmissionStorage(TEST_WORKSPACE_ID, 'workflow', appId)
+  downloadRequests = captureLogExportDownloads()
+})
 
 const fake = setupFakeApi(() => {
   let task: WorkflowLogExportLatestTaskResponse | null = null
@@ -324,17 +330,12 @@ it('disables export when preview has zero matches and submits the selected filte
     .element(dialog.getByText('appLog.export.progressReady', { exact: true }))
     .toBeVisible()
   await expect
-    .poll(() => vi.mocked(downloadUrl).mock.lastCall?.[0])
-    .toEqual({
-      url: `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}?auto_download=1`,
-      target: expect.any(String),
-      rel: '',
-    })
-  const automaticTarget = vi.mocked(downloadUrl).mock.lastCall?.[0].target
-  const downloadFrame = Array.from(document.querySelectorAll('iframe')).find(
-    (frame) => frame.name === automaticTarget,
-  )
-  expect(downloadFrame?.hidden).toBe(true)
+    .poll(() => downloadRequests)
+    .toEqual([
+      expectedAutoLogExportDownload(
+        `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
+      ),
+    ])
 })
 
 it('restores the completed export summary and download link when reopened', async () => {

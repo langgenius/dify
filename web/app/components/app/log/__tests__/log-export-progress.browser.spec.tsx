@@ -3,16 +3,21 @@ import type {
   ConversationLogExportStatusResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
+import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import {
+  captureLogExportDownloads,
+  clearLogExportSubmissionStorage,
+  expectedAutoLogExportDownload,
+} from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'
 import {
   appId,
-  captureLogExportDownloads,
   renderConversationLogExport,
   sampleConversation,
   taskId,
@@ -63,10 +68,10 @@ let previewRows = 4
 let emailState: ConversationLogExportStatusResponse['email_notification'] = null
 let omitEmailNotification = false
 let nextStatus: () => TaskOverride = () => ({ status: 'ready' })
-let downloadRequests: string[]
+let downloadRequests: CapturedLogExportDownload[]
 
 beforeEach(() => {
-  sessionStorage.removeItem(`dify-log-export-submission:${TEST_WORKSPACE_ID}:conversation:${appId}`)
+  clearLogExportSubmissionStorage(TEST_WORKSPACE_ID, 'conversation', appId)
   downloadRequests = captureLogExportDownloads()
 })
 
@@ -381,15 +386,15 @@ it('downloads once while email status is still polling and lets the user downloa
   status = 'ready'
   await expect.element(progressDownload).toBeVisible()
   const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
-  const autoDownloadHref = `${href}?auto_download=1`
-  await expect.poll(() => downloadRequests).toEqual([autoDownloadHref])
+  const expectedAuto = expectedAutoLogExportDownload(href)
+  await expect.poll(() => downloadRequests).toEqual([expectedAuto])
   await expect.element(progressDownload).toHaveAttribute('href', href)
   await expect.element(emailWhenFinishedCheckbox).not.toBeInTheDocument()
   notification = 'queued'
   await expect.element(progressDialog.getByText('appLog.export.emailQueued')).toBeVisible()
-  expect(downloadRequests).toEqual([autoDownloadHref])
+  expect(downloadRequests).toEqual([expectedAuto])
   await progressDownload.click()
-  expect(downloadRequests).toEqual([autoDownloadHref, href])
+  expect(downloadRequests).toEqual([expectedAuto, { href, target: null, rel: null, frame: null }])
   expect(
     byTaskId.put.mock.calls.map(([{ params, body }]) => ({ taskId: params.task_id, ...body })),
   ).toEqual([
@@ -470,9 +475,7 @@ it('stops polling a ready export after the 10s email grace window', async () => 
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   await firstPoll.arrived
 
-  onTestFinished(() => {
-    vi.useRealTimers()
-  })
+  onTestFinished(() => void vi.useRealTimers())
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   })
