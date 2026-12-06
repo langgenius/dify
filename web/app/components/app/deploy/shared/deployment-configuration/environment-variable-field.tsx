@@ -102,12 +102,9 @@ export const EnvironmentVariableField = memo(
     const descriptionId = `${inputId}-description`
     const errorId = `${inputId}-error`
     const editable = source === EnvVarValueSourceEnum.ENV_VAR_VALUE_SOURCE_CUSTOM
+    const isSecret = slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_SECRET
     const inputType =
-      editable && slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_SECRET
-        ? 'password'
-        : editable && slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_NUMBER
-          ? 'number'
-          : 'text'
+      editable && slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_NUMBER ? 'number' : 'text'
     const sourceLabel = sourceLabels[source] ?? t(($) => $['deployDrawer.envVarSource.literal'])
     // Secret values arrive masked, so these are safe to show as-is.
     const sourceValues: Partial<Record<EnvVarValueSource, string>> = {
@@ -175,7 +172,7 @@ export const EnvironmentVariableField = memo(
               </label>
             )}
             <span className="shrink-0 system-xs-regular text-text-tertiary">{valueTypeLabel}</span>
-            {slot.value_type === EnvVarValueType.ENV_VAR_VALUE_TYPE_SECRET && (
+            {isSecret && (
               <span aria-hidden className="i-ri-lock-2-line size-3 shrink-0 text-text-tertiary" />
             )}
           </div>
@@ -236,7 +233,7 @@ export const EnvironmentVariableField = memo(
         ) : null}
         <Field name={inputId} className="contents">
           {!isLLM &&
-            (inputType === 'password' ? (
+            (editable && isSecret ? (
               <SecretInput {...customValueInputProps} />
             ) : (
               <Input

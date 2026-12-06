@@ -216,6 +216,7 @@
   "operation.selectCount": "{{count}} انتخاب شد",
   "operation.send": "ارسال",
   "operation.settings": "تنظیمات",
+  "operation.showSecret": "نمایش اطلاعات محرمانه",
   "operation.skip": "کشتی",
   "operation.submit": "ارسال",
   "operation.sure": "مطمئن هستم",

@@ -216,6 +216,7 @@
   "operation.selectCount": "{{count}} Selectat",
   "operation.send": "Trimite",
   "operation.settings": "Setări",
+  "operation.showSecret": "Arată secretul",
   "operation.skip": "Navă",
   "operation.submit": "Prezinte",
   "operation.sure": "Sunt sigur",

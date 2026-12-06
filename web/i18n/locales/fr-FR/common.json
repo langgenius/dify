@@ -216,6 +216,7 @@
   "operation.selectCount": "{{count}} Sélectionné",
   "operation.send": "Envoyer",
   "operation.settings": "Paramètres",
+  "operation.showSecret": "Afficher le secret",
   "operation.skip": "Bateau",
   "operation.submit": "Envoyer",
   "operation.sure": "Je suis sûr",

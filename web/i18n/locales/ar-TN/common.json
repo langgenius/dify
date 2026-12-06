@@ -216,6 +216,7 @@
   "operation.selectCount": "تم تحديد {{count}}",
   "operation.send": "إرسال",
   "operation.settings": "الإعدادات",
+  "operation.showSecret": "إظهار السر",
   "operation.skip": "تخطي",
   "operation.submit": "إرسال",
   "operation.sure": "أنا متأكد",

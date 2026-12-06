@@ -216,6 +216,7 @@
   "operation.selectCount": "{{count}} 已選",
   "operation.send": "傳送",
   "operation.settings": "設定",
+  "operation.showSecret": "顯示機密",
   "operation.skip": "船",
   "operation.submit": "提交",
   "operation.sure": "我確定",

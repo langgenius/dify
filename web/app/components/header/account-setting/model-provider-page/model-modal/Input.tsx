@@ -9,7 +9,7 @@ type InputProps = {
   validated?: boolean
   className?: string
   disabled?: boolean
-  type?: string
+  type?: 'text' | 'number'
   min?: number
   max?: number
 }
