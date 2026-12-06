@@ -28,14 +28,15 @@ from tests.workflow_test_utils import build_test_graph_init_params
 
 
 def test_query_accepts_secret_environment_variable(mock_rag_retrieval: RecordingKnowledgeRetriever) -> None:
+    secret_var = SecretVariable(name="query", value="What is Python?")
     pool = VariablePool()
-    pool.add(["env", "query"], SecretVariable(name="query", value="What is Python?"))
+    pool.add(["env", "query"], secret_var)
     node = KnowledgeRetrievalNode(
         node_id="retrieval",
         data=KnowledgeRetrievalNodeData(
             title="Knowledge Retrieval",
             type="knowledge-retrieval",
-            dataset_ids=[],
+            dataset_ids=["dataset-1"],
             query_variable_selector=["env", "query"],
             retrieval_mode="multiple",
             multiple_retrieval_config=MultipleRetrievalConfig(top_k=5, reranking_enable=False),
@@ -48,7 +49,11 @@ def test_query_accepts_secret_environment_variable(mock_rag_retrieval: Recording
     result = node._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.inputs["query"] == "What is Python?"
+    # Retrieval still receives the unmasked secret value, while persisted/OTel inputs are redacted.
+    request, _ = mock_rag_retrieval.requests[-1]
+    assert request.query == "What is Python?"
+    assert result.inputs["query"] == secret_var.log
+    assert result.inputs["query"] != "What is Python?"
     assert result.outputs["result"] == ArrayObjectSegment(value=[])
 
 
