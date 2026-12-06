@@ -30,6 +30,7 @@ from dify_agent.runtime_backend.errors import (
     BindingLostError,
     HomeSnapshotCreateError,
     HomeSnapshotTooLargeError,
+    PortEntrypointUnsupportedError,
     SharedWorkspaceUnsupportedError,
     WorkspacePreservationUnsupportedError,
 )
@@ -38,6 +39,7 @@ from dify_agent.runtime_backend.protocols import (
     ExecutionBindingCreateSpec,
     ExecutionBindingDestroySpec,
     HomeSnapshotCreateSpec,
+    PortEntrypoint,
     RuntimeLayout,
     RuntimeLease,
 )
@@ -389,6 +391,12 @@ class EnterpriseRuntimeLease:
     @property
     def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
         return self.data_plane.agent_stub_tunnel_target
+
+    def port_entrypoint(self, port: int) -> PortEntrypoint:
+        # The Gateway only proxies shellctl; it exposes no arbitrary
+        # sandbox-port route, so port exposure is unavailable rather than
+        # guessed.
+        raise PortEntrypointUnsupportedError("Enterprise RuntimeLease cannot expose sandbox ports")
 
 
 def _is_missing_sandbox(exc: ShellctlClientError | ShellProviderError) -> bool:
