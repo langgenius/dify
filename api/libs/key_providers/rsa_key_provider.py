@@ -21,14 +21,23 @@ class RSAKeyProvider(BaseKeyProvider):
 
     @override
     def encrypt(self, tenant_id: str, text: str) -> bytes:
-        from models.account import Tenant
-        from models.engine import db
+        """Encrypt for a persisted tenant after releasing its public-key read session.
 
-        if not (tenant := db.session.get(Tenant, tenant_id)):
-            raise ValueError(f"Tenant with id {tenant_id} not found")
-        if tenant.encrypt_public_key is None:
-            raise ValueError(f"Tenant with id {tenant_id} has no encrypt_public_key")
-        return rsa.encrypt(text, tenant.encrypt_public_key)
+        The backend session factory must be configured. Missing tenants or keys
+        raise ValueError; unrelated caller sessions are never flushed or committed.
+        Encryption failures do not retain a database connection.
+        """
+        from core.db.session_factory import session_factory
+        from models.account import Tenant
+
+        with session_factory.create_session() as session:
+            tenant = session.get(Tenant, tenant_id)
+            if tenant is None:
+                raise ValueError(f"Tenant with id {tenant_id} not found")
+            public_key = tenant.encrypt_public_key
+            if public_key is None:
+                raise ValueError(f"Tenant with id {tenant_id} has no encrypt_public_key")
+        return rsa.encrypt(text, public_key)
 
     @override
     def get_decrypt_decoding(self, tenant_id: str) -> tuple[RSA.RsaKey, object]:
