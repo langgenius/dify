@@ -63,3 +63,25 @@ it('lets a read-only secret be revealed without becoming editable', async () => 
   await userEvent.type(input, 'x')
   await expect.element(input).toHaveValue('secret')
 })
+
+it('places end content after the visibility toggle inside the field surface', async () => {
+  const screen = await render(
+    <SecretInput
+      aria-label="Token"
+      defaultValue="secret"
+      endAddon={<button type="button">Copy</button>}
+    />,
+  )
+  const toggle = screen.getByRole('button', { name: 'common.operation.showSecret' })
+  const copy = screen.getByRole('button', { name: 'Copy' })
+  const surface = screen.getByLabelText('Token').element().parentElement!
+
+  await expect.element(copy).toBeVisible()
+  expect(surface.contains(copy.element())).toBe(true)
+  expect(
+    toggle.element().compareDocumentPosition(copy.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(copy.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    toggle.element().getBoundingClientRect().right,
+  )
+})

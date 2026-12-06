@@ -2,6 +2,7 @@
 
 import type { PasswordFieldInputProps } from '@langgenius/dify-ui/password-field'
 import type { ReactNode } from 'react'
+import { InputGroupAddon } from '@langgenius/dify-ui/input-group'
 import {
   PasswordField,
   PasswordFieldInput,
@@ -15,9 +16,10 @@ export type SecretInputProps = Omit<PasswordFieldInputProps, 'autoComplete' | 'c
    */
   className?: string
   /**
-   * Extra inline-end add-ons placed after the visibility toggle, such as a copy button.
+   * Content shown at the end of the field after the visibility toggle, such as a copy button or a
+   * status icon.
    */
-  children?: ReactNode
+  endAddon?: ReactNode
 }
 
 /**
@@ -25,7 +27,7 @@ export type SecretInputProps = Omit<PasswordFieldInputProps, 'autoComplete' | 'c
  * Keeps password managers from offering or saving the Dify account password in it.
  * Use `PasswordField` for the user's own Dify account password.
  */
-export function SecretInput({ className, children, disabled, ...props }: SecretInputProps) {
+export function SecretInput({ className, endAddon, disabled, ...props }: SecretInputProps) {
   const { t } = useTranslation(['common'])
 
   return (
@@ -39,7 +41,11 @@ export function SecretInput({ className, children, disabled, ...props }: SecretI
         data-form-type="other"
       />
       <PasswordFieldToggle aria-label={t(($) => $['operation.showSecret'], { ns: 'common' })} />
-      {children}
+      {endAddon && (
+        <InputGroupAddon align="inline-end" className="ps-0 has-[button]:pe-0.5">
+          {endAddon}
+        </InputGroupAddon>
+      )}
     </PasswordField>
   )
 }

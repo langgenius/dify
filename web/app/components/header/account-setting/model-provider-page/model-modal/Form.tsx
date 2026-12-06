@@ -14,7 +14,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { InputGroupAddon } from '@langgenius/dify-ui/input-group'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
@@ -242,16 +241,15 @@ function Form<
               onValueChange={(val) => handleFormChange(variable, val)}
               placeholder={fieldPlaceholder}
               disabled={disabled}
-            >
-              {validatedSuccess && (
-                <InputGroupAddon align="inline-end" className="ps-0">
+              endAddon={
+                validatedSuccess && (
                   <span
                     aria-hidden
                     className="i-custom-vender-solid-general-check-circle h-4 w-4 text-[#039855]"
                   />
-                </InputGroupAddon>
-              )}
-            </SecretInput>
+                )
+              }
+            />
           ) : (
             <Input
               id={inputId}

@@ -336,13 +336,12 @@ const BaseField = ({
                     VALIDATE_STATUS_STYLE_MAP[validateStatus as FormItemValidateStatusEnum]
                       ?.componentClassName,
                   )}
-                >
-                  {showCopy && (
-                    <InputGroupAddon align="inline-end" className="ps-0 pe-0.5">
+                  endAddon={
+                    showCopy && (
                       <CopyFeedback content={stringValue ?? ''} className="hover:bg-transparent" />
-                    </InputGroupAddon>
-                  )}
-                </SecretInput>
+                    )
+                  }
+                />
               ) : showCopy ? (
                 <InputGroup
                   className={cn(
