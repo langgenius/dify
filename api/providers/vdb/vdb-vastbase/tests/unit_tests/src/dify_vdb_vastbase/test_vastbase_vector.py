@@ -3,9 +3,9 @@ import importlib
 import json
 import sys
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -77,7 +77,7 @@ def _vector(module: ModuleType) -> "VastbaseVector":
     return module.VastbaseVector("collection_1", _config(module))
 
 
-def _cursor_ctx(cursor: MagicMock) -> Callable[[], AbstractContextManager[MagicMock]]:
+def _cursor_ctx(cursor: MagicMock) -> Callable[[], Any]:
     @contextmanager
     def _ctx() -> Generator[MagicMock]:
         yield cursor
@@ -132,15 +132,11 @@ def test_init_sets_table_name_index_hash_and_type(vastbase_module: ModuleType, m
     assert vector.index_hash == hashlib.md5(b"embedding_collection_1").hexdigest()[:8]
 
 
-def test_get_cursor_closes_commits_and_returns_connection(
-    vastbase_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pool = MagicMock()
-    monkeypatch.setattr(vastbase_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool))
+def test_get_cursor_closes_commits_and_returns_connection(vastbase_module: ModuleType) -> None:
     vector = _vector(vastbase_module)
     conn = MagicMock()
     cur = MagicMock()
-    pool.getconn.return_value = conn
+    vector.pool.getconn.return_value = conn
     conn.cursor.return_value = cur
 
     with vector._get_cursor() as got_cur:
@@ -148,7 +144,7 @@ def test_get_cursor_closes_commits_and_returns_connection(
 
     cur.close.assert_called_once()
     conn.commit.assert_called_once()
-    pool.putconn.assert_called_once_with(conn)
+    vector.pool.putconn.assert_called_once_with(conn)
 
 
 def test_create_calls_collection_insert_and_index(vastbase_module: ModuleType) -> None:
