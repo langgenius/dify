@@ -476,13 +476,19 @@ class WebsiteService:
             )
         )
 
+    @staticmethod
+    def _request_jina_reader(url: str, api_key: str | None) -> httpx.Response:
+        """Fetch a single page anonymously when the API key is missing or blank."""
+        headers = {"Accept": "application/json"}
+        api_key = (api_key or "").strip()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        return _jina_http_client.get(f"https://r.jina.ai/{url}", headers=headers)
+
     @classmethod
-    def _crawl_with_jinareader(cls, request: CrawlRequest, api_key: str) -> dict[str, Any]:
+    def _crawl_with_jinareader(cls, request: CrawlRequest, api_key: str | None) -> dict[str, Any]:
         if not request.options.crawl_sub_pages:
-            response = _jina_http_client.get(
-                f"https://r.jina.ai/{request.url}",
-                headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
-            )
+            response = cls._request_jina_reader(request.url, api_key)
             if response.json().get("code") != 200:
                 raise ValueError("Failed to crawl:")
             return {"status": "active", "data": response.json().get("data")}
@@ -910,12 +916,9 @@ class WebsiteService:
         return dict(result) if result is not None else None
 
     @classmethod
-    def _get_jinareader_url_data(cls, job_id: str, url: str, api_key: str) -> dict[str, Any] | None:
+    def _get_jinareader_url_data(cls, job_id: str, url: str, api_key: str | None) -> dict[str, Any] | None:
         if not job_id:
-            response = _jina_http_client.get(
-                f"https://r.jina.ai/{url}",
-                headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
-            )
+            response = cls._request_jina_reader(url, api_key)
             return cls._require_jina_response_data(response, expected_job_id="")
         else:
             # Get crawl status first
