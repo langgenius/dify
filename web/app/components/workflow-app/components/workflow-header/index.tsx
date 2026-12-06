@@ -10,6 +10,7 @@ import { DifyBuilderChecklist } from '@/features/dify-builder/editor/checklist'
 import DifyBuilderPanelToggle from '@/features/dify-builder/editor/panel-toggle'
 import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
 import { workflowVersionHistoryKey } from '@/service/workflow-queries'
+import { BatchModelReplacement } from './batch-model-replacement'
 import ChatVariableTrigger from './chat-variable-trigger'
 import FeaturesTrigger from './features-trigger'
 
@@ -38,7 +39,12 @@ const WorkflowHeader = () => {
     return {
       normal: {
         components: {
-          middle: <FeaturesTrigger />,
+          middle: (
+            <>
+              <BatchModelReplacement />
+              <FeaturesTrigger />
+            </>
+          ),
           chatVariableTrigger: <ChatVariableTrigger />,
           actions: difyBuilderEnabled && (
             <>
