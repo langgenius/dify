@@ -173,6 +173,7 @@
   "detail.requestId": "(Anfrage-ID: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Die Anmeldung für Endbenutzer ist nicht aktiviert.",
   "forbidden.executionDetails": "Sie haben keine Berechtigung, die internen Ausführungsdetails dieses Tools anzuzeigen.",
+  "forbidden.fileAccessDenied": "Sie haben keine Berechtigung, auf diese Datei zuzugreifen.",
   "forbidden.invalidOAuthContext": "Die Autorisierungssitzung ist ungültig. Starten Sie die Autorisierung erneut.",
   "forbidden.invalidSignedRequest": "Der Anfragelink ist ungültig.",
   "forbidden.licenseRequired": "Eine gültige Lizenz ist erforderlich. Wenden Sie sich an Ihren Administrator.",

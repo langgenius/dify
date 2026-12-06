@@ -173,6 +173,7 @@
   "detail.requestId": "(ID zahteve: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Prijava končnih uporabnikov ni omogočena.",
   "forbidden.executionDetails": "Nimate dovoljenja za ogled notranjih podrobnosti izvajanja tega orodja.",
+  "forbidden.fileAccessDenied": "Nimate dovoljenja za dostop do te datoteke.",
   "forbidden.invalidOAuthContext": "Seja avtorizacije ni veljavna. Znova začnite avtorizacijo.",
   "forbidden.invalidSignedRequest": "Povezava zahteve ni veljavna.",
   "forbidden.licenseRequired": "Potrebna je veljavna licenca. Obrnite se na skrbnika.",

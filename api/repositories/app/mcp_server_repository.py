@@ -7,9 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus
 from models.model import App, AppMCPServer
-from repositories.app.console_visibility import console_visible_condition
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerDraft,

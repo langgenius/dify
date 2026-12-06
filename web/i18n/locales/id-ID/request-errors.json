@@ -173,6 +173,7 @@
   "detail.requestId": "(ID permintaan: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Login pengguna akhir belum diaktifkan.",
   "forbidden.executionDetails": "Anda tidak memiliki izin untuk melihat detail eksekusi internal alat ini.",
+  "forbidden.fileAccessDenied": "Anda tidak memiliki izin untuk mengakses file ini.",
   "forbidden.invalidOAuthContext": "Sesi otorisasi tidak valid. Mulai otorisasi lagi.",
   "forbidden.invalidSignedRequest": "Tautan permintaan tidak valid.",
   "forbidden.licenseRequired": "Diperlukan lisensi yang valid. Hubungi administrator Anda.",

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from unittest.mock import create_autospec
 
 import pytest
 from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
@@ -14,12 +15,14 @@ from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.user_prompt import DifyUserPromptLayerConfig
 from dify_agent.layers.user_prompt import layer as user_prompt_layer
+from dify_agent.protocol import RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_trace_sdk.events import TraceEvent
 from flask import Flask
 from pydantic import ValidationError
 from pydantic_ai.messages import BinaryContent, ImageUrl
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from clients.agent_backend import (
     DIFY_CONFIG_LAYER_ID,
     DIFY_CORE_TOOLS_LAYER_ID,
@@ -44,6 +47,8 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelFeature
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AppVariableConfig
+from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from services.agent_calls.service import AgentCallService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
@@ -280,6 +285,36 @@ def _soul_with_model() -> AgentSoulConfig:
             "prompt": {"system_prompt": "You are Iris."},
         }
     )
+
+
+def test_parent_call_layer_uses_saved_identity_and_keeps_capability_out_of_request_logs() -> None:
+    target_id = "11111111-1111-1111-1111-111111111111"
+    soul = _soul_with_model()
+    soul.prompt.system_prompt = f"Delegate to [§agent:{target_id}:old name§]."
+    upload_id = "22222222-2222-2222-2222-222222222222"
+    uploaded = _document_file().model_copy(update={"reference": build_file_reference(record_id=upload_id)})
+    context = _ctx(soul, files=(uploaded,))
+    gateway = create_autospec(AgentCallLaunchGateway, instance=True)
+    launch = AgentCallLaunch(
+        ParentScope(
+            "tenant-1", "app-1", "root", "run", "agent-1", PrincipalKind.END_USER, "user-1", ParentSurface.AGENT_APP
+        ),
+        create_autospec(AgentCallService, instance=True),
+        RunLayerSpec(name="agent_call", config={"capability": "private-fixture-value"}),
+        {target_id: "Authorized target"},
+    )
+    gateway.agent_app.return_value = launch
+
+    result = AgentAppRuntimeRequestBuilder(call_launch=gateway, dify_tools_builder=_NoToolsBuilder()).build(context)
+
+    gateway.agent_app.assert_called_once_with(
+        context, granted_upload_ids=frozenset({upload_id}), temporary_configuration=None
+    )
+    assert result.delegation is launch
+    assert result.request.composition.layers[-1] == launch.layer
+    prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
+    assert prompt.config["prefix"] == f"Delegate to Authorized target (call_agent selector={target_id})."
+    assert "private-fixture-value" not in json.dumps(result.redacted_request)
 
 
 def _image_file() -> File:

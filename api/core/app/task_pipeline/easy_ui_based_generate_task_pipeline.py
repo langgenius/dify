@@ -19,6 +19,7 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_app_type,
 )
 from core.app.entities.queue_entities import (
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueAnnotationReplyEvent,
@@ -33,6 +34,7 @@ from core.app.entities.queue_entities import (
     QueueTextChunkEvent,
 )
 from core.app.entities.task_entities import (
+    AgentCallStreamResponse,
     AgentMessageStreamResponse,
     AgentThoughtStreamResponse,
     ChatbotAppBlockingResponse,
@@ -396,6 +398,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                             annotation_content = annotation.content
                     if annotation_content:
                         self._task_state.llm_result.message.content = annotation_content
+                case QueueAgentCallEvent():
+                    yield AgentCallStreamResponse(task_id=self._application_generate_entity.task_id, data=event.data)
                 case QueueAgentThoughtEvent():
                     agent_thought_response = self._agent_thought_to_stream_response(event)
                     if agent_thought_response is not None:

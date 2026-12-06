@@ -265,6 +265,54 @@ def test_guest_connection_cleanup_schedule_and_worker_queue(
 
 
 @pytest.mark.parametrize(
+    ("enabled", "fake", "backend_url", "expected"),
+    [
+        (True, False, "http://agent.test", True),
+        (False, False, "http://agent.test", False),
+        (True, True, "http://agent.test", False),
+        (True, False, None, False),
+    ],
+)
+def test_native_call_recovery_beat_requires_a_real_native_backend(
+    enabled: bool, fake: bool, backend_url: str | None, expected: bool
+) -> None:
+    """Schedule durable recovery in the existing queue only when the Native runtime can consume it."""
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            ENABLE_AGENT_CALL_RECOVERY_TASK=enabled,
+            AGENT_BACKEND_USE_FAKE=fake,
+            AGENT_BACKEND_BASE_URL=backend_url,
+            AGENT_CALL_RECOVERY_INTERVAL_SECONDS=20,
+        ),
+        init_app(DifyApp(__name__)) as app,
+    ):
+        file_cleanup = app.conf.beat_schedule.get("cleanup-retired-agent-call-files")
+        assert file_cleanup == (
+            {
+                "task": "tasks.native_agent_call_task.cleanup_retired_agent_call_files",
+                "schedule": timedelta(minutes=1),
+                "options": {"queue": "conversation", "expires": 55},
+            }
+            if expected
+            else None
+        )
+        schedule = app.conf.beat_schedule.get("native-agent-call-recovery")
+        assert schedule == (
+            {
+                "task": "tasks.native_agent_call_task.recover_native_agent_calls",
+                "schedule": timedelta(seconds=20),
+                "options": {"queue": "conversation", "expires": 40},
+            }
+            if expected
+            else None
+        )
+
+
+@pytest.mark.parametrize(
     ("enabled", "drain_while_disabled", "command_interval"),
     [
         pytest.param(False, False, None, id="disabled"),
@@ -285,6 +333,8 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             EXTERNAL_AGENTS_ENABLED=enabled,
             EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
             EXTERNAL_AGENTS_SWEEP_SECONDS=47,
+            ENABLE_AGENT_CALL_RECOVERY_TASK=True,
+            AGENT_CALL_RECOVERY_INTERVAL_SECONDS=7,
             EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
             OPS_TRACE_QUEUE="external-agents-test-export",
         ),
@@ -297,7 +347,13 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             if command_interval is None:
                 assert "external_agent_commands" not in schedule
                 assert "external_agent_maintenance" not in schedule
+                assert "external-agent-call-recovery" not in schedule
             else:
+                assert schedule["external-agent-call-recovery"] == {
+                    "task": "tasks.external_agent_call_task.recover_external_agent_calls",
+                    "schedule": timedelta(seconds=7),
+                    "options": {"queue": runtime_queue, "expires": 30},
+                }
                 assert schedule["external_agent_commands"] == {
                     "task": "tasks.external_agent_task.drain_external_commands",
                     "schedule": timedelta(seconds=command_interval),

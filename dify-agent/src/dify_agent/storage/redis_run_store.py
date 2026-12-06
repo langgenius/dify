@@ -345,6 +345,16 @@ class RedisRunStore(RunEventSink):
             value = value.decode()
         return RunRecord.model_validate_json(value)
 
+    async def get_admitted_run(self, key_digest: str) -> RunRecord:
+        """Read the retained owner of a create admission without renewing it or scheduling work."""
+        value = await self.redis.get(run_idempotency_key(self.prefix, key_digest))
+        if value is None:
+            raise RunNotFoundError("run admission not found")
+        record = await self.get_run(_decode_redis_text(value))
+        if record.idempotency_key_digest != key_digest:
+            raise RunNotFoundError("run admission not found")
+        return record
+
     @override
     async def append_event(self, event: NonTerminalRunEvent) -> str:
         """Append a non-terminal event while the durable run status is still ``running``.

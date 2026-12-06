@@ -173,6 +173,7 @@
   "detail.requestId": "(Ідентифікатор запиту: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Вхід для кінцевих користувачів не ввімкнено.",
   "forbidden.executionDetails": "У вас немає дозволу переглядати внутрішні відомості про виконання цього інструмента.",
+  "forbidden.fileAccessDenied": "У вас немає дозволу на доступ до цього файлу.",
   "forbidden.invalidOAuthContext": "Сеанс авторизації недійсний. Почніть авторизацію знову.",
   "forbidden.invalidSignedRequest": "Посилання запиту недійсне.",
   "forbidden.licenseRequired": "Потрібна дійсна ліцензія. Зверніться до адміністратора.",

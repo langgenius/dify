@@ -5,6 +5,7 @@ from uuid import UUID
 
 from flask_restx import Resource
 
+from controllers.common.call_agent_publication import CALL_AGENT_PUBLICATION_ERRORS, call_agent_publication_http_error
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.wraps import rbac_permission_required
@@ -30,6 +31,10 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.composer_candidate_contracts import (
+    ComposerCandidateUnavailableError,
+    ComposerRevisionConflictError,
+)
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
@@ -51,6 +56,7 @@ from services.agent.workflow_composer_store import (
     WorkflowComposerTargetKind,
     render_workflow_composer_state,
 )
+from services.agent_call_publication import CallAgentPublicationError
 from services.entities.agent_entities import (
     ComposerSavePayload,
     WorkflowAgentComposerQuery,
@@ -82,10 +88,14 @@ class SnippetNotFoundError(BaseHTTPException):
 
 
 @contextmanager
-def _workflow_composer_errors() -> Generator[None]:
+def _workflow_composer_errors(context: RequestContext | None = None) -> Generator[None]:
     """Map domain failures to the existing workflow and snippet responses."""
     try:
         yield
+    except CallAgentPublicationError as exc:
+        if context is None:
+            raise
+        raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
     except WorkflowComposerAppMissingError as exc:
         raise AppNotFoundError(*exc.args) from exc
     except WorkflowComposerSnippetMissingError as exc:
@@ -100,6 +110,10 @@ def _workflow_composer_errors() -> Generator[None]:
         raise InvalidComposerConfigError(*exc.args) from exc
     except (WorkflowComposerBindingChangedError, WorkflowComposerSourceSnapshotChangedError) as exc:
         raise AgentVersionConflictError from exc
+    except ComposerRevisionConflictError as exc:
+        raise AgentVersionConflictError from exc
+    except ComposerCandidateUnavailableError as exc:
+        raise InvalidComposerConfigError(*exc.args) from exc
 
 
 def _workflow_composer_response(
@@ -160,6 +174,7 @@ class WorkflowAgentComposerApi(Resource):
         )
 
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
@@ -181,7 +196,7 @@ class WorkflowAgentComposerApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
@@ -283,6 +298,7 @@ class WorkflowAgentComposerImpactApi(Resource):
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/save-to-roster")
 class WorkflowAgentComposerSaveToRosterApi(Resource):
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
@@ -308,7 +324,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
@@ -339,6 +355,7 @@ class SnippetAgentComposerApi(Resource):
         )
 
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
@@ -360,7 +377,7 @@ class SnippetAgentComposerApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
@@ -455,6 +472,7 @@ class SnippetAgentComposerImpactApi(Resource):
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer/save-to-roster")
 class SnippetAgentComposerSaveToRosterApi(Resource):
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
@@ -477,7 +495,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
@@ -496,6 +514,10 @@ def _composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
+    except ComposerRevisionConflictError as exc:
+        raise AgentVersionConflictError from exc
+    except ComposerCandidateUnavailableError as exc:
+        raise InvalidComposerConfigError(*exc.args) from exc
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
@@ -514,6 +536,7 @@ class AgentComposerApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,

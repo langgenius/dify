@@ -1,0 +1,226 @@
+"""Safe handoff history shared by live Thinking and authorized Call log readers."""
+
+import logging
+from datetime import datetime
+from enum import StrEnum
+from time import monotonic
+from typing import Protocol
+from uuid import UUID
+
+from pydantic import BaseModel, Field, JsonValue
+
+from .contracts import CallStatus, InvalidAgentCallError, ParentScope, TargetKind
+
+logger = logging.getLogger(__name__)
+
+CALL_TOOL_NAMES = frozenset(
+    {
+        "call_agent",
+        "continue_agent_call",
+        "query_agent_call",
+        "wait_agent_call",
+        "supplement_agent_call",
+        "stop_agent_call",
+    }
+)
+
+
+class CallLogStatus(StrEnum):
+    QUEUED = "queued"
+    DISPATCHING = "dispatching"
+    RUNNING = "running"
+    INPUT_REQUIRED = "input_required"
+    AUTHORIZATION_REQUIRED = "authorization_required"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    STOPPED = "stopped"
+    NOT_EXECUTED = "not_executed"
+    OUTCOME_UNKNOWN = "outcome_unknown"
+    STOP_UNCONFIRMED = "stop_unconfirmed"
+
+
+class CallReplyState(StrEnum):
+    PENDING = "pending"
+    RECEIVED = "received"
+    NO_REPLY = "no_reply"
+
+
+class CallLogMessageRole(StrEnum):
+    PARENT = "parent"
+    SUBAGENT = "subagent"
+
+
+class CallLogMessageType(StrEnum):
+    SUPPLEMENT = "supplement"
+    PROGRESS = "progress"
+    NEEDS_INPUT = "needs_input"
+    INPUT_REQUIRED = "input_required"
+    INPUT_UNAVAILABLE = "input_unavailable"
+    AUTHORIZATION_REQUIRED = "authorization_required"
+
+
+class CallLogAuthorization(BaseModel):
+    """Retained provider action with an optional verified help path."""
+
+    reason: str | None = None
+    path: str | None = None
+    path_available: bool
+
+
+class CallLogStatusDetails(BaseModel):
+    """Independent lifecycle facts; business replies are only in Input, Output and Messages."""
+
+    lifecycle_status: CallStatus
+    reason: str | None = None
+    last_execution_state: str | None = None
+    wait_ended_reason: str | None = None
+    stop_requested_reason: str | None = None
+    stop_confirmed_source: str | None = None
+    deadline_at: datetime | None = None
+    wait_ended_at: datetime | None = None
+    stop_requested_at: datetime | None = None
+    cancel_dispatched_at: datetime | None = None
+    stop_confirmed_at: datetime | None = None
+    terminal_at: datetime | None = None
+    authorization: CallLogAuthorization | None = None
+
+
+class CallLogMessage(BaseModel):
+    sequence: int
+    role: CallLogMessageRole
+    type: CallLogMessageType
+    payload: JsonValue = None
+    created_at: datetime
+
+
+class CallLogFile(BaseModel):
+    """A delivered reference; its separate file endpoint always reauthorizes reads."""
+
+    reference: str
+    name: str
+    mime_type: str
+    size: int
+    source_url: str | None = None
+
+
+class CallLogSummary(BaseModel):
+    call_id: str
+    target_kind: TargetKind
+    target_id: str
+    context_id: str | None = None
+    previous_call_id: str | None = None
+    created_at: datetime
+    last_sequence: int = 0
+    status: CallLogStatus
+    reply_state: CallReplyState
+    status_details: CallLogStatusDetails
+
+
+class CallLogDetail(CallLogSummary):
+    input: JsonValue = None
+    output: JsonValue = None
+    messages: list[CallLogMessage] = Field(default_factory=list)
+    files: list[CallLogFile] = Field(default_factory=list)
+    has_more: bool = False
+    next_sequence: int = 0
+
+
+class CallLogPage(BaseModel):
+    items: list[CallLogSummary] = Field(default_factory=list)
+    next_call_id: str | None = None
+
+
+class AgentCallLogStore(Protocol):
+    """Read only handoffs owned by the exact preauthorized Parent scopes."""
+
+    def list_direct(
+        self,
+        scopes: tuple[ParentScope, ...],
+        *,
+        limit: int,
+        after_call_id: str | None,
+        historical: bool,
+    ) -> CallLogPage: ...
+
+    def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int) -> CallLogDetail: ...
+
+
+class AgentCallLogs:
+    """Project the exact Parent exchange after the caller admits its surface resource."""
+
+    def __init__(self, store: AgentCallLogStore) -> None:
+        self._store = store
+
+    def list_direct(
+        self, scope: ParentScope, *, limit: int = 50, after_call_id: str | None = None, historical: bool = True
+    ) -> CallLogPage:
+        """List immediate Calls for one admitted Parent, optionally including active Thinking."""
+        return self.list_direct_scopes((scope,), limit=limit, after_call_id=after_call_id, historical=historical)
+
+    def list_direct_scopes(
+        self,
+        scopes: tuple[ParentScope, ...],
+        *,
+        limit: int = 50,
+        after_call_id: str | None = None,
+        historical: bool = True,
+    ) -> CallLogPage:
+        """Order several admitted attempts at the same Workflow node in one page."""
+        if not 1 <= limit <= 100:
+            raise InvalidAgentCallError("invalid_call_log_page")
+        if after_call_id is not None:
+            _require_id(after_call_id)
+        if not scopes:
+            return CallLogPage()
+        return self._store.list_direct(scopes, limit=limit, after_call_id=after_call_id, historical=historical)
+
+    def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int = 0, limit: int = 100) -> CallLogDetail:
+        """Return one admitted Parent/Call exchange without granting nested or trace access."""
+        _require_id(call_id)
+        if not 1 <= limit <= 100 or not 0 <= after_sequence <= 2_147_483_647:
+            raise InvalidAgentCallError("invalid_call_log_page")
+        return self._store.detail(scope, call_id, after_sequence=after_sequence, limit=limit)
+
+
+def _require_id(value: str) -> None:
+    try:
+        UUID(value)
+    except ValueError as exc:
+        raise InvalidAgentCallError("invalid_call_log_id") from exc
+
+
+class AgentCallThinking:
+    """Emit changed direct Calls and newly committed exchanges for one live Parent."""
+
+    def __init__(self, logs: AgentCallLogs, scope: ParentScope) -> None:
+        self._logs = logs
+        self._scope = scope
+        self._previous: dict[str, tuple[CallLogSummary, int]] = {}
+        self._next_refresh = 0.0
+
+    def changes(self, *, force: bool = False) -> tuple[CallLogDetail, ...]:
+        """Read changes from the durable ledger, limiting reads during rapid token streaming."""
+        now = monotonic()
+        if not force and now < self._next_refresh:
+            return ()
+        self._next_refresh = now + 0.25
+        try:
+            page = self._logs.list_direct(self._scope, limit=100, historical=False)
+            tail = (
+                self._logs.list_direct(self._scope, limit=100, after_call_id=page.next_call_id, historical=False).items
+                if page.next_call_id is not None
+                else []
+            )
+            changes: list[CallLogDetail] = []
+            observed: dict[str, tuple[CallLogSummary, int]] = {}
+            for item in (*page.items, *tail):
+                old = self._previous.get(item.call_id)
+                if old is None or old != (item, item.last_sequence):
+                    detail = self._logs.detail(self._scope, item.call_id, after_sequence=old[1] if old else 0)
+                    observed[item.call_id] = item, detail.next_sequence
+                    changes.append(detail)
+            self._previous.update(observed)
+            return tuple(changes)
+        except Exception:
+            logger.warning("Could not refresh Agent Call Thinking for Parent %s", self._scope.parent_run_id)
+            return ()

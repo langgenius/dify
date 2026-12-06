@@ -27,7 +27,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from dify_agent.runtime.context import Services
 from dify_agent.protocol.schemas import AgentRunUsage, CancelRunRequest, CancelRunResponse, CreateRunRequest, RunStatus
-from dify_agent.runtime.cancellation import RunCancellationIntent
+from dify_agent.runtime.cancellation import RunCancellationIntent, RunScopeClosed
 from dify_agent.runtime.event_coalescer import (
     DEFAULT_TEXT_DELTA_FLUSH_INTERVAL_SECONDS,
     DEFAULT_TEXT_DELTA_MAX_CHARS,
@@ -282,6 +282,12 @@ class RunScheduler:
                 runner_error: Exception | None = None
                 try:
                     await runner_task
+                except RunScopeClosed:
+                    # The owning scope deliberately ended this run. Cleanup has
+                    # finished; use the same intent/terminal path as API stop.
+                    _ = await self.store.request_cancellation(
+                        record.run_id, CancelRunRequest(reason="delegation_scope_closed")
+                    )
                 except Exception as exc:
                     runner_error = exc
 

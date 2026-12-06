@@ -1,0 +1,342 @@
+"""Bridge scoped Agent Call files to the existing storage and signed file data plane."""
+
+import hashlib
+import hmac
+import logging
+from collections.abc import Iterator
+from pathlib import PurePosixPath
+from typing import IO
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from pydantic import BaseModel, Field, ValidationError
+
+from adapters.agent_call_launch import AgentCallLaunchGateway
+from extensions.ext_storage import storage
+from repositories.agent_calls.files import AgentCallFileRepository, OwnedFileContent, record_id
+from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration, agent_app_call_root_id
+from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope
+from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
+from services.agent_calls.ports import ParentExecutionAccess
+from services.errors.file import FileTooLargeError
+from services.file_upload_policy import configured_file_upload_policy
+
+logger = logging.getLogger(__name__)
+
+
+class _Ticket(BaseModel):
+    parent_run_id: str
+    run_id: str
+    child_call_id: str | None = None
+    file_id: str
+    local_file: bool = False
+    name: str = ""
+    mime_type: str = ""
+    max_size: int = Field(default=0, ge=0)
+
+
+class AgentCallFiles:
+    """Mint purpose-bound file transfers while reauthorizing every use."""
+
+    def __init__(
+        self,
+        *,
+        repository: AgentCallFileRepository,
+        registrations: AgentCallRuntimeRegistration,
+        launch: AgentCallLaunchGateway,
+        access: ParentExecutionAccess,
+        secret: str,
+        link_seconds: int,
+    ) -> None:
+        self._repository = repository
+        self._registrations = registrations
+        self._launch = launch
+        self._access = access
+        self._signer = URLSafeTimedSerializer(secret)
+        self._link_seconds = link_seconds
+
+    def open(self, authority: FileAuthority) -> RunFileOwner:
+        """Resolve a Parent launch or a child already bound to the supplied native runner."""
+        try:
+            run_id = str(UUID(authority.run_id))
+            if authority.call_id is None and authority.capability is not None and authority.dispatch_token is None:
+                scope = self._launch.open(authority.capability, run_id)
+                owner = RunFileOwner(scope, run_id)
+            elif authority.call_id is not None and authority.dispatch_token is not None:
+                call_id = str(UUID(authority.call_id))
+                work = self._registrations.get_native_work(call_id)
+                if (
+                    work is None
+                    or not work.dispatch_token
+                    or not work.execution_ref
+                    or not hmac.compare_digest(work.dispatch_token, str(UUID(authority.dispatch_token)))
+                    or UUID(work.execution_ref) != UUID(run_id)
+                ):
+                    raise CallFileError("permission_denied")
+                if authority.capability is not None:
+                    self._launch.open(authority.capability, run_id)
+                owner = RunFileOwner(work.scope, run_id, call_id)
+            else:
+                raise CallFileError("permission_denied")
+        except (ValueError, AgentCallError) as exc:
+            raise CallFileError("permission_denied") from exc
+        self._require_access(owner.scope)
+        return owner
+
+    def _require_access(self, scope: ParentScope) -> None:
+        """Revalidate the original actor rather than inheriting a file creator's privileges."""
+        try:
+            allowed = self._access.can_run_parent(scope)
+        except AgentCallError as exc:
+            raise CallFileError("permission_denied") from exc
+        if not allowed:
+            raise CallFileError("permission_denied")
+
+    @staticmethod
+    def _ticket(owner: RunFileOwner, file_id: str, **claims: str | int | bool) -> _Ticket:
+        return _Ticket.model_validate(
+            {
+                "parent_run_id": owner.scope.parent_run_id,
+                "run_id": owner.run_id,
+                "child_call_id": owner.child_call_id,
+                "file_id": file_id,
+                **claims,
+            }
+        )
+
+    def _read_ticket(self, ticket: str, *, purpose: str) -> tuple[_Ticket, RunFileOwner]:
+        """Decode an expiring transport ticket and reconstruct current durable grants."""
+        try:
+            claims = _Ticket.model_validate(
+                self._signer.loads(ticket, salt=f"agent-call-files:{purpose}", max_age=self._link_seconds)
+            )
+        except SignatureExpired as exc:
+            raise CallFileError("link_expired") from exc
+        except (BadSignature, ValidationError) as exc:
+            raise CallFileError("permission_denied") from exc
+        owner = self._repository.resolve_owner(claims.parent_run_id, claims.run_id, claims.child_call_id)
+        self._require_access(owner.scope)
+        return claims, owner
+
+    def upload_uri(self, owner: RunFileOwner, name: str, mime_type: str, max_size: int) -> str:
+        """Issue one upload receipt for the exact live producer."""
+        self._repository.require_live(owner)
+        if not name or len(name) > 255 or PurePosixPath(name).name != name or "\\" in name:
+            raise CallFileError("invalid_filename")
+        claims = self._ticket(owner, str(uuid4()), name=name, mime_type=mime_type, max_size=max_size)
+        ticket = self._signer.dumps(claims.model_dump(), salt="agent-call-files:upload")
+        return f"/files/agent-call/upload?ticket={ticket}"
+
+    def upload(self, ticket: str, file: IO[bytes], *, name: str, mime_type: str) -> CallFile:
+        """Commit a bounded byte transfer against its signed receipt and live producer."""
+        claims, owner = self._read_ticket(ticket, purpose="upload")
+        if claims.name != name or claims.mime_type != mime_type:
+            raise CallFileError("permission_denied")
+        self._repository.require_live(owner)
+        content = file.read(claims.max_size + 1)
+        if len(content) > claims.max_size:
+            raise CallFileError("material_size_exceeded")
+        self._validate_metadata(name, len(content))
+        key = self._save(owner.scope.tenant_id, claims.file_id, content)
+        try:
+            return self._repository.owned_upload(
+                owner, claims.file_id, key=key, name=name, mime_type=mime_type, size=len(content)
+            )
+        finally:
+            self._discard_uncommitted(owner.scope.tenant_id, key)
+
+    def uses_scoped_download(self, owner: RunFileOwner, reference: str, *, local_file: bool) -> bool:
+        """Keep the ordinary file read path for unrestricted files on the top-level Parent."""
+        return (
+            owner.child_call_id is not None
+            or local_file
+            or self._repository.is_managed_tool(owner.scope.tenant_id, record_id(reference))
+        )
+
+    def download_uri(self, owner: RunFileOwner, reference: str, *, local_file: bool) -> tuple[CallFile, str]:
+        """Authorize this reference and mint a fresh link without storing a transport token."""
+        file_id = record_id(reference)
+        content = self._repository.content(owner, file_id, local_file=local_file)
+        if not storage.exists(content.storage_key):
+            raise CallFileError("file_deleted")
+        claims = self._ticket(owner, file_id, local_file=local_file)
+        ticket = self._signer.dumps(claims.model_dump(), salt="agent-call-files:download")
+        return content.description, f"/files/agent-call/download?ticket={ticket}"
+
+    def download(self, ticket: str) -> tuple[CallFile, Iterator[bytes]]:
+        """Recheck revocation and existence after authenticating an expiring link."""
+        claims, owner = self._read_ticket(ticket, purpose="download")
+        content = self._repository.content(owner, claims.file_id, local_file=claims.local_file)
+        if not storage.exists(content.storage_key):
+            raise CallFileError("file_deleted")
+        try:
+            return content.description, storage.load(content.storage_key, stream=True)
+        except FileNotFoundError as exc:
+            raise CallFileError("file_deleted") from exc
+
+    def supplement_materials(
+        self, owner: RunFileOwner, references: tuple[str, ...]
+    ) -> tuple[list[dict[str, str]], bool]:
+        """Return only canonical, live attachments and report any unavailable members."""
+        self._require_access(owner.scope)
+        members = self._repository.supplement_materials(owner, references)
+        available = [
+            {"transfer_method": kind, "reference": member.description.reference}
+            for kind, member in members
+            if storage.exists(member.storage_key)
+        ]
+        return available, len(available) != len({record_id(reference) for reference in references})
+
+    def publish_child(self, owner: RunFileOwner, reference: str) -> CallFile:
+        """Publish a stored, child-owned file while its Call is still live."""
+        if not reference.startswith("dify-file-ref:"):
+            raise CallFileError("invalid_material_reference")
+        self._require_access(owner.scope)
+        file_id = record_id(reference)
+        content = self._repository.content(owner, file_id, local_file=False)
+        if not storage.exists(content.storage_key):
+            raise CallFileError("file_deleted")
+        return self._repository.publish_child(owner, file_id)
+
+    def list_delivered(self, scope: ParentScope, call_id: str) -> tuple[CallFile, ...]:
+        """Recover file metadata for an exact historical or active Call."""
+        return self._repository.list_delivered(scope, call_id)
+
+    def deliver_external_file(
+        self,
+        attempt: DispatchInput,
+        *,
+        delivery_key: str,
+        name: str,
+        mime_type: str,
+        content: bytes,
+        source_url: str | None,
+    ) -> CallFile:
+        """Persist a verified original Invocation's file with safe source provenance."""
+        self._require_access(attempt.scope)
+        self._validate_metadata(name, len(content))
+        call_id = attempt.permit.call_id
+        file_id = str(uuid5(NAMESPACE_URL, f"dify:agent-call:{call_id}:{delivery_key}"))
+        key = self._save(attempt.scope.tenant_id, file_id, content)
+        try:
+            return self._repository.publish_external(
+                attempt, file_id, key=key, name=name, mime_type=mime_type, size=len(content), source_url=source_url
+            )
+        finally:
+            self._discard_uncommitted(attempt.scope.tenant_id, key)
+
+    @staticmethod
+    def _validate_metadata(name: str, size: int) -> None:
+        try:
+            configured_file_upload_policy().prepare_upload(
+                filename=name, size=size, allowed_extensions=None, default_file_size_limit=None
+            )
+        except FileTooLargeError as exc:
+            raise CallFileError("material_size_exceeded") from exc
+        except ValueError as exc:
+            raise CallFileError("material_type_not_supported") from exc
+
+    @staticmethod
+    def _save(tenant_id: str, file_id: str, content: bytes) -> str:
+        """Stage one attempt at an isolated storage key for safe compensation."""
+        digest = hashlib.sha256(content).hexdigest()
+        key = f"agent-call/{tenant_id}/{file_id}/{digest}/{uuid4().hex}"
+        try:
+            storage.save(key, content)
+        except Exception as exc:
+            try:
+                storage.delete(key)
+            except Exception:
+                logger.warning("Could not compensate staged Agent Call file %s", file_id)
+            raise CallFileError("file_storage_unavailable") from exc
+        return key
+
+    def _discard_uncommitted(self, tenant_id: str, key: str) -> None:
+        """Compensate only this attempt's storage object after a confirmed metadata outcome."""
+        try:
+            if not self._repository.has_storage_reference(tenant_id, key):
+                storage.delete(key)
+        except Exception:
+            logger.warning("Could not compensate unreferenced Agent Call file creation")
+
+    def cleanup_retired_children(self) -> None:
+        """Remove only abandoned staging owned by an already settled child."""
+        for tenant_id, file_id, key in self._repository.retired_child_files():
+            try:
+                storage.delete(key)
+                self._repository.forget_retired_file(tenant_id, file_id, key)
+            except Exception:
+                logger.warning("Could not retire staged Agent Call file %s", file_id)
+
+    def download_agent_log_file(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        app_id: str,
+        agent_id: str,
+        conversation_id: str,
+        message_id: str,
+        call_id: str,
+        file_id: str,
+    ) -> tuple[CallFile, Iterator[bytes]]:
+        """Stream one result file after resource admission on the Agent log."""
+        content = self._repository.agent_log_content(
+            tenant_id=tenant_id,
+            account_id=account_id,
+            app_id=app_id,
+            agent_id=agent_id,
+            conversation_id=conversation_id,
+            message_id=message_id,
+            root_run_id=agent_app_call_root_id(app_id, message_id),
+            call_id=call_id,
+            file_id=file_id,
+        )
+        return self._download_log_content(content)
+
+    def download_workflow_log_file(
+        self, *, tenant_id: str, account_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
+    ) -> tuple[CallFile, Iterator[bytes]]:
+        """Stream one result file after resource admission on the Workflow log."""
+        content = self._repository.workflow_log_content(
+            tenant_id=tenant_id,
+            account_id=account_id,
+            app_id=app_id,
+            workflow_run_id=workflow_run_id,
+            call_id=call_id,
+            file_id=file_id,
+        )
+        return self._download_log_content(content)
+
+    def download_native_log_file(
+        self, scope: ParentScope, *, account_id: str, call_id: str, file_id: str
+    ) -> tuple[CallFile, Iterator[bytes]]:
+        """Read a direct delivery after the current Console target log and file grants."""
+        return self._download_log_content(
+            self._repository.native_log_content(scope, account_id=account_id, call_id=call_id, file_id=file_id)
+        )
+
+    @staticmethod
+    def _download_log_content(content: OwnedFileContent) -> tuple[CallFile, Iterator[bytes]]:
+        if not storage.exists(content.storage_key):
+            raise CallFileError("file_deleted")
+        try:
+            return content.description, storage.load(content.storage_key, stream=True)
+        except FileNotFoundError as exc:
+            raise CallFileError("file_deleted") from exc
+
+    def workflow_output_download_uri(self, owner: RunFileOwner, file_id: str) -> str:
+        """Authorize a new transport ticket for a verified Workflow output reference."""
+        self._require_access(owner.scope)
+        _, uri = self.download_uri(owner, file_id, local_file=False)
+        return uri
+
+    def workflow_output_tool_ids(
+        self, scope: ParentScope, native_run_id: str, candidates: frozenset[str]
+    ) -> frozenset[str]:
+        """Return protected files that this verified Workflow Parent may publish."""
+        try:
+            self._require_access(scope)
+            return self._repository.workflow_output_tool_ids(scope, native_run_id, candidates)
+        except (AgentCallError, ValueError):
+            return frozenset()

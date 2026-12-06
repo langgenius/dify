@@ -8,7 +8,7 @@ unique intent keys protect repeated workers. No network I/O occurs in a session.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import overload
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.agent import Agent, AgentKind, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.external_agent import (
     ExternalAgentCommand,
     ExternalAgentConnectionRevision,
@@ -34,10 +35,22 @@ from models.external_agent import (
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import App, Conversation, EndUser
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowPause, WorkflowRun
+from repositories.agent_calls.repository import _scope_filters
+from repositories.app.tracing_config_repository import trace_settings_from_column
+from services.agent_calls.contracts import CallStatus, DispatchInput, ParentScope, TargetKind
+from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState
+from services.external_agents.agent_call_trace import CALL_TRACE_CONTENT_KEY
 from services.external_agents.context_service import context_key
+from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg, remote_state
-from services.external_agents.io_contracts import JsonValue
-from services.external_agents.protocol import ConnectionSpec, NoAuth, SealedBearerAuth
+from services.external_agents.io_contracts import ExternalActorRole, JsonObject, JsonValue
+from services.external_agents.protocol import (
+    PROFILE_VERSION,
+    TRACEABILITY_URI,
+    ConnectionSpec,
+    NoAuth,
+    SealedBearerAuth,
+)
 from services.external_agents.runtime_contracts import (
     OVERVIEW_TEST_FILE_RESULTS,
     CancelState,
@@ -56,9 +69,13 @@ from services.external_agents.runtime_contracts import (
     RuntimeScope,
     RuntimeSettings,
     SubmissionState,
+    WaitPolicy,
 )
 
 _INVOCATION = TypeAdapter(Invocation)
+_CALL_OBSERVATION = TypeAdapter(ExternalCallSnapshot)
+_CALL_FINAL = frozenset((ExternalCallState.SUCCEEDED, ExternalCallState.FAILED, ExternalCallState.CANCELLED))
+CALL_FILES_PENDING = "external_file_handoff_pending"
 _TERMINAL = frozenset({"completed", "canceled", "failed", "rejected"})
 
 
@@ -100,6 +117,24 @@ def _snapshot(value: Invocation) -> dict:
         if not text and not reference:
             raise RuntimeError("unsafe_runtime_snapshot", "Only text and authorized FileRef markers may be persisted.")
     return _INVOCATION.dump_python(value, mode="json")
+
+
+@dataclass(frozen=True, slots=True)
+class AgentCallInvocation:
+    """A Call-owned durable Invocation and its safe observable snapshot."""
+
+    invocation: Invocation
+    observation: ExternalCallSnapshot
+
+
+def _call_runtime_scope(scope: ParentScope) -> RuntimeScope:
+    return RuntimeScope(
+        tenant_id=scope.tenant_id,
+        app_id=scope.app_id,
+        initiator_id=scope.principal_id,
+        actor_role=ExternalActorRole(scope.principal_kind.value),
+        origin=ExternalOrigin.AGENT_CALL,
+    )
 
 
 class ExternalRuntimeRepository:
@@ -1073,20 +1108,399 @@ class ExternalRuntimeRepository:
             )
             if row is None or row.secret_cleared_at is not None:
                 raise RuntimeError("credential_unavailable", "The pinned external connection is unavailable.")
-            auth = (
-                NoAuth()
-                if row.auth_type == "none"
-                else SealedBearerAuth(tenant_id=scope.tenant_id, ciphertext=row.credential_ciphertext or "")
+            return self._connection(row)
+
+    @staticmethod
+    def _connection(row: ExternalAgentConnectionRevision) -> ConnectionSpec:
+        """Project an already scoped revision without decrypting secrets in persistence."""
+        auth = (
+            NoAuth()
+            if row.auth_type == "none"
+            else SealedBearerAuth(tenant_id=row.tenant_id, ciphertext=row.credential_ciphertext or "")
+        )
+        card_capabilities = row.agent_card.get("capabilities")
+        return ConnectionSpec(
+            endpoint=row.endpoint,
+            authentication=auth,
+            interface_url=row.interface_url,
+            remote_tenant=row.capabilities.get("remote_tenant"),
+            enabled_extensions=tuple(row.capabilities.get("required_extensions", ())),
+            supports_streaming=isinstance(card_capabilities, dict) and card_capabilities.get("streaming") is True,
+        )
+
+    @staticmethod
+    def _agent_call_owner(session: Session, scope: ParentScope, call_id: str, *, lock: bool) -> AgentCall:
+        """Reconstruct the complete actual Parent/Call scope before touching delegated BYOA rows."""
+        parent_query = select(AgentCallParentRun).where(*_scope_filters(scope))
+        parent = session.scalar(parent_query.with_for_update() if lock else parent_query)
+        if parent is None:
+            raise RuntimeError("call_unavailable", "The external Call owner is unavailable.")
+        call_query = select(AgentCall).where(
+            AgentCall.id == call_id,
+            AgentCall.tenant_id == scope.tenant_id,
+            AgentCall.root_run_id == scope.root_run_id,
+            AgentCall.parent_run_id == parent.id,
+            AgentCall.target_kind == TargetKind.EXTERNAL.value,
+        )
+        call = session.scalar(call_query.with_for_update() if lock else call_query)
+        if call is None:
+            raise RuntimeError("call_unavailable", "The external Call is unavailable.")
+        return call
+
+    @staticmethod
+    def _agent_call_row(
+        session: Session, scope: ParentScope, call: AgentCall, *, lock: bool
+    ) -> ExternalAgentInvocation | None:
+        statement = select(ExternalAgentInvocation).where(
+            ExternalAgentInvocation.id == call.id,
+            ExternalAgentInvocation.tenant_id == scope.tenant_id,
+            ExternalAgentInvocation.app_id == scope.app_id,
+            ExternalAgentInvocation.initiator_id == scope.principal_id,
+            ExternalAgentInvocation.agent_id == call.target_id,
+            ExternalAgentInvocation.origin == ExternalOrigin.AGENT_CALL,
+            ExternalAgentInvocation.connection_revision_id == call.snapshot_id,
+            ExternalAgentInvocation.binding_epoch == call.context_id,
+            ExternalAgentInvocation.deleted_at.is_(None),
+        )
+        return session.scalar(statement.with_for_update() if lock else statement)
+
+    def _agent_call_record(self, row: ExternalAgentInvocation) -> AgentCallInvocation:
+        invocation = self._record(row)
+        parsed = (
+            _CALL_OBSERVATION.validate_python(row.response_payload)
+            if row.response_payload is not None
+            else ExternalCallSnapshot(row.id, ExternalCallState.UNKNOWN, reason="external_submission_unknown")
+        )
+        if parsed.invocation_id != row.id:
+            raise RuntimeError("call_unavailable", "The external observation owner has changed.")
+        return AgentCallInvocation(invocation, parsed)
+
+    @staticmethod
+    def _agent_call_revision(session: Session, call: AgentCall) -> ExternalAgentConnectionRevision:
+        row = session.scalar(
+            select(ExternalAgentConnectionRevision).where(
+                ExternalAgentConnectionRevision.id == call.snapshot_id,
+                ExternalAgentConnectionRevision.tenant_id == call.tenant_id,
+                ExternalAgentConnectionRevision.agent_id == call.target_id,
+                ExternalAgentConnectionRevision.profile == PROFILE_VERSION,
             )
-            card_capabilities = row.agent_card.get("capabilities")
-            return ConnectionSpec(
-                endpoint=row.endpoint,
-                authentication=auth,
-                interface_url=row.interface_url,
-                remote_tenant=row.capabilities.get("remote_tenant"),
-                enabled_extensions=tuple(row.capabilities.get("required_extensions", ())),
-                supports_streaming=isinstance(card_capabilities, dict) and card_capabilities.get("streaming") is True,
+        )
+        if (
+            row is None
+            or row.secret_cleared_at is not None
+            or (row.auth_type == "bearer" and not row.credential_ciphertext)
+        ):
+            raise RuntimeError("credential_unavailable", "The pinned external connection is unavailable.")
+        return row
+
+    def begin_agent_call(
+        self, attempt: DispatchInput, parts: tuple[JsonObject, ...], *, now: datetime
+    ) -> AgentCallInvocation | None:
+        """Commit the unique Invocation and its Send fence before any A2A business POST."""
+        scope, permit = attempt.scope, attempt.permit
+        with self._sessions.begin() as session:
+            call = self._agent_call_owner(session, scope, permit.call_id, lock=True)
+            existing = self._agent_call_row(session, scope, call, lock=True)
+            if existing is not None:
+                return None
+            if (
+                call.dispatch_token != permit.dispatch_token
+                or call.status != CallStatus.DISPATCHING.value
+                or call.stop_requested_at is not None
+                or call.execution_ref is not None
+                or call.terminal_at is not None
+                or call.target_id != permit.target.id
+                or call.snapshot_id != permit.snapshot_id
+                or call.context_id is None
+                or call.context_id != permit.context_id
+                or now >= _utc(attempt.deadline_at)
+            ):
+                raise RuntimeError("call_unavailable", "The external Call cannot be dispatched.")
+            head = session.scalar(
+                select(ExternalAgentHead)
+                .where(
+                    ExternalAgentHead.tenant_id == call.tenant_id,
+                    ExternalAgentHead.agent_id == call.target_id,
+                    ExternalAgentHead.enabled.is_(True),
+                    ExternalAgentHead.deleted_at.is_(None),
+                )
+                .with_for_update()
             )
+            if head is None or head.active_connection_revision_id != call.snapshot_id:
+                raise RuntimeError("external_revision_changed", "The external connection has changed.")
+            self._agent_call_revision(session, call)
+            carried_context = self._agent_call_continuation(session, scope, call)
+            tracing = trace_settings_from_column(
+                session.scalar(select(App.tracing).where(App.id == scope.app_id, App.tenant_id == scope.tenant_id))
+            )
+            collect_trace = tracing.enabled and tracing.capture_agent
+            value = Invocation(
+                id=call.id,
+                scope=_call_runtime_scope(scope),
+                agent_id=call.target_id,
+                identity=ExecutionIdentity(
+                    execution_id=scope.parent_run_id,
+                    node_id=scope.parent_node_execution_id or scope.parent_agent_id,
+                    frame_id=call.context_id,
+                    binding_epoch=call.context_id,
+                    workflow_run_id=scope.workflow_run_id,
+                    conversation_id=scope.conversation_id,
+                ),
+                message_id=str(uuid4()),
+                parts=parts,
+                policy=WaitPolicy(wait_seconds=None, additional_retries=0),
+                declared_outputs=(),
+                started_at=now,
+                dispatched_at=now,
+                logical_deadline=_utc(attempt.deadline_at),
+                tracking_deadline=_utc(attempt.deadline_at) + timedelta(seconds=self._settings.tracking_seconds),
+                connection_revision_id=permit.snapshot_id,
+                carried_context_id=carried_context,
+                submission_state=SubmissionState.SEND_STARTED,
+                tracing_enabled=collect_trace,
+                job={CALL_TRACE_CONTENT_KEY: collect_trace and tracing.capture_content},
+                version=1,
+            )
+            row = ExternalAgentInvocation(
+                id=call.id,
+                tenant_id=scope.tenant_id,
+                app_id=scope.app_id,
+                initiator_id=scope.principal_id,
+                agent_id=call.target_id,
+                origin=ExternalOrigin.AGENT_CALL,
+                request_key=_key(("agent_call", call.id)),
+                execution_key=_key((value.identity.execution_id, value.identity.frame_id)),
+                workflow_run_id=value.identity.workflow_run_id,
+                node_id=value.identity.node_id,
+                frame_id=value.identity.frame_id,
+                binding_epoch=value.identity.binding_epoch,
+                message_id=value.message_id,
+            )
+            self._write(row, value)
+            session.add(row)
+            session.flush()
+            return self._agent_call_record(row)
+
+    def _agent_call_continuation(self, session: Session, scope: ParentScope, call: AgentCall) -> str | None:
+        """Carry a verified, ended Task's server context into a new Call on the same branch and revision."""
+        if call.previous_call_id is None:
+            return None
+        previous_call = session.scalar(
+            select(AgentCall).where(
+                AgentCall.id == call.previous_call_id,
+                AgentCall.tenant_id == call.tenant_id,
+                AgentCall.target_kind == TargetKind.EXTERNAL.value,
+                AgentCall.target_id == call.target_id,
+                AgentCall.context_id == call.context_id,
+                AgentCall.snapshot_id == call.snapshot_id,
+                # The verified Invocation ID equals the Call ID, but the generic execution
+                # reference is text (and PostgreSQL does not compare it to a UUID column).
+                AgentCall.execution_ref == call.previous_call_id,
+                AgentCall.terminal_at.is_not(None),
+            )
+        )
+        previous = self._agent_call_row(session, scope, previous_call, lock=True) if previous_call is not None else None
+        if (
+            previous is None
+            or previous.remote_state not in _TERMINAL
+            or not previous.remote_task_id
+            or not previous.remote_context_id
+        ):
+            raise RuntimeError("external_context_unavailable", "The previous external Task has no matching terminal.")
+        return previous.remote_context_id
+
+    def read_agent_call(self, scope: ParentScope, call_id: str) -> AgentCallInvocation | None:
+        """Read the exact persisted Invocation; never submit or obtain credentials here."""
+        with self._sessions() as session:
+            call = self._agent_call_owner(session, scope, call_id, lock=False)
+            row = self._agent_call_row(session, scope, call, lock=False)
+            return self._agent_call_record(row) if row is not None else None
+
+    def read_agent_call_connection(self, attempt: DispatchInput) -> ConnectionSpec:
+        """Resolve the Invocation's pinned revision without rewriting old credentials after a connection edit."""
+        with self._sessions() as session:
+            scope, permit = attempt.scope, attempt.permit
+            call = self._agent_call_owner(session, scope, permit.call_id, lock=False)
+            row = self._agent_call_row(session, scope, call, lock=False)
+            if (
+                row is None
+                or call.dispatch_token != permit.dispatch_token
+                or row.agent_id != permit.target.id
+                or row.connection_revision_id != permit.snapshot_id
+            ):
+                raise RuntimeError("call_unavailable", "The external Call is not bound to this connection.")
+            revision = self._agent_call_revision(session, call)
+            connection = self._connection(revision)
+            if row.tracing_enabled and TRACEABILITY_URI not in connection.enabled_extensions:
+                connection = replace(connection, enabled_extensions=(*connection.enabled_extensions, TRACEABILITY_URI))
+            return connection
+
+    def reserve_agent_call_supplement(self, attempt: DispatchInput, sequence: int) -> AgentCallInvocation | None:
+        """Reserve one explicitly persisted supplement sequence without granting another Send permit."""
+        scope, permit = attempt.scope, attempt.permit
+        with self._sessions.begin() as session:
+            call = self._agent_call_owner(session, scope, permit.call_id, lock=True)
+            row = self._agent_call_row(session, scope, call, lock=True)
+            if row is None or call.dispatch_token != permit.dispatch_token or call.stop_requested_at is not None:
+                return None
+            current = self._agent_call_record(row)
+            sequence_already_used = current.invocation.job.get("agent_call_supplement_sequence", 0)
+            if (
+                sequence <= 0
+                or type(sequence_already_used) is not int
+                or sequence <= sequence_already_used
+                or current.observation.state != ExternalCallState.INPUT_REQUIRED
+                or not current.observation.can_supplement
+            ):
+                return None
+            updated = replace(
+                current.invocation,
+                job={**current.invocation.job, "agent_call_supplement_sequence": sequence},
+                version=current.invocation.version + 1,
+            )
+            self._write(row, updated)
+            return AgentCallInvocation(updated, current.observation)
+
+    def save_agent_call_observation(
+        self,
+        attempt: DispatchInput,
+        previous: AgentCallInvocation,
+        observation: ExternalCallSnapshot,
+        *,
+        now: datetime,
+    ) -> ExternalCallSnapshot:
+        """Store sanitized status and output once, fencing stale workers and preserving actionable versions."""
+        scope, permit = attempt.scope, attempt.permit
+        with self._sessions.begin() as session:
+            call = self._agent_call_owner(session, scope, permit.call_id, lock=True)
+            binding_new_task = previous.observation.task_id is None and observation.task_id is not None
+            if binding_new_task:
+                # The shared verified revision serializes two Calls claiming the same remote Task.
+                slot = session.scalar(
+                    select(ExternalAgentConnectionRevision.id)
+                    .where(
+                        ExternalAgentConnectionRevision.id == permit.snapshot_id,
+                        ExternalAgentConnectionRevision.tenant_id == scope.tenant_id,
+                        ExternalAgentConnectionRevision.agent_id == permit.target.id,
+                    )
+                    .with_for_update()
+                )
+                if slot is None:
+                    raise RuntimeError("external_revision_changed", "The external connection is unavailable.")
+            row = self._agent_call_row(session, scope, call, lock=True)
+            if row is None or call.dispatch_token != permit.dispatch_token or observation.invocation_id != call.id:
+                raise RuntimeError("call_unavailable", "The external Call observation is no longer owned.")
+            current = self._agent_call_record(row)
+            if current.invocation.version != previous.invocation.version or current.observation.state in _CALL_FINAL:
+                return current.observation
+            if (
+                row.remote_task_id
+                and observation.task_id != row.remote_task_id
+                or row.remote_context_id
+                and observation.context_id != row.remote_context_id
+            ):
+                raise RuntimeError("task_correlation_failed", "The observation belongs to another external Task.")
+            if binding_new_task and self._task_already_owned(session, row, observation.task_id):
+                observation = replace(
+                    current.observation, state=ExternalCallState.UNKNOWN, reason="task_correlation_failed"
+                )
+            changed_action = (observation.execution_state, observation.action, observation.can_supplement) != (
+                current.observation.execution_state,
+                current.observation.action,
+                current.observation.can_supplement,
+            )
+            observation = replace(observation, version=current.observation.version + int(changed_action))
+            terminal = observation.state in _CALL_FINAL
+            local_state = {
+                ExternalCallState.SUCCEEDED: LocalState.SUCCEEDED,
+                ExternalCallState.FAILED: LocalState.FAILED,
+                ExternalCallState.CANCELLED: LocalState.STOPPED,
+            }.get(observation.state, LocalState.WAITING)
+            if (
+                current.invocation.submission_state == SubmissionState.ACCEPTED
+                or observation.task_id is not None
+                or observation.execution_state == "completed"
+            ):
+                submission = SubmissionState.ACCEPTED
+            elif observation.state == ExternalCallState.FAILED:
+                submission = SubmissionState.REJECTED
+            else:
+                submission = SubmissionState.UNKNOWN
+            value = replace(
+                current.invocation,
+                version=current.invocation.version + 1,
+                submission_state=submission,
+                remote_task_id=observation.task_id,
+                remote_context_id=observation.context_id,
+                remote_state=observation.execution_state or current.invocation.remote_state,
+                local_state=local_state,
+                cancel_state=CancelState.CONFIRMED
+                if observation.state == ExternalCallState.CANCELLED
+                else current.invocation.cancel_state,
+                outputs={"result": observation.output} if observation.output is not None else None,
+                error_code=observation.reason,
+                ended_at=now if terminal else current.invocation.ended_at,
+                local_wait_ended_at=now if terminal else current.invocation.local_wait_ended_at,
+            )
+            row.response_payload = _CALL_OBSERVATION.dump_python(observation, mode="json")
+            self._write(row, value)
+            return observation
+
+    def complete_agent_call_file_delivery(
+        self,
+        attempt: DispatchInput,
+        receipt: ExternalCallSnapshot,
+        *,
+        original_reason: str | None,
+        delivery_error: str | None,
+    ) -> ExternalCallSnapshot:
+        """Resolve the exact pending file delivery without changing the peer's terminal facts."""
+        scope, permit = attempt.scope, attempt.permit
+        with self._sessions.begin() as session:
+            call = self._agent_call_owner(session, scope, permit.call_id, lock=True)
+            row = self._agent_call_row(session, scope, call, lock=True)
+            if (
+                row is None
+                or call.dispatch_token != permit.dispatch_token
+                or row.connection_revision_id != permit.snapshot_id
+                or row.remote_state != "completed"
+            ):
+                raise RuntimeError("call_unavailable", "The external file observation is no longer owned.")
+            current = self._agent_call_record(row)
+            if current.observation != receipt or current.observation.reason != CALL_FILES_PENDING:
+                return current.observation
+            state = receipt.state
+            if delivery_error is not None and state == ExternalCallState.SUCCEEDED:
+                state = ExternalCallState.FAILED
+            resolved = replace(receipt, state=state, reason=delivery_error or original_reason)
+            updated = replace(
+                current.invocation,
+                version=current.invocation.version + 1,
+                error_code=resolved.reason,
+                local_state=LocalState.FAILED if state == ExternalCallState.FAILED else current.invocation.local_state,
+            )
+            row.response_payload = _CALL_OBSERVATION.dump_python(resolved, mode="json")
+            self._write(row, updated)
+            return resolved
+
+    @staticmethod
+    def _task_already_owned(session: Session, owner: ExternalAgentInvocation, task_id: str | None) -> bool:
+        """Reject a Task already mapped to another Invocation in the pinned verified revision."""
+        if task_id is None:
+            return False
+        existing = session.scalar(
+            select(ExternalAgentInvocation.id)
+            .where(
+                ExternalAgentInvocation.tenant_id == owner.tenant_id,
+                ExternalAgentInvocation.agent_id == owner.agent_id,
+                ExternalAgentInvocation.connection_revision_id == owner.connection_revision_id,
+                ExternalAgentInvocation.remote_task_id == task_id,
+                ExternalAgentInvocation.id != owner.id,
+            )
+            .limit(1)
+            .with_for_update()
+        )
+        return existing is not None
 
     def lease_command(
         self, scope: RuntimeScope, command_id: str, *, now: datetime, lease_seconds: int
@@ -1503,6 +1917,7 @@ class ExternalRuntimeRepository:
                 .where(
                     ExternalAgentInvocation.submission_state == SubmissionState.SEND_STARTED,
                     ExternalAgentInvocation.deleted_at.is_(None),
+                    ExternalAgentInvocation.origin != ExternalOrigin.AGENT_CALL,
                     ~active_lease,
                 )
                 .order_by(ExternalAgentInvocation.created_at)

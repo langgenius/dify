@@ -28,6 +28,7 @@ from werkzeug.test import TestResponse
 from yarl import URL
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
+from controllers.console import console_ns
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.build_session import (
@@ -35,6 +36,15 @@ from controllers.console.agent.build_session import (
     AgentBuildDraftApplyApi,
     AgentBuildDraftCheckoutApi,
     AgentDebugConversationRefreshApi,
+)
+from controllers.console.agent.call_agent_checklist import WorkflowCallAgentChecklistApi
+from controllers.console.agent.call_targets import (
+    AgentCallTargetCardApi,
+    AgentCallTargetListApi,
+    AgentCallTargetReferencesApi,
+    WorkflowCallTargetCardApi,
+    WorkflowCallTargetListApi,
+    WorkflowCallTargetReferencesApi,
 )
 from controllers.console.agent.composer import (
     AgentComposerApi,
@@ -76,6 +86,13 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
+from controllers.console.agent_call_files import AgentLogCallFileApi, NativeTargetCallFileApi, WorkflowLogCallFileApi
+from controllers.console.agent_call_logs import (
+    AgentAppCallLogsApi,
+    NativeTargetCallLogsApi,
+    WorkflowLastRunCallLogsApi,
+    WorkflowNodeCallLogsApi,
+)
 from controllers.console.app.agent_config_inspector import (
     AgentConfigFilesUploadApi,
     AgentConfigFilesUploadByAgentApi,
@@ -91,6 +108,7 @@ from controllers.console.app.completion import (
     AgentChatMessageStopApi,
 )
 from controllers.console.app.message import AgentChatMessageListApi
+from controllers.console.app.workflow import PublishedWorkflowApi
 from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
@@ -276,6 +294,13 @@ def harness(
         workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         api.add_resource(WorkflowAgentComposerApi, workflow_composer)
+        api.add_resource(WorkflowCallAgentChecklistApi, "/apps/<uuid:app_id>/workflows/draft/call-agent-checklist")
+        api.add_resource(PublishedWorkflowApi, "/apps/<uuid:app_id>/workflows/publish")
+        api.add_resource(WorkflowCallTargetListApi, f"{workflow_composer}/call-agents")
+        api.add_resource(WorkflowCallTargetReferencesApi, f"{workflow_composer}/call-agents/references")
+        api.add_resource(
+            WorkflowCallTargetCardApi, f"{workflow_composer}/call-agents/<string:kind>/<uuid:target_id>/card"
+        )
         api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
         api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
         api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
@@ -301,6 +326,10 @@ def harness(
         api.add_resource(AgentChatMessageTextApi, "/agent/<uuid:agent_id>/text-to-audio")
         api.add_resource(AgentTextToSpeechVoicesApi, "/agent/<uuid:agent_id>/text-to-audio/voices")
         api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
+        agent_targets = "/agent/<uuid:agent_id>/composer/call-agents"
+        api.add_resource(AgentCallTargetListApi, agent_targets)
+        api.add_resource(AgentCallTargetReferencesApi, f"{agent_targets}/references")
+        api.add_resource(AgentCallTargetCardApi, f"{agent_targets}/<string:kind>/<uuid:target_id>/card")
         api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
         api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
         api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
@@ -316,6 +345,25 @@ def harness(
         api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
         api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
         api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+        api.add_resource(
+            AgentLogCallFileApi,
+            "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages/<uuid:message_id>"
+            "/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
+        )
+        api.add_resource(
+            WorkflowLogCallFileApi,
+            "/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
+        )
+        call_log_routes = {
+            AgentAppCallLogsApi,
+            NativeTargetCallLogsApi,
+            NativeTargetCallFileApi,
+            WorkflowLastRunCallLogsApi,
+            WorkflowNodeCallLogsApi,
+        }
+        for resource in console_ns.resources:
+            if resource.resource in call_log_routes:
+                api.add_resource(resource.resource, *resource.urls)
         api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
         api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
         api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
