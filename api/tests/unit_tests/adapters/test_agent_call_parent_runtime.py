@@ -143,6 +143,7 @@ def test_app_registration_preserves_actual_actor_entry_config_and_only_explicit_
         expected,
         _DEADLINE,
         ParentCallConfig(context.agent_config_snapshot_id, frozenset({_NATIVE, _EXTERNAL}), True, grants, entry),
+        source_message_id=context.idempotency_key,
     )
     context.agent_soul.call_agents.clear()
     context.agent_soul.allow_temporary_agents = False
