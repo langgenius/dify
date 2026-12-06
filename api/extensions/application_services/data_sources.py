@@ -44,6 +44,7 @@ from services.knowledge.dataset_access import DatasetAccessService
 @dataclass(frozen=True, slots=True)
 class DataSourceServices:
     providers: DatasourceProviderService
+    credentials: ActorAwareDatasourceCredentialGateway
     website: WebsiteService
     api_key_auth: DataSourceApiKeyAuthService
     oauth: Mapping[str, DataSourceOAuthService]
@@ -73,6 +74,11 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
         oauth_handler=OAuthHandler(),
     )
     refresh_lock = RedisCredentialRefreshLock(client=redis_client)
+
+    def requires_credentials(workspace_id: str, provider: str, plugin_id: str) -> bool:
+        declaration = provider_manager.fetch_datasource_provider(workspace_id, f"{plugin_id}/{provider}").declaration
+        return bool(declaration.credentials_schema or declaration.oauth_schema)
+
     return DataSourceCredentials(
         providers=DatasourceProviderService(
             credentials=credentials,
@@ -82,7 +88,11 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
             provider_manager=provider_manager,
         ),
         actor=ActorAwareDatasourceCredentialGateway(
-            credentials=credentials, codec=codec, refresher=refresher, refresh_lock=refresh_lock
+            requires_credentials=requires_credentials,
+            credentials=credentials,
+            codec=codec,
+            refresher=refresher,
+            refresh_lock=refresh_lock,
         ),
         stored=TrustedStoredDatasourceCredentialGateway(
             credentials=credentials, codec=codec, refresher=refresher, refresh_lock=refresh_lock
@@ -107,6 +117,7 @@ def build_data_source_services(
         http_client=ssrf_proxy,
     )
     return DataSourceServices(
+        credentials=actor_credentials,
         providers=providers,
         website=WebsiteService(
             providers=providers,

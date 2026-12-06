@@ -10,6 +10,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
+from libs.uuid_utils import normalize_uuid
 from models.credential_permission import CredentialType
 from models.dataset import Dataset, Document
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
@@ -79,35 +80,24 @@ class SQLAlchemyDatasourceCredentialRepository:
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,
     ) -> DatasourceCredentialRecord | None:
-        query = select(DatasourceProvider).where(
-            DatasourceProvider.tenant_id == workspace_id,
-            DatasourceProvider.id == credential_id,
-            DatasourceProvider.provider == provider,
-            DatasourceProvider.plugin_id == plugin_id,
-        )
-        query = apply_credential_visibility_filter_for_actor(
-            query,
-            tenant_id=workspace_id,
-            model_id_column=DatasourceProvider.id,
-            model_user_id_column=DatasourceProvider.user_id,
-            model_visibility_column=DatasourceProvider.visibility,
-            credential_type=CredentialType.DATASOURCE_PROVIDER,
+        return self.get_visible_preferred(
+            workspace_id=workspace_id,
             actor_id=actor_id,
+            credential_id=credential_id,
+            provider=provider,
+            plugin_id=plugin_id,
         )
-        with self._session_factory() as session:
-            provider_record = session.scalar(query.limit(1))
-            return _datasource_credential_record(provider_record) if provider_record is not None else None
 
     def get_visible_preferred(
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         provider: str,
         plugin_id: str,
         credential_id: str | None,
@@ -122,7 +112,9 @@ class SQLAlchemyDatasourceCredentialRepository:
             DatasourceProvider.plugin_id == plugin_id,
         )
         if credential_id is not None:
-            query = query.where(DatasourceProvider.id == credential_id)
+            if not isinstance(credential_id, str) or not credential_id:
+                raise ValueError("credential_id must be a valid UUID")
+            query = query.where(DatasourceProvider.id == normalize_uuid(credential_id))
         query = apply_credential_visibility_filter_for_actor(
             query,
             tenant_id=workspace_id,

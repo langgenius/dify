@@ -1,6 +1,6 @@
 import pytest
 
-from domain.rag_pipeline.datasource_parameters import get_input_variable_name
+from services.rag_pipeline.datasource_parameters import datasource_variable_names, resolve_datasource_parameters
 
 
 @pytest.mark.parametrize(
@@ -11,7 +11,7 @@ from domain.rag_pipeline.datasource_parameters import get_input_variable_name
         (["input-check", "url"], "url"),
         ("{{#input-check.123#}}", "123"),
         ("{{#input-check.url#}}/suffix", "url"),
-        ("prefix/{{#input-check.url#}}", None),
+        ("prefix/{{#input-check.url#}}", "url"),
         ("https://example.com", None),
         (None, None),
         ("", None),
@@ -22,4 +22,6 @@ from domain.rag_pipeline.datasource_parameters import get_input_variable_name
     ],
 )
 def test_input_binding_preserves_datasource_selector_contract(value: object, expected: str | None) -> None:
-    assert get_input_variable_name(value) == expected
+    parameters = {"input": {"value": value}}
+    assert datasource_variable_names(parameters) == ({expected} if expected is not None else set())
+    assert resolve_datasource_parameters(parameters, {}) == {"input": value}

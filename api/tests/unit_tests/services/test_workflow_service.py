@@ -106,7 +106,7 @@ from services.errors.workflow_service import (
 from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
     _merge_environment_variable_patch,

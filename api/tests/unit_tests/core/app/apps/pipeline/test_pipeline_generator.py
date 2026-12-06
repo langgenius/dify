@@ -1,8 +1,10 @@
 import contextlib
 import json
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, create_autospec
+from uuid import uuid4
 
 import pytest
 from pytest_mock import MockerFixture
@@ -13,8 +15,15 @@ from sqlalchemy.orm import Session, sessionmaker
 import core.app.apps.pipeline.pipeline_generator as module
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.datasource.entities.datasource_entities import DatasourceProviderType
+from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
+from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
+from core.datasource.__base.datasource_runtime import DatasourceRuntime
+from core.datasource.entities.datasource_entities import (
+    DatasourceProviderType,
+    OnlineDriveBrowseFilesRequest,
+    OnlineDriveBrowseFilesResponse,
+)
+from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
@@ -22,13 +31,19 @@ from models.enums import DataSourceType, EndUserType
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from services.data_source.credential_gateway import DatasourceProviderCredentialStore
+from services.data_source.credential_gateway import (
+    ActorAwareDatasourceCredentialGateway,
+    DatasourceCredentialNotFoundError,
+)
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_service import FileService
 from services.knowledge.documents.contracts import DocumentCreationEnvironment, DocumentCreationLimits
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.rag_pipeline.drive import get_files_in_folder
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_run_agg import WorkflowRunAgg
-from tests.helpers.unit.credential_refresh import build_datasource_provider_service
+from tests.helpers.unit.core.datasource.factories import datasource_entity
+from tests.helpers.unit.model_factories import make_upload_file
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
 PIPELINE_ID = "00000000-0000-0000-0000-000000000002"
@@ -38,13 +53,8 @@ USER_ID = "00000000-0000-0000-0000-000000000005"
 
 
 class FakeRagPipelineGenerateEntity(SimpleNamespace):
+    single_iteration_run = single_loop_run = None
     datasource_type = "website_crawl"
-
-    class SingleIterationRunEntity(SimpleNamespace):
-        pass
-
-    class SingleLoopRunEntity(SimpleNamespace):
-        pass
 
     def model_dump(self):
         return dict(self.__dict__)
@@ -63,13 +73,19 @@ class _FileAdmission:
 
 
 @pytest.fixture
-def generator(mocker: MockerFixture, sqlite_engine: Engine):
+def queued_batches() -> list[Sequence[RagPipelineInvokeEntity]]:
+    return []
+
+
+@pytest.fixture
+def generator(mocker: MockerFixture, sqlite_engine: Engine, queued_batches: list[Sequence[RagPipelineInvokeEntity]]):
     gen = module.PipelineGenerator(
+        dispatch=queued_batches.append,
+        run_writer=lambda *_: create_autospec(WorkflowExecutionRepository, instance=True),
+        node_writer=lambda *_: create_autospec(WorkflowNodeExecutionRepository, instance=True),
         execution_driver=WorkflowRunAgg.run,
         documents=SQLAlchemyDocumentRepository(session_factory=sessionmaker(bind=sqlite_engine)),
-        datasource_providers=build_datasource_provider_service(
-            credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-        ),
+        credentials=create_autospec(ActorAwareDatasourceCredentialGateway, instance=True, spec_set=True),
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         summary_index_service=create_autospec(SummaryIndexServiceProtocol, instance=True, spec_set=True),
         files=create_autospec(FileService, instance=True, spec_set=True),
@@ -78,7 +94,6 @@ def generator(mocker: MockerFixture, sqlite_engine: Engine):
 
     _patch_sqlite_engine(mocker, sqlite_engine)
     mocker.patch.object(module, "RagPipelineGenerateEntity", FakeRagPipelineGenerateEntity)
-    mocker.patch.object(module, "RagPipelineInvokeEntity", side_effect=lambda **kwargs: kwargs)
     mocker.patch.object(module.contexts, "plugin_tool_providers", SimpleNamespace(set=MagicMock()))
     mocker.patch.object(module.contexts, "plugin_tool_providers_lock", SimpleNamespace(set=MagicMock()))
 
@@ -189,23 +204,8 @@ def _dummy_preserve[**P](*args: P.args, **kwargs: P.kwargs):
     return contextlib.nullcontext()
 
 
-def test_generate_dataset_missing(generator, sqlite_session: Session):
-    pipeline = _build_pipeline()
-
-    with pytest.raises(ValueError, match="Pipeline dataset is required"):
-        generator.generate(
-            session=sqlite_session,
-            pipeline=pipeline,
-            workflow=_build_workflow(),
-            user=_build_user(),
-            args=_build_args(),
-            invoke_from=InvokeFrom.WEB_APP,
-            streaming=False,
-        )
-
-
 def test_generate_debugger_calls_generate(generator, mocker: MockerFixture, sqlite_session: Session):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     mocker.patch.object(
         generator,
@@ -219,20 +219,10 @@ def test_generate_debugger_calls_generate(generator, mocker: MockerFixture, sqli
     )
     mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
 
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_execution_repository",
-        return_value=MagicMock(),
-    )
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_node_execution_repository",
-        return_value=MagicMock(),
-    )
-
     mocker.patch.object(generator, "_generate", return_value={"result": "ok"})
 
     result = generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,
@@ -246,22 +236,20 @@ def test_generate_debugger_calls_generate(generator, mocker: MockerFixture, sqli
 
 
 def test_generate_published_pipeline_creates_documents_and_delay(
-    generator, mocker: MockerFixture, sqlite_session: Session
+    generator, mocker: MockerFixture, sqlite_session: Session, queued_batches: list[Sequence[RagPipelineInvokeEntity]]
 ):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
+    sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
+    sqlite_session.add_all(make_upload_file(file_id=item["name"], tenant_id=TENANT_ID) for item in sources)
 
-    datasource_info_list = [{"name": "file1"}, {"name": "file2"}]
+    datasource_info_list = sources
 
     mocker.patch.object(
         generator,
         "_format_datasource_info_list",
         return_value=datasource_info_list,
     )
-    mocker.patch.object(
-        module.PipelineConfigManager,
-        "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", rag_pipeline_variables=[]),
-    )
+    mocker.patch.object(module, "RagPipelineGenerateEntity", RagPipelineGenerateEntity)
     mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
 
     mocker.patch.object(generator._documents, "next_document_position", return_value=1)
@@ -283,21 +271,8 @@ def test_generate_published_pipeline_creates_documents_and_delay(
     )
     check_limits = mocker.patch.object(module, "check_document_creation_limits")
 
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_execution_repository",
-        return_value=MagicMock(),
-    )
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_node_execution_repository",
-        return_value=MagicMock(),
-    )
-
-    task_proxy = MagicMock()
-    mocker.patch.object(module, "RagPipelineTaskProxy", return_value=task_proxy)
-
     result = generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,
@@ -318,14 +293,14 @@ def test_generate_published_pipeline_creates_documents_and_delay(
         select(DocumentPipelineExecutionLog).where(DocumentPipelineExecutionLog.pipeline_id == PIPELINE_ID)
     ).all()
     assert {log.document_id for log in persisted_logs} == {document.id for document in persisted_documents}
-    task_proxy.delay.assert_called_once()
+    assert len(queued_batches) == 1
     load_environment.assert_called_once_with(TENANT_ID)
 
 
 def test_generate_published_pipeline_rejects_when_document_creation_limits_exceeded(
     generator, mocker: MockerFixture, sqlite_session: Session
 ):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     datasource_info_list = [{"name": "file1"}, {"name": "file2"}]
     mocker.patch.object(
@@ -363,6 +338,7 @@ def test_generate_published_pipeline_rejects_when_document_creation_limits_excee
 
     with pytest.raises(ValueError, match="document limit exceeded"):
         generator.generate(
+            dataset=dataset,
             session=sqlite_session,
             pipeline=pipeline,
             workflow=workflow,
@@ -379,7 +355,7 @@ def test_generate_published_pipeline_rejects_when_document_creation_limits_excee
 def test_generate_published_pipeline_revalidates_local_file_before_persisting_document(
     generator, mocker: MockerFixture, sqlite_session: Session
 ) -> None:
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
     datasource_info_list = [
         {
             "name": "removed.txt",
@@ -418,6 +394,7 @@ def test_generate_published_pipeline_revalidates_local_file_before_persisting_do
 
     with pytest.raises(UploadFileReferenceNotFoundError):
         generator.generate(
+            dataset=dataset,
             session=sqlite_session,
             pipeline=pipeline,
             workflow=workflow,
@@ -434,7 +411,7 @@ def test_generate_published_pipeline_revalidates_local_file_before_persisting_do
 def test_generate_retry_preserves_original_document_for_index_replacement(
     generator, mocker: MockerFixture, sqlite_session: Session
 ):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     mocker.patch.object(
         generator,
@@ -448,23 +425,13 @@ def test_generate_retry_preserves_original_document_for_index_replacement(
     )
     mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
 
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_execution_repository",
-        return_value=MagicMock(),
-    )
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_node_execution_repository",
-        return_value=MagicMock(),
-    )
-
     generate = mocker.patch.object(generator, "_generate", return_value={"result": "ok"})
 
     args = _build_args()
     args["original_document_id"] = "document-1"
 
     result = generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,
@@ -593,7 +560,12 @@ def test_generate_raises_when_workflow_not_found(generator, mocker: MockerFixtur
         )
 
 
-def test_generate_success_returns_converted(generator, mocker: MockerFixture, sqlite_session: Session):
+@pytest.mark.parametrize("version", [Workflow.VERSION_DRAFT, "published"])
+@pytest.mark.parametrize("document_run", [False, True])
+def test_generate_uses_draft_variables_only_for_a_draft_workflow(
+    generator, mocker: MockerFixture, sqlite_session: Session, version, document_run
+):
+    invocation = InvokeFrom.PUBLISHED_PIPELINE if document_run else InvokeFrom.DEBUGGER
     flask_app = MagicMock()
     mocker.patch.object(module, "preserve_flask_contexts", _dummy_preserve)
 
@@ -602,7 +574,7 @@ def test_generate_success_returns_converted(generator, mocker: MockerFixture, sq
         tenant_id="00000000-0000-0000-0000-000000000002",
         app_id="00000000-0000-0000-0000-000000000003",
         type=WorkflowType.RAG_PIPELINE,
-        version=Workflow.VERSION_DRAFT,
+        version=version,
         graph="{}",
         _features="{}",
         created_by="00000000-0000-0000-0000-000000000004",
@@ -618,7 +590,7 @@ def test_generate_success_returns_converted(generator, mocker: MockerFixture, sq
     worker_thread.is_alive.return_value = False
     mocker.patch.object(module.threading, "Thread", return_value=worker_thread)
 
-    mocker.patch.object(generator, "_get_draft_var_saver_factory", return_value=MagicMock())
+    saver = mocker.patch.object(generator, "_get_draft_var_saver_factory", return_value=MagicMock())
     mocker.patch.object(generator, "_handle_response", return_value="response")
     mocker.patch.object(module.WorkflowAppGenerateResponseConverter, "convert", return_value="converted")
 
@@ -633,127 +605,77 @@ def test_generate_success_returns_converted(generator, mocker: MockerFixture, sq
             task_id="t",
             app_config=SimpleNamespace(app_id="pipe"),
             user_id="user",
-            invoke_from=InvokeFrom.DEBUGGER,
+            invoke_from=invocation,
+            document_id="doc" if document_run else None,
         ),
-        invoke_from=InvokeFrom.DEBUGGER,
+        invoke_from=invocation,
         workflow_execution_repository=MagicMock(),
         workflow_node_execution_repository=MagicMock(),
-        streaming=True,
+        streaming=not document_run,
     )
 
+    assert saver.call_args.kwargs["write_draft_variables"] == (version == Workflow.VERSION_DRAFT)
     assert result == "converted"
     worker_thread.join.assert_called_once_with(timeout=300)
 
 
-def test_single_iteration_generate_validates_inputs(generator, sqlite_session: Session):
-    with pytest.raises(ValueError, match="node_id is required"):
-        generator.single_iteration_generate(
-            _build_pipeline(), _build_workflow(), "", _build_user(), {}, session=sqlite_session
-        )
-
-    with pytest.raises(ValueError, match="inputs is required"):
-        generator.single_iteration_generate(
-            _build_pipeline(),
-            _build_workflow(),
-            "node",
-            _build_user(),
-            {"inputs": None},
-            session=sqlite_session,
-        )
-
-
-def test_single_iteration_generate_dataset_required(generator, sqlite_session: Session):
-    pipeline = _build_pipeline()
-
-    with pytest.raises(ValueError, match="Pipeline dataset is required"):
-        generator.single_iteration_generate(
-            pipeline,
-            _build_workflow(),
-            "node",
-            _build_user(),
-            {"inputs": {"a": 1}},
-            session=sqlite_session,
-        )
-
-
-def test_single_iteration_generate_success(
-    generator,
-    mocker: MockerFixture,
+@pytest.mark.parametrize(
+    ("node_id", "inputs", "message"), [("", {}, "node_id is required"), ("node", None, "inputs is required")]
+)
+def test_generate_container_validates_inputs(
+    generator: module.PipelineGenerator,
     sqlite_session: Session,
-):
+    node_id: str,
+    inputs: dict[str, object] | None,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        generator.generate_container(
+            dataset_id=DATASET_ID,
+            pipeline=_build_pipeline(),
+            workflow=_build_workflow(),
+            node_id=node_id,
+            user=_build_user(),
+            args={"inputs": inputs},
+            session=sqlite_session,
+            loop=False,
+        )
+
+
+@pytest.mark.parametrize("loop", [False, True], ids=["iteration", "loop"])
+def test_container_run_uses_selected_dataset_when_pipeline_has_two(
+    generator: module.PipelineGenerator, mocker: MockerFixture, sqlite_session: Session, loop: bool
+) -> None:
     pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
-
-    mocker.patch.object(
-        module.PipelineConfigManager,
-        "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", tenant_id="tenant"),
-    )
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_execution_repository",
-        return_value=MagicMock(),
-    )
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_node_execution_repository",
-        return_value=MagicMock(),
-    )
-    mocker.patch.object(module, "WorkflowDraftVariableService", return_value=MagicMock())
-    mocker.patch.object(module, "DraftVarLoader", return_value=MagicMock())
-
-    mocker.patch.object(generator, "_generate", return_value={"ok": True})
-
-    result = generator.single_iteration_generate(
-        pipeline,
-        workflow,
-        "node",
-        _build_user(),
-        {"inputs": {"a": 1}},
-        streaming=False,
+    selected = _build_pipeline_dataset()
+    selected.id = str(uuid4())
+    sqlite_session.add(selected)
+    sqlite_session.flush()
+    mocker.patch.object(module, "RagPipelineGenerateEntity", RagPipelineGenerateEntity)
+    execute = mocker.patch.object(generator, "execute", return_value={"ok": True})
+    result = generator.generate_container(
         session=sqlite_session,
-    )
-
-    assert result == {"ok": True}
-
-
-def test_single_loop_generate_success(
-    generator,
-    mocker: MockerFixture,
-    sqlite_session: Session,
-):
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
-
-    mocker.patch.object(
-        module.PipelineConfigManager,
-        "get_pipeline_config",
-        return_value=SimpleNamespace(app_id="pipe", tenant_id="tenant"),
-    )
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_execution_repository",
-        return_value=MagicMock(),
-    )
-    mocker.patch.object(
-        module.WorkflowRepositoryFactory,
-        "create_workflow_node_execution_repository",
-        return_value=MagicMock(),
-    )
-    mocker.patch.object(module, "WorkflowDraftVariableService", return_value=MagicMock())
-    mocker.patch.object(module, "DraftVarLoader", return_value=MagicMock())
-
-    mocker.patch.object(generator, "_generate", return_value={"ok": True})
-
-    result = generator.single_loop_generate(
-        pipeline,
-        workflow,
-        "node",
-        _build_user(),
-        {"inputs": {"a": 1}},
+        dataset_id=selected.id,
+        pipeline=pipeline,
+        workflow=workflow,
+        node_id="node",
+        user=_build_user(),
+        args={"inputs": {"a": 1}},
+        loop=loop,
         streaming=False,
-        session=sqlite_session,
     )
-
+    entity = execute.call_args.kwargs["application_generate_entity"]
     assert result == {"ok": True}
+    assert entity.dataset_id == selected.id
+    active, inactive = (
+        (entity.single_loop_run, entity.single_iteration_run)
+        if loop
+        else (entity.single_iteration_run, entity.single_loop_run)
+    )
+    assert active.node_id == "node"
+    assert active.inputs == {"a": 1}
+    assert inactive is None
+    assert entity.extras == ({"auto_generate_conversation_name": False} if loop else {})
 
 
 def test_handle_response_value_error_triggers_generate_task_stopped(generator, mocker: MockerFixture):
@@ -785,7 +707,7 @@ def test_build_document_sets_metadata_for_builtin_fields(generator, monkeypatch)
         dataset_id="ds",
         built_in_field_enabled=True,
         datasource_type=DatasourceProviderType.LOCAL_FILE,
-        datasource_info={"name": "file"},
+        datasource_info={"name": "file", "_pending_upload_cleanup_ids": ["external"]},
         created_from="rag-pipeline",
         position=1,
         account=_build_user(),
@@ -793,6 +715,7 @@ def test_build_document_sets_metadata_for_builtin_fields(generator, monkeypatch)
         document_form="text",
     )
 
+    assert document.data_source_info_dict == {"name": "file"}
     assert document.name == "file"
     assert document.doc_metadata == {
         BuiltInField.document_name: "file",
@@ -893,12 +816,73 @@ def test_format_datasource_info_list_non_online_drive(generator):
         DatasourceProviderType.LOCAL_FILE,
         [{"name": "file"}],
         _build_pipeline(),
-        _build_workflow(),
+        _build_workflow(
+            graph={"nodes": [{"id": "start", "data": {"type": "datasource", "provider_type": "local_file"}}]}
+        ),
         "start",
         _build_user(),
     )
 
     assert result == [{"name": "file"}]
+
+
+@pytest.mark.parametrize("node_credential", ["node-grant", None])
+def test_online_document_batch_checks_each_effective_credential_once_per_request(
+    generator: module.PipelineGenerator,
+    mocker: MockerFixture,
+    node_credential: str | None,
+) -> None:
+    workflow = _build_workflow(
+        graph={
+            "nodes": [
+                {
+                    "id": "source",
+                    "data": {
+                        "type": "datasource",
+                        "provider_type": "online_document",
+                        "plugin_id": "plugin",
+                        "provider_name": "docs",
+                        "credential_id": node_credential,
+                    },
+                }
+            ]
+        }
+    )
+    requested: list[str | None] = []
+
+    def select_credential(
+        *, credential_id: str | None, workspace_id: str, actor_id: str | None, provider: str, plugin_id: str
+    ) -> str | None:
+        assert (workspace_id, actor_id, provider, plugin_id) == (TENANT_ID, USER_ID, "docs", "plugin")
+        requested.append(credential_id)
+        if credential_id == "denied":
+            raise DatasourceCredentialNotFoundError()
+        return credential_id or "workspace-default"
+
+    mocker.patch.object(generator._credentials, "select_id", side_effect=select_credential)
+    pages = [{"id": str(i)} for i in range(100)]
+
+    def format_pages(items: list[Mapping[str, object]]) -> list[Mapping[str, object]]:
+        return generator._format_datasource_info_list(
+            DatasourceProviderType.ONLINE_DOCUMENT,
+            items,
+            _build_pipeline(),
+            workflow,
+            "source",
+            _build_user(),
+            credential_actor_id=USER_ID,
+        )
+
+    result = format_pages(
+        [*pages, {"id": "explicit", "credential_id": node_credential}, {"id": "other", "credential_id": "another"}]
+    )
+    assert requested == [node_credential, "another"]
+    assert [item["credential_id"] for item in result] == [node_credential or "workspace-default"] * 101 + ["another"]
+    with pytest.raises(DatasourceCredentialNotFoundError):
+        format_pages([*pages, {"id": "rejected", "credential_id": "denied"}])
+    with pytest.raises(ValueError, match="credential ID must be a string"):
+        format_pages([{"id": "invalid", "credential_id": {"id": "another"}}])
+    assert requested == [node_credential, "another", node_credential, "denied"]
 
 
 def test_format_datasource_info_list_missing_node_data(generator):
@@ -922,42 +906,67 @@ def test_format_datasource_info_list_online_drive_folder(generator, mocker: Mock
                 {
                     "id": "start",
                     "data": {
+                        "type": "datasource",
+                        "provider_type": "online_drive",
                         "plugin_id": "p",
                         "provider_name": "provider",
                         "datasource_name": "drive",
-                        "credential_id": "cred",
                     },
                 }
             ]
         },
     )
 
-    runtime = MagicMock()
-    runtime.runtime = SimpleNamespace(credentials=None)
-    runtime.datasource_provider_type.return_value = DatasourceProviderType.ONLINE_DRIVE
+    def make_runtime(**_options: object) -> OnlineDriveDatasourcePlugin:
+        return OnlineDriveDatasourcePlugin(
+            datasource_entity("drive"), DatasourceRuntime(tenant_id=TENANT_ID), TENANT_ID, "icon", "plugin"
+        )
 
-    mocker.patch(
-        "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
-        return_value=runtime,
+    def browse(
+        runtime: OnlineDriveDatasourcePlugin, user_id: str, request: OnlineDriveBrowseFilesRequest, provider_type: str
+    ) -> Iterator[OnlineDriveBrowseFilesResponse]:
+        assert (user_id, provider_type) == (USER_ID, DatasourceProviderType.ONLINE_DRIVE)
+        yield OnlineDriveBrowseFilesResponse.model_validate(
+            {
+                "result": [
+                    {
+                        "files": [
+                            {
+                                "id": request.prefix,
+                                "name": runtime.runtime.credentials["token"],
+                                "size": 1,
+                                "type": "file",
+                            }
+                        ]
+                    }
+                ]
+            }
+        )
+
+    load_runtime = mocker.patch(
+        "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", side_effect=make_runtime
     )
-    mocker.patch.object(module.DatasourceProviderService, "get_datasource_credentials", return_value={"k": "v"})
-
-    mocker.patch.object(
-        generator,
-        "_get_files_in_folder",
-        side_effect=lambda *args, **kwargs: args[4].append({"id": "f"}),
-    )
-
-    result = generator._format_datasource_info_list(
-        DatasourceProviderType.ONLINE_DRIVE,
-        [{"id": "folder", "type": "folder", "name": "Folder", "bucket": "b"}],
-        _build_pipeline(),
-        workflow,
-        "start",
-        _build_user(),
-    )
-
-    assert result == [{"id": "f"}]
+    mocker.patch.object(OnlineDriveDatasourcePlugin, "online_drive_browse_files", browse)
+    # Omitted and explicit IDs can resolve to the same credential.
+    generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"] or "cred"
+    generator._credentials.resolve.side_effect = lambda **kwargs: {"token": "token-" + kwargs["credential_id"]}
+    items = [
+        {"id": str(i), "type": "folder", "bucket": "b", "credential_id": requested}
+        for i, requested in enumerate([None, "cred", None, "other", "cred", None])
+    ]
+    expected_ids = [item["credential_id"] or "cred" for item in items]
+    for batch in (1, 2):
+        files = generator._format_datasource_info_list(
+            DatasourceProviderType.ONLINE_DRIVE, items, _build_pipeline(), workflow, "start", _build_user()
+        )
+        assert [file["id"] for file in files] == [item["id"] for item in items]
+        assert [file["credential_id"] for file in files] == expected_ids
+        assert [file["name"] for file in files] == [f"token-{credential}" for credential in expected_ids]
+        assert [call.kwargs["credential_id"] for call in generator._credentials.resolve.call_args_list] == [
+            "cred",
+            "other",
+        ] * batch
+        assert load_runtime.call_count == 2 * batch
 
 
 def test_format_datasource_info_list_online_drive_file_preserves_credential_id(generator, mocker: MockerFixture):
@@ -967,6 +976,8 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
                 {
                     "id": "start",
                     "data": {
+                        "type": "datasource",
+                        "provider_type": "online_drive",
                         "plugin_id": "p",
                         "provider_name": "provider",
                         "datasource_name": "drive",
@@ -977,20 +988,8 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
         },
     )
 
-    class RuntimeCredentials:
-        credentials = None
-
-    class Runtime:
-        runtime = RuntimeCredentials()
-
-        def datasource_provider_type(self):
-            return DatasourceProviderType.ONLINE_DRIVE
-
-    mocker.patch(
-        "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
-        return_value=Runtime(),
-    )
-    mocker.patch.object(module.DatasourceProviderService, "get_datasource_credentials", return_value={"k": "v"})
+    load_runtime = mocker.patch("core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime")
+    generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"]
 
     result = generator._format_datasource_info_list(
         DatasourceProviderType.ONLINE_DRIVE,
@@ -1005,7 +1004,9 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
     )
 
     assert result[0]["credential_id"] == "cred-1"
-    assert result[1]["credential_id"] is None
+    assert result[1]["credential_id"] == "cred"
+    load_runtime.assert_not_called()
+    generator._credentials.resolve.assert_not_called()
 
 
 def test_get_files_in_folder_propagates_credential_id(generator):
@@ -1034,7 +1035,7 @@ def test_get_files_in_folder_propagates_credential_id(generator):
 
     all_files = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=Runtime(),
         prefix="root",
         bucket="b",
@@ -1082,12 +1083,12 @@ def test_get_files_in_folder_recurses_and_collects(generator):
                         )
                     ]
                 )
-            return iter([Result([FilesPage([File("f2", "file2", "file")], False, None)])])
+            return iter([Result([FilesPage([File("f3", "file3", "file")], False, None)])])
 
     runtime = Runtime()
     all_files = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="root",
         bucket="b",
@@ -1096,7 +1097,8 @@ def test_get_files_in_folder_recurses_and_collects(generator):
         datasource_info={},
     )
 
-    assert {f["id"] for f in all_files} == {"f1", "f2"}
+    assert [f["id"] for f in all_files] == ["f1", "f2", "f3"]
+    assert runtime.calls == [None, None, {"page": 2}]
 
 
 def test_get_files_in_folder_handles_empty_folder(generator):
@@ -1123,7 +1125,7 @@ def test_get_files_in_folder_handles_empty_folder(generator):
     runtime = Runtime()
     all_files: list = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="empty-folder",
         bucket="b",
@@ -1163,7 +1165,7 @@ def test_get_files_in_folder_handles_empty_folder_with_false_truncation(generato
     runtime = Runtime()
     all_files: list = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="buggy-folder",
         bucket="b",
@@ -1211,7 +1213,7 @@ def test_get_files_in_folder_handles_self_referencing_folder(generator):
     runtime = Runtime()
     all_files: list = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="self-ref",
         bucket="b",
@@ -1242,10 +1244,22 @@ class _ScanEntity:
         self.datasource_type = datasource_type
         self.datasource_info = datasource_info or {"related_id": UPLOAD_FILE_ID, "name": "report.docx"}
         self.dataset_id = DATASET_ID
+        self.single_iteration_run = self.single_loop_run = None
         self.document_id = DOCUMENT_ID
+        self.invoke_from = InvokeFrom.PUBLISHED_PIPELINE
 
 
-def test_scan_local_file_fails_only_its_own_document_when_the_file_is_rejected(generator, sqlite_session: Session):
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"related_id": UPLOAD_FILE_ID},
+        {"real_file_id": UPLOAD_FILE_ID},
+        {"real_file_id": UPLOAD_FILE_ID, "related_id": OTHER_DOCUMENT_ID},
+    ],
+)
+def test_scan_local_file_fails_only_its_own_document_when_the_file_is_rejected(
+    generator, sqlite_session: Session, source, app
+):
     _persist_pipeline_scope(sqlite_session)
     for document_id in (DOCUMENT_ID, OTHER_DOCUMENT_ID):
         document = generator._build_document(
@@ -1267,7 +1281,17 @@ def test_scan_local_file_fails_only_its_own_document_when_the_file_is_rejected(g
     generator._file_admission.rejection = rejection
 
     with pytest.raises(module.PipelineFileRejectedError, match="Evil.A"):
-        generator._scan_local_file(pipeline=_build_pipeline(), application_generate_entity=_ScanEntity())
+        generator.execute(
+            session=sqlite_session,
+            flask_app=app,
+            context=module.contextvars.copy_context(),
+            pipeline=_build_pipeline(),
+            workflow_id=WORKFLOW_ID,
+            user=_build_user(),
+            application_generate_entity=_ScanEntity(datasource_info=source),
+            invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
+            streaming=False,
+        )
 
     assert generator._file_admission.calls == [
         {"tenant_id": TENANT_ID, "dataset_id": DATASET_ID, "upload_file_id": UPLOAD_FILE_ID}
@@ -1301,7 +1325,7 @@ def test_generate_published_pipeline_validates_inputs_before_creating_documents(
     generator, mocker: MockerFixture, sqlite_session: Session
 ):
     """Given a persisted pipeline, rejected inputs leave no pending document rows."""
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
 
     mocker.patch.object(generator, "_format_datasource_info_list", return_value=[{"name": "file1"}])
     mocker.patch.object(
@@ -1314,6 +1338,7 @@ def test_generate_published_pipeline_validates_inputs_before_creating_documents(
 
     with pytest.raises(ValueError, match="source_files is required in input form"):
         generator.generate(
+            dataset=dataset,
             session=sqlite_session,
             pipeline=pipeline,
             workflow=workflow,
@@ -1328,11 +1353,15 @@ def test_generate_published_pipeline_validates_inputs_before_creating_documents(
     assert not sqlite_session.new
 
 
-def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: MockerFixture, sqlite_session: Session):
+def test_generate_published_pipeline_prepares_inputs_once(
+    generator, mocker: MockerFixture, sqlite_session: Session, queued_batches: list[Sequence[RagPipelineInvokeEntity]]
+):
     """Given two datasource items, prepare inputs once and pass the result to both runs."""
-    pipeline, _, workflow = _persist_pipeline_scope(sqlite_session)
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session)
+    sources = [{"name": name, "real_file_id": name} for name in ("file1", "file2")]
+    sqlite_session.add_all(make_upload_file(file_id=item["name"], tenant_id=TENANT_ID) for item in sources)
 
-    mocker.patch.object(generator, "_format_datasource_info_list", return_value=[{"name": "file1"}, {"name": "file2"}])
+    mocker.patch.object(generator, "_format_datasource_info_list", return_value=sources)
     prepare_inputs = mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
     mocker.patch.object(
         module,
@@ -1346,11 +1375,10 @@ def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: Moc
         ),
     )
     mocker.patch.object(module, "check_document_creation_limits")
-    mocker.patch.object(module.WorkflowRepositoryFactory, "create_workflow_execution_repository")
-    mocker.patch.object(module.WorkflowRepositoryFactory, "create_workflow_node_execution_repository")
-    task_proxy_cls = mocker.patch.object(module, "RagPipelineTaskProxy")
+    mocker.patch.object(module, "RagPipelineGenerateEntity", RagPipelineGenerateEntity)
 
     generator.generate(
+        dataset=dataset,
         session=sqlite_session,
         pipeline=pipeline,
         workflow=workflow,
@@ -1361,5 +1389,5 @@ def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: Moc
     )
 
     prepare_inputs.assert_called_once()
-    invoke_entities = task_proxy_cls.call_args.args[2]
-    assert [entity["application_generate_entity"]["inputs"] for entity in invoke_entities] == [{"k": "v"}, {"k": "v"}]
+    (invoke_entities,) = queued_batches
+    assert [entity.application_generate_entity["inputs"] for entity in invoke_entities] == [{"k": "v"}, {"k": "v"}]

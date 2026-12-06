@@ -36,7 +36,7 @@ def apply_credential_visibility_filter_for_actor(
     model_user_id_column: InstrumentedAttribute,
     model_visibility_column: InstrumentedAttribute,
     credential_type: str,
-    actor_id: str,
+    actor_id: str | None,
 ):
     """Apply the canonical tenant- and actor-scoped credential visibility policy.
 
@@ -311,16 +311,15 @@ class CredentialQueryRepository(CredentialQuery):
             DatasourceProvider.plugin_id == plugin_id,
         )
         query = select(DatasourceProvider).where(*owner)
-        if actor_id is not None:
-            query = apply_credential_visibility_filter_for_actor(
-                query,
-                tenant_id=workspace_id,
-                model_id_column=DatasourceProvider.id,
-                model_user_id_column=DatasourceProvider.user_id,
-                model_visibility_column=DatasourceProvider.visibility,
-                credential_type=CredentialType.DATASOURCE_PROVIDER,
-                actor_id=actor_id,
-            )
+        query = apply_credential_visibility_filter_for_actor(
+            query,
+            tenant_id=workspace_id,
+            model_id_column=DatasourceProvider.id,
+            model_user_id_column=DatasourceProvider.user_id,
+            model_visibility_column=DatasourceProvider.visibility,
+            credential_type=CredentialType.DATASOURCE_PROVIDER,
+            actor_id=actor_id,
+        )
         with self._session_factory() as session:
             rows = session.scalars(query).all()
             if not rows:
