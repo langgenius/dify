@@ -14,6 +14,7 @@ describe('BaseField values', () => {
   it.each([
     { type: FormTypeEnum.textInput, value: 'server-value', copied: 'server-value' },
     { type: FormTypeEnum.textNumber, value: 0, copied: '0' },
+    { type: FormTypeEnum.secretInput, value: 'sk-secret', copied: 'sk-secret' },
   ])(
     'copies the $type field value through its keyboard-accessible action',
     async ({ type, value, copied }) => {
@@ -33,32 +34,6 @@ describe('BaseField values', () => {
       await expect.element(page.getByLabelText('Value')).toHaveValue(String(value))
     },
   )
-
-  it('copies a secret field value from the action after its visibility toggle', async () => {
-    await renderBaseField({
-      formSchema: {
-        type: FormTypeEnum.secretInput,
-        name: 'token',
-        label: 'Token',
-        required: false,
-        showCopy: true,
-      },
-      defaultValues: { token: 'sk-secret' },
-    })
-
-    await page.getByLabelText('Token').click()
-    await userEvent.tab()
-    await expect
-      .element(page.getByRole('button', { name: 'common.operation.showSecret' }))
-      .toHaveFocus()
-    await userEvent.tab()
-    const copyButton = page.getByRole('button', { name: 'common.operation.copy' })
-    await expect.element(copyButton).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
-
-    expect(mockCopy).toHaveBeenCalledWith('sk-secret')
-    await expect.element(page.getByLabelText('Token')).toHaveAttribute('type', 'password')
-  })
 
   it('keeps native text edits in the form owner', async () => {
     await renderBaseField({

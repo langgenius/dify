@@ -2420,7 +2420,6 @@ export default interface Resources {
     'operation.selectCount': '{{count}} Selected'
     'operation.send': 'Send'
     'operation.settings': 'Settings'
-    'operation.showSecret': 'Show secret'
     'operation.skip': 'Skip'
     'operation.submit': 'Submit'
     'operation.sure': "I'm sure"

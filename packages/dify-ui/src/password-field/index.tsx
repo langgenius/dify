@@ -35,6 +35,9 @@ type PasswordFieldProps = InputGroupProps & {
  * A compound password input with a built-in visibility toggle on the `InputGroup` surface.
  * Renders a `<div>` element.
  *
+ * Only for the user's own account password on this site. Do not use it for other sensitive values
+ * such as API keys or tokens: browsers would fill and save them as the site password.
+ *
  * Upstream: [Base UI Input](https://base-ui.com/react/components/input)
  */
 function PasswordField({ disabled = false, ...props }: PasswordFieldProps) {

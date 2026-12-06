@@ -337,9 +337,9 @@ const BaseField = ({
                       ?.componentClassName,
                   )}
                   endAddon={
-                    showCopy && (
+                    showCopy ? (
                       <CopyFeedback content={stringValue ?? ''} className="hover:bg-transparent" />
-                    )
+                    ) : undefined
                   }
                 />
               ) : showCopy ? (
