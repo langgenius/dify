@@ -49,11 +49,7 @@ function WorkflowLogExportSession({
   lastSubmissionRef: RefObject<LogExportSubmission<CreateInput> | null>
 }) {
   const { t } = useTranslation(['appLog'])
-  const [selection, setSelection] = useState<WorkflowLogQuery>(() => ({
-    ...currentQueryParams,
-    period: defaultWorkflowLogQueryParams.period,
-    customRange: undefined,
-  }))
+  const [selection, setSelection] = useState<WorkflowLogQuery>(currentQueryParams)
   const { period, customRange, status, identities } = selection
   const params = { app_id: appId }
   const query = toWorkflowLogFilters(

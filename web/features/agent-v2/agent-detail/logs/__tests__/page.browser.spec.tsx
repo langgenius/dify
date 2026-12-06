@@ -247,22 +247,23 @@ it('keeps identities selectable after narrowing the list and exports both select
     const dialog = screen.getByRole('dialog', { name: 'Export logs' })
     await expect.element(dialog.getByRole('status')).toHaveTextContent('1 log · 3 CSV rows')
     const previewQuery = () => exportApi.preview.get.mock.lastCall?.[0].query
-    const defaultPreview = previewQuery()
-    expect(defaultPreview).toMatchObject({
+    expect(previewQuery()).toMatchObject({
+      ...identities,
+      sources: [source.id],
+    })
+    expect(previewQuery()).not.toHaveProperty('start')
+    expect(previewQuery()).not.toHaveProperty('end')
+    const timeRange = dialog.getByRole('combobox', { name: 'Time range' })
+    await expect.element(timeRange).toHaveTextContent('All time')
+
+    await dialog.getByRole('button', { name: 'Clear Time range' }).click()
+    await expect.element(timeRange).toHaveTextContent('Last 7 days')
+    await expect.poll(previewQuery).toMatchObject({
       ...identities,
       sources: [source.id],
       start: expect.any(String),
       end: expect.any(String),
     })
-    const timeRange = dialog.getByRole('combobox', { name: 'Time range' })
-    await expect.element(timeRange).toHaveTextContent('Last 7 days')
-    await timeRange.click()
-    await page.getByRole('option', { name: 'All time' }).click()
-    await expect.poll(previewQuery).not.toHaveProperty('start')
-
-    await dialog.getByRole('button', { name: 'Clear Time range' }).click()
-    await expect.element(timeRange).toHaveTextContent('Last 7 days')
-    await expect.poll(previewQuery).toEqual(defaultPreview)
 
     const sourceFilter = dialog.getByRole('combobox', { name: 'Log source' })
     await dialog.getByRole('button', { name: 'Clear Log source' }).click()

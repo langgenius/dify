@@ -140,7 +140,7 @@ async function renderLogs(
   return screen
 }
 
-it('starts Workflow export at the last 7 days and keeps list filters intact', async () => {
+it('copies Workflow list filters including custom time range into export and resets on clear', async () => {
   vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
   vi.setSystemTime(new Date('2026-11-24T12:00:00Z'))
   onTestFinished(() => {
@@ -191,7 +191,7 @@ it('starts Workflow export at the last 7 days and keeps list filters intact', as
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
   const timeRange = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
   const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
-  await expect.element(timeRange).toHaveTextContent('appLog.filter.period.last7days')
+  await expect.element(timeRange).toHaveTextContent('appLog.filter.period.custom')
   await expect.element(status).toHaveTextContent('appLog.status.succeeded')
   await expect
     .element(dialog.getByText('appLog.export.previewWorkflowDescription', { exact: true }))
@@ -201,7 +201,8 @@ it('starts Workflow export at the last 7 days and keeps list filters intact', as
     created_at__before: '2026-11-24T23:59:59.999999Z',
   }
   expect(latestPreviewQuery()).toMatchObject({
-    ...defaultRange,
+    created_at__after: '2026-11-12T00:00:00Z',
+    created_at__before: '2026-11-23T23:59:59.999999Z',
     end_user_ids: [olderEndUserId],
     account_ids: [accountId],
     status: 'succeeded',
@@ -209,8 +210,6 @@ it('starts Workflow export at the last 7 days and keeps list filters intact', as
   expect(latestPreviewQuery()).not.toHaveProperty('keyword')
   expect(latestPreviewQuery()).not.toHaveProperty('page')
 
-  await timeRange.click()
-  await page.getByRole('option', { name: 'appLog.filter.period.custom' }).click()
   await dialog.getByRole('button', { name: /time\.picker\.to/ }).click()
   await page.getByRole('button', { name: /November 22nd, 2026/ }).click()
   await expect

@@ -362,7 +362,7 @@ it('can select identities beyond the visible Logs page and restores the last exp
     .toBeVisible()
 })
 
-it('starts Chatflow exports at seven days and copies the list identity filters', async () => {
+it('copies Chatflow list filters including all time into export while keeping edits isolated', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations, conversationLogExports } = fake.console.apps.byAppId
   const identityLabel = 'appLog.table.header.endUser'
@@ -383,6 +383,18 @@ it('starts Chatflow exports at seven days and copies the list identity filters',
   const exportIdentity = dialog.getByRole('combobox', { name: identityLabel })
   const exportPeriod = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.allTime')
+  await expect
+    .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query)
+    .toMatchObject({
+      end_user_ids: [endUserId],
+    })
+  expect(conversationLogExports.preview.get.mock.lastCall?.[0].query).not.toHaveProperty('start')
+  expect(conversationLogExports.preview.get.mock.lastCall?.[0].query).not.toHaveProperty('end')
+
+  await dialog
+    .getByRole('button', { name: 'appLog.export.clearFilter:{"label":"appLog.export.timeRange"}' })
+    .click()
   await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.last7days')
   await expect
     .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query)
@@ -400,6 +412,6 @@ it('starts Chatflow exports at seven days and copies the list identity filters',
   await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   await trigger.click()
-  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.last7days')
+  await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.allTime')
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
 })

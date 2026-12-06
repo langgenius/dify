@@ -51,11 +51,7 @@ function AgentLogExportSession({
   lastSubmissionRef: RefObject<LogExportSubmission<CreateInput> | null>
 }) {
   const { t } = useTranslation(['appLog', 'agentV2'])
-  const [selection, setSelection] = useState<AgentLogFilters>(() => ({
-    ...currentFilters,
-    period: defaultAgentLogFilters.period,
-    customRange: undefined,
-  }))
+  const [selection, setSelection] = useState<AgentLogFilters>(currentFilters)
   const [openedAt] = useState(() => Date.now())
   const params = { agent_id: agentId }
   const { data: appName = '' } = useQuery(

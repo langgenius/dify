@@ -52,11 +52,7 @@ function ConversationLogExportSession({
   lastSubmissionRef: RefObject<LogExportSubmission<CreateInput> | null>
 }) {
   const { t } = useTranslation(['appLog'])
-  const [selection, setSelection] = useState<QueryParam>(() => ({
-    ...currentQueryParams,
-    period: defaultLogQueryParams.period,
-    customRange: undefined,
-  }))
+  const [selection, setSelection] = useState<QueryParam>(currentQueryParams)
   const { period, customRange, annotation_status, identities, sort_by } = selection
   const params = { app_id: appId }
   const query = toLogFilters(
