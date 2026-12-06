@@ -212,6 +212,7 @@ def build_agent_app_services(
             session_factory=database_client,
             preview_enabled=FeatureService.is_agent_preview_enabled,
             generate=app_generation.generate,
+            finalize_build_chat=app_generation.finalize_agent_build_chat,
             collect_resources=enqueue_agent_resource_collection,
         ),
         config_assets=AgentConfigService(configs=configs, files=config_files),

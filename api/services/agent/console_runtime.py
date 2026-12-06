@@ -1,4 +1,4 @@
-"""Adapt Console Agent chat to the existing generation engine."""
+"""Adapt Console Agent chat and Build chat finalization to the runtime engine."""
 
 from collections.abc import Callable, Iterable, Mapping
 from typing import Protocol
@@ -43,6 +43,20 @@ class _GenerateAgentChat(Protocol):
         ...
 
 
+class _FinalizeAgentBuildChat(Protocol):
+    def __call__(
+        self,
+        *,
+        session: Session,
+        app_model: App,
+        user: Account,
+        conversation_id: str,
+        external_trace_id: str | None = None,
+    ) -> None:
+        """Run finalization synchronously in the account's resolved Build conversation."""
+        ...
+
+
 class _CollectRetiredBindings(Protocol):
     def __call__(self, *, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
         """Schedule collection of committed retired bindings in the supplied tenant."""
@@ -50,7 +64,7 @@ class _CollectRetiredBindings(Protocol):
 
 
 class AgentConsoleRuntime:
-    """Own the ORM compatibility boundary for Console Agent chat generation."""
+    """Own the ORM compatibility boundary for Console Agent chat and finalization."""
 
     def __init__(
         self,
@@ -58,12 +72,14 @@ class AgentConsoleRuntime:
         session_factory: sessionmaker[Session],
         preview_enabled: Callable[[], bool],
         generate: _GenerateAgentChat,
+        finalize_build_chat: _FinalizeAgentBuildChat,
         collect_resources: _CollectRetiredBindings,
     ) -> None:
-        """Use the supplied sessions, deployment policy, and generation engine for debug runs."""
+        """Use the supplied sessions, deployment policy, and execution entry points for debug runs."""
         self._sessions = session_factory
         self._preview_enabled = preview_enabled
         self._generate = generate
+        self._finalize_build_chat = finalize_build_chat
         self._collect_resources = collect_resources
 
     def generate_chat(
@@ -126,3 +142,35 @@ class AgentConsoleRuntime:
             )
             session.commit()
         return response
+
+    def finalize_build_chat(
+        self, context: RequestContext, agent_id: str, *, external_trace_id: str | None = None
+    ) -> None:
+        """Finalize the admitted account's Build draft in its stable debug conversation.
+
+        Raise AgentAppNotFoundError when the Agent has no available runtime App in the workspace.
+        Commit the Build conversation mapping before invoking the engine. Engine errors propagate.
+        """
+        tenant_id = context.active_workspace_id
+        account_id = context.account_id
+        with self._sessions(expire_on_commit=False) as session:
+            app = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            if app is None:
+                raise AgentAppNotFoundError
+            resolved = get_or_create_agent_debug_conversation(
+                session,
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                backing_app_id=app.id,
+                account_id=account_id,
+                draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            )
+            account = console_app_actor(session, context)
+            session.commit()
+            self._finalize_build_chat(
+                session=session,
+                app_model=app,
+                user=account,
+                conversation_id=resolved,
+                external_trace_id=external_trace_id,
+            )
