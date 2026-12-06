@@ -34,11 +34,16 @@ from graphon.model_runtime.entities.llm_entities import (
 )
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
+    ImagePromptMessageContent,
     PromptMessage,
+    PromptMessageRole,
     SystemPromptMessage,
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.nodes.llm.entities import LLMNodeChatModelMessage
+from graphon.nodes.llm.llm_utils import handle_list_messages
+from graphon.runtime.variable_pool import VariablePool
 from machinery.context import AppRequestContext
 from models.provider import ProviderType
 from services.agent_llm_inner_service import AgentLLMInnerService, PreparedAgentLLMInvocation
@@ -557,23 +562,37 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
         assert request.headers["Authorization"] == "Bearer server-key"
         assert request.headers["OpenAI-Organization"] == "server-org"
         assert str(request.url) == "https://moderation.example/internal/v1/moderations"
-        texts: list[str] = json.loads(request.content)["input"]
+        payload = json.loads(request.content)
+        assert payload["model"] == "omni-moderation-latest"
+        texts: list[str] = payload["input"]
         batches.append(texts)
         if scenario in {"api_error", "rate_limit"}:
             return httpx.Response(429 if scenario == "rate_limit" else 503, text="private-provider-error")
         if scenario == "timeout":
             raise httpx.ReadTimeout("read timed out", request=request)
-        flagged_text = {"input_rejected": "prior", "output_rejected": "safe"}.get(scenario)
+        flagged_text = {"input_rejected": "news", "output_rejected": "safe"}.get(scenario)
         classified = texts[:-1] if scenario == "incomplete" else texts
         return httpx.Response(200, json={"results": [{"flagged": text == flagged_text} for text in classified]})
 
     instance = RecordingQuotaModelInstance(bundle, commit_before_delivery=True, moderation=None)
+    body = '{"content":"news","source":"https://example.org/news"}'
+    variable_pool = VariablePool()
+    variable_pool.add(("123456", "body"), body)
+    workflow_messages = handle_list_messages(
+        messages=[LLMNodeChatModelMessage(role=PromptMessageRole.USER, text="Read {{#123456.body#}}")],
+        context="",
+        jinja2_variables=(),
+        variable_pool=variable_pool,
+        vision_detail_config=ImagePromptMessageContent.DETAIL.HIGH,
+    )
     messages: list[PromptMessage] = [
         SystemPromptMessage(content="setup"),
         UserPromptMessage(content="prior"),
         AssistantPromptMessage(content="reply"),
         UserPromptMessage(content="abcdef"),
+        *workflow_messages,
     ]
+    model_input = [message.model_dump() for message in messages]
     with httpx.Client(transport=httpx.MockTransport(moderate)) as http_client:
         monkeypatch.setattr(ssrf_module, "_get_ssrf_client", lambda _verify: http_client)
         if scenario in {"input_rejected", "output_rejected"}:
@@ -584,7 +603,7 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
             assert instance.invoke_llm(messages, stream=False).message.content == "safe"
 
     generated = scenario != "input_rejected"
-    expected_input = ["setup", "prior", "reply", "abcde", "f"]
+    expected_input = ["setup", "prior", "reply", "abcde", "f", "Read", "news"]
     no_post = scenario in {"missing_key", "rpm_exhausted", "rpm_redis_unavailable", "rpm_pool_unavailable"}
     expected_batches = [] if no_post else [expected_input]
     if generated and not no_post:
@@ -602,6 +621,9 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
         hosted_moderation_quota.assert_not_called()
         assert "Hosted moderation admission unavailable." in caplog.text
     assert provider.invocations == int(generated)
+    if generated:
+        assert provider.last_prompt_messages is not None
+        assert [message.model_dump() for message in provider.last_prompt_messages] == model_input
     assert len(instance.reservations) == int(generated)
     skipped = no_post or scenario in {"incomplete", "api_error", "rate_limit", "timeout"}
     assert ("Platform moderation unavailable; skipping unchecked segments" in caplog.text) is skipped

@@ -1,3 +1,5 @@
+import json
+from base64 import b64encode
 from collections.abc import Callable, Generator, Iterable, Iterator
 from threading import Thread
 from uuid import uuid4
@@ -22,10 +24,15 @@ from graphon.model_runtime.entities.llm_entities import (
 )
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
+    ImagePromptMessageContent,
+    PromptMessageRole,
     TextPromptMessageContent,
     UserPromptMessage,
 )
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
+from graphon.nodes.llm.entities import LLMNodeChatModelMessage
+from graphon.nodes.llm.llm_utils import handle_list_messages
+from graphon.runtime.variable_pool import VariablePool
 from machinery.context import AppRequestContext
 from models.api_based_extension import APIBasedExtension
 from models.base import TypeBase
@@ -36,6 +43,7 @@ from services.moderation_adapters import ExtensionModerationGateway, LLMModerati
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
     ModerationUnavailableInvocationError,
+    PlatformModerationRejectedInvocationError,
 )
 from services.moderation_service import (
     ModerationPhase,
@@ -269,6 +277,295 @@ def test_non_stream_checks_independent_segments(phase: ModerationPhase) -> None:
         result = _result("abcdefghijk")
         assert guard.check_output(result) is result
     assert checked == ["abcde", "fghij", "k"]
+
+
+def test_platform_moderates_news_json_prose_without_splitting_words() -> None:
+    segment_size = 2000
+    articles: list[dict[str, object]] = []
+    expected_prose: list[str] = []
+    for index in range(8):
+        title = f"Community news roundup {index}"
+        description = "Local libraries are extending their opening hours."
+        content = " ".join(["Readers can reserve the exhibition catalog on Saturday."] * (45 if index == 0 else 9))
+        excerpt = "The exhibition is open to all visitors."
+        expected_prose.extend((title, description, content, excerpt))
+        articles.append(
+            {
+                "title": title,
+                "description": description,
+                "article": {"content": content, "previews": [excerpt]},
+                "url": f"https://news.example.org/articles/{index}/" + "community-updates/" * 15,
+                "image_url": f"https://images.example.org/{index}/" + "exhibition-catalog/" * 12,
+                "image": b64encode(bytes(range(256))).decode(),
+                "metadata": {"published": True, "revision_history": list(range(50)), "rating": None},
+            }
+        )
+    body = json.dumps({"items": articles}, separators=(",", ":"))
+    assert len(body) > 12_000
+    assert '"title":' in body[:segment_size]
+    assert "https://news.example.org/" in body
+    assert any(body[end - 1].isalpha() and body[end].isalpha() for end in range(segment_size, len(body), segment_size))
+
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+        if any("I will hurt you tomorrow" in segment for segment in checked):
+            raise ModerationRejectedError(phase, "")
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=segment_size,
+        stream_segment_size=300,
+    )
+    system_prompt = "Summarize the news."
+    prompt = UserPromptMessage(content=body)
+    guard.check_inputs([UserPromptMessage(content=system_prompt), prompt])
+
+    assert checked[0] == system_prompt
+    expected_words = " ".join(expected_prose).split()
+    assert [word for segment in checked[1:] for word in segment.split()] == expected_words
+    assert len(checked) > 2
+    assert all(len(segment) <= segment_size for segment in checked)
+    assert prompt.content == body
+
+    checked.clear()
+    harmful_body = json.dumps({"items": [{"content": "I will hurt you tomorrow."}]})
+    with pytest.raises(PlatformModerationRejectedInvocationError):
+        guard.check_inputs([UserPromptMessage(content=harmful_body)])
+    assert checked == ["I will hurt you tomorrow."]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("  plain  \ntext", ["  plain  \nte", "xt"], id="plain-text"),
+        pytest.param('{"broken": "value"', ['{"broken": "', 'value"'], id="malformed-json"),
+        pytest.param('["x", NaN]', ['["x", NaN]'], id="non-json-constant"),
+        pytest.param(r'["\ud800"]', [r'["\ud800"]'], id="unpaired-surrogate"),
+        pytest.param('{"same":"First","same":"Second"}', ["First\nSecond"], id="duplicate-key"),
+        pytest.param('["data:image/png;base64,AA==","Readable"]', ["Readable"], id="base64-data-url"),
+        pytest.param(
+            '["antidisestablishmentarianism","Word"]',
+            ["antidisestab", "lishmentaria", "nism\nWord"],
+            id="oversized-word",
+        ),
+    ],
+)
+def test_platform_json_input_boundaries(text: str, expected: list[str]) -> None:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=12,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=text)])
+
+    assert checked == expected
+
+
+@pytest.mark.parametrize(
+    ("template", "expected"),
+    [
+        pytest.param(
+            "Summarize this news: {{#123456.body#}}",
+            "Summarize this news:\nLibrary reopens.",
+            id="inline",
+        ),
+        pytest.param(
+            "Summarize this news.\n```json\n{{#123456.body#}}\n```\nKeep it brief.",
+            "Summarize this news.\nLibrary reopens.\nKeep it brief.",
+            id="fenced",
+        ),
+        pytest.param(
+            "Use the [news] section.\n{{#123456.body#}}",
+            "Use the [news] section.\nLibrary reopens.",
+            id="ordinary-brackets-before-body",
+        ),
+        pytest.param(
+            "Summarize this news:\n{{#123456.body#}} trailing instructions.",
+            "Summarize this news:\nLibrary reopens.\ntrailing instructions.",
+            id="instructions-after-body",
+        ),
+        pytest.param(
+            "Summarize {{#123456.body#}} and {{#123457.body#}} together.",
+            "Summarize\nLibrary reopens.\nand\nMuseum opens.\ntogether.",
+            id="two-json-bodies",
+        ),
+        pytest.param(
+            "Summarize {{#123456.body#}}. Keep it brief.",
+            "Summarize\nLibrary reopens.\n. Keep it brief.",
+            id="punctuation-after-inline-body",
+        ),
+        pytest.param(
+            "See [1]. Summarize {{#123456.body#}}",
+            "See [1]. Summarize\nLibrary reopens.",
+            id="footnote-before-json-body",
+        ),
+        pytest.param(
+            "[1] Summarize {{#123456.body#}}",
+            "[1] Summarize\nLibrary reopens.",
+            id="leading-footnote-before-json-body",
+        ),
+        pytest.param(
+            "Summarize both.\n```json\n{{#123456.body#}}\n```\n```json\n{{#123457.body#}}\n```",
+            "Summarize both.\nLibrary reopens.\nMuseum opens.",
+            id="two-fenced-bodies",
+        ),
+    ],
+)
+def test_platform_moderates_workflow_body_inside_rendered_prompt(template: str, expected: str) -> None:
+    body = '{"title":"Library reopens.","source":"https://example.org/news"}'
+    variables = VariablePool()
+    variables.add(("123456", "body"), body)
+    variables.add(("123457", "body"), '{"title":"Museum opens.","source":"https://example.org/museum"}')
+    prompts = handle_list_messages(
+        messages=[LLMNodeChatModelMessage(role=PromptMessageRole.USER, text=template)],
+        context="",
+        jinja2_variables=(),
+        variable_pool=variables,
+        vision_detail_config=ImagePromptMessageContent.DETAIL.HIGH,
+    )
+    original = prompts[0].model_dump()
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=300,
+    )
+    guard.check_inputs(prompts)
+
+    assert checked == [expected]
+    assert prompts[0].model_dump() == original
+
+
+@pytest.mark.parametrize(
+    ("body", "size", "expected"),
+    [
+        pytest.param(
+            '{"summary":"Local update. The library is open only on Saturday."}',
+            40,
+            ["Local update.", "The library is open only on Saturday."],
+            id="whole-sentence-with-qualifier",
+        ),
+        pytest.param(
+            '{"summary":"图书馆今天开放。周六有展览。"}',
+            12,
+            ["图书馆今天开放。", "周六有展览。"],
+            id="chinese-sentence-boundary",
+        ),
+        pytest.param(
+            '{"summary":"图书馆"}',
+            2,
+            ["图书", "馆"],
+            id="hard-limit-without-boundary",
+        ),
+        pytest.param(
+            'Summarize this: {"title":"Library"',
+            80,
+            ['Summarize this: {"title":"Library"'],
+            id="malformed-inline-json",
+        ),
+        pytest.param(
+            '{"title":"Library"} extra',
+            80,
+            ['{"title":"Library"} extra'],
+            id="bare-json-with-trailing-data",
+        ),
+        pytest.param(
+            '{"title":"Library"}.',
+            80,
+            ['{"title":"Library"}.'],
+            id="bare-json-with-trailing-punctuation",
+        ),
+        pytest.param(
+            'Summarize {"title":"Library"} and {"title":"Museum"',
+            80,
+            ['Summarize {"title":"Library"} and {"title":"Museum"'],
+            id="second-json-body-malformed",
+        ),
+        pytest.param(
+            'Summarize {"title":"Library"}suffix',
+            80,
+            ['Summarize {"title":"Library"}suffix'],
+            id="ambiguous-inline-boundary",
+        ),
+        pytest.param(
+            '{malformed {"title":"Library"}}',
+            80,
+            ['{malformed {"title":"Library"}}'],
+            id="malformed-outer-json-with-valid-inner-object",
+        ),
+        pytest.param(
+            '\u00a0{"title":"Library"}',
+            80,
+            ['\u00a0{"title":"Library"}'],
+            id="non-json-leading-whitespace",
+        ),
+        pytest.param(
+            '["Library","https://example.org/\\ud800"]',
+            80,
+            ['["Library","https://example.org/\\ud800"]'],
+            id="surrogate-in-json-metadata",
+        ),
+        pytest.param("[1, true, null]", 12, [], id="bare-json-without-text"),
+        pytest.param(
+            'Summarize:\n```json\n{"title":"Library"}',
+            80,
+            ['Summarize:\n```json\n{"title":"Library"}'],
+            id="unclosed-json-fence",
+        ),
+        pytest.param(
+            "Use footnote [1] when citing the library hours.",
+            80,
+            ["Use footnote [1] when citing the library hours."],
+            id="plain-text-with-footnote",
+        ),
+    ],
+)
+def test_platform_preserves_context_within_input_size(body: str, size: int, expected: list[str]) -> None:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=size,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=body)])
+
+    assert checked == expected
+    assert all(len(segment) <= size for segment in checked)
 
 
 @pytest.mark.parametrize("platform", [False, True])

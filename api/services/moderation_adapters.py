@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never
 
 from core.extension.api_based_extension_requestor import APIBasedExtensionPoint, APIBasedExtensionRequestor
 from core.moderation.base import Moderation, ModerationInputsResult, ModerationOutputsResult
@@ -202,6 +203,122 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
     return "\n".join(_message_text(message) for message in prompt_messages)
 
 
+def _is_json_payload_metadata(text: str) -> bool:
+    """Identify standalone URLs and recognizable base64 payloads among JSON string values."""
+    if re.fullmatch(r"(?i:(?:https?|ftp)://)\S+|(?i:data:[^,\s]*;base64,)[A-Za-z0-9+/]+={0,2}", text):
+        return True
+    # Short or alphanumeric-only strings are ambiguous without an explicit encoding marker.
+    return (
+        len(text) >= 128
+        and len(text) % 4 == 0
+        and re.search(r"[+/=]", text) is not None
+        and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", text) is not None
+    )
+
+
+_JSON_CONTAINER_START = re.compile(
+    r"""
+    (?:(?<!\S)|(?<=:))
+    (?:
+        \{ (?=\s*["}])
+        | \[ (?=\s*(?:["{\[\]0-9-]|true\b|false\b|null\b))
+    )
+    """,
+    re.VERBOSE,
+)
+_JSON_FENCE_OPEN = re.compile(r"^[ \t]*```(?:json)?[ \t]*\r?\n\s*\Z", re.IGNORECASE | re.MULTILINE)
+_JSON_FENCE_CLOSE = re.compile(r"[ \t]*\r?\n[ \t]*```[ \t]*(?=\r?\n|\Z)")
+_JSON_PROSE_SENTENCE_END = re.compile(r'\n|[。！？][”’」』】）]{0,2}|[.!?]["”’)]{0,2}(?=\s)')
+_JSON_PROSE_WHITESPACE = re.compile(r"\s")
+
+
+def _reject_non_json_constant(constant: str) -> Never:
+    """Reject decoder extensions such as NaN so moderation can inspect the raw input."""
+    raise ValueError(f"Invalid JSON constant: {constant}")
+
+
+_JSON_INPUT_DECODER = json.JSONDecoder(
+    object_pairs_hook=lambda pairs: [value for _, value in pairs],
+    parse_constant=_reject_non_json_constant,
+)
+
+
+def _json_value_text(root: object) -> str | None:
+    """Return readable values in decoded order, or None for an unpaired surrogate.
+
+    JSON arrays and object values both arrive as lists. An empty string means
+    the container has no readable text.
+    """
+    parts: list[str] = []
+    pending = [root]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, list):
+            pending.extend(reversed(value))
+        elif isinstance(value, str):
+            value = value.strip()
+            if re.search(r"[\ud800-\udfff]", value):
+                return None
+            if value and not _is_json_payload_metadata(value):
+                parts.append(value)
+    return "\n".join(parts)
+
+
+def _json_input_text(text: str) -> str | None:
+    """Extract readable JSON values while preserving surrounding prompt text.
+
+    The scan advances past each decoded container, keeping unrelated text and
+    inline containers with no readable values (such as footnotes) in place.
+    Bare JSON must consume the whole message and may return an empty string.
+    None requests raw-text fallback for unmatched, malformed, ambiguous, or
+    unencodable input. Extraction never changes the model payload.
+    """
+    search_from = copied_until = 0
+    parts: list[str] = []
+    first_character = len(text) - len(text.lstrip())
+    bare_json = text.startswith(("{", "["), first_character)
+    while container := _JSON_CONTAINER_START.search(text, search_from):
+        start = container.start()
+        if bare_json and start != first_character:
+            return None
+        try:
+            root, end = _JSON_INPUT_DECODER.raw_decode(text, start)
+        except (ValueError, RecursionError):
+            return None
+        prose = _json_value_text(root)
+        if prose is None:
+            return None
+        if bare_json:
+            if text[:start].strip(" \t\r\n"):
+                return None
+            if not text[end:].strip(" \t\r\n"):
+                return prose
+            if not re.fullmatch(r"\[[0-9]+\]", text[start:end]):
+                return None
+            # A leading numeric footnote remains in the surrounding text.
+            bare_json = False
+
+        search_from = end
+        if prose:
+            prefix = text[copied_until:start]
+            if opening_fence := _JSON_FENCE_OPEN.search(prefix):
+                closing_fence = _JSON_FENCE_CLOSE.match(text, end)
+                if closing_fence is None:
+                    return None
+                prefix = prefix[: opening_fence.start()]
+                end = closing_fence.end()
+            elif end < len(text) and not (text[end].isspace() or text[end] in ".,;:!?。！？、，；："):
+                return None
+            parts.extend((prefix.strip(), prose))
+            search_from = copied_until = end
+
+    if not parts:
+        return None
+    parts.append(text[copied_until:].strip())
+    combined = "\n".join(part for part in parts if part)
+    return None if re.search(r"[\ud800-\udfff]", combined) else combined
+
+
 def result_text(result: LLMResult) -> str:
     """Extract output message, tool arguments, and any native structured payload."""
     parts = [_message_text(result.message)]
@@ -262,7 +379,7 @@ class LLMModerationGuard:
     def check_inputs(self, prompt_messages: Sequence[PromptMessage]) -> None:
         """Enforce input verdicts before model/quota effects, unless the platform backend is unavailable.
 
-        Platform policies preserve independent message boundaries;
+        Platform policies preserve independent message boundaries and extract JSON text values;
         explicitly supplied policies retain the joined prompt representation.
         """
         if self._check_input:
@@ -271,7 +388,8 @@ class LLMModerationGuard:
                 if self._platform
                 else [prompt_text(prompt_messages)]
             )
-            segments = (segment for text in texts for segment in self._segments(text, self._non_stream_segment_size))
+            segment_text = self._platform_input_segments if self._platform else self._segments
+            segments = (segment for text in texts for segment in segment_text(text, self._non_stream_segment_size))
             self._check_segments(self._check, segments, "input")
 
     def check_result(self, result: LLMResult) -> None:
@@ -332,6 +450,42 @@ class LLMModerationGuard:
             end = min(start + segment_size, len(text))
             yield text[start:end]
             start = end
+
+    def _platform_input_segments(self, text: str, segment_size: int) -> Generator[str]:
+        """Yield inspection segments within the positive character limit.
+
+        Prefer sentence or line boundaries for JSON prose, then whitespace, then
+        the hard limit. Empty extracted prose yields no segments. Raw text retains
+        the fixed-width behavior.
+        """
+        prose = _json_input_text(text)
+        if prose is None:
+            yield from self._segments(text, segment_size)
+            return
+
+        start = 0
+        while len(prose) - start > segment_size:
+            limit = start + segment_size
+            # Include one lookahead character so a boundary at the limit is visible.
+            end = max(
+                (
+                    match.end()
+                    for match in _JSON_PROSE_SENTENCE_END.finditer(prose, start, limit + 1)
+                    if match.end() <= limit
+                ),
+                default=start,
+            )
+            if end == start:
+                end = max(
+                    (match.start() for match in _JSON_PROSE_WHITESPACE.finditer(prose, start, limit + 1)),
+                    default=limit,
+                )
+            yield prose[start:end].rstrip()
+            start = end
+            while start < len(prose) and prose[start].isspace():
+                start += 1
+        if start < len(prose):
+            yield prose[start:]
 
     @staticmethod
     def _stream_fragment(chunk: LLMResultChunk) -> str:
