@@ -20,6 +20,8 @@ export const textControlClassName = [
 
 // The same surface on a Base UI group part that wraps the control (NumberField, Combobox, Autocomplete).
 // The group reads focus from its input, so buttons inside it keep their own indicator.
+// `InputGroup` (`../input-group/index.tsx`) paints the same surface; keep colors and states aligned.
+// It cannot reuse this constant because it renders a plain div without Base UI state attributes.
 export const textControlGroupClassName = [
   'flex w-full min-w-0 border border-transparent bg-components-input-bg-normal text-components-input-text-filled outline-offset-0 outline-state-accent-solid',
   'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',

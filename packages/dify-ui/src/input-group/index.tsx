@@ -28,6 +28,8 @@ function InputGroup({ className, onMouseDown, ...props }: InputGroupProps) {
     <div
       {...props}
       className={cn(
+        // Same field surface as `textControlGroupClassName` (`../internal/form-control.ts`); keep colors
+        // and states aligned. Unlike Base UI group parts, this plain div has no state attributes to reuse it.
         [
           'flex min-h-8 w-full min-w-0 items-center rounded-lg border border-transparent bg-components-input-bg-normal outline-offset-0 outline-state-accent-solid',
           'has-[>input:enabled:not(:focus)]:not-has-[>input:is([readonly],[data-invalid])]:hover:border-components-input-border-hover has-[>input:enabled:not(:focus)]:not-has-[>input:is([readonly],[data-invalid])]:hover:bg-components-input-bg-hover',
