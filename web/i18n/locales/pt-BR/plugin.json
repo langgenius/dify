@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "Somente selecionado",
   "autoUpdate.upgradeModePlaceholder.exclude": "Plugins selecionados não serão atualizados automaticamente",
   "autoUpdate.upgradeModePlaceholder.partial": "Apenas plugins selecionados serão atualizados automaticamente. Nenhum plugin está atualmente selecionado, então nenhum plugin será atualizado automaticamente.",
+  "categories": "Categorias",
   "category.agents": "Estratégias do agente",
   "category.all": "Todo",
   "category.bundles": "Pacotes",

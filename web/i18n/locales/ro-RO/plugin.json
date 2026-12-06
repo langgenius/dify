@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "Numai selectat",
   "autoUpdate.upgradeModePlaceholder.exclude": "Pluginurile selectate nu se vor actualiza automat.",
   "autoUpdate.upgradeModePlaceholder.partial": "Numai pluginurile selectate se vor actualiza automat. Nu există pluginuri selectate în prezent, așa că niciun plugin nu se va actualiza automat.",
+  "categories": "Categorii",
   "category.agents": "Strategii pentru agenți",
   "category.all": "Tot",
   "category.bundles": "Pachete",

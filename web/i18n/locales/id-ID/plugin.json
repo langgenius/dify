@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "Hanya dipilih",
   "autoUpdate.upgradeModePlaceholder.exclude": "Plugin yang dipilih tidak akan diperbarui secara otomatis",
   "autoUpdate.upgradeModePlaceholder.partial": "Hanya plugin yang dipilih yang akan diperbarui secara otomatis. Saat ini tidak ada plugin yang dipilih, jadi tidak ada plugin yang akan diperbarui secara otomatis.",
+  "categories": "Kategori",
   "category.agents": "Strategi Agen",
   "category.all": "Semua",
   "category.bundles": "Bundel",

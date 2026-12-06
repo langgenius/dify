@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "ສະເພາະລາຍການທີ່ເລືອກ",
   "autoUpdate.upgradeModePlaceholder.exclude": "ການເຊື່ອມຕໍ່ທີ່ເລືອກຈະບໍ່ອັບເດດອັດຕະໂນມັດ",
   "autoUpdate.upgradeModePlaceholder.partial": "ສະເພາະການເຊື່ອມຕໍ່ທີ່ເລືອກເທົ່ານັ້ນທີ່ຈະອັບເດດອັດຕະໂນມັດ. ຕອນນີ້ຍັງບໍ່ມີການເລືອກເທື່ອ.",
+  "categories": "ໝວດໝູ່",
   "category.agents": "ກົນລະຍຸດຕົວແທນ (Agent)",
   "category.all": "ທັງໝົດ",
   "category.bundles": "ຊຸດລວມ (Bundles)",

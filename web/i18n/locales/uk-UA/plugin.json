@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "Тільки вибрані",
   "autoUpdate.upgradeModePlaceholder.exclude": "Вибрані плагіни не будуть оновлюватися автоматично",
   "autoUpdate.upgradeModePlaceholder.partial": "Тільки вибрані плагіни будуть автоматично оновлюватись. Наразі жоден з плагінів не вибрано, тому жоден плагін не буде автоматично оновлений.",
+  "categories": "Категорії",
   "category.agents": "Стратегії агентів",
   "category.all": "Увесь",
   "category.bundles": "Пакети",

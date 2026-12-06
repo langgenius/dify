@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "Yalnız seçilənlər",
   "autoUpdate.upgradeModePlaceholder.exclude": "Seçilmiş inteqrasiyalar avtomatik yenilənməyəcək",
   "autoUpdate.upgradeModePlaceholder.partial": "Yalnız seçilmiş inteqrasiyalar avtomatik yenilənəcək. Hazırda heç bir inteqrasiya seçilməyib, buna görə heç bir inteqrasiya avtomatik yenilənməyəcək.",
+  "categories": "Kateqoriyalar",
   "category.agents": "Agent strategiyaları",
   "category.all": "Hamısı",
   "category.bundles": "Paketlər",

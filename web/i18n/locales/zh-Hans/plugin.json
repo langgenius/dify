@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "仅选定",
   "autoUpdate.upgradeModePlaceholder.exclude": "选定的集成将不会自动更新",
   "autoUpdate.upgradeModePlaceholder.partial": "仅选定的集成将自动更新。目前未选择任何集成，因此不会自动更新任何集成。",
+  "categories": "类别",
   "category.agents": "Agent 策略",
   "category.all": "全部",
   "category.bundles": "集成包",

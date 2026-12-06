@@ -3,6 +3,20 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import CategoriesFilter from '../category-filter'
 
+// boundary: Use the shipped English copy so category labels differ from their keys.
+vi.mock('react-i18next', async (importOriginal) => {
+  const original = await importOriginal<typeof import('react-i18next')>()
+  const { createReactI18nextMock } = await import('@/test/i18n-mock')
+  const { default: pluginCopy } = await import('@/i18n/locales/en-US/plugin.json')
+  const { default: commonCopy } = await import('@/i18n/locales/en-US/common.json')
+  const translations = Object.fromEntries(
+    Object.entries({ plugin: pluginCopy, common: commonCopy }).flatMap(([namespace, copy]) =>
+      Object.entries(copy).map(([key, value]) => [`${namespace}.${key}`, value]),
+    ),
+  )
+  return { ...original, ...createReactI18nextMock(translations) }
+})
+
 function CategoriesExample({ initialValue = [] }: { initialValue?: string[] }) {
   const [categories, setCategories] = useState(initialValue)
   return (
@@ -13,70 +27,70 @@ function CategoriesExample({ initialValue = [] }: { initialValue?: string[] }) {
   )
 }
 
+const trigger = (name: string) => page.getByRole('combobox', { name, exact: true })
+const search = () => page.getByRole('combobox', { name: 'Search Categories' })
+const option = (name: string) => page.getByRole('option', { name, exact: true })
+const selected = () => page.getByRole('status', { name: 'Selected categories' })
+
 beforeEach(async () => {
   await page.viewport(800, 600)
 })
 
-it('selects and removes real categories in the caller and the open picker', async () => {
+it('matches the typed query against the displayed category names', async () => {
   await render(<CategoriesExample />)
-  await page.getByRole('button', { name: 'plugin.allCategories' }).click()
-  const picker = page.getByRole('dialog')
-  const tool = picker.getByRole('checkbox', { name: 'plugin.category.tools' })
-  await tool.click()
-
-  await expect.element(tool).toBeChecked()
-  await expect.element(page.getByRole('button', { name: 'plugin.category.tools' })).toBeVisible()
-  await expect
-    .element(page.getByRole('status', { name: 'Selected categories' }))
-    .toHaveTextContent('["tool"]')
-
-  await tool.click()
-  await expect.element(tool).not.toBeChecked()
-  await expect.element(page.getByRole('button', { name: 'plugin.allCategories' })).toBeVisible()
-  await expect
-    .element(page.getByRole('status', { name: 'Selected categories' }))
-    .toHaveTextContent('[]')
+  await trigger('All Categories').click()
+  await search().fill('data sources')
+  await expect.element(option('Data Sources')).toBeVisible()
+  await expect.element(option('Models')).not.toBeInTheDocument()
+  await search().fill('AGENT STRATEGIES')
+  await expect.element(option('Agent Strategies')).toBeVisible()
+  await expect.element(option('Data Sources')).not.toBeInTheDocument()
 })
 
-it('summarizes overflow selections and returns keyboard focus after clearing them', async () => {
+it('shows an empty message when no category matches', async () => {
+  await render(<CategoriesExample />)
+  await trigger('All Categories').click()
+  await search().fill('agent-strategy')
+  await expect.element(page.getByText('No data')).toBeVisible()
+  await expect.element(page.getByRole('option')).not.toBeInTheDocument()
+})
+
+it('selects and removes categories and summarizes them on the trigger', async () => {
+  await render(<CategoriesExample />)
+  await trigger('All Categories').click()
+  await option('Tools').click()
+  await option('Models').click()
+  await option('Data Sources').click()
+
+  await expect.element(selected()).toHaveTextContent('["tool","model","datasource"]')
+  await expect.element(option('Tools')).toHaveAttribute('aria-selected', 'true')
+  await expect.element(trigger('Tools, Models +1 Categories')).toHaveTextContent('Tools, Models+1')
+
+  await option('Tools').click()
+  await expect.element(selected()).toHaveTextContent('["model","datasource"]')
+  await expect.element(trigger('Models, Data Sources Categories')).toBeVisible()
+})
+
+it('closes the picker with Escape and keeps focus on the trigger', async () => {
+  await render(<CategoriesExample />)
+  await trigger('All Categories').click()
+  await expect.element(search()).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  await expect.element(trigger('All Categories')).toHaveFocus()
+})
+
+it('returns keyboard focus to the trigger after clearing the selection', async () => {
   await render(<CategoriesExample initialValue={['tool', 'model', 'extension']} />)
-  const trigger = page.getByRole('button', {
-    name: 'plugin.category.tools,plugin.category.models +1',
-  })
-  await expect.element(trigger).toBeVisible()
   await userEvent.tab()
-  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger('Tools, Models +1 Categories')).toHaveFocus()
   await userEvent.tab()
-  const clear = page.getByRole('button', { name: /^plugin.clearSearch/ })
+  const clear = page.getByRole('button', { name: 'Clear All Categories' })
   await expect.element(clear).toHaveFocus()
   await userEvent.keyboard('{Enter}')
 
   await expect.element(clear).not.toBeInTheDocument()
-  await expect
-    .element(page.getByRole('status', { name: 'Selected categories' }))
-    .toHaveTextContent('[]')
-  await expect.element(page.getByRole('button', { name: 'plugin.allCategories' })).toHaveFocus()
-})
-
-it('filters the real category catalog by the typed query', async () => {
-  await render(<CategoriesExample />)
-  await page.getByRole('button', { name: 'plugin.allCategories' }).click()
-  const picker = page.getByRole('dialog')
-  await expect
-    .element(picker.getByRole('checkbox', { name: 'plugin.category.tools' }))
-    .toBeVisible()
-  await expect
-    .element(picker.getByRole('checkbox', { name: 'plugin.category.extensions' }))
-    .toBeVisible()
-  await picker.getByRole('searchbox', { name: 'plugin.searchCategories' }).fill('mod')
-
-  await expect
-    .element(picker.getByRole('checkbox', { name: 'plugin.category.models' }))
-    .toBeVisible()
-  await expect
-    .element(picker.getByRole('checkbox', { name: 'plugin.category.tools' }))
-    .not.toBeInTheDocument()
-  await expect
-    .element(picker.getByRole('checkbox', { name: 'plugin.category.extensions' }))
-    .not.toBeInTheDocument()
+  await expect.element(selected()).toHaveTextContent('[]')
+  await expect.element(trigger('All Categories')).toHaveFocus()
 })

@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "Sadece seçilen",
   "autoUpdate.upgradeModePlaceholder.exclude": "Seçilen eklentiler otomatik olarak güncellenmeyecek.",
   "autoUpdate.upgradeModePlaceholder.partial": "Sadece seçilen eklentiler otomatik olarak güncellenecek. Şu anda hiçbir eklenti seçilmedi, bu yüzden hiçbir eklenti otomatik olarak güncellenmeyecek.",
+  "categories": "Kategoriler",
   "category.agents": "Ajan Stratejileri",
   "category.all": "Tüm",
   "category.bundles": "Paketler",

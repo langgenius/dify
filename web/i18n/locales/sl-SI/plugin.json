@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "Samo izbrano",
   "autoUpdate.upgradeModePlaceholder.exclude": "Izbrani vtičniki se ne bodo samodejno posodabljali.",
   "autoUpdate.upgradeModePlaceholder.partial": "Samo izbrani vtičniki se bodo samodejno posodabljali. Trenutno ni izbranih nobenih vtičnikov, zato se nobeni vtičniki ne bodo samodejno posodobili.",
+  "categories": "Kategorije",
   "category.agents": "Strategije agenta",
   "category.all": "Vse",
   "category.bundles": "Paketi",

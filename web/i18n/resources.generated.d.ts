@@ -6183,6 +6183,7 @@ export default interface Resources {
     'autoUpdate.upgradeMode.partial': 'Only selected'
     'autoUpdate.upgradeModePlaceholder.exclude': 'Selected integrations will not auto-update'
     'autoUpdate.upgradeModePlaceholder.partial': 'Only selected integrations will auto-update. No integrations are currently selected, so no integrations will auto-update.'
+    categories: 'Categories'
     'category.agents': 'Agent Strategies'
     'category.all': 'All'
     'category.bundles': 'Bundles'

@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "فقط انتخاب شده",
   "autoUpdate.upgradeModePlaceholder.exclude": "افزونه‌های انتخاب شده به‌صورت خودکار به‌روزرسانی نخواهند شد",
   "autoUpdate.upgradeModePlaceholder.partial": "فقط پلاگین‌های انتخاب شده به‌روزرسانی خودکار خواهند داشت. در حال حاضر هیچ پلاگینی انتخاب نشده است، بنابراین هیچ پلاگینی به‌روزرسانی خودکار نخواهد شد.",
+  "categories": "دسته بندی ها",
   "category.agents": "استراتژی های عامل",
   "category.all": "همه",
   "category.bundles": "بسته",

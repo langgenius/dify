@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "المحدد فقط",
   "autoUpdate.upgradeModePlaceholder.exclude": "لن يتم تحديث الإضافات المحددة تلقائيًا",
   "autoUpdate.upgradeModePlaceholder.partial": "سيتم تحديث الإضافات المحددة فقط تلقائيًا. لم يتم تحديد أي إضافات حاليًا، لذلك لن يتم تحديث أي إضافات تلقائيًا.",
+  "categories": "الفئات",
   "category.agents": "استراتيجيات الوكيل",
   "category.all": "الكل",
   "category.bundles": "حزم",

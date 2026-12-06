@@ -123,6 +123,7 @@
   "autoUpdate.upgradeMode.partial": "เฉพาะที่เลือกไว้",
   "autoUpdate.upgradeModePlaceholder.exclude": "ปลั๊กอินที่เลือกจะไม่อัปเดตอัตโนมัติ",
   "autoUpdate.upgradeModePlaceholder.partial": "เฉพาะปลั๊กอินที่เลือกจะอัปเดตโดยอัตโนมัติ ขณะนี้ไม่มีปลั๊กอินใดที่ถูกเลือก ดังนั้นจะไม่มีปลั๊กอินใดที่อัปเดตโดยอัตโนมัติ",
+  "categories": "หมวดหมู่",
   "category.agents": "กลยุทธ์ตัวแทน",
   "category.all": "ทั้งหมด",
   "category.bundles": "ชุดรวม",
