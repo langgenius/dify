@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
@@ -27,6 +28,7 @@ type Options = Partial<
     | 'permission'
     | 'value'
     | 'invalid'
+    | 'onMemberSelect'
   >
 >
 
@@ -34,6 +36,7 @@ type Options = Partial<
 function ControlledSelector({
   permission: initialPermission = PermissionLevel.onlyMe,
   value: initialValue = ['user-1'],
+  onMemberSelect,
   ...props
 }: Options) {
   const [permission, setPermission] = useState<SelectorProps['permission']>(initialPermission)
@@ -50,12 +53,18 @@ function ControlledSelector({
         value={value}
         memberList={memberList}
         onChange={setPermission}
-        onMemberSelect={setValue}
+        onMemberSelect={(memberIds) => {
+          onMemberSelect?.(memberIds)
+          setValue(memberIds)
+        }}
       />
     </>
   )
 }
-async function setup(props: Options = {}, rbacEnabled = false) {
+async function setup(
+  { inDialog, ...props }: Options & { inDialog?: boolean } = {},
+  rbacEnabled = false,
+) {
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1', name: 'Current User', email: 'current@example.com' },
     systemFeatures: { rbac_enabled: rbacEnabled },
@@ -69,7 +78,16 @@ async function setup(props: Options = {}, rbacEnabled = false) {
   const content = (next: Options) => (
     <Wrapper>
       <I18nextProvider i18n={i18n}>
-        <ControlledSelector {...next} />
+        {inDialog ? (
+          <Dialog defaultOpen>
+            <DialogContent>
+              <DialogTitle>Knowledge settings</DialogTitle>
+              <ControlledSelector {...next} />
+            </DialogContent>
+          </Dialog>
+        ) : (
+          <ControlledSelector {...next} />
+        )}
       </I18nextProvider>
     </Wrapper>
   )
@@ -91,10 +109,11 @@ it('keeps the visibility and selected members in the field name across close and
     .element(screen.getByRole('radio', { name: 'All team members', exact: true }))
     .toBeChecked()
   await screen.getByRole('radio', { name: 'Partial team members', exact: true }).click()
-  const john = screen.getByRole('button', { name: 'John Doe john@example.com' })
-  await expect.element(john).toHaveAttribute('aria-pressed', 'false')
+  const john = screen.getByRole('option', { name: 'John Doe john@example.com' })
+  await expect.element(john).toHaveAttribute('aria-selected', 'false')
   await john.click()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'true')
+  await expect.element(john).toHaveAttribute('aria-selected', 'true')
+  await expect.element(screen.getByRole('listbox', { name: 'Partial team members' })).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
   const partial = screen.getByRole('button', {
@@ -103,34 +122,68 @@ it('keeps the visibility and selected members in the field name across close and
   await expect.element(partial).toHaveFocus()
   await expect.element(partial).toHaveAccessibleDescription('Choose who can read this knowledge.')
   await partial.click()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'true')
+  await expect.element(john).toHaveAttribute('aria-selected', 'true')
   await john.click()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'false')
+  await expect.element(john).toHaveAttribute('aria-selected', 'false')
   await john.click()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'true')
+  await expect.element(john).toHaveAttribute('aria-selected', 'true')
   await screen.getByRole('radio', { name: 'Only me', exact: true }).click()
   await expect.element(onlyMe).toHaveFocus()
   await onlyMe.click()
   await screen.getByRole('radio', { name: 'Partial team members', exact: true }).click()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'false')
+  await expect.element(john).toHaveAttribute('aria-selected', 'false')
+})
+
+it('keeps the current user selected and unavailable in the member list', async () => {
+  const { screen } = await setup({ permission: PermissionLevel.partialMembers, value: [] })
+  await screen.getByRole('button', { name: 'Knowledge permission Current User' }).click()
+  const me = screen.getByRole('option', { name: 'Current User(You) current@example.com' })
+  await expect.element(me).toHaveAttribute('aria-selected', 'true')
+  await expect.element(me).toHaveAttribute('aria-disabled', 'true')
+})
+
+it.each([
+  { name: 'includes the current user', value: ['user-1'], added: ['user-1', 'user-2'] },
+  { name: 'omits the current user', value: [], added: ['user-2'] },
+  {
+    name: 'lists the current user after another member',
+    value: ['user-3', 'user-1'],
+    added: ['user-3', 'user-1', 'user-2'],
+  },
+])('reports member toggles in the caller value shape when it $name', async ({ value, added }) => {
+  const onMemberSelect = vi.fn()
+  const { screen } = await setup({
+    permission: PermissionLevel.partialMembers,
+    value,
+    onMemberSelect,
+  })
+  await screen.getByRole('button', { name: /Knowledge permission Current User/ }).click()
+  const john = screen.getByRole('option', { name: 'John Doe john@example.com' })
+  await john.click()
+  await expect.element(john).toHaveAttribute('aria-selected', 'true')
+  expect(onMemberSelect).toHaveBeenLastCalledWith(added)
+  await john.click()
+  await expect.element(john).toHaveAttribute('aria-selected', 'false')
+  expect(onMemberSelect).toHaveBeenLastCalledWith(value)
+  expect(onMemberSelect).toHaveBeenCalledTimes(2)
 })
 
 it('freezes an open picker when disabled and retains selection until it is unlocked', async () => {
   const props = { permission: PermissionLevel.partialMembers, value: ['user-1', 'user-2'] }
   const { screen, rerender } = await setup(props)
   await screen.getByRole('button', { name: /Knowledge permission Current User/ }).click()
-  const john = screen.getByRole('button', { name: 'John Doe john@example.com' })
+  const john = screen.getByRole('option', { name: 'John Doe john@example.com' })
   const onlyMe = screen.getByRole('radio', { name: 'Only me', exact: true })
-  const search = screen.getByRole('searchbox', { name: 'Search', exact: true })
+  const search = screen.getByRole('combobox', { name: 'Search', exact: true })
   await rerender({ ...props, disabled: true })
-  await expect.element(john).toBeDisabled()
+  await expect.element(john).toHaveAttribute('aria-disabled', 'true')
   await expect.element(onlyMe).toBeDisabled()
   await expect.element(search).toBeDisabled()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'true')
+  await expect.element(john).toHaveAttribute('aria-selected', 'true')
   await expect.element(screen.getByRole('radio', { name: 'Partial team members' })).toBeChecked()
   await rerender({ ...props, disabled: false })
   await john.click()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'false')
+  await expect.element(john).toHaveAttribute('aria-selected', 'false')
   await onlyMe.click()
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
   await expect
@@ -147,9 +200,9 @@ it('allows member edits while visibility changes are locked', async () => {
   const onlyMe = screen.getByRole('radio', { name: 'Only me', exact: true })
   await expect.element(onlyMe).toBeDisabled()
   await expect.element(screen.getByRole('radio', { name: 'Partial team members' })).toBeChecked()
-  const john = screen.getByRole('button', { name: 'John Doe john@example.com' })
+  const john = screen.getByRole('option', { name: 'John Doe john@example.com' })
   await john.click()
-  await expect.element(john).toHaveAttribute('aria-pressed', 'true')
+  await expect.element(john).toHaveAttribute('aria-selected', 'true')
   await userEvent.keyboard('{Escape}')
   await expect
     .element(screen.getByRole('button', { name: 'Knowledge permission Current User, John Doe' }))
@@ -176,27 +229,79 @@ it('updates visibility with arrow navigation without closing the popover', async
     .toHaveFocus()
 })
 
-it('filters members, shows an empty result and clears back to the full list', async () => {
+it('moves from the visibility options to the member search and toggles members from the keyboard', async () => {
   const { screen } = await setup({ permission: PermissionLevel.partialMembers })
   await screen.getByRole('button', { name: 'Knowledge permission Current User' }).click()
-  const search = screen.getByRole('searchbox', { name: 'Search', exact: true })
-  await search.fill('Jane')
-  const john = screen.getByRole('button', { name: 'John Doe john@example.com' })
-  await expect.element(john).not.toBeInTheDocument()
+  const partial = screen.getByRole('radio', { name: 'Partial team members', exact: true })
+  await expect.element(partial).toHaveFocus()
+  await userEvent.tab()
+  const search = screen.getByRole('combobox', { name: 'Search', exact: true })
+  await expect.element(search).toHaveFocus()
+  await userEvent.keyboard('jane')
+  const jane = screen.getByRole('option', { name: 'Jane Smith jane@example.com' })
+  await userEvent.keyboard('{ArrowDown}')
+  await expect.element(jane).toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(jane).toHaveAttribute('aria-selected', 'true')
   await expect
-    .element(screen.getByRole('button', { name: 'Jane Smith jane@example.com' }))
+    .element(screen.getByRole('dialog', { name: 'Permissions', exact: true }))
     .toBeVisible()
+  await expect.element(search).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('button', { name: 'Knowledge permission Current User, Jane Smith' }))
+    .toHaveFocus()
+})
+
+it('filters members by name or email ignoring case, shows an empty result and starts the next open unfiltered', async () => {
+  const { screen } = await setup({ permission: PermissionLevel.partialMembers })
+  const trigger = screen.getByRole('button', { name: 'Knowledge permission Current User' })
+  await trigger.click()
+  const search = screen.getByRole('combobox', { name: 'Search', exact: true })
+  const john = screen.getByRole('option', { name: 'John Doe john@example.com' })
+  const jane = screen.getByRole('option', { name: 'Jane Smith jane@example.com' })
+  await search.fill('smith')
+  await expect.element(john).not.toBeInTheDocument()
+  await expect.element(jane).toBeVisible()
+  await search.fill('JOHN@')
+  await expect.element(john).toBeVisible()
+  await expect.element(jane).not.toBeInTheDocument()
   await search.fill('Nobody')
   await expect.element(screen.getByText(/No members match your search query/)).toBeVisible()
-  await expect
-    .element(screen.getByRole('button', { name: 'Jane Smith jane@example.com' }))
-    .not.toBeInTheDocument()
-  await screen.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect.element(john).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  await trigger.click()
   await expect.element(search).toHaveValue('')
   await expect.element(john).toBeVisible()
+  await expect.element(jane).toBeVisible()
+})
+
+it('closes only the permission popover on Escape inside a dialog and keeps the selection', async () => {
+  const onMemberSelect = vi.fn()
+  const { screen } = await setup({
+    permission: PermissionLevel.partialMembers,
+    value: ['user-1', 'user-2'],
+    onMemberSelect,
+    inDialog: true,
+  })
+  const trigger = screen.getByRole('button', {
+    name: 'Knowledge permission Current User, John Doe',
+  })
+  await trigger.click()
   await expect
-    .element(screen.getByRole('button', { name: 'Jane Smith jane@example.com' }))
-    .toBeVisible()
+    .element(screen.getByRole('radio', { name: 'Partial team members', exact: true }))
+    .toHaveFocus()
+  await userEvent.tab()
+  await expect.element(screen.getByRole('combobox', { name: 'Search', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Permissions', exact: true }))
+    .not.toBeInTheDocument()
+  await expect.element(screen.getByRole('dialog', { name: 'Knowledge settings' })).toBeVisible()
+  await expect.element(trigger).toHaveFocus()
+  expect(onMemberSelect).not.toHaveBeenCalled()
 })
 
 it.each([
