@@ -103,9 +103,20 @@ type SelectTriggerProps = BaseSelect.Trigger.Props & {
    * @default 'medium'
    */
   size?: SelectSize
+  /**
+   * Whether to render the default trailing dropdown icon.
+   * @default true
+   */
+  showIcon?: boolean
 }
 
-function SelectTrigger({ className, children, size, ...props }: SelectTriggerProps) {
+function SelectTrigger({
+  className,
+  children,
+  size,
+  showIcon = true,
+  ...props
+}: SelectTriggerProps) {
   return (
     <BaseSelect.Trigger
       className={(state) =>
@@ -114,9 +125,11 @@ function SelectTrigger({ className, children, size, ...props }: SelectTriggerPro
       {...props}
     >
       <span className="min-w-0 grow truncate">{children}</span>
-      <BaseSelect.Icon className="shrink-0 text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
-        <span className="i-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
-      </BaseSelect.Icon>
+      {showIcon && (
+        <BaseSelect.Icon className="shrink-0 text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
+          <span className="i-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
+        </BaseSelect.Icon>
+      )}
     </BaseSelect.Trigger>
   )
 }

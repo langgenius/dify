@@ -43,7 +43,8 @@ export function LogSelectField<T extends string>({
         <div className="relative">
           <SelectTrigger
             ref={triggerRef}
-            className={canClear ? 'pe-8 [&>*:last-child]:hidden' : undefined}
+            showIcon={!canClear}
+            className={canClear ? 'pe-8' : undefined}
           >
             <SelectValue />
           </SelectTrigger>
