@@ -1,6 +1,7 @@
 """SQLAlchemy repository for tenant-owned dataset state."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import fields
 from typing import Protocol
 
 from sqlalchemy import and_, delete, exists, literal, select
@@ -48,6 +49,7 @@ from services.knowledge.datasets.contracts import (
     PreparedRagPipelineDatasetSettings,
     PreparedRagPipelineDatasetUpdate,
     RagPipelineDatasetCreateMutation,
+    RagPipelineDatasetSettings,
 )
 from services.knowledge.documents.contracts import DocumentCreationDefaults
 from services.knowledge.entities.datasets import DatasetCleanupRecord
@@ -726,7 +728,11 @@ class SQLAlchemyDatasetRepository:
                 action=mutation.index_action,
                 from_rag_pipeline=False,
             )
-            if dataset.runtime_mode == DatasetRuntimeMode.RAG_PIPELINE and dataset.pipeline_id:
+            if (
+                dataset.runtime_mode == DatasetRuntimeMode.RAG_PIPELINE
+                and dataset.pipeline_id
+                and any(setting.name in values for setting in fields(RagPipelineDatasetSettings))
+            ):
                 if self._rag_pipeline_projection_writer is None:
                     raise RuntimeError("RAG pipeline dataset projection writer is not configured")
                 self._rag_pipeline_projection_writer.stage_dataset_settings(

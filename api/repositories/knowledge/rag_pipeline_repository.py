@@ -21,6 +21,7 @@ from repositories.file.upload_file_repository import lock_and_validate_owned_upl
 from repositories.knowledge.dataset_read_repository import get_dataset_doc_form, get_dataset_for_tenant
 from repositories.knowledge.dataset_repository import lock_dataset_for_child_write
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.entities.knowledge_entities.rag_pipeline_entities import RetrievalSetting
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetNotFoundError
@@ -40,10 +41,11 @@ def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
     if not isinstance(nodes, list):
         return graph
 
+    retrieval = RetrievalSetting.from_dataset(dataset.retrieval_model_dict, dataset.indexing_technique)
     settings: dict[str, object] = {
         "embedding_model": dataset.embedding_model,
         "embedding_model_provider": dataset.embedding_model_provider,
-        "retrieval_model": dataset.retrieval_model,
+        "retrieval_model": retrieval.model_dump(exclude_unset=True),
         "chunk_structure": dataset.chunk_structure,
         "indexing_technique": dataset.indexing_technique,
         "keyword_number": dataset.keyword_number,
@@ -146,7 +148,7 @@ def _transform_source(dataset: Dataset, session: Session) -> TransformSource:
         dataset.embedding_model,
         dataset.embedding_model_provider,
         dataset.keyword_number,
-        dataset.retrieval_model,
+        dataset.retrieval_model_dict if dataset.retrieval_model else None,
         dataset.summary_index_setting,
     )
 
@@ -186,7 +188,7 @@ class DatasetPipelineConversionRepository:
         retrieval_model: dict[str, Any] | None,
         websites: dict[str, ConvertedWebsite],
     ) -> str:
-        """Bind the winning conversion and its document updates atomically, or reuse a concurrent winner."""
+        """Bind atomically, filling only absent retrieval settings, or reuse a concurrent winner."""
         with self._sessions.begin() as session:
             dataset = lock_dataset_for_child_write(session, ref)
             if dataset is None:
@@ -207,7 +209,8 @@ class DatasetPipelineConversionRepository:
             else:
                 pipeline = _create_pipeline(template, tenant_id=ref.tenant_id, account_id=actor_id, session=session)
                 dataset.chunk_structure = current.doc_form
-                dataset.retrieval_model = retrieval_model
+                if not dataset.retrieval_model:
+                    dataset.retrieval_model = retrieval_model
             session.flush()
             dataset.pipeline_id = pipeline.id
             dataset.runtime_mode = DatasetRuntimeMode.RAG_PIPELINE

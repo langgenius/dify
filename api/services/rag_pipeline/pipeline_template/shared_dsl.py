@@ -1,18 +1,34 @@
 """DSL projection safe to share as a workspace pipeline template."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from typing import Any
 
 import yaml
 
 from core.entities.parameter_entities import CommonParameterType
+from core.workflow.variable_prefixes import (
+    CONVERSATION_VARIABLE_NODE_ID,
+    ENVIRONMENT_VARIABLE_NODE_ID,
+    RAG_PIPELINE_VARIABLE_NODE_ID,
+)
 from graphon.enums import BuiltinNodeTypes
 from graphon.variables.template_resolution import VARIABLE_PATTERN
+from services.rag_pipeline.datasource_parameters import datasource_reference_name
 
 type ParameterTypes = Callable[[str, str, str, str], Mapping[str, str]]
 
 
-def _is_selector(value: Any) -> bool:
+def _is_selector(value: Any, kind: str, datasource_selectors: Set[tuple[str, ...]]) -> bool:
+    """Keep only whole references. Datasource arrays may also be literals, so require a declared path."""
+    if kind == BuiltinNodeTypes.DATASOURCE:
+        if isinstance(value, str):
+            value = {"value": value}
+        if not isinstance(value, dict) or datasource_reference_name(value) is None:
+            return False
+        path = value.get("value")
+        return not isinstance(path, list) or (
+            all(isinstance(part, str) for part in path) and tuple(path) in datasource_selectors
+        )
     if isinstance(value, dict) and isinstance(value.get("value"), dict):
         value = value["value"]
     if isinstance(value, dict):
@@ -32,6 +48,7 @@ def _share_inputs(
     version: str = "",
     *,
     tool_lists: set[str] | None = None,
+    datasource_selectors: Set[tuple[str, ...]] = frozenset(),
 ) -> None:
     declared = {schema["name"]: schema["type"] for schema in schemas if schema.get("name") and schema.get("type")}
     secret_fields = {key for key, field_type in declared.items() if field_type == CommonParameterType.SECRET_INPUT}
@@ -46,8 +63,10 @@ def _share_inputs(
         for key, value in list(binding.items()):
             field_type = declared.get(key)
             if key in secret_fields or (not field_type and key not in (tool_lists or ())):
-                if not _is_selector(value):
+                if not _is_selector(value, kind, datasource_selectors):
                     del binding[key]
+                elif kind == BuiltinNodeTypes.DATASOURCE and isinstance(value, dict):
+                    binding[key] = {field: value[field] for field in ("type", "value") if field in value}
 
 
 def _share_http_headers(headers: str, custom_header: str) -> str:
@@ -114,8 +133,23 @@ def _share_agent_inputs(data: dict, resolve: ParameterTypes | None) -> None:
 
 
 def remove_workflow_credentials(workflow: Mapping[str, Any], resolve: ParameterTypes | None = None) -> None:
-    for field in ("environment_variables", "conversation_variables"):
+    """Redact a workflow in place, keeping datasource array references only for variables declared by the graph."""
+    rag_variables = {
+        (owner, name)
+        for variable in workflow.get("rag_pipeline_variables") or []
+        if isinstance(variable, Mapping)
+        and isinstance(owner := variable.get("belong_to_node_id"), str)
+        and isinstance(name := variable.get("variable"), str)
+    }
+    datasource_selectors: set[tuple[str, ...]] = set(rag_variables)
+    datasource_selectors.update((RAG_PIPELINE_VARIABLE_NODE_ID, owner, name) for owner, name in rag_variables)
+    for field, namespace in (
+        ("environment_variables", ENVIRONMENT_VARIABLE_NODE_ID),
+        ("conversation_variables", CONVERSATION_VARIABLE_NODE_ID),
+    ):
         for variable in workflow.get(field) or []:
+            if isinstance(name := variable.get("name"), str):
+                datasource_selectors.add((namespace, name))
             if variable.get("value_type") == "secret":
                 variable["value"] = ""
     for node in workflow.get("graph", {}).get("nodes", []):
@@ -141,6 +175,7 @@ def remove_workflow_credentials(workflow: Mapping[str, Any], resolve: ParameterT
                 provider,
                 name,
                 data.get("plugin_unique_identifier", ""),
+                datasource_selectors=datasource_selectors,
             )
         elif kind == BuiltinNodeTypes.HTTP_REQUEST:
             config = (data.get("authorization") or {}).get("config")

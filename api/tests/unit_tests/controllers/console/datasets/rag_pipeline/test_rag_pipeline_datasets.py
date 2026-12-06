@@ -8,17 +8,20 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.plugin.impl.plugin import PluginInstaller
 from core.rbac import RBACPermission
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
 from models.dataset import Dataset, Pipeline
-from models.enums import PermissionEnum
+from models.enums import DatasetRuntimeMode, DataSourceType, PermissionEnum
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
 from services.entities.feature_entities import KnowledgeRateLimitModel
 from services.feature_service import FeatureService
 from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.model_configuration import KnowledgeModelConfigurationGateway
+from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.rbac.contracts import RBACResourceType, ReplaceMemberBindings
 from services.rbac.members import MemberService
 from tasks.clean_dataset_task import clean_dataset_task
@@ -30,6 +33,101 @@ from .conftest import ACTOR, BASE, DATASET, TENANT, dsl_payload
 @pytest.fixture(autouse=True)
 def billing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(FeatureService, "get_knowledge_rate_limit", lambda _tenant: KnowledgeRateLimitModel())
+
+
+@pytest.mark.parametrize(
+    ("stored_settings", "expected_top_k"),
+    [
+        ({"weights": {}}, 2),
+        (
+            {
+                "top_k": "7",
+                "weights": {
+                    "weight_type": "semantic_first",
+                    "vector_setting": {
+                        "embedding_model_name": "model",
+                        "embedding_provider_name": "provider",
+                        "vector_weight": 0.7,
+                    },
+                    "keyword_setting": {"keyword_weight": 0.3},
+                },
+            },
+            7,
+        ),
+    ],
+    ids=["empty-weights", "configured-weights"],
+)
+def test_converted_hybrid_dataset_can_be_renamed_and_republished(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    stored_settings: dict[str, object],
+    expected_top_k: int,
+) -> None:
+    config_overrides(MARKETPLACE_ENABLED=False)
+    monkeypatch.setattr(PluginInstaller, "fetch_plugin_installation_by_ids", lambda *_: [])
+    monkeypatch.setattr(
+        KnowledgeModelConfigurationGateway,
+        "resolve_embedding_model",
+        lambda _self, *, provider, model, **_: EmbeddingModelConfiguration(provider=provider, model=model),
+    )
+    stored = {
+        "search_method": "hybrid_search",
+        "reranking_mode": "weighted_score",
+        **stored_settings,
+        "score_threshold": "0.45",
+        "reranking_enable": "false",
+        "score_threshold_enabled": "false",
+    }
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.pipeline_id = None
+        dataset.runtime_mode = DatasetRuntimeMode.GENERAL
+        dataset.data_source_type = DataSourceType.UPLOAD_FILE
+        dataset.indexing_technique = "high_quality"
+        dataset.chunk_structure = "text_model"
+        dataset.embedding_model_provider = "provider"
+        dataset.embedding_model = "model"
+        dataset.retrieval_model = stored
+
+    converted = client.post(f"/console/api/rag/pipelines/transform/datasets/{DATASET}")
+    assert converted.status_code == 200, converted.get_json()
+    workflows = f"/console/api/rag/pipelines/{converted.get_json()['pipeline_id']}/workflows"
+
+    def check_graphs(*, threshold_enabled: bool) -> None:
+        for version in ("draft", "publish"):
+            graph = client.get(f"{workflows}/{version}").get_json()["graph"]
+            settings = next(
+                n["data"]["retrieval_model"] for n in graph["nodes"] if n["data"]["type"] == "knowledge-index"
+            )
+            assert settings["reranking_enable"] is False
+            assert settings["score_threshold_enabled"] is threshold_enabled
+            assert settings["search_method"] == "hybrid_search"
+            assert settings["top_k"] == expected_top_k
+            assert settings["score_threshold"] == 0.45
+            assert settings["weights"] == (stored_settings["weights"] or None)
+
+    check_graphs(threshold_enabled=False)
+    active_id = client.get(f"{workflows}/publish").get_json()["id"]
+    renamed = client.patch(f"/console/api/datasets/{DATASET}", json={"name": "Renamed"})
+    assert renamed.status_code == 200, renamed.get_json()
+    assert renamed.get_json()["name"] == "Renamed"
+    assert renamed.get_json()["external_retrieval_model"]["top_k"] == expected_top_k
+    assert client.get(f"{workflows}/publish").get_json()["id"] == active_id
+    check_graphs(threshold_enabled=False)
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, DATASET).retrieval_model == stored
+    published = client.post(f"{workflows}/publish")
+    assert published.status_code == 200, published.get_json()
+    check_graphs(threshold_enabled=False)
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, DATASET).retrieval_model["weights"] == (stored_settings["weights"] or None)
+    updated = client.patch(
+        f"/console/api/datasets/{DATASET}", json={"retrieval_model": {**stored, "score_threshold_enabled": "true"}}
+    )
+    assert updated.status_code == 200, updated.get_json()
+    check_graphs(threshold_enabled=True)
 
 
 @pytest.mark.parametrize("route", ["dataset", "empty-dataset"])

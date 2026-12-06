@@ -1,6 +1,6 @@
 import contextlib
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, create_autospec
@@ -18,7 +18,11 @@ from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
 from core.datasource.__base.datasource_runtime import DatasourceRuntime
-from core.datasource.entities.datasource_entities import DatasourceProviderType
+from core.datasource.entities.datasource_entities import (
+    DatasourceProviderType,
+    OnlineDriveBrowseFilesRequest,
+    OnlineDriveBrowseFilesResponse,
+)
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
@@ -27,7 +31,10 @@ from models.enums import DataSourceType, EndUserType
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
+from services.data_source.credential_gateway import (
+    ActorAwareDatasourceCredentialGateway,
+    DatasourceCredentialNotFoundError,
+)
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_service import FileService
 from services.knowledge.documents.contracts import DocumentCreationEnvironment, DocumentCreationLimits
@@ -819,6 +826,65 @@ def test_format_datasource_info_list_non_online_drive(generator):
     assert result == [{"name": "file"}]
 
 
+@pytest.mark.parametrize("node_credential", ["node-grant", None])
+def test_online_document_batch_checks_each_effective_credential_once_per_request(
+    generator: module.PipelineGenerator,
+    mocker: MockerFixture,
+    node_credential: str | None,
+) -> None:
+    workflow = _build_workflow(
+        graph={
+            "nodes": [
+                {
+                    "id": "source",
+                    "data": {
+                        "type": "datasource",
+                        "provider_type": "online_document",
+                        "plugin_id": "plugin",
+                        "provider_name": "docs",
+                        "credential_id": node_credential,
+                    },
+                }
+            ]
+        }
+    )
+    requested: list[str | None] = []
+
+    def select_credential(
+        *, credential_id: str | None, workspace_id: str, actor_id: str | None, provider: str, plugin_id: str
+    ) -> str | None:
+        assert (workspace_id, actor_id, provider, plugin_id) == (TENANT_ID, USER_ID, "docs", "plugin")
+        requested.append(credential_id)
+        if credential_id == "denied":
+            raise DatasourceCredentialNotFoundError()
+        return credential_id or "workspace-default"
+
+    mocker.patch.object(generator._credentials, "select_id", side_effect=select_credential)
+    pages = [{"id": str(i)} for i in range(100)]
+
+    def format_pages(items: list[Mapping[str, object]]) -> list[Mapping[str, object]]:
+        return generator._format_datasource_info_list(
+            DatasourceProviderType.ONLINE_DOCUMENT,
+            items,
+            _build_pipeline(),
+            workflow,
+            "source",
+            _build_user(),
+            credential_actor_id=USER_ID,
+        )
+
+    result = format_pages(
+        [*pages, {"id": "explicit", "credential_id": node_credential}, {"id": "other", "credential_id": "another"}]
+    )
+    assert requested == [node_credential, "another"]
+    assert [item["credential_id"] for item in result] == [node_credential or "workspace-default"] * 101 + ["another"]
+    with pytest.raises(DatasourceCredentialNotFoundError):
+        format_pages([*pages, {"id": "rejected", "credential_id": "denied"}])
+    with pytest.raises(ValueError, match="credential ID must be a string"):
+        format_pages([{"id": "invalid", "credential_id": {"id": "another"}}])
+    assert requested == [node_credential, "another", node_credential, "denied"]
+
+
 def test_format_datasource_info_list_missing_node_data(generator):
     workflow = _build_workflow()
 
@@ -845,40 +911,62 @@ def test_format_datasource_info_list_online_drive_folder(generator, mocker: Mock
                         "plugin_id": "p",
                         "provider_name": "provider",
                         "datasource_name": "drive",
-                        "credential_id": "cred",
                     },
                 }
             ]
         },
     )
 
-    runtime = OnlineDriveDatasourcePlugin(
-        datasource_entity("drive"), DatasourceRuntime(tenant_id=TENANT_ID), TENANT_ID, "icon", "plugin"
-    )
+    def make_runtime(**_options: object) -> OnlineDriveDatasourcePlugin:
+        return OnlineDriveDatasourcePlugin(
+            datasource_entity("drive"), DatasourceRuntime(tenant_id=TENANT_ID), TENANT_ID, "icon", "plugin"
+        )
 
-    mocker.patch(
-        "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
-        return_value=runtime,
-    )
-    generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"]
-    generator._credentials.resolve.return_value = {"k": "v"}
+    def browse(
+        runtime: OnlineDriveDatasourcePlugin, user_id: str, request: OnlineDriveBrowseFilesRequest, provider_type: str
+    ) -> Iterator[OnlineDriveBrowseFilesResponse]:
+        assert (user_id, provider_type) == (USER_ID, DatasourceProviderType.ONLINE_DRIVE)
+        yield OnlineDriveBrowseFilesResponse.model_validate(
+            {
+                "result": [
+                    {
+                        "files": [
+                            {
+                                "id": request.prefix,
+                                "name": runtime.runtime.credentials["token"],
+                                "size": 1,
+                                "type": "file",
+                            }
+                        ]
+                    }
+                ]
+            }
+        )
 
-    mocker.patch.object(
-        module,
-        "get_files_in_folder",
-        side_effect=lambda *args, **kwargs: args[4].append({"id": "f"}),
+    load_runtime = mocker.patch(
+        "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime", side_effect=make_runtime
     )
-
-    result = generator._format_datasource_info_list(
-        DatasourceProviderType.ONLINE_DRIVE,
-        [{"id": "folder", "type": "folder", "name": "Folder", "bucket": "b"}],
-        _build_pipeline(),
-        workflow,
-        "start",
-        _build_user(),
-    )
-
-    assert result == [{"id": "f"}]
+    mocker.patch.object(OnlineDriveDatasourcePlugin, "online_drive_browse_files", browse)
+    # Omitted and explicit IDs can resolve to the same credential.
+    generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"] or "cred"
+    generator._credentials.resolve.side_effect = lambda **kwargs: {"token": "token-" + kwargs["credential_id"]}
+    items = [
+        {"id": str(i), "type": "folder", "bucket": "b", "credential_id": requested}
+        for i, requested in enumerate([None, "cred", None, "other", "cred", None])
+    ]
+    expected_ids = [item["credential_id"] or "cred" for item in items]
+    for batch in (1, 2):
+        files = generator._format_datasource_info_list(
+            DatasourceProviderType.ONLINE_DRIVE, items, _build_pipeline(), workflow, "start", _build_user()
+        )
+        assert [file["id"] for file in files] == [item["id"] for item in items]
+        assert [file["credential_id"] for file in files] == expected_ids
+        assert [file["name"] for file in files] == [f"token-{credential}" for credential in expected_ids]
+        assert [call.kwargs["credential_id"] for call in generator._credentials.resolve.call_args_list] == [
+            "cred",
+            "other",
+        ] * batch
+        assert load_runtime.call_count == 2 * batch
 
 
 def test_format_datasource_info_list_online_drive_file_preserves_credential_id(generator, mocker: MockerFixture):
@@ -900,21 +988,8 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
         },
     )
 
-    class RuntimeCredentials:
-        credentials = None
-
-    class Runtime:
-        runtime = RuntimeCredentials()
-
-        def datasource_provider_type(self):
-            return DatasourceProviderType.ONLINE_DRIVE
-
-    mocker.patch(
-        "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
-        return_value=Runtime(),
-    )
+    load_runtime = mocker.patch("core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime")
     generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"]
-    generator._credentials.resolve.return_value = {"k": "v"}
 
     result = generator._format_datasource_info_list(
         DatasourceProviderType.ONLINE_DRIVE,
@@ -930,6 +1005,8 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
 
     assert result[0]["credential_id"] == "cred-1"
     assert result[1]["credential_id"] == "cred"
+    load_runtime.assert_not_called()
+    generator._credentials.resolve.assert_not_called()
 
 
 def test_get_files_in_folder_propagates_credential_id(generator):

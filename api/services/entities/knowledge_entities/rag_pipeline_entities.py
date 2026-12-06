@@ -1,7 +1,9 @@
-from typing import Literal, NamedTuple
+from collections.abc import Mapping
+from typing import Any, Literal, NamedTuple, Self
 
 from pydantic import BaseModel, Field, field_validator
 
+from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from enums.dsl import ImportStatus
 from services.knowledge.entities.metadata import MetadataFilteringCondition
@@ -37,6 +39,7 @@ class WeightedScoreConfig(BaseModel):
     Weighted score Config.
     """
 
+    weight_type: str | None = Field(default=None, exclude_if=lambda value: value is None)
     vector_setting: VectorSetting | None
     keyword_setting: KeywordSetting | None
 
@@ -68,6 +71,16 @@ class RetrievalSetting(BaseModel):
     metadata_filtering_conditions: MetadataFilteringCondition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+
+    @classmethod
+    def from_dataset(cls, settings: Mapping[str, Any], indexing_technique: str | None) -> Self:
+        """Validate stored settings for a workflow node, preserving the original dataset mapping."""
+        retrieval = dict(settings)
+        if retrieval.get("weights") == {}:
+            retrieval["weights"] = None
+        if indexing_technique == IndexTechniqueType.ECONOMY:
+            retrieval["search_method"] = RetrievalMethod.KEYWORD_SEARCH
+        return cls.model_validate(retrieval)
 
 
 class KnowledgeConfiguration(BaseModel):

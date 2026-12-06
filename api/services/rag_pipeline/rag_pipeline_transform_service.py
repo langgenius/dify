@@ -9,7 +9,6 @@ import yaml
 
 from constants import DOCUMENT_EXTENSIONS
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration, RetrievalSetting
 from services.knowledge.dataset_access import DatasetAccess
@@ -56,7 +55,7 @@ class RagPipelineTransformService:
         if pipeline_id is None:
             if source.provider != "vendor":
                 raise ValueError("External dataset is not supported")
-            retrieval = source.retrieval_model
+            retrieval = None
             template = None
             websites: dict[str, ConvertedWebsite] = {}
             if source.doc_form and (source.datasource_type or source.indexing_technique):
@@ -110,8 +109,8 @@ def _add_watercrawl(template: dict[str, Any]) -> None:
 
 
 def _apply_dataset_settings(template: dict[str, Any], source: TransformSource) -> dict[str, Any] | None:
-    """Apply the dataset settings to the shipped graph and return the retrieval configuration to persist."""
-    retrieval = source.retrieval_model
+    """Prepare publishable index nodes from dataset settings. Invalid nodes fail before provisioning or binding."""
+    retrieval = None
     for node in template["workflow"]["graph"]["nodes"]:
         data = node["data"]
         if (
@@ -121,19 +120,19 @@ def _apply_dataset_settings(template: dict[str, Any], source: TransformSource) -
         ):
             data["fileExtensions"] = [ext.lower() for ext in extensions if ext in DOCUMENT_EXTENSIONS]
         elif data.get("type") == "knowledge-index":
-            configuration = KnowledgeConfiguration.model_validate(data)
+            data["retrieval_model"] = RetrievalSetting.from_dataset(
+                source.retrieval_model or data["retrieval_model"], source.indexing_technique
+            )
             if source.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-                configuration.embedding_model = source.embedding_model or ""
-                configuration.embedding_model_provider = source.embedding_model_provider or ""
-            if retrieval:
-                configuration.retrieval_model = RetrievalSetting.model_validate(retrieval)
-            if source.indexing_technique == IndexTechniqueType.ECONOMY:
-                configuration.keyword_number = source.keyword_number
-                configuration.retrieval_model.search_method = RetrievalMethod.KEYWORD_SEARCH
-            retrieval = configuration.retrieval_model.model_dump()
+                data["embedding_model"] = source.embedding_model or ""
+                data["embedding_model_provider"] = source.embedding_model_provider or ""
+            elif source.indexing_technique == IndexTechniqueType.ECONOMY:
+                data["keyword_number"] = source.keyword_number
             if source.summary_index_setting:
-                configuration.summary_index_setting = source.summary_index_setting
-            data.update(configuration.model_dump())
+                data["summary_index_setting"] = source.summary_index_setting
+            configuration = KnowledgeConfiguration.model_validate(data)
+            retrieval = configuration.retrieval_model.model_dump(exclude_unset=source.retrieval_model is not None)
+            data.update(configuration.model_dump(exclude={"retrieval_model"}), retrieval_model=retrieval)
     return retrieval
 
 

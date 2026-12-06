@@ -21,10 +21,13 @@ from core.plugin.impl.tool import PluginToolManager
 from core.rbac import RBACPermission
 from core.tools.tool_manager import ToolManager
 from models.dataset import Dataset, PipelineCustomizedTemplate, PipelineRecommendedPlugin
-from services.entities.feature_entities import FeatureModel
+from services.entities.feature_entities import FeatureModel, LicenseStatus
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.rag_pipeline.datasource_parameters import resolve_datasource_parameters
+from services.rag_pipeline.rag_pipeline_transform_service import load_transform_template
+from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT, dsl_payload
@@ -236,7 +239,7 @@ def test_existing_template_detail_and_download_redact_plugin_inputs_and_credenti
                     "datasource_name": "pages",
                     "plugin_unique_identifier": version,
                     "datasource_parameters": {
-                        "access": {"type": "constant", "value": "old-datasource-secret"},
+                        "access": {"value": ["old-datasource-secret", "PRIVATE"]},
                         "title": {"type": "constant", "value": version},
                         "saved_ref": {"type": "variable", "value": ["env", "PRIVATE"]},
                     },
@@ -323,6 +326,107 @@ def test_existing_template_detail_and_download_redact_plugin_inputs_and_credenti
         session.get_one(PipelineCustomizedTemplate, template_id).tenant_id = "another-workspace"
     assert client.get(detail_url).status_code == 404
     assert client.post(export_url).status_code == 404
+
+
+@pytest.mark.parametrize("selector_prefix", [None, ("rag",), ()], ids=["string-selector", "rag-array", "node-array"])
+def test_shipped_website_template_bindings_survive_download_and_import(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    selector_prefix: tuple[str, ...] | None,
+) -> None:
+    source = load_transform_template("text_model", "website_crawl", "high_quality")
+
+    jina = next(n for n in source["workflow"]["graph"]["nodes"] if n["data"].get("datasource_name") == "jina_reader")
+    bindings = jina["data"]["datasource_parameters"]
+    url_reference = bindings["url"]["value"]
+    if selector_prefix is not None:
+        bindings["url"] = {"value": [*selector_prefix, jina["id"], "jina_url"]}
+    expected = dict(bindings)
+    bindings["url"] = {**bindings["url"], "preview": "private-prefix"}
+    # An undeclared mixed string containing a literal must still be redacted.
+    bindings["private"] = {"type": "mixed", "value": "private-prefix " + url_reference}
+    bindings["literal"] = {"type": "constant", "value": url_reference}
+    bindings["literal_array"] = {"type": "constant", "value": ["rag", jina["id"], "jina_url"]}
+    bindings["untyped_literal"] = {"value": ["private-prefix", "jina_url"]}
+    bindings["unknown_variable"] = {"value": ["rag", jina["id"], "private-prefix"]}
+    bindings["wrong_scope"] = {"value": ["rag", "shared", "jina_url"]}
+    bindings["wrong_short_scope"] = {"value": ["shared", "jina_url"]}
+    bindings["undeclared_short_name"] = {"value": [jina["id"], "private-prefix"]}
+    bindings["malformed"] = {"value": [{"token": "private-prefix"}, "jina_url"]}
+    bindings["literal_object"] = {"type": "constant", "value": {"value": ["rag", jina["id"], "jina_url"]}}
+    with sqlite_session_factory.begin() as session:
+        template = PipelineCustomizedTemplate(
+            name="Website",
+            tenant_id=TENANT,
+            description="",
+            icon={},
+            language="en-US",
+            created_by=ACTOR,
+            yaml_content=yaml.safe_dump(source),
+            install_count=0,
+            position=1,
+            chunk_structure="text_model",
+        )
+        session.add(template)
+        session.flush()
+        template_id = template.id
+
+    def unavailable(*_args: object, **_kwargs: object) -> Never:
+        raise PluginNotFoundError("No installed declaration")
+
+    monkeypatch.setattr(PluginToolManager, "_request_with_plugin_daemon_response", unavailable)
+    download = client.post(f"/console/api/rag/pipeline/customized/templates/{template_id}")
+    assert download.status_code == 200
+    content = download.get_json()["data"]
+    assert "private-prefix" not in content
+    imported = client.post(
+        "/console/api/rag/pipelines/imports",
+        json={"mode": "yaml-content", "yaml_content": content, "pipeline_id": PIPELINE},
+    )
+    assert imported.status_code == 200, imported.get_json()
+    draft = client.get(BASE + "/workflows/draft").get_json()
+    imported_node = next(n for n in draft["graph"]["nodes"] if n["id"] == jina["id"])
+    imported_bindings = imported_node["data"]["datasource_parameters"]
+    assert imported_bindings == expected
+    resolved = resolve_datasource_parameters(
+        imported_bindings,
+        {
+            "jina_url": "https://example.com/page",
+            "jina_limit": 12,
+            "jina_crawl_sub_pages": True,
+            "jina_use_sitemap": False,
+        },
+    )
+    assert resolved == {"url": "https://example.com/page", "limit": 12, "crawl_sub_pages": True, "use_sitemap": False}
+
+
+@pytest.mark.parametrize(
+    "status", [LicenseStatus.ACTIVE, LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST]
+)
+def test_template_publication_requires_a_valid_enterprise_license(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    status: LicenseStatus,
+) -> None:
+    features = FeatureModel()
+    features.knowledge_pipeline.publish_enabled = True
+    monkeypatch.setattr(FeatureService, "get_features", lambda *_, **__: features)
+    graph = json.loads(dsl_payload()["yaml_content"])["workflow"]["graph"]
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    monkeypatch.setattr(SystemFeatureService, "get_license_status", lambda: status)
+    response = client.post(BASE + "/customized/publish", json=_payload())
+    with sqlite_session_factory() as session:
+        template_id = session.scalar(select(PipelineCustomizedTemplate.id))
+    if status == LicenseStatus.ACTIVE:
+        assert response.status_code == 204
+        assert template_id is not None
+    else:
+        assert response.status_code == 401
+        assert response.get_json()["code"] == "unauthorized_and_force_logout"
+        assert template_id is None
 
 
 def test_template_publication_enforces_dataset_access_and_feature(

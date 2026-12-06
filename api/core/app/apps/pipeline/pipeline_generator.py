@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
+from functools import cache
 from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 from flask import Flask, current_app
@@ -54,7 +55,7 @@ from services.knowledge.documents.creation import check_document_creation_limits
 from services.knowledge.documents.creation_adapters import load_document_creation_environment
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY
-from services.rag_pipeline.drive import get_files_in_folder
+from services.rag_pipeline.drive import get_files_in_folder, open_drive_runtime
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVarLoader, WorkflowDraftVariableService
 
@@ -795,9 +796,7 @@ class PipelineGenerator(BaseAppGenerator):
         *,
         credential_actor_id: str | None = None,
     ) -> list[Mapping[str, Any]]:
-        """
-        Format datasource info list.
-        """
+        """Pin each distinct online credential once for this batch and expand its selected drive folders."""
         node = next((n.get("data") for n in workflow.graph_dict.get("nodes", []) if n.get("id") == start_node_id), None)
         if not node or node.get("type") != "datasource" or node.get("provider_type") != datasource_type:
             raise ValueError("Datasource node data not found")
@@ -805,41 +804,35 @@ class PipelineGenerator(BaseAppGenerator):
             return datasource_info_list
         provider, plugin_id = node["provider_name"], node["plugin_id"]
         results: list[Mapping[str, Any]] = []
+        select_id = cache(self._credentials.select_id)
+        drive_runtimes: dict[str | None, OnlineDriveDatasourcePlugin] = {}
         for item in datasource_info_list:
-            selected = self._credentials.select_id(
+            requested_id = item.get("credential_id") or node.get("credential_id")
+            if requested_id is not None and not isinstance(requested_id, str):
+                raise ValueError("Datasource credential ID must be a string")
+            selected = select_id(
                 workspace_id=pipeline.tenant_id,
                 actor_id=credential_actor_id,
                 provider=provider,
                 plugin_id=plugin_id,
-                credential_id=item.get("credential_id") or node.get("credential_id"),
+                credential_id=requested_id,
             )
             item = {**item, "credential_id": selected}
             if datasource_type == DatasourceProviderType.ONLINE_DRIVE and item.get("type") == "folder":
-                from core.datasource.datasource_manager import DatasourceManager
-
-                runtime = DatasourceManager.get_datasource_runtime(
-                    provider_id=f"{plugin_id}/{provider}",
-                    datasource_name=node["datasource_name"],
-                    tenant_id=pipeline.tenant_id,
-                    datasource_type=datasource_type,
-                )
-                if not isinstance(runtime, OnlineDriveDatasourcePlugin):
-                    raise ValueError("Expected an online drive datasource")
-                runtime.runtime.credentials = (
-                    self._credentials.resolve(
-                        workspace_id=pipeline.tenant_id,
-                        actor_id=credential_actor_id,
-                        credential_id=selected,
-                        provider=provider,
-                        plugin_id=plugin_id,
-                    )
-                    if selected
-                    else {}
-                )
                 folder_id = item.get("id")
                 if not isinstance(folder_id, str) or not folder_id:
                     raise ValueError("Missing drive folder ID")
-                get_files_in_folder(runtime, folder_id, item.get("bucket"), user.id, results, item)
+                if selected not in drive_runtimes:
+                    drive_runtimes[selected] = open_drive_runtime(
+                        workspace_id=pipeline.tenant_id,
+                        actor_id=credential_actor_id,
+                        provider=provider,
+                        plugin_id=plugin_id,
+                        datasource_name=node["datasource_name"],
+                        credential_id=selected,
+                        credentials=self._credentials,
+                    )
+                get_files_in_folder(drive_runtimes[selected], folder_id, item.get("bucket"), user.id, results, item)
             else:
                 results.append(item)
         return results

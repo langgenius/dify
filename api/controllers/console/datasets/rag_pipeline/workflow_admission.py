@@ -95,7 +95,13 @@ def admit_dsl_import(context: RequestContext, pipeline_id: str | None, template:
     return scope.dataset_id
 
 
-def _pipeline_admission(permission: RBACPermission, roles: frozenset[TenantAccountRole] | None):
+def _pipeline_admission(
+    permission: RBACPermission,
+    roles: frozenset[TenantAccountRole] | None,
+    *,
+    require_valid_enterprise_license: bool = False,
+):
+    """Apply account admission, then authorize the bound dataset before invoking the view."""
     checks = (RBACCheck(permission, DatasetId()),)
 
     def decorate[T, **P, R](view: Callable[Concatenate[T, PipelineScope, P], R]):
@@ -112,7 +118,10 @@ def _pipeline_admission(permission: RBACPermission, roles: frozenset[TenantAccou
 
         # Discovery sees the URL identity. Runtime checks the dataset already resolved for this request.
         setattr(resolve, RBAC_CHECKS_ATTR, (RBACCheck(permission, DatasetByPipeline()),))
-        return document_errors(console_account_admission(allowed_roles=roles)(resolve), PipelineNotFoundError)
+        admit = console_account_admission(
+            allowed_roles=roles, require_valid_enterprise_license=require_valid_enterprise_license
+        )
+        return document_errors(admit(resolve), PipelineNotFoundError)
 
     return decorate
 
@@ -122,7 +131,9 @@ pipeline_export = _pipeline_admission(RBACPermission.DATASET_IMPORT_EXPORT_DSL, 
 _DATASET_EDITING_ROLES = frozenset(filter(TenantAccountRole.is_dataset_edit_role, TenantAccountRole))
 pipeline_edit = _pipeline_admission(RBACPermission.DATASET_EDIT, _DATASET_EDITING_ROLES)
 workspace_template_access = console_account_admission(require_valid_enterprise_license=True)
-pipeline_template_release = _pipeline_admission(RBACPermission.DATASET_PIPELINE_RELEASE, _DATASET_EDITING_ROLES)
+pipeline_template_release = _pipeline_admission(
+    RBACPermission.DATASET_PIPELINE_RELEASE, _DATASET_EDITING_ROLES, require_valid_enterprise_license=True
+)
 pipeline_dependencies = _pipeline_admission(RBACPermission.DATASET_READONLY, _DATASET_EDITING_ROLES)
 dsl_import = console_account_admission(allowed_roles=_DATASET_EDITING_ROLES)
 dataset_creation = console_account_admission(

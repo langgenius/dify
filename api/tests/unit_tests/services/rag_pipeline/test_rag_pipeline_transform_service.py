@@ -1,9 +1,11 @@
 """Exercise conversion templates, plugin provisioning and the atomic dataset binding."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,7 +46,9 @@ from tests.helpers.unit.model_factories import make_account, make_dataset, make_
         ("hierarchical_model", "website_crawl", None),
     ],
 )
-def test_get_transform_yaml_returns_workflow(doc_form: str, datasource_type: str, indexing_technique: str | None):
+def test_get_transform_yaml_returns_workflow(
+    doc_form: str, datasource_type: str, indexing_technique: str | None
+) -> None:
 
     result = load_transform_template(doc_form, datasource_type, indexing_technique)
 
@@ -67,8 +71,8 @@ def test_get_transform_yaml_raises_for_unsupported_datasource_type(doc_form: str
 
 @pytest.mark.parametrize("enabled", [False, True])
 def test_marketplace_provisioning_skips_installed_plugins(
-    monkeypatch: pytest.MonkeyPatch, config_overrides, enabled: bool
-):
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], enabled: bool
+) -> None:
     config_overrides(MARKETPLACE_ENABLED=enabled)
     installer = PluginInstaller()
 
@@ -119,7 +123,13 @@ def test_marketplace_provisioning_skips_installed_plugins(
         (TenantAccountRole.OWNER, TenantPluginInstallPermission.NOBODY, False),
     ],
 )
-def test_conversion_uses_the_workspace_plugin_policy(sqlite_session_factory, config_overrides, role, policy, allowed):
+def test_conversion_uses_the_workspace_plugin_policy(
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+    role: TenantAccountRole,
+    policy: TenantPluginInstallPermission | None,
+    allowed: bool,
+) -> None:
     config_overrides(RBAC_ENABLED=False)
     actor, tenant = make_account(), make_tenant()
     with sqlite_session_factory.begin() as session:
@@ -137,7 +147,7 @@ def test_conversion_uses_the_workspace_plugin_policy(sqlite_session_factory, con
 
 
 @pytest.fixture
-def conversion(sqlite_session_factory):
+def conversion(sqlite_session_factory: sessionmaker[Session]) -> RagPipelineTransformService:
     store = DatasetPipelineConversionRepository(sqlite_session_factory)
     datasets = SQLAlchemyDatasetRepository(
         session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
@@ -149,7 +159,9 @@ def conversion(sqlite_session_factory):
 
 
 @pytest.mark.parametrize("foreign_file", [False, True])
-def test_conversion_is_atomic_and_retryable(conversion, sqlite_session_factory, foreign_file):
+def test_conversion_is_atomic_and_retryable(
+    conversion: RagPipelineTransformService, sqlite_session_factory: sessionmaker[Session], foreign_file: bool
+) -> None:
     with sqlite_session_factory.begin() as session:
         session.add(
             make_dataset(
@@ -196,7 +208,7 @@ def test_conversion_is_atomic_and_retryable(conversion, sqlite_session_factory, 
             ]
 
 
-def test_conversion_rechecks_prepared_settings(sqlite_session_factory):
+def test_conversion_rechecks_prepared_settings(sqlite_session_factory: sessionmaker[Session]) -> None:
     ref = DatasetRef("tenant-1", "dataset-1")
     with sqlite_session_factory.begin() as session:
         session.add(make_dataset(provider="vendor"))
@@ -208,10 +220,17 @@ def test_conversion_rechecks_prepared_settings(sqlite_session_factory):
         store.bind(ref, "actor", source, None, None, {})
 
 
-def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversion, sqlite_session_factory):
+def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(
+    conversion: RagPipelineTransformService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     filters = {
         "logical_operator": "and",
         "conditions": [{"name": "language", "comparison_operator": "is", "value": "en"}],
+    }
+    stored_retrieval = {
+        "search_method": "semantic_search",
+        "top_k": 3,
+        "metadata_filtering_conditions": filters,
     }
     with sqlite_session_factory.begin() as session:
         dataset = make_dataset(
@@ -221,11 +240,7 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversi
             indexing_technique="economy",
             keyword_number=17,
         )
-        dataset.retrieval_model = {
-            "search_method": "semantic_search",
-            "top_k": 3,
-            "metadata_filtering_conditions": filters,
-        }
+        dataset.retrieval_model = stored_retrieval
         session.add(dataset)
         rule = DatasetProcessRule(
             dataset_id="dataset-1",
@@ -263,10 +278,10 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversi
         ]
         settings = next(n["data"] for n in workflow.graph_dict["nodes"] if n["data"]["type"] == "knowledge-index")
         assert settings["keyword_number"] == 17
-        retrieval = session.get_one(Dataset, "dataset-1").retrieval_model
-        assert settings["retrieval_model"] == retrieval
-        assert retrieval["metadata_filtering_conditions"] == filters
-        assert retrieval["search_method"] == "keyword_search"
+        dataset = session.get_one(Dataset, "dataset-1")
+        assert dataset.retrieval_model == stored_retrieval
+        assert dataset.retrieval_model_dict["reranking_enable"] is False
+        assert settings["retrieval_model"] == {**dataset.retrieval_model_dict, "search_method": "keyword_search"}
         config = PipelineConfigManager.get_pipeline_config(
             pipeline=pipeline, workflow=workflow, start_node_id=node["id"]
         )
@@ -275,6 +290,100 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversi
         )
         assert prepared["delimiter"] == "---"
         assert prepared["max_chunk_length"] == 343
+
+
+@pytest.mark.parametrize(
+    ("stored", "reranking", "threshold"),
+    [
+        (None, True, False),
+        ({}, True, False),
+        ({"reranking_enable": "true", "score_threshold_enabled": "false"}, True, False),
+        ({"reranking_enable": "false", "score_threshold_enabled": "true"}, False, True),
+        (
+            {
+                "top_k": 3,
+                "search_method": "hybrid_search",
+                "reranking_mode": "weighted_score",
+                "reranking_enable": "false",
+                "score_threshold_enabled": "false",
+                "weights": {
+                    "weight_type": "semantic_first",
+                    "vector_setting": {
+                        "vector_weight": 0.7,
+                        "embedding_provider_name": "provider",
+                        "embedding_model_name": "model",
+                    },
+                    "keyword_setting": {"keyword_weight": 0.3},
+                },
+            },
+            False,
+            False,
+        ),
+    ],
+    ids=["missing", "empty", "reranking-only", "threshold-only", "legacy-disabled-with-weights"],
+)
+def test_high_quality_conversion_preserves_configured_retrieval_or_fills_template_defaults(
+    conversion: RagPipelineTransformService,
+    sqlite_session_factory: sessionmaker[Session],
+    stored: dict[str, object] | None,
+    reranking: bool,
+    threshold: bool,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        dataset = make_dataset(
+            provider="vendor",
+            data_source_type=DataSourceType.UPLOAD_FILE,
+            chunk_structure="text_model",
+            indexing_technique="high_quality",
+        )
+        dataset.retrieval_model = stored
+        session.add(dataset)
+    result = conversion.transform_dataset(RequestContext("request", None, "user", "tenant-1"), "dataset-1")
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, "dataset-1")
+        if stored:
+            assert dataset.retrieval_model == stored
+        workflows = session.scalars(select(Workflow).where(Workflow.app_id == result["pipeline_id"])).all()
+        assert len(workflows) == 2
+        for workflow in workflows:
+            settings = next(
+                n["data"]["retrieval_model"]
+                for n in workflow.graph_dict["nodes"]
+                if n["data"]["type"] == "knowledge-index"
+            )
+            assert settings["reranking_enable"] is reranking
+            assert settings["score_threshold_enabled"] is threshold
+            if stored:
+                assert settings == {
+                    **dataset.retrieval_model_dict,
+                    "reranking_enable": reranking,
+                    "score_threshold_enabled": threshold,
+                }
+            else:
+                assert dataset.retrieval_model == settings
+                assert (settings["search_method"], settings["top_k"]) == ("semantic_search", 3)
+
+
+def test_conversion_rejects_incomplete_weights_before_binding(
+    conversion: RagPipelineTransformService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    stored = {"search_method": "hybrid_search", "weights": {"keyword_setting": {"keyword_weight": 0.3}}}
+    with sqlite_session_factory.begin() as session:
+        dataset = make_dataset(
+            provider="vendor",
+            data_source_type=DataSourceType.UPLOAD_FILE,
+            chunk_structure="text_model",
+            indexing_technique="high_quality",
+        )
+        dataset.retrieval_model = stored
+        session.add(dataset)
+    with pytest.raises(ValidationError, match="vector_setting"):
+        conversion.transform_dataset(RequestContext("request", None, "user", "tenant-1"), "dataset-1")
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, "dataset-1")
+        assert dataset.pipeline_id is None
+        assert dataset.retrieval_model == stored
+        assert session.scalar(select(func.count()).select_from(Workflow)) == 0
 
 
 def test_concurrent_empty_conversion_reuses_the_first_binding(sqlite_session_factory: sessionmaker[Session]) -> None:

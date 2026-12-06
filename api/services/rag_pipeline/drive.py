@@ -4,8 +4,43 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from core.datasource.entities.datasource_entities import OnlineDriveBrowseFilesRequest
+from core.datasource.datasource_manager import DatasourceManager
+from core.datasource.entities.datasource_entities import DatasourceProviderType, OnlineDriveBrowseFilesRequest
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
+from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
+
+
+def open_drive_runtime(
+    *,
+    workspace_id: str,
+    actor_id: str | None,
+    provider: str,
+    plugin_id: str,
+    datasource_name: str,
+    credential_id: str | None,
+    credentials: ActorAwareDatasourceCredentialGateway,
+) -> OnlineDriveDatasourcePlugin:
+    """Open a drive runtime for one authorized selection. A missing credential denotes an anonymous selection."""
+    runtime = DatasourceManager.get_datasource_runtime(
+        provider_id=f"{plugin_id}/{provider}",
+        datasource_name=datasource_name,
+        tenant_id=workspace_id,
+        datasource_type=DatasourceProviderType.ONLINE_DRIVE,
+    )
+    if not isinstance(runtime, OnlineDriveDatasourcePlugin):
+        raise ValueError("Expected an online drive datasource")
+    runtime.runtime.credentials = (
+        credentials.resolve(
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            credential_id=credential_id,
+            provider=provider,
+            plugin_id=plugin_id,
+        )
+        if credential_id
+        else {}
+    )
+    return runtime
 
 
 def get_files_in_folder(
