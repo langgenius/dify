@@ -58,7 +58,6 @@ select = [
 ]
 
 ignore = [
-    "SIM102",  # collapsible-if
     "SIM117",  # multiple-with-statements
 ]
 

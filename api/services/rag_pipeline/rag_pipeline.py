@@ -1143,20 +1143,17 @@ class RagPipelineService:
             # update document status
             variable_pool = node_instance.runtime_state.variable_pool
             invoke_from = get_system_segment(variable_pool, SystemVariableKey.INVOKE_FROM)
-            if invoke_from:
-                if invoke_from.value == InvokeFrom.PUBLISHED_PIPELINE:
-                    document_id = get_system_segment(variable_pool, SystemVariableKey.DOCUMENT_ID)
-                    dataset_id = get_system_segment(variable_pool, SystemVariableKey.DATASET_ID)
-                    pipeline_id = get_system_segment(variable_pool, SystemVariableKey.APP_ID)
-                    if document_id and dataset_id and pipeline_id:
-                        dataset = self._session.scalar(
-                            select(Dataset)
-                            .where(
-                                Dataset.id == dataset_id.value,
-                                Dataset.tenant_id == tenant_id,
-                                Dataset.pipeline_id == pipeline_id.value,
-                            )
-                            .limit(1)
+            if invoke_from and invoke_from.value == InvokeFrom.PUBLISHED_PIPELINE:
+                document_id = get_system_segment(variable_pool, SystemVariableKey.DOCUMENT_ID)
+                dataset_id = get_system_segment(variable_pool, SystemVariableKey.DATASET_ID)
+                pipeline_id = get_system_segment(variable_pool, SystemVariableKey.APP_ID)
+                if document_id and dataset_id and pipeline_id:
+                    dataset = self._session.scalar(
+                        select(Dataset)
+                        .where(
+                            Dataset.id == dataset_id.value,
+                            Dataset.tenant_id == tenant_id,
+                            Dataset.pipeline_id == pipeline_id.value,
                         )
                         if dataset:
                             dataset_ref = DatasetRef(tenant_id=dataset.tenant_id, dataset_id=dataset.id)
