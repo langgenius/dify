@@ -45,6 +45,7 @@ from graphon.model_runtime.entities.model_entities import (
     ModelType,
 )
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
+from graphon.model_runtime.errors.invoke import InvokeRateLimitError
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from graphon.model_runtime.model_providers.base.rerank_model import RerankModel
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
@@ -716,3 +717,55 @@ def test_model_invocation_preserves_billing_origin(
     assert reserve["amount"] == commit["actual_amount"] == 3
     assert reserve["meta"] == expected_metadata
     assert commit["meta"] == {**expected_metadata, "request_id": reserve["request_id"]}
+
+
+def test_backwards_invocation_invoke_llm_retries_429_before_first_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers.unit.core.model_fixtures import make_model_instance
+
+    tenant = _backwards_invocation_model_tenant()
+    model_instance = make_model_instance(provider="langgenius/openai/openai", model="selected-model")
+    payload = RequestInvokeLLM.model_validate(
+        {
+            "provider": "langgenius/openai/openai",
+            "model": "selected-model",
+            "mode": "chat",
+            "prompt_messages": [{"role": "user", "content": "hi"}],
+            "stream": True,
+        }
+    )
+    chunk = LLMResultChunk(
+        model="selected-model",
+        prompt_messages=[],
+        delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="recovered")),
+    )
+    calls = 0
+    sleeps: list[float] = []
+
+    def provider_invoke(**_: object) -> Iterator[LLMResultChunk]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+
+            def rejected() -> Iterator[LLMResultChunk]:
+                raise InvokeRateLimitError("429 Too Many Requests")
+                yield chunk
+
+            return rejected()
+
+        def delivered() -> Iterator[LLMResultChunk]:
+            yield chunk
+
+        return delivered()
+
+    monkeypatch.setattr(model_instance.model_type_instance, "invoke", provider_invoke)
+    monkeypatch.setattr("core.model_manager.time.sleep", sleeps.append)
+
+    with patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=model_instance):
+        response = PluginModelBackwardsInvocation.invoke_llm("user-1", tenant, payload)
+        assert isinstance(response, Iterator)
+        result = list(response)
+
+    assert len(result) == 1
+    assert result[0].delta.message.content == "recovered"
+    assert calls == 2
+    assert len(sleeps) == 1
