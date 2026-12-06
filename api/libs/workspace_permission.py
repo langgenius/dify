@@ -30,7 +30,8 @@ def check_workspace_member_invite_permission(workspace_id: str) -> None:
         workspace_id: The workspace ID to check permissions for
 
     Raises:
-        Forbidden: If either billing plan or workspace policy prohibits member invitations
+        Forbidden: If either billing plan or workspace policy prohibits member invitations,
+            or if the workspace policy cannot be verified
     """
     # Check the enterprise workspace policy only in the Enterprise edition.
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:
@@ -40,8 +41,14 @@ def check_workspace_member_invite_permission(workspace_id: str) -> None:
                 raise Forbidden("Workspace policy prohibits member invitations")
         except Forbidden:
             raise
-        except Exception:
-            logger.exception("Failed to check workspace invite permission for %s", workspace_id)
+        except Exception as error:
+            logger.warning(
+                "Failed to check workspace invite permission for %s; "
+                "denying the invitation because the workspace policy could not be verified",
+                workspace_id,
+                exc_info=True,
+            )
+            raise Forbidden("Workspace policy could not be verified") from error
 
 
 def check_workspace_owner_transfer_permission(
