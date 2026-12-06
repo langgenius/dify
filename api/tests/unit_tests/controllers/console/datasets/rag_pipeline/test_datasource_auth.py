@@ -24,8 +24,8 @@ from services.data_source.entities.provider_auth import (
     DatasourceCredentialValidationError,
     DatasourceCredentialValidationUnavailableError,
     DatasourceOAuthClientMissingError,
+    DatasourceOAuthContextError,
 )
-from services.plugin.oauth_state import OAuthStateError
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import FakeComponent, Recorder, narrowed
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 from tests.helpers.unit.model_factories import make_account
@@ -165,7 +165,6 @@ def _datasource_credential(credential_id: str = "cred-1", *, is_default: bool = 
         "avatar_url": "https://cdn.example.com/notion.png",
         "id": credential_id,
         "is_default": is_default,
-        "can_set_default": True,
     }
 
 
@@ -202,10 +201,10 @@ def _datasource_auth() -> dict[str, object]:
     ("method", "suffix", "payload", "operation", "status"),
     [
         ("POST", "", {"credentials": {"key": "input"}}, "create_api_key", 200),
-        ("POST", "/update", {"credential_id": _CREDENTIAL.upper()}, "update", 201),
-        ("POST", "/delete", {"credential_id": _CREDENTIAL.upper()}, "delete", 200),
-        ("POST", "/default", {"id": _CREDENTIAL.upper()}, "set_default", 200),
-        ("POST", "/update-name", {"credential_id": _CREDENTIAL.upper(), "name": "new"}, "rename", 200),
+        ("POST", "/update", {"credential_id": _CREDENTIAL}, "update", 201),
+        ("POST", "/delete", {"credential_id": _CREDENTIAL}, "delete", 200),
+        ("POST", "/default", {"id": _CREDENTIAL}, "set_default", 200),
+        ("POST", "/update-name", {"credential_id": _CREDENTIAL, "name": "new"}, "rename", 200),
         ("POST", "/custom-client", {}, "save_client", 200),
         ("POST", "/custom-client", {"client_params": {}}, "save_client", 200),
         ("POST", "/custom-client", {"enable_oauth_custom_client": False}, "save_client", 200),
@@ -237,9 +236,8 @@ def test_writes_admit_then_call_one_use_case(
     ("suffix", "payload"),
     [
         ("", {}),
-        ("", {"credentials": {"key": "test"}, "visibility": "only_me"}),
         ("/delete", {}),
-        ("/update-name", {"credential_id": _CREDENTIAL.upper(), "name": "x" * 101}),
+        ("/update-name", {"credential_id": _CREDENTIAL, "name": "x" * 101}),
         ("/default", {}),
     ],
 )
@@ -272,56 +270,31 @@ def test_credential_list_requires_edit_access_and_returns_public_contract(routes
     assert len(operations["list_credentials"].calls) == 1
 
 
-def test_authorization_sets_an_attempt_specific_cookie(routes: Routes) -> None:
+def test_authorization_sets_the_oauth_proxy_cookie(routes: Routes) -> None:
     client, operations, _ = routes
-    operations["authorize"].return_value = DatasourceAuthorization(
-        "https://provider/authorize?state=abc", "nonce", 300, "digest"
-    )
-    response = client.get(f"{_OAUTH}/get-authorization-url?credential_id={_CREDENTIAL.upper()}&visibility=only_me")
+    operations["authorize"].return_value = DatasourceAuthorization("https://provider/authorize?state=abc", "nonce", 300)
+    response = client.get(f"{_OAUTH}/get-authorization-url?credential_id={_CREDENTIAL}&visibility=only_me")
     assert response.json == {"authorization_url": "https://provider/authorize?state=abc"}
     assert operations["authorize"].only_call.kwargs == {"credential_id": _CREDENTIAL, "visibility": "only_me"}
     cookie = response.headers["Set-Cookie"]
     assert all(
         value in cookie
         for value in (
-            "datasource_oauth_digest=nonce",
+            "context_id=nonce",
             "HttpOnly",
             "SameSite=Lax",
             "Max-Age=300",
-            f"Path={_OAUTH}/callback",
+            "Path=/",
         )
-    )
-
-
-@pytest.mark.parametrize("allowed", [RBACPermission.CREDENTIAL_CREATE, RBACPermission.CREDENTIAL_MANAGE])
-def test_authorization_admits_only_the_permission_for_the_requested_operation(
-    routes: Routes, allowed: RBACPermission, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client, operations, _ = routes
-    config_overrides(RBAC_ENABLED=True)
-    monkeypatch.setattr(
-        "services.enterprise.rbac_service.RBACService.CheckAccess.check", lambda *_, scene, **_kwargs: scene == allowed
-    )
-    operations["authorize"].return_value = DatasourceAuthorization("https://provider/authorize", "nonce", 300, "digest")
-    for credential_id, required in (
-        (None, RBACPermission.CREDENTIAL_CREATE),
-        (_CREDENTIAL, RBACPermission.CREDENTIAL_MANAGE),
-    ):
-        response = client.get(
-            f"{_OAUTH}/get-authorization-url", query_string={"credential_id": credential_id} if credential_id else {}
-        )
-        assert response.status_code == (200 if allowed == required else 403)
-    assert operations["authorize"].only_call.kwargs["credential_id"] == (
-        None if allowed == RBACPermission.CREDENTIAL_CREATE else _CREDENTIAL
     )
 
 
 @pytest.mark.parametrize(
     ("error", "status", "code"),
     [
-        (OAuthStateError("context_id not found"), 403, "forbidden"),
+        (DatasourceOAuthContextError("context_id not found"), 403, "forbidden"),
         (DatasourceOAuthClientMissingError(), 404, "not_found"),
-        (OAuthStateError("context_id is invalid"), 403, "forbidden"),
+        (DatasourceOAuthContextError("context_id is invalid"), 403, "forbidden"),
     ],
 )
 def test_callback_maps_failures_without_login(routes: Routes, error: Exception, status: int, code: str) -> None:
@@ -330,12 +303,13 @@ def test_callback_maps_failures_without_login(routes: Routes, error: Exception, 
     response = client.get(f"{_OAUTH}/callback?state=abc&context_id=query")
     assert response.status_code == status
     assert response.get_json()["code"] == code
-    assert operations["callback"].only_call.args[1] is None
+    assert operations["callback"].only_call.args == (_PROVIDER, "query", b"state=abc")
 
 
 @pytest.mark.parametrize(
     ("method", "permission"),
     [
+        (routes_module.DatasourcePluginOAuthAuthorizationUrl.get, RBACPermission.CREDENTIAL_MANAGE),
         (routes_module.DatasourceAuth.post, RBACPermission.CREDENTIAL_CREATE),
         (routes_module.DatasourceAuth.get, RBACPermission.CREDENTIAL_MANAGE),
         (routes_module.DatasourceAuthDefaultApi.post, RBACPermission.CREDENTIAL_MANAGE),

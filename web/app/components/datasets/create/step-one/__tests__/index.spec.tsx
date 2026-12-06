@@ -87,7 +87,6 @@ const notion: DatasourceProviderAuthResponse = {
       avatar_url: null,
       credential: {},
       is_default: true,
-      can_set_default: true,
       type: 'oauth2',
     },
   ],

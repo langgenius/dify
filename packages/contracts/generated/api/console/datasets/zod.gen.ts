@@ -605,11 +605,7 @@ export const zKnowledgeFsUpgradeRetryResponse = z.object({
  * MetadataArgs
  */
 export const zMetadataArgs = z.object({
-  name: z
-    .string()
-    .min(1)
-    .max(255)
-    .regex(/^[a-z][a-z0-9_]*$/),
+  name: z.string(),
   type: z.enum(['number', 'string', 'time']),
 })
 
@@ -626,11 +622,7 @@ export const zDatasetMetadataResponse = z.object({
  * MetadataUpdatePayload
  */
 export const zMetadataUpdatePayload = z.object({
-  name: z
-    .string()
-    .min(1)
-    .max(255)
-    .regex(/^[a-z][a-z0-9_]*$/),
+  name: z.string(),
 })
 
 /**

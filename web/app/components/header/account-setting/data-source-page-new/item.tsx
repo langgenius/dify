@@ -13,9 +13,15 @@ type ItemProps = {
     credentialItem: DatasourceCredentialResponse,
     renamePayload?: { credential_id: string; name: string },
   ) => void
+  canUseCredential?: boolean
   canManageCredential?: boolean
 }
-const Item = ({ credentialItem, onAction, canManageCredential = false }: ItemProps) => {
+const Item = ({
+  credentialItem,
+  onAction,
+  canUseCredential = false,
+  canManageCredential = false,
+}: ItemProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState(credentialItem.name)
@@ -106,6 +112,7 @@ const Item = ({ credentialItem, onAction, canManageCredential = false }: ItemPro
               setRenameValue(credentialItem.name)
               setRenaming(true)
             }}
+            canUseCredential={canUseCredential}
             canManageCredential={canManageCredential}
           />
         </>

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from copy import deepcopy
 from typing import override
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
@@ -36,7 +36,7 @@ def apply_credential_visibility_filter_for_actor(
     model_user_id_column: InstrumentedAttribute,
     model_visibility_column: InstrumentedAttribute,
     credential_type: str,
-    actor_id: str | None,
+    actor_id: str,
 ):
     """Apply the canonical tenant- and actor-scoped credential visibility policy.
 
@@ -46,8 +46,6 @@ def apply_credential_visibility_filter_for_actor(
     same tenant and credential type. Administrator roles do not bypass this
     policy.
     """
-    if actor_id is None:
-        return query.where(model_visibility_column == PermissionEnum.ALL_TEAM)
     partial_member_ids = (
         select(CredentialPermission.credential_id)
         .where(
@@ -68,27 +66,18 @@ def apply_credential_visibility_filter_for_actor(
     )
 
 
-def visible_datasource_credentials(workspace_id: str, actor_id: str | None):
+def apply_datasource_credential_visibility(
+    query: Select[tuple[DatasourceProvider]], *, workspace_id: str, actor_id: str
+) -> Select[tuple[DatasourceProvider]]:
     """Limit datasource reads to the workspace and the caller's credential grants."""
     return apply_credential_visibility_filter_for_actor(
-        select(DatasourceProvider).where(DatasourceProvider.tenant_id == workspace_id),
+        query,
         tenant_id=workspace_id,
         model_id_column=DatasourceProvider.id,
         model_user_id_column=DatasourceProvider.user_id,
         model_visibility_column=DatasourceProvider.visibility,
         credential_type=CredentialType.DATASOURCE_PROVIDER,
         actor_id=actor_id,
-    )
-
-
-def datasource_preference_order():
-    """Prefer a shared workspace default, then the oldest shared or actor-visible credential."""
-    shared = DatasourceProvider.visibility == PermissionEnum.ALL_TEAM
-    return (
-        shared.desc(),
-        (shared & DatasourceProvider.is_default).desc(),
-        DatasourceProvider.created_at,
-        DatasourceProvider.id,
     )
 
 
@@ -331,12 +320,25 @@ class CredentialQueryRepository(CredentialQuery):
     def list_datasources(
         self, *, workspace_id: str, provider: str, plugin_id: str, actor_id: str | None
     ) -> Sequence[DatasourceCredentialListItem]:
-        query = visible_datasource_credentials(workspace_id, actor_id).where(
-            DatasourceProvider.provider == provider, DatasourceProvider.plugin_id == plugin_id
+        owner = (
+            DatasourceProvider.tenant_id == workspace_id,
+            DatasourceProvider.provider == provider,
+            DatasourceProvider.plugin_id == plugin_id,
         )
+        query = select(DatasourceProvider).where(*owner)
+        if actor_id is not None:
+            query = apply_datasource_credential_visibility(query, workspace_id=workspace_id, actor_id=actor_id)
         with self._session_factory() as session:
-            rows = session.scalars(query.order_by(*datasource_preference_order())).all()
-            default_id = rows[0].id if rows and rows[0].visibility == PermissionEnum.ALL_TEAM else None
+            rows = session.scalars(query).all()
+            if not rows:
+                return []
+            # Preserve the configured default even when that credential is hidden from this actor.
+            default_id = session.scalar(
+                select(DatasourceProvider.id)
+                .where(*owner)
+                .order_by(DatasourceProvider.is_default.desc(), DatasourceProvider.created_at.asc())
+                .limit(1)
+            )
             return [
                 DatasourceCredentialListItem(
                     id=row.id,
@@ -345,7 +347,6 @@ class CredentialQueryRepository(CredentialQuery):
                     encrypted_credentials=dict(row.encrypted_credentials),
                     avatar_url=row.avatar_url,
                     is_default=row.id == default_id,
-                    can_set_default=row.visibility == PermissionEnum.ALL_TEAM,
                 )
                 for row in rows
             ]

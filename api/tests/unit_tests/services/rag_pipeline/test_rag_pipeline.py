@@ -1,6 +1,6 @@
 import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.rag.index_processor.constant.index_type import IndexStructureType
-from enums.credentials import PermissionEnum
 from extensions.application_services.rag_pipeline import build_rag_pipeline_service
 from graphon.engine_events import NodeRunFailedEvent
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
@@ -33,14 +32,12 @@ from models.dataset import (
     PipelineRecommendedPlugin,
 )
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from models.oauth import DatasourceProvider
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
-from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from services.credentials.query import CredentialQuery
-from services.data_source.credential_gateway import DatasourceCredentialNotFoundError, DatasourceProviderCredentialStore
+from services.data_source.credential_gateway import DatasourceProviderCredentialStore
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
@@ -748,13 +745,8 @@ class TestRagPipelineServiceCases:
 
     @staticmethod
     @pytest.mark.parametrize("source_node_id", ["input_check", "input-check"])
-    @pytest.mark.parametrize("published", [False, True], ids=["draft", "published"])
     def test_run_datasource_workflow_node_website_crawl(
-        mocker: MockerFixture,
-        rag_pipeline_service: RagPipelineServiceTestContext,
-        monkeypatch: pytest.MonkeyPatch,
-        published: bool,
-        source_node_id: str,
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, source_node_id: str
     ) -> None:
         from core.datasource.entities.datasource_entities import DatasourceProviderType
 
@@ -777,11 +769,7 @@ class TestRagPipelineServiceCases:
                 ]
             }
         )
-        mocker.patch.object(
-            rag_pipeline_service.service,
-            "get_published_workflow" if published else "get_draft_workflow",
-            return_value=workflow,
-        )
+        mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
         # 2. Mock DatasourceManager and Runtime
         mock_runtime = mocker.Mock()
@@ -801,56 +789,29 @@ class TestRagPipelineServiceCases:
             return_value=mock_runtime,
         )
 
-        store = SQLAlchemyDatasourceCredentialRepository(session_factory=rag_pipeline_service.session_maker)
-        providers = build_datasource_provider_service(credentials=store)
-        monkeypatch.setattr("services.data_source.credential_adapters.datasource_secret_fields", lambda *_, **_kw: {})
-        private = DatasourceProvider(
-            tenant_id=pipeline.tenant_id,
-            plugin_id="p-1",
-            provider="firecrawl",
-            auth_type="oauth2",
-            name="personal",
-            encrypted_credentials={"token": "personal"},
-            user_id="owner",
-            visibility=PermissionEnum.ONLY_ME,
+        # 3. Mock DatasourceProviderService
+        mocker.patch(
+            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
+            return_value={"api_key": "sk-123"},
         )
-        team = DatasourceProvider(
-            tenant_id=pipeline.tenant_id,
-            plugin_id="p-1",
-            provider="firecrawl",
-            auth_type="api-key",
-            name="team",
-            encrypted_credentials={"token": "shared"},
-            visibility=PermissionEnum.ALL_TEAM,
+
+        # 4. Mock Enums to avoid import issues or for consistency
+        mocker.patch("services.rag_pipeline.rag_pipeline.DatasourceProviderType", DatasourceProviderType)
+
+        # 5. Run test
+        gen = rag_pipeline_service.service.run_datasource_workflow_node(
+            pipeline=pipeline,
+            node_id="node-1",
+            user_inputs={"url": "https://example.com"},
+            account=_make_account(),
+            datasource_type="website_crawl",
+            is_published=True,
+            datasource_providers=build_datasource_provider_service(
+                credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
+            ),
         )
-        with rag_pipeline_service.session_maker.begin() as session:
-            session.add_all([private, team])
-            session.flush()
-            private_id, team_id = private.id, team.id
 
-        def run(actor: str, credential_id: str, *, shared_only: bool = False) -> list[Mapping[str, object]]:
-            return list(
-                rag_pipeline_service.service.run_datasource_workflow_node(
-                    pipeline=pipeline,
-                    node_id="node-1",
-                    user_inputs={"url": "https://example.com"},
-                    account=_make_account(actor),
-                    datasource_type="website_crawl",
-                    is_published=published,
-                    credential_id=credential_id,
-                    datasource_providers=providers,
-                    shared_credentials_only=shared_only,
-                )
-            )
-
-        denied = [{"event": "datasource_error", "error": "Credential not found"}]
-        assert run("other", private_id) == denied
-        assert run("owner", private_id, shared_only=True) == denied
-        mock_runtime.get_website_crawl.assert_not_called()
-        assert run("owner", team_id, shared_only=True)[-1]["event"] == "datasource_completed"
-        assert mock_runtime.runtime.credentials == {"token": "shared"}
-        events = run("owner", private_id)
-        assert mock_runtime.runtime.credentials == {"token": "personal"}
+        events = list(gen)
 
         # 6. Assertions
         assert len(events) == 2
@@ -867,9 +828,9 @@ class TestRagPipelineServiceCases:
 
     @staticmethod
     def test_run_datasource_node_preview_online_document(
-        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext, monkeypatch: pytest.MonkeyPatch
+        mocker: MockerFixture, rag_pipeline_service: RagPipelineServiceTestContext
     ) -> None:
-        from core.datasource.entities.datasource_entities import DatasourceMessage
+        from core.datasource.entities.datasource_entities import DatasourceMessage, DatasourceProviderType
 
         # 1. Setup workflow and node
         pipeline = _make_pipeline()
@@ -919,51 +880,27 @@ class TestRagPipelineServiceCases:
             "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
             return_value=mock_runtime,
         )
-        store = SQLAlchemyDatasourceCredentialRepository(session_factory=rag_pipeline_service.session_maker)
-        providers = build_datasource_provider_service(credentials=store)
-        monkeypatch.setattr("services.data_source.credential_adapters.datasource_secret_fields", lambda *args, **kw: {})
-        private = DatasourceProvider(
-            tenant_id=pipeline.tenant_id,
-            user_id="owner",
-            visibility=PermissionEnum.ONLY_ME,
-            provider="notion",
-            plugin_id="p-1",
-            auth_type="oauth2",
-            name="Personal",
-            encrypted_credentials={"token": "abc"},
+        mocker.patch(
+            "services.rag_pipeline.rag_pipeline.DatasourceProviderService.get_datasource_credentials",
+            return_value={"token": "abc"},
         )
-        with rag_pipeline_service.session_maker.begin() as session:
-            session.add(private)
-            session.flush()
-            credential_id = private.id
+        mocker.patch("services.rag_pipeline.rag_pipeline.DatasourceProviderType", DatasourceProviderType)
 
-        for selected in (credential_id, "absent"):
-            with pytest.raises(DatasourceCredentialNotFoundError):
-                rag_pipeline_service.service.run_datasource_node_preview(
-                    pipeline=pipeline,
-                    node_id="node-1",
-                    user_inputs={},
-                    account=_make_account("other"),
-                    datasource_type="online_document",
-                    is_published=True,
-                    credential_id=selected,
-                    datasource_providers=providers,
-                )
-        mock_runtime.get_online_document_page_content.assert_not_called()
+        # 3. Run test
         result = rag_pipeline_service.service.run_datasource_node_preview(
             pipeline=pipeline,
             node_id="node-1",
             user_inputs={},
-            account=_make_account("owner"),
+            account=_make_account(),
             datasource_type="online_document",
             is_published=True,
-            credential_id=credential_id,
-            datasource_providers=providers,
+            datasource_providers=build_datasource_provider_service(
+                credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
+            ),
         )
 
         # 4. Assertions
         assert result == {"content": "Hello World"}
-        assert mock_runtime.runtime.credentials == {"token": "abc"}
 
     # --- _handle_node_run_result ---
 

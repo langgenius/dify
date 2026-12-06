@@ -411,7 +411,6 @@ function source(provider: string): Awaited<ReturnType<typeof api.sources>>['resu
         type: provider === 'notion_datasource' ? 'oauth2' : 'api-key',
         credential: {},
         is_default: true,
-        can_set_default: true,
         avatar_url: null,
       },
     ],

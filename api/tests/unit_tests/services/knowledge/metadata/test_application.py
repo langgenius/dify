@@ -109,22 +109,9 @@ def test_create_commits_through_owned_session(
         assert session.scalar(select(DatasetMetadataBinding)) is None
 
 
-@pytest.mark.parametrize("invalid", ["", "two words", "Upper", "_first", "1first"])
-def test_create_and_rename_enforce_console_field_names(metadata_service: MetadataService, invalid: str) -> None:
-    args = MetadataArgs(type="string", name="field_2")
-    field = metadata_service.create_dataset_metadata(CONTEXT, REF.dataset_id, args)
-    with pytest.raises(ValueError, match="Metadata names must start"):
-        metadata_service.create_dataset_metadata(CONTEXT, REF.dataset_id, args.model_copy(update={"name": invalid}))
-    with pytest.raises(ValueError, match="Metadata names must start"):
-        metadata_service.rename_dataset_metadata(CONTEXT, REF.dataset_id, field.id, name=invalid)
-    assert [row["name"] for row in metadata_service.list_dataset_metadata(CONTEXT, REF.dataset_id)["doc_metadata"]] == [
-        "field_2"
-    ]
-
-
 @pytest.mark.parametrize("name", ["x" * 256, "document_name", "uploader", "upload_date", "last_update_date", "source"])
 def test_invalid_name_is_rejected(metadata_service: MetadataService, name: str) -> None:
-    args = MetadataArgs(type="string", name="valid").model_copy(update={"name": name})
+    args = MetadataArgs(type="string", name=name)
     with pytest.raises(
         ValueError,
         match=(

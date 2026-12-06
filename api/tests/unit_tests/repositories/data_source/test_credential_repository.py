@@ -24,7 +24,7 @@ def test_provider_reads_return_scoped_snapshots_and_preserve_default_selection(
 ) -> None:
     repository = SQLAlchemyDatasourceCredentialRepository(session_factory=sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
-        selected = _provider(is_default=True, visibility=PermissionEnum.ALL_TEAM)
+        selected = _provider(is_default=True)
         other = _provider()
         other.name = "Other credential"
         foreign = _provider(workspace_id="workspace-2", is_default=True)

@@ -68,7 +68,7 @@ def _record(
 class ScriptedCredentialStore:
     records: list[DatasourceCredentialRecord | None]
     update_result: bool = True
-    get_calls: list[tuple[str, str | None, str, str, str]] = field(default_factory=list)
+    get_calls: list[tuple[str, str, str, str, str]] = field(default_factory=list)
     updates: list[tuple[DatasourceCredentialRecord, Mapping[str, object], int]] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
 
@@ -76,7 +76,7 @@ class ScriptedCredentialStore:
         self,
         *,
         workspace_id: str,
-        actor_id: str | None,
+        actor_id: str,
         credential_id: str,
         provider: str,
         plugin_id: str,
@@ -462,7 +462,7 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
             return record
 
         def get_visible(
-            self, *, workspace_id: str, actor_id: str | None, credential_id: str, provider: str, plugin_id: str
+            self, *, workspace_id: str, actor_id: str, credential_id: str, provider: str, plugin_id: str
         ) -> DatasourceCredentialRecord:
             assert actor_id == "actor-1"
             return self._read(workspace_id, credential_id, provider, plugin_id)
@@ -532,7 +532,6 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
         credentials=catalog, codec=codec, refresher=refresher, refresh_lock=lock
     )
     provider = DatasourceProviderService(
-        actor_credentials=actor,
         credentials=catalog,
         codec=codec,
         refresher=refresher,

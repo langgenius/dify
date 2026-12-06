@@ -145,19 +145,16 @@ class TestDatasourceProviderService:
         with pytest.raises(NotionCredentialUnavailableError):
             service.get_stored_notion_access_token(tenant_id="t1", credential_id="")
 
-    def test_pipeline_lists_shared_credentials_with_masked_secrets(self, service: DatasourceProviderService) -> None:
+    def test_pipeline_lists_credentials_with_masked_secrets(self, service: DatasourceProviderService) -> None:
         provider = service.provider_manager.fetch_datasource_provider(tenant_id="t1", provider_id="org/plug/prov")
         provider.declaration.credentials_schema = [
             ProviderConfig.model_validate({"name": "key", "type": "secret-input", "label": {"en_US": "Key"}})
         ]
         query = DatasourceCredentialQuery(
-            credentials=(
-                DatasourceCredentialListItem("cred-id", "team", "api_key", {"key": "cipher"}, None, True, True),
-            )
+            credentials=(DatasourceCredentialListItem("cred-id", "team", "api_key", {"key": "cipher"}, None, True),)
         )
         [credential] = service.list_datasource_credentials("t1", "prov", "org/plug", credential_query=query)
         assert credential["credential"] == {"key": "obf"}
-        assert credential["can_set_default"]
         assert query.lookups == [DatasourceCredentialLookup("t1", "prov", "org/plug", None)]
 
     @pytest.mark.parametrize(
@@ -193,59 +190,6 @@ class TestDatasourceProviderService:
             dict(oauth_client.credentials) if oauth_client is not None else {}
         )
         assert refresh.call_args.kwargs["plugin_unique_identifier"] == _PLUGIN_IDENTIFIER
-
-    @pytest.mark.parametrize("refreshed", [{}, {"token": None}, {"token": ["secret"]}, {"token": {"nested": "secret"}}])
-    def test_invalid_refresh_preserves_stored_grant(
-        self,
-        service: DatasourceProviderService,
-        sqlite_session: Session,
-        monkeypatch: pytest.MonkeyPatch,
-        refreshed: dict[str, object],
-    ) -> None:
-        original: dict[str, object] = {"token": "ciphertext", "refresh_token": "old-refresh"}
-        row = make_provider(auth_type="oauth2", expires_at=1, encrypted_credentials=original)
-        persist(sqlite_session, row)
-        declaration = service.provider_manager.fetch_datasource_provider(tenant_id="t1", provider_id="org/plug/prov")
-        assert declaration.declaration.oauth_schema is not None
-        declaration.declaration.oauth_schema.credentials_schema = [
-            ProviderConfig.model_validate({"type": "secret-input", "name": "token", "required": True})
-        ]
-        monkeypatch.setattr(
-            "services.data_source.credential_adapters.PluginDatasourceOAuthClientResolver.resolve",
-            lambda _self, **_: PluginOAuthClientConfig(_PLUGIN_IDENTIFIER, {}),
-        )
-        self._oauth.return_value.refresh_credentials.return_value = PluginOAuthCredentialsResponse(
-            credentials=refreshed, expires_at=9999
-        )
-
-        with pytest.raises(ValueError, match="Failed to refresh datasource credentials"):
-            service.get_datasource_credentials("t1", "prov", "org/plug")
-
-        sqlite_session.refresh(row)
-        assert (row.encrypted_credentials, row.expires_at) == (original, 1)
-
-    def test_refresh_persists_valid_token_and_optional_null_secret(
-        self, service: DatasourceProviderService, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        row = make_provider(auth_type="oauth2", expires_at=1, encrypted_credentials={"token": "old"})
-        persist(sqlite_session, row)
-        declaration = service.provider_manager.fetch_datasource_provider(tenant_id="t1", provider_id="org/plug/prov")
-        assert declaration.declaration.oauth_schema is not None
-        declaration.declaration.oauth_schema.credentials_schema = [
-            ProviderConfig.model_validate({"type": "secret-input", "name": "token", "required": True}),
-            ProviderConfig.model_validate({"type": "secret-input", "name": "optional", "required": False}),
-        ]
-        monkeypatch.setattr(
-            "services.data_source.credential_adapters.PluginDatasourceOAuthClientResolver.resolve",
-            lambda _self, **_: PluginOAuthClientConfig(_PLUGIN_IDENTIFIER, {}),
-        )
-        refreshed = {"token": "new", "optional": None}
-        self._oauth.return_value.refresh_credentials.return_value = PluginOAuthCredentialsResponse(
-            credentials=refreshed, expires_at=9999
-        )
-        assert service.get_datasource_credentials("t1", "prov", "org/plug") == refreshed
-        sqlite_session.refresh(row)
-        assert (row.encrypted_credentials, row.expires_at) == ({"token": "enc_tok", "optional": None}, 9999)
 
     def test_should_include_provider_name_when_refresh_fails(
         self, service: DatasourceProviderService, sqlite_session: Session

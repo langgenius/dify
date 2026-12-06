@@ -93,15 +93,6 @@ def test_metadata_create_allows_dataset_edit_roles(
     service.create_dataset_metadata.assert_called_once()
 
 
-@pytest.mark.parametrize("name", ["customer-tier", pytest.param("a" * 256, id="256-characters")])
-def test_invalid_field_name_is_rejected_before_create_and_rename(routes: tuple[FlaskClient, Mock], name: str) -> None:
-    client, service = routes
-    base = f"/console/api/datasets/{uuid4()}/metadata"
-    assert client.post(base, json={"type": "string", "name": name}).status_code == 422
-    assert client.patch(f"{base}/{uuid4()}", json={"name": name}).status_code == 422
-    assert service.mock_calls == []
-
-
 @pytest.mark.parametrize("rbac_enabled", [False, True], ids=["legacy-roles", "rbac"])
 @pytest.mark.parametrize(
     ("method", "path", "payload"),

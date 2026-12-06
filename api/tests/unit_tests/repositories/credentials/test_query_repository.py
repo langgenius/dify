@@ -164,7 +164,7 @@ def test_datasource_hidden_default_and_complete_owner_scope(
     assert records[0].encrypted_credentials == {"access_token": "encrypted"}
     assert records[0].is_default is False
     internal = repository.list_datasources(workspace_id=tenant, provider="notion", plugin_id="plugin", actor_id=None)
-    assert internal == []
+    assert {record.id for record in internal if record.is_default} == {hidden_default.id}
 
 
 def test_tool_borrowing_members_and_default_do_not_escape_scope_or_write_state(

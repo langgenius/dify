@@ -36,6 +36,10 @@ class DatasourceAuthCredentialMissingError(DatasourceAuthError):
     """No credential matches the full requested owner chain."""
 
 
+class DatasourceOAuthContextError(DatasourceAuthError):
+    """The provided OAuth proxy context is missing, expired or belongs to another provider."""
+
+
 class DatasourceOAuthPermissionError(DatasourceAuthError):
     """The initiating member can no longer manage credentials in this workspace."""
 
@@ -79,7 +83,6 @@ class DatasourceAuthorization:
     authorization_url: str
     context_id: str
     max_age: int
-    state_digest: str
 
 
 def oauth_visibility(value: object) -> PermissionEnum:
@@ -96,8 +99,8 @@ class DatasourceOAuthState:
     plugin_id: str
     provider: str
     credential_id: str | None = None
-    visibility: PermissionEnum
-    plugin_unique_identifier: str
+    visibility: PermissionEnum = PermissionEnum.ONLY_ME
+    plugin_unique_identifier: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

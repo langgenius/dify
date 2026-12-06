@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from werkzeug.exceptions import UnprocessableEntity
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.service_api.dataset import metadata as metadata_module
@@ -102,20 +101,6 @@ def test_rename_metadata_parses_payload(metadata_service: Mock, app: Flask) -> N
         str(metadata_id),
         name="writer",
     )
-
-
-def test_invalid_field_name_is_rejected_before_create_and_rename(metadata_service: Mock, app: Flask) -> None:
-    with (
-        app.test_request_context(json={"name": "customer-tier", "type": "string"}, method="POST"),
-        pytest.raises(UnprocessableEntity, match="string_pattern_mismatch"),
-    ):
-        DatasetMetadataCreateServiceApi().post(CONTEXT, uuid4())
-    with (
-        app.test_request_context(json={"name": "customer-tier"}, method="PATCH"),
-        pytest.raises(UnprocessableEntity, match="string_pattern_mismatch"),
-    ):
-        DatasetMetadataServiceApi().patch(CONTEXT, uuid4(), uuid4())
-    assert metadata_service.mock_calls == []
 
 
 def test_delete_metadata_returns_no_content(metadata_service: Mock) -> None:

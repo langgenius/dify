@@ -12,6 +12,7 @@ from services.data_source.entities.provider_auth import (
     DatasourceAuthError,
     DatasourceAuthorization,
     DatasourceOAuthClientMissingError,
+    DatasourceOAuthContextError,
     DatasourceOAuthGrant,
     DatasourceOAuthPermissionError,
     DatasourceOAuthState,
@@ -20,7 +21,6 @@ from services.data_source.entities.provider_auth import (
     oauth_visibility,
 )
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
-from services.plugin.oauth_state import OAuthStateError, bind_authorization_url, oauth_state_digest
 
 _DEFAULT_PLUGINS = frozenset(
     {
@@ -104,8 +104,8 @@ class DatasourcePlugins(Protocol):
 class DatasourceOAuthContexts(Protocol):
     max_age: int
 
-    def create(self, state: DatasourceOAuthState, digest: str) -> str: ...
-    def consume(self, context_id: str, digest: str) -> DatasourceOAuthState: ...
+    def create(self, state: DatasourceOAuthState) -> str: ...
+    def consume(self, context_id: str) -> DatasourceOAuthState: ...
     def validate(self, state: DatasourceOAuthState, scope: DatasourceScope, identifier: str) -> None: ...
 
 
@@ -117,7 +117,7 @@ class DatasourceAuthService:
         queries: CredentialQuery,
         plugins: DatasourcePlugins,
         contexts: DatasourceOAuthContexts,
-        can_authorize_credentials: Callable[[str, str, str | None], bool],
+        can_authorize_credentials: Callable[[str, str], bool],
     ) -> None:
         self._store = store
         self._queries = queries
@@ -159,14 +159,13 @@ class DatasourceAuthService:
             plugin_unique_identifier=client.plugin_unique_identifier,
         )
         url = plugin.authorization_url(context.account_id, client, provider_id)
-        url, digest = bind_authorization_url(url, provider_id)
-        return DatasourceAuthorization(url, self._contexts.create(state, digest), self._contexts.max_age, digest)
+        return DatasourceAuthorization(url, self._contexts.create(state), self._contexts.max_age)
 
     def callback(self, provider_id: str, context_id: str | None, query_string: bytes) -> None:
         """Persist the exchanged grant only while its initiating member may still authorize it."""
         if not context_id:
-            raise OAuthStateError("context_id not found")
-        state = self._contexts.consume(context_id, oauth_state_digest(provider_id, query_string))
+            raise DatasourceOAuthContextError("context_id not found")
+        state = self._contexts.consume(context_id)
         scope = DatasourceScope.parse(state.tenant_id, provider_id)
         plugin = self._plugins.load(scope)
         client = plugin.resolve_client(self._config(scope))
@@ -174,7 +173,7 @@ class DatasourceAuthService:
             raise DatasourceOAuthClientMissingError()
         self._contexts.validate(state, scope, client.plugin_unique_identifier)
         grant = plugin.exchange(state.user_id, client, provider_id, query_string)
-        if not self._can_authorize_credentials(state.tenant_id, state.user_id, state.credential_id):
+        if not self._can_authorize_credentials(state.tenant_id, state.user_id):
             raise DatasourceOAuthPermissionError("Permission to authorize this datasource credential was revoked")
         if state.credential_id:
             self._store.reauthorize(scope, state.credential_id, grant, actor_id=state.user_id)

@@ -34,7 +34,6 @@ from controllers.console.app.workflow import (
 from controllers.console.app.wraps import with_session
 from controllers.console.datasets.error import DatasetConcurrentUpdateError, PipelineNotFoundError
 from controllers.console.datasets.wraps import get_rag_pipeline, load_rag_pipeline
-from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.tool_providers import ToolProviderApiEntityResponse
 from controllers.console.wraps import (
     RBACPermission,
@@ -85,6 +84,7 @@ from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError as DatasetConcurrentUpdateFailure
 from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
+from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
 from services.workflow_ref_service import WorkflowRefService
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
@@ -164,14 +164,7 @@ class RagPipelineOpaqueResponse(RootModel[Any]):
 
 
 class RagPipelineDatasourceProviderResponse(PluginDatasourceProviderEntity, ResponseModel):
-    is_authorized: bool = Field(
-        default=False,
-        description=(
-            "True if the provider needs no credentials or the current member can see at least one nonempty "
-            "credential for it in this workspace. The catalog checks visibility without decrypting credentials "
-            "or refreshing tokens."
-        ),
-    )
+    pass
 
 
 class RagPipelineDatasourceListResponse(RootModel[list[RagPipelineDatasourceProviderResponse]]):
@@ -511,7 +504,7 @@ class RagPipelinePublishedDatasourceNodeRunApi(Resource):
                     user_inputs=req_data.inputs,
                     account=current_user,
                     datasource_type=req_data.datasource_type,
-                    is_published=True,
+                    is_published=False,
                     credential_id=req_data.credential_id,
                     datasource_providers=application_services().data_sources.providers,
                 )
@@ -1072,10 +1065,13 @@ class RagPipelineWorkflowRunNodeExecutionListApi(Resource):
 @console_ns.route("/rag/pipelines/datasource-plugins")
 class DatasourceListApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[RagPipelineDatasourceListResponse.__name__])
-    @console_account_admission()
-    def get(self, request_context: RequestContext):
-        providers = application_services().data_sources.catalog.list_rag_pipeline_datasources(
-            request_context.active_workspace_id, request_context.account_id
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_tenant_id
+    def get(self, current_tenant_id: str):
+        providers = RagPipelineManageService.list_rag_pipeline_datasources(
+            current_tenant_id, datasource_providers=application_services().data_sources.providers
         )
         return RagPipelineDatasourceListResponse.model_validate(providers, from_attributes=True).model_dump(mode="json")
 

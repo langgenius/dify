@@ -263,7 +263,6 @@ class DatasourceNodeRunApi(DatasetApiResource):
                     datasource_type=datasource_node_run_api_entity.datasource_type,
                     is_published=datasource_node_run_api_entity.is_published,
                     credential_id=datasource_node_run_api_entity.credential_id,
-                    shared_credentials_only=True,
                     datasource_providers=application_services().data_sources.providers,
                 )
             )

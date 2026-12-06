@@ -18,10 +18,7 @@ from libs.datetime_utils import naive_utc_now
 from models.account import Tenant
 from models.dataset import Dataset, Document
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
-from repositories.credentials.query_repository import (
-    datasource_preference_order,
-    visible_datasource_credentials,
-)
+from repositories.credentials.query_repository import apply_datasource_credential_visibility
 from services.data_source.entities.credential import (
     DatasourceCredentialRecord,
     DatasourceOAuthClientConfigRecord,
@@ -71,28 +68,17 @@ class SQLAlchemyDatasourceCredentialRepository:
         query = select(DatasourceProvider).where(*_provider_owner(DatasourceScope(workspace_id, plugin_id, provider)))
         if credential_id:
             query = query.where(DatasourceProvider.id == credential_id)
-        else:
-            query = query.where(DatasourceProvider.visibility == PermissionEnum.ALL_TEAM)
         with self._session_factory() as session:
-            row = session.scalar(query.order_by(*datasource_preference_order()).limit(1))
-            return _datasource_credential_record(row) if row is not None else None
-
-    def authorized_provider_keys(self, workspace_id: str, actor_id: str) -> set[tuple[str, str]]:
-        """Project plugin/provider pairs with a visible, nonempty grant in one query."""
-        with self._session_factory() as session:
-            query = (
-                visible_datasource_credentials(workspace_id, actor_id)
-                .with_only_columns(DatasourceProvider.plugin_id, DatasourceProvider.provider)
-                .where(~_encrypted_credentials_match(session, {}))
-                .distinct()
+            row = session.scalar(
+                query.order_by(DatasourceProvider.is_default.desc(), DatasourceProvider.created_at.asc()).limit(1)
             )
-            return {(plugin_id, provider) for plugin_id, provider in session.execute(query)}
+            return _datasource_credential_record(row) if row is not None else None
 
     def get_visible(
         self,
         *,
         workspace_id: str,
-        actor_id: str | None,
+        actor_id: str,
         credential_id: str,
         provider: str,
         plugin_id: str,
@@ -114,12 +100,12 @@ class SQLAlchemyDatasourceCredentialRepository:
     ) -> DatasourceCredentialRecord | None:
         """Return the requested visible credential, or the actor's preferred one when none is requested.
 
-        Without an explicit ID, prefer the workspace default, then a shared or personally visible credential.
+        Without an explicit ID, prefer the workspace default, then the oldest visible credential.
         """
         query = _visible_credentials(DatasourceScope(workspace_id, plugin_id, provider), actor_id)
         if credential_id is not None:
             query = query.where(DatasourceProvider.id == credential_id)
-        query = query.order_by(*datasource_preference_order()).limit(1)
+        query = query.order_by(DatasourceProvider.is_default.desc(), DatasourceProvider.created_at.asc()).limit(1)
         with self._session_factory() as session:
             row = session.scalar(query)
             return _datasource_credential_record(row) if row is not None else None
@@ -323,10 +309,9 @@ def _lock_provider_credential(
     )
 
 
-def _visible_credentials(scope: DatasourceScope, actor_id: str | None):
-    return visible_datasource_credentials(scope.workspace_id, actor_id).where(
-        DatasourceProvider.plugin_id == scope.plugin_id, DatasourceProvider.provider == scope.provider
-    )
+def _visible_credentials(scope: DatasourceScope, actor_id: str):
+    query = select(DatasourceProvider).where(*_provider_owner(scope))
+    return apply_datasource_credential_visibility(query, workspace_id=scope.workspace_id, actor_id=actor_id)
 
 
 def _provider_owner(scope: DatasourceScope) -> tuple[ColumnElement[bool], ...]:

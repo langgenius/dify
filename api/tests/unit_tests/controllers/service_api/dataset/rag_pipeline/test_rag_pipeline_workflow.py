@@ -644,7 +644,6 @@ class TestDatasourceNodeRunApiPost:
         mock_svc_instance.get_pipeline.assert_called_once_with(tenant_id=tenant_id, dataset_id=dataset_id)
         mock_svc_instance.get_pipeline.assert_called_once_with(tenant_id=tenant_id, dataset_id=dataset_id)
         mock_svc_instance.run_datasource_workflow_node.assert_called_once()
-        assert mock_svc_instance.run_datasource_workflow_node.call_args.kwargs["shared_credentials_only"] is True
 
     def test_post_not_found(self, app: Flask, sqlite_session: Session):
         """Test NotFound when dataset check fails."""

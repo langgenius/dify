@@ -26,7 +26,6 @@ from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition, WebAppAccessMode
-from enums.account import TenantAccountRole
 from extensions.application_services.account import AccountServices, build_account_services
 from extensions.application_services.agent import (
     AgentAppServices,
@@ -188,8 +187,8 @@ from services.conversation_query_service import ConversationQueryService
 from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
-from services.credentials.management_access import CredentialManagementAccess
 from services.credentials.query import CredentialQuery
+from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -684,9 +683,7 @@ def build_application_services(
     credential_queries = CredentialQueryRepository(session_factory=database_client)
     datasource_credentials = build_data_source_credentials(database_client=database_client)
     data_sources = build_data_source_services(
-        can_authorize_credentials=CredentialManagementAccess(
-            workspace_repository.active_member_role, TenantAccountRole.is_editing_role
-        ),
+        can_authorize_credentials=DatasourceCredentialManagementAccess(workspace_repository.active_member_role),
         database_client=database_client,
         dataset_access=dataset_dependencies.access,
         datasets=dataset_dependencies.datasets,

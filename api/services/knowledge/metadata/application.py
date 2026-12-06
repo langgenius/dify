@@ -1,6 +1,5 @@
 """Metadata use cases with explicit ownership and persistence contracts."""
 
-import re
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -10,8 +9,6 @@ from services.errors.metadata import MetadataInvalidActionError
 from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.metadata.contracts import (
-    METADATA_NAME_MAX_LENGTH,
-    METADATA_NAME_PATTERN,
     MetadataInput,
     MetadataList,
     MetadataOperation,
@@ -99,13 +96,8 @@ class MetadataService:
 
     @staticmethod
     def _validate_name(name: str) -> None:
-        if len(name) > METADATA_NAME_MAX_LENGTH:
+        if len(name) > 255:
             raise ValueError("Metadata name cannot exceed 255 characters.")
-        if not re.fullmatch(METADATA_NAME_PATTERN, name):
-            raise ValueError(
-                "Metadata names must start with a lowercase letter and contain only lowercase letters, "
-                "digits or underscores."
-            )
         if name in BuiltInField:
             raise ValueError("Metadata name already exists in Built-in fields.")
 

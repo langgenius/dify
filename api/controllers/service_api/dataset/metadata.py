@@ -87,10 +87,9 @@ class DatasetMetadataCreateServiceApi(DatasetApiResource):
     @service_api_ns.doc(
         responses={
             201: "Metadata created successfully",
-            400: "Reserved or duplicate metadata name",
+            400: "Bad request - invalid or duplicate metadata name",
             401: "Unauthorized - invalid API token",
             404: "Dataset not found",
-            422: "Invalid metadata field format",
         }
     )
     @service_api_ns.response(
@@ -155,10 +154,9 @@ class DatasetMetadataServiceApi(DatasetApiResource):
     @service_api_ns.doc(
         responses={
             200: "Metadata updated successfully",
-            400: "Reserved or duplicate metadata name",
+            400: "Bad request - invalid or duplicate metadata name",
             401: "Unauthorized - invalid API token",
             404: "Dataset or metadata not found",
-            422: "Invalid metadata field format",
         }
     )
     @service_api_ns.response(

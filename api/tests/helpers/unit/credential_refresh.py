@@ -59,24 +59,17 @@ def build_datasource_provider_service(
         PluginDatasourceCredentialCodec,
         PluginDatasourceOAuthClientResolver,
     )
-    from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
     from services.data_source.provider_service import DatasourceProviderService
 
     manager = PluginDatasourceManager()
-    codec = PluginDatasourceCredentialCodec(provider_manager=manager)
-    refresher = OAuthDatasourceCredentialRefresher(
-        oauth_clients=PluginDatasourceOAuthClientResolver(configs=credentials, provider_manager=manager),
-        oauth_handler=OAuthHandler(),
-    )
-    lock = ThreadCredentialRefreshLock()
     return DatasourceProviderService(
         credentials=credentials,
-        codec=codec,
-        refresher=refresher,
-        refresh_lock=lock,
-        actor_credentials=ActorAwareDatasourceCredentialGateway(
-            credentials=credentials, codec=codec, refresher=refresher, refresh_lock=lock
+        codec=PluginDatasourceCredentialCodec(provider_manager=manager),
+        refresher=OAuthDatasourceCredentialRefresher(
+            oauth_clients=PluginDatasourceOAuthClientResolver(configs=credentials, provider_manager=manager),
+            oauth_handler=OAuthHandler(),
         ),
+        refresh_lock=ThreadCredentialRefreshLock(),
         provider_manager=manager,
         request_actor_id=lambda: "uid-1",
     )

@@ -28,7 +28,6 @@ describe('Item Component', () => {
     credential: {},
     type: CredentialTypeEnum.OAUTH2,
     is_default: false,
-    can_set_default: true,
     avatar_url: '',
   }
 
@@ -54,7 +53,6 @@ describe('Item Component', () => {
           credentialItem={{
             ...mockCredentialItem,
             is_default: true,
-            can_set_default: true,
             avatar_url: 'avatar-url',
           }}
           onAction={mockOnAction}

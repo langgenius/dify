@@ -15,7 +15,6 @@ from services.data_source.credential_adapters import (
     mask_datasource_credential,
 )
 from services.data_source.credential_gateway import (
-    ActorDatasourceCredentialResolver,
     DatasourceCredentialCodec,
     DatasourceCredentialError,
     DatasourceCredentialNotFoundError,
@@ -41,7 +40,6 @@ class DatasourceProviderService:
         self,
         *,
         credentials: DatasourceProviderCredentialStore,
-        actor_credentials: ActorDatasourceCredentialResolver,
         codec: DatasourceCredentialCodec,
         refresher: DatasourceCredentialRefresher,
         refresh_lock: CredentialRefreshLock,
@@ -49,7 +47,6 @@ class DatasourceProviderService:
         request_actor_id: Callable[[], str],
     ) -> None:
         self._credentials = credentials
-        self._actor_credentials = actor_credentials
         self._codec = codec
         self._refresher = refresher
         self._refresh_lock = refresh_lock
@@ -86,25 +83,13 @@ class DatasourceProviderService:
         plugin_id: str,
         credential_id: str | None = None,
         current_user: _CredentialActor | None = None,
-        *,
-        shared_only: bool = False,
     ) -> dict[str, Any]:
         """
-        Resolve explicitly selected credentials within the requesting actor's visibility.
-        A missing selection uses the shared workspace default.
+        Resolve stored credentials for the requested provider.
 
         If the stored credential is expired or about to expire, this method refreshes
         it through plugin-daemon and persists the refreshed credential before returning.
         """
-        if credential_id and (current_user is not None or shared_only):
-            return self._actor_credentials.resolve(
-                workspace_id=tenant_id,
-                actor_id=current_user.id if current_user is not None else self._request_actor_id(),
-                shared_only=shared_only,
-                provider=provider,
-                plugin_id=plugin_id,
-                credential_id=credential_id,
-            )
         record = self._credentials.get_provider_credential(
             workspace_id=tenant_id, provider=provider, plugin_id=plugin_id, credential_id=credential_id
         )

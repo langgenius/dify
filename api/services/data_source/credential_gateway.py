@@ -71,7 +71,7 @@ class DatasourceCredentialStore(Protocol):
         self,
         *,
         workspace_id: str,
-        actor_id: str | None,
+        actor_id: str,
         credential_id: str,
         provider: str,
         plugin_id: str,
@@ -145,7 +145,6 @@ class ActorDatasourceCredentialResolver(Protocol):
         credential_id: str,
         provider: str,
         plugin_id: str,
-        shared_only: bool = False,
     ) -> dict[str, object]: ...
 
 
@@ -207,12 +206,11 @@ class ActorAwareDatasourceCredentialGateway:
         credential_id: str,
         provider: str,
         plugin_id: str,
-        shared_only: bool = False,
     ) -> dict[str, object]:
         def load_record() -> DatasourceCredentialRecord:
             record = self._credentials.get_visible(
                 workspace_id=workspace_id,
-                actor_id=None if shared_only else actor_id,
+                actor_id=actor_id,
                 credential_id=credential_id,
                 provider=provider,
                 plugin_id=plugin_id,
@@ -328,8 +326,6 @@ def resolve_credential_snapshot(
         refreshed = refresher.refresh(
             workspace_id=record.workspace_id, actor_id=refresh_actor, record=record, credentials=decrypted
         )
-        if not refreshed.credentials:
-            raise DatasourceCredentialRefreshError(record.id)
         encrypted = codec.encrypt(record, refreshed.credentials)
         lease.ensure_owned()
         if update(record=record, encrypted_credentials=encrypted, expires_at=refreshed.expires_at):

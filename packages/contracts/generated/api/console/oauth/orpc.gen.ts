@@ -102,16 +102,12 @@ export const dataSource = {
   byProvider: byProvider2,
 }
 
-/**
- * Start the admitted account's flow and set the expiring callback cookie
- */
 export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getOauthPluginByProviderIdDatasourceGetAuthorizationUrl',
     path: '/oauth/plugin/{provider_id}/datasource/get-authorization-url',
-    summary: "Start the admitted account's flow and set the expiring callback cookie",
     tags: ['console'],
   })
   .input(

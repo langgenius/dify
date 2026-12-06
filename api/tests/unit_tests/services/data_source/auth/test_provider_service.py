@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -33,8 +32,8 @@ from models.oauth import DatasourceOauthParamConfig, DatasourceProvider
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.credentials.management_access import CredentialManagementAccess
 from services.data_source.auth.provider_gateway import (
+    DatasourceCredentialManagementAccess,
     DatasourceProxyContexts,
     PluginDatasourceCatalog,
 )
@@ -46,16 +45,13 @@ from services.data_source.entities.provider_auth import (
     DatasourceCredentialRejectedError,
     DatasourceCredentialValidationError,
     DatasourceCredentialValidationUnavailableError,
+    DatasourceOAuthContextError,
     DatasourceOAuthPermissionError,
     DatasourceScope,
 )
-from services.plugin.oauth_state import OAuthStateError
+from services.plugin.oauth_service import OAuthProxyService
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import Recorder, narrowed
 from tests.helpers.unit.model_factories import make_account, make_tenant
-from tests.helpers.unit.oauth_proxy import ProxyCache
-
-if TYPE_CHECKING:
-    from _typeshed.wsgi import StartResponse, WSGIEnvironment
 
 CONTEXT = RequestContext("request", None, "actor", "workspace")
 SCOPE = DatasourceScope("workspace", "langgenius/notion_datasource", "notion")
@@ -77,7 +73,6 @@ class Auth:
     validate: Recorder
     authorize: Recorder
     exchange: Recorder
-    cache: ProxyCache
 
     def credentials(self) -> list[DatasourceProvider]:
         with self.sessions() as session:
@@ -131,8 +126,14 @@ def auth(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Monk
     )
     monkeypatch.setattr(oauth, "get_authorization_url", authorize)
     monkeypatch.setattr(oauth, "get_credentials_from_raw_request", exchange)
-    cache = ProxyCache()
-    monkeypatch.setattr("services.plugin.oauth_service.redis_client", cache)
+    proxy_contexts: dict[str, str] = {}
+
+    def save_context(key: str, ttl: int, value: str) -> None:
+        assert ttl == OAuthProxyService.__MAX_AGE__
+        proxy_contexts[key] = value
+
+    monkeypatch.setattr("services.plugin.oauth_service.redis_client.setex", save_context)
+    monkeypatch.setattr("services.plugin.oauth_service.redis_client.getdel", lambda key: proxy_contexts.pop(key, None))
     monkeypatch.setattr(encrypter, "encrypt_token", lambda workspace, value: f"{workspace}.{value}")
     monkeypatch.setattr(encrypter, "decrypt_token", lambda workspace, value: value.removeprefix(f"{workspace}."))
     store = SQLAlchemyDatasourceCredentialRepository(session_factory=sqlite_session_factory)
@@ -151,13 +152,11 @@ def auth(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Monk
         queries=CredentialQueryRepository(session_factory=sqlite_session_factory),
         plugins=PluginDatasourceCatalog(manager, oauth, console_api_url="https://console/dify"),
         contexts=DatasourceProxyContexts(),
-        can_authorize_credentials=CredentialManagementAccess(
-            WorkspaceRepository(sqlite_session_factory).active_member_role, TenantAccountRole.is_editing_role
+        can_authorize_credentials=DatasourceCredentialManagementAccess(
+            WorkspaceRepository(sqlite_session_factory).active_member_role
         ),
     )
-    return Auth(
-        service, store, sqlite_session_factory, declaration, fetch_provider, validate, authorize, exchange, cache
-    )
+    return Auth(service, store, sqlite_session_factory, declaration, fetch_provider, validate, authorize, exchange)
 
 
 def _query(start: DatasourceAuthorization) -> bytes:
@@ -248,10 +247,10 @@ def test_oauth_creation_and_reauthorization_preserve_owner_and_visibility(
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    allowed = RBACPermission.CREDENTIAL_CREATE
     config_overrides(RBAC_ENABLED=True)
     monkeypatch.setattr(
-        "services.enterprise.rbac_service.RBACService.CheckAccess.check", lambda *_, scene: scene == allowed
+        "services.enterprise.rbac_service.RBACService.CheckAccess.check",
+        lambda *_, scene: scene == RBACPermission.CREDENTIAL_MANAGE,
     )
     auth.service.save_client(CONTEXT, PROVIDER, {"key": "client"}, True)
     start = auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=requested)
@@ -272,20 +271,18 @@ def test_oauth_creation_and_reauthorization_preserve_owner_and_visibility(
         {"key": "client"},
     )
     assert _query(start) in narrowed(call["raw_request"], bytes)
-    [own] = auth.service.list_credentials(CONTEXT, PROVIDER)
-    assert own["can_set_default"] == (expected == PermissionEnum.ALL_TEAM)
+    assert [item["id"] for item in auth.service.list_credentials(CONTEXT, PROVIDER)] == [row.id]
     viewer = CONTEXT._replace(account_id="another")
     assert bool(auth.service.list_credentials(viewer, PROVIDER)) == (expected == PermissionEnum.ALL_TEAM)
     assert bool(auth.service.list_providers(viewer, defaults_only=True)[0]["credentials_list"]) == (
         expected == PermissionEnum.ALL_TEAM
     )
-    with pytest.raises(OAuthStateError, match="context_id is invalid"):
+    with pytest.raises(DatasourceOAuthContextError, match="context_id is invalid"):
         auth.service.callback(PROVIDER, start.context_id, _query(start))
     second = auth.service.authorize(CONTEXT, PROVIDER, credential_id=row.id, visibility="all_team_members")
     auth.exchange.return_value = PluginOAuthCredentialsResponse(
         credentials={"key": "fresh"}, metadata={"name": "other"}, expires_at=999
     )
-    allowed = RBACPermission.CREDENTIAL_MANAGE
     auth.service.callback(PROVIDER, second.context_id, _query(second))
     [updated] = auth.credentials()
     assert (updated.id, updated.name, updated.visibility, updated.expires_at, updated.avatar_url) == (
@@ -299,11 +296,11 @@ def test_oauth_creation_and_reauthorization_preserve_owner_and_visibility(
 
 def test_unbound_context_and_changed_package_are_rejected(auth: Auth) -> None:
     auth.service.save_client(CONTEXT, PROVIDER, {"key": "client"}, True)
-    with pytest.raises(OAuthStateError, match="Invalid OAuth attempt"):
+    with pytest.raises(DatasourceOAuthContextError, match="context_id is invalid"):
         auth.service.callback(PROVIDER, "old", b"state=old")
     start = auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None)
     auth.declaration.plugin_unique_identifier = f"{SCOPE.plugin_id}:2"
-    with pytest.raises(OAuthStateError, match="Plugin changed"):
+    with pytest.raises(DatasourceOAuthContextError, match="Plugin changed"):
         auth.service.callback(PROVIDER, start.context_id, _query(start))
     assert auth.exchange.calls == []
 
@@ -347,10 +344,10 @@ def test_stale_snapshot_cannot_overwrite_credentials(auth: Auth) -> None:
     assert (actual.name, actual.encrypted_credentials) == ("original", {"key": "workspace.rotated"})
 
 
-def test_parallel_browser_callbacks_deliver_only_provider_query_to_the_right_grant(
+def test_browser_callback_sends_only_provider_query_to_plugin(
     auth: Auth, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
 ) -> None:
-    """Both tabs share a cookie jar and complete in reverse order against the actual callback adapter."""
+    """Console cookies and request headers stay at the HTTP boundary."""
     from flask import Flask
     from flask_restx import Api
 
@@ -384,102 +381,22 @@ def test_parallel_browser_callbacks_deliver_only_provider_query_to_the_right_gra
     api = Api(app)
     api.add_resource(DatasourcePluginOAuthAuthorizationUrl, root + "/get-authorization-url")
     api.add_resource(DatasourceOAuthCallback, root + "/callback")
-    internal = app.wsgi_app
-
-    def strip_public_prefix(environ: WSGIEnvironment, start_response: StartResponse) -> Iterable[bytes]:
-        assert environ["PATH_INFO"].startswith("/dify/")
-        environ["PATH_INFO"] = environ["PATH_INFO"].removeprefix("/dify")
-        return internal(environ, start_response)
-
-    monkeypatch.setattr(app, "wsgi_app", strip_public_prefix)
     client = app.test_client()
     client.set_cookie("access_token", "test-session-marker")
-    client.set_cookie("refresh_token", "test-refresh-marker")
-    path = "/dify" + root.replace("<path:provider_id>", PROVIDER)
+    path = root.replace("<path:provider_id>", PROVIDER)
     auth.service.save_client(CONTEXT, PROVIDER, {"key": "client"}, True)
-    for _ in range(2):
-        start = auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None)
-        auth.service.callback(PROVIDER, start.context_id, _query(start))
-    attempts = {}
-    for row in auth.credentials():
-        start_response = client.get(f"{path}/get-authorization-url", query_string={"credential_id": row.id.upper()})
-        assert start_response.status_code == 200
-        assert f"Path={path}/callback" in start_response.headers["Set-Cookie"]
-        assert auth.authorize.last_call.kwargs["redirect_uri"] == f"https://console{path}/callback"
-        attempts[row.id] = urlsplit(start_response.get_json()["authorization_url"]).query
-    for index, (credential_id, state) in enumerate(reversed(attempts.items())):
-        token = f"grant-{index}"
-        auth.exchange.return_value = PluginOAuthCredentialsResponse(credentials={"key": token})
-        response = client.get(
-            f"{path}/callback?code={token}&{state}",
-            headers={"Authorization": "Bearer test-header-marker", "X-Private": "test-custom-marker"},
-        )
-        assert response.status_code == 302
-        cookie_name = response.headers["Set-Cookie"].split("=", 1)[0]
-        assert client.get_cookie(cookie_name, path=f"{path}/callback") is None
-        raw = narrowed(auth.exchange.last_call.kwargs["raw_request"], bytes)
-        assert f"code={token}&{state}".encode() in raw
-        assert all(
-            marker not in raw.lower()
-            for marker in (
-                b"cookie:",
-                b"authorization:",
-                b"test-session-marker",
-                b"test-refresh-marker",
-                b"test-header-marker",
-                b"test-custom-marker",
-            )
-        )
-        with auth.sessions() as session:
-            assert session.get_one(DatasourceProvider, credential_id).encrypted_credentials == {
-                "key": f"workspace.{token}"
-            }
-
-
-def test_wrong_provider_cookie_and_state_cannot_consume_another_attempt(auth: Auth) -> None:
-    auth.service.save_client(CONTEXT, PROVIDER, {"key": "client"}, True)
-    first = auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None)
-    second = auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None)
-    for provider, cookie, query in [
-        ("other", first.context_id, _query(first)),
-        (PROVIDER, second.context_id, _query(first)),
-        (PROVIDER, first.context_id, b"state=&state=x"),
-        (PROVIDER, first.context_id, b"code=x"),
-    ]:
-        with pytest.raises(OAuthStateError):
-            auth.service.callback(provider, cookie, query)
-    assert auth.exchange.calls == []
-    auth.service.callback(PROVIDER, second.context_id, _query(second))
-    auth.service.callback(PROVIDER, first.context_id, _query(first))
-    assert len(auth.credentials()) == 2
-
-
-def test_authorization_preserves_or_generates_one_unique_state_per_attempt(auth: Auth) -> None:
-    auth.service.save_client(CONTEXT, PROVIDER, {"key": "client"}, True)
-    auth.authorize.effect = None
-    for query in ("state=", "state=a&state=b"):
-        auth.authorize.return_value = PluginOAuthAuthorizationUrlResponse(
-            authorization_url=f"https://plugin/auth?{query}"
-        )
-        with pytest.raises(OAuthStateError):
-            auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None)
-    assert not auth.cache.values
-    auth.authorize.return_value = PluginOAuthAuthorizationUrlResponse(
-        authorization_url="https://plugin/auth?client_id=notion&redirect_uri=preserved%2Fpath"
+    start = client.get(f"{path}/get-authorization-url")
+    assert start.status_code == 200
+    query = urlsplit(start.get_json()["authorization_url"]).query
+    response = client.get(
+        f"{path}/callback?code=granted&{query}", headers={"Authorization": "Bearer test-header-marker"}
     )
-    attempts = [auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None) for _ in range(2)]
-    assert attempts[0].state_digest != attempts[1].state_digest
-    for attempt in reversed(attempts):
-        assert "?client_id=notion&redirect_uri=preserved%2Fpath&state=" in attempt.authorization_url
-        auth.service.callback(PROVIDER, attempt.context_id, _query(attempt))
-    auth.authorize.return_value = PluginOAuthAuthorizationUrlResponse(
-        authorization_url="https://plugin/auth?state=one-attempt"
-    )
-    first = auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None)
-    with pytest.raises(OAuthStateError, match="reused"):
-        auth.service.authorize(CONTEXT, PROVIDER, credential_id=None, visibility=None)
-    auth.service.callback(PROVIDER, first.context_id, _query(first))
-    assert len(auth.credentials()) == 3
+    assert response.status_code == 302
+    raw = narrowed(auth.exchange.only_call.kwargs["raw_request"], bytes)
+    assert f"{path}/callback?code=granted&{query}".encode() in raw
+    assert b"cookie:" not in raw.lower()
+    assert b"authorization:" not in raw.lower()
+    assert [row.encrypted_credentials for row in auth.credentials()] == [{"key": "workspace.token"}]
 
 
 def test_invisible_personal_credentials_cannot_be_mutated(auth: Auth) -> None:
@@ -734,9 +651,7 @@ def test_revoked_initiator_cannot_write_team_grants(
     )
     if revocation == "rbac":
         assert checked.only_call.args == (CONTEXT.active_workspace_id, CONTEXT.account_id)
-        assert checked.only_call.kwargs["scene"] == (
-            RBACPermission.CREDENTIAL_MANAGE if reauthorize else RBACPermission.CREDENTIAL_CREATE
-        )
+        assert checked.only_call.kwargs["scene"] == RBACPermission.CREDENTIAL_MANAGE
 
 
 def test_oauth_content_edits_require_reauthorization_but_rename_is_allowed(auth: Auth) -> None:

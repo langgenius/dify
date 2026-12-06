@@ -46,12 +46,10 @@ from services.data_source.oauth_service import DataSourceOAuthService, InvalidDa
 from services.data_source.provider_service import DatasourceProviderService
 from services.data_source.website_service import WebsiteService
 from services.knowledge.dataset_access import DatasetAccessService
-from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
 
 
 @dataclass(frozen=True, slots=True)
 class DataSourceServices:
-    catalog: RagPipelineManageService
     providers: DatasourceProviderService
     auth: DatasourceAuthService
     website: WebsiteService
@@ -95,7 +93,6 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
         plugin_manager=provider_manager,
         oauth_handler=oauth_handler,
         providers=DatasourceProviderService(
-            actor_credentials=actor,
             credentials=credentials,
             codec=codec,
             refresher=refresher,
@@ -113,7 +110,7 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
 def build_data_source_services(
     *,
     database_client: sessionmaker[Session],
-    can_authorize_credentials: Callable[[str, str, str | None], bool],
+    can_authorize_credentials: Callable[[str, str], bool],
     dataset_access: DatasetAccessService,
     datasets: SQLAlchemyDatasetRepository,
     documents: SQLAlchemyDocumentRepository,
@@ -128,9 +125,6 @@ def build_data_source_services(
         http_client=ssrf_proxy,
     )
     return DataSourceServices(
-        catalog=RagPipelineManageService(
-            credentials.plugin_manager.fetch_datasource_providers, credentials.store.authorized_provider_keys
-        ),
         providers=credentials.providers,
         auth=DatasourceAuthService(
             store=credentials.store,

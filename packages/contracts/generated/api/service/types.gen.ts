@@ -6486,7 +6486,6 @@ export type PostDatasetsByDatasetIdMetadataErrors = {
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
-  422: ErrorResponse
   default: ErrorResponse
 }
 
@@ -6595,7 +6594,6 @@ export type PatchDatasetsByDatasetIdMetadataByMetadataIdErrors = {
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
-  422: ErrorResponse
   default: ErrorResponse
 }
 

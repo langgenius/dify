@@ -50,7 +50,9 @@ class PluginDatasourceCredentialCodec:
         )
 
     def encrypt(self, record: DatasourceCredentialRecord, credentials: Mapping[str, object]) -> dict[str, object]:
-        return encrypt_datasource_secrets(record.workspace_id, credentials, self._secret_fields(record))
+        return transform_secret_fields(
+            record.workspace_id, credentials, self._secret_fields(record), encrypter.encrypt_token
+        )
 
     def _secret_fields(self, record: DatasourceCredentialRecord) -> dict[str, bool]:
         return datasource_secret_fields(
@@ -59,19 +61,6 @@ class PluginDatasourceCredentialCodec:
             f"{record.plugin_id}/{record.provider}",
             CredentialType.of(record.auth_type),
         )
-
-
-def encrypt_datasource_secrets(
-    workspace_id: str, credentials: Mapping[str, object], secret_fields: Mapping[str, bool]
-) -> dict[str, object]:
-    """Encrypt every supplied declared secret or reject the entire credential before persistence."""
-    for name in credentials.keys() & secret_fields.keys():
-        value = credentials[name]
-        if value is None and not secret_fields[name]:
-            continue
-        if not isinstance(value, str):
-            raise DatasourceCredentialError("Datasource credential secret values must be strings")
-    return transform_secret_fields(workspace_id, credentials, secret_fields, encrypter.encrypt_token)
 
 
 def transform_secret_fields(
@@ -104,7 +93,6 @@ def mask_datasource_credential(
         "avatar_url": row.avatar_url,
         "id": row.id,
         "is_default": row.is_default,
-        "can_set_default": row.can_set_default,
     }
 
 
