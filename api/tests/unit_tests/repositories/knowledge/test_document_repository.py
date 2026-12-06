@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import datetime
 from unittest.mock import patch
 
@@ -1237,6 +1238,51 @@ def test_committed_upload_from_another_session_joins_atomic_creation(
         assert document is not None
         assert document.id == jobs.created[0]
         assert document.data_source_info_dict == {"upload_file_id": _CREATION_FILE_ID}
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_info"),
+    [
+        (None, {"notion_page_id": "page-existing"}),
+        (DocumentWriteSource("upload_file", file_ids=(_CREATION_FILE_ID,)), {"upload_file_id": _CREATION_FILE_ID}),
+    ],
+    ids=["rename", "replace-upload"],
+)
+def test_api_update_of_existing_document_preserves_created_from(
+    creation_factory: sessionmaker[Session], source: DocumentWriteSource | None, expected_info: dict[str, str]
+) -> None:
+    document = _document("existing", workspace_id=_CREATION_TENANT_ID, dataset_id=_CREATION_DATASET_ID)
+    with creation_factory.begin() as session:
+        session.add_all(
+            [
+                document,
+                make_upload_file(
+                    file_id=_CREATION_FILE_ID,
+                    tenant_id=_CREATION_TENANT_ID,
+                    name="updated.txt",
+                    created_by=_CREATION_ACTOR_ID,
+                ),
+            ]
+        )
+
+    result, jobs = SQLAlchemyDocumentRepository(session_factory=creation_factory).persist_creation(
+        DatasetRef(_CREATION_TENANT_ID, _CREATION_DATASET_ID),
+        replace(_creation_config(), original_document_id="existing", data_source=source, name="Updated"),
+        actor_id=_CREATION_ACTOR_ID,
+        initialize=False,
+        created_from=DocumentCreatedFrom.API,
+        priority=False,
+    )
+
+    (updated,) = result.documents
+    assert result.batch == "batch-1"
+    assert updated.id == jobs.updated == "existing"
+    assert updated.created_from == DocumentCreatedFrom.API
+    with creation_factory() as observer:
+        persisted = observer.get_one(Document, "existing")
+        assert persisted.created_from == DocumentCreatedFrom.API
+        assert persisted.name == "Updated"
+        assert persisted.data_source_info_dict == expected_info
 
 
 @pytest.mark.parametrize("file_tenant", [None, "other-tenant"])
