@@ -172,9 +172,11 @@ class WebsiteCrawlJobRepository:
             raise WebsiteCrawlStorageError("Invalid crawl cache data")
         return tuple(_retained_page(item) for item in decoded)
 
-    def claim_cleanup_turn(self, *, tenant_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str) -> bool:
-        _validate_owner_scope(tenant_id=tenant_id, provider_instance_id=provider_instance_id)
-        key = f"website_crawl_receipt_cleanup:{tenant_id}:{provider.value}:{provider_instance_id}"
+    def claim_cleanup_turn(
+        self, *, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str
+    ) -> bool:
+        _validate_owner_scope(workspace_id=workspace_id, provider_instance_id=provider_instance_id)
+        key = f"website_crawl_receipt_cleanup:{workspace_id}:{provider.value}:{provider_instance_id}"
         try:
             return bool(self._cache.set(key, "1", ex=_CLEANUP_TURN_SECONDS, nx=True))
         except Exception:
@@ -184,19 +186,21 @@ class WebsiteCrawlJobRepository:
     def list_receipts_created_before(
         self,
         *,
-        tenant_id: str,
+        workspace_id: str,
         provider: WebsiteCrawlProvider,
         provider_instance_id: str,
         cutoff: datetime.datetime,
         limit: int,
     ) -> tuple[WebsiteJobRef, ...]:
-        prefix = _instance_prefix(tenant_id=tenant_id, provider=provider, provider_instance_id=provider_instance_id)
+        prefix = _instance_prefix(
+            workspace_id=workspace_id, provider=provider, provider_instance_id=provider_instance_id
+        )
         try:
             keys = self._storage.scan(prefix)
         except FileNotFoundError:
             return ()
         owner = WebsiteJobRef(
-            tenant_id=tenant_id, provider=provider, provider_instance_id=provider_instance_id, job_id=""
+            tenant_id=workspace_id, provider=provider, provider_instance_id=provider_instance_id, job_id=""
         )
         expired = (
             ref
@@ -283,7 +287,7 @@ def _job_prefix(ref: WebsiteJobRef) -> str:
     if not ref.job_id:
         raise ValueError("Invalid job ID")
     prefix = _instance_prefix(
-        tenant_id=ref.tenant_id, provider=ref.provider, provider_instance_id=ref.provider_instance_id
+        workspace_id=ref.tenant_id, provider=ref.provider, provider_instance_id=ref.provider_instance_id
     )
     return f"{prefix}{sha256(ref.job_id.encode('utf-8')).hexdigest()}"
 
@@ -299,18 +303,18 @@ def _receipt_key(ref: WebsiteJobRef) -> str:
 def _start_marker_key(ref: WebsiteJobRef) -> str:
     if not ref.job_id:
         raise ValueError("Invalid job ID")
-    _validate_owner_scope(tenant_id=ref.tenant_id, provider_instance_id=ref.provider_instance_id)
+    _validate_owner_scope(workspace_id=ref.tenant_id, provider_instance_id=ref.provider_instance_id)
     job_digest = sha256(ref.job_id.encode("utf-8")).hexdigest()
     return f"website_crawl:{ref.tenant_id}:{ref.provider.value}:{ref.provider_instance_id}:{job_digest}"
 
 
-def _instance_prefix(*, tenant_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str) -> str:
-    _validate_owner_scope(tenant_id=tenant_id, provider_instance_id=provider_instance_id)
-    return f"{_STORAGE_PREFIX}{tenant_id}/{provider.value}/{provider_instance_id}/"
+def _instance_prefix(*, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str) -> str:
+    _validate_owner_scope(workspace_id=workspace_id, provider_instance_id=provider_instance_id)
+    return f"{_STORAGE_PREFIX}{workspace_id}/{provider.value}/{provider_instance_id}/"
 
 
-def _validate_owner_scope(*, tenant_id: str, provider_instance_id: str) -> None:
-    if not tenant_id or any(char in tenant_id for char in _PATH_UNSAFE_CHARACTERS):
+def _validate_owner_scope(*, workspace_id: str, provider_instance_id: str) -> None:
+    if not workspace_id or any(char in workspace_id for char in _PATH_UNSAFE_CHARACTERS):
         raise ValueError("Invalid tenant ID")
     if not is_provider_instance_id(provider_instance_id):
         raise ValueError("Invalid provider instance ID")

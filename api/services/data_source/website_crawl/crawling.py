@@ -7,6 +7,7 @@ from domain.website_crawl.job_ref import WebsiteJobRef, parse_job_id
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from machinery.context import RequestContext
 from services.data_source.website_crawl.contracts import (
+    CrawlOptions,
     CrawlProgress,
     CrawlStarted,
     CrawlStatus,
@@ -19,6 +20,28 @@ from services.data_source.website_crawl.contracts import (
 from services.data_source.website_crawl.errors import WebsiteCrawlInputError, domain_rules
 from services.data_source.website_crawl.jobs import WebsiteJobService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
+
+
+def parse_crawl_options(options: Mapping[str, object]) -> CrawlOptions:
+    """Read the loosely typed option mapping a caller sends.
+
+    ``includes`` and ``excludes`` are comma-separated path patterns.
+    Raises ``WebsiteCrawlInputError`` when no option is given.
+    """
+    if not options:
+        raise WebsiteCrawlInputError("Options are required")
+    includes = options.get("includes")
+    excludes = options.get("excludes")
+    return CrawlOptions(
+        limit=options.get("limit", 1),
+        crawl_sub_pages=options.get("crawl_sub_pages", False),
+        only_main_content=options.get("only_main_content", False),
+        include_paths=tuple(includes.split(",")) if isinstance(includes, str) and includes else (),
+        exclude_paths=tuple(excludes.split(",")) if isinstance(excludes, str) and excludes else (),
+        prompt=options.get("prompt"),
+        max_depth=options.get("max_depth"),
+        use_sitemap=options.get("use_sitemap", True),
+    )
 
 
 class WebsiteCrawlService:
@@ -48,8 +71,8 @@ class WebsiteCrawlService:
             raise WebsiteCrawlInputError("URL is required")
         provider = command.provider
         options = command.options
-        tenant_id = context.active_workspace_id
-        credential = self._jobs.credential_for(tenant_id, provider)
+        workspace_id = context.active_workspace_id
+        credential = self._jobs.credential_for(workspace_id, provider)
         started = self._gateways[provider].start_crawl(credential, command.url, options)
 
         if started.page is not None:
@@ -58,7 +81,7 @@ class WebsiteCrawlService:
         with domain_rules():
             job_id = parse_job_id(started.job_id)
             ref = WebsiteJobRef(
-                tenant_id=tenant_id,
+                tenant_id=workspace_id,
                 provider=provider,
                 provider_instance_id=credential.instance_id,
                 job_id=job_id,
@@ -79,7 +102,7 @@ class WebsiteCrawlService:
         import does not depend on the provider returning them again.
         """
         ref = self._jobs.resolve_job_ref(
-            tenant_id=context.active_workspace_id,
+            workspace_id=context.active_workspace_id,
             selection=WebsiteJobSelection(provider=provider, job_id=job_id),
         )
         credential = self._jobs.usable_credential(ref)

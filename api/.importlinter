@@ -2400,7 +2400,7 @@ forbidden_modules =
     tasks
     werkzeug
 
-[importlinter:contract:console-website-crawl-transport-boundary]
+[importlinter:contract:console-website-crawl-controller-boundary]
 name = Console website crawl reaches persistence and providers through the composition root
 type = forbidden
 source_modules =

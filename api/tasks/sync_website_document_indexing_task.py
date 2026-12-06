@@ -52,7 +52,7 @@ _SYNC_ACTIVE_STATUSES = (
 
 def _validate_website_source_identity(*, tenant_id: str, source_info: dict[str, object]) -> None:
     website = build_website_crawl_services_for_worker(database_client=session_factory.get_session_maker())
-    website.jobs.validate_stored_source(tenant_id=tenant_id, source_info=source_info)
+    website.jobs.validate_stored_source(workspace_id=tenant_id, source_info=source_info)
 
 
 def _sync_marker_name(document_id: str) -> str:

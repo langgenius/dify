@@ -96,8 +96,8 @@ logger = logging.getLogger(__name__)
 
 
 class WebsiteJobResolver(Protocol):
-    def resolve_job_ref(self, *, tenant_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
-    def validate_stored_source(self, *, tenant_id: str, source_info: Mapping[str, object]) -> WebsiteJobRef: ...
+    def resolve_job_ref(self, *, workspace_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
+    def validate_stored_source(self, *, workspace_id: str, source_info: Mapping[str, object]) -> WebsiteJobRef: ...
 
 
 class DocumentResponsePresentationAdapter:
@@ -212,7 +212,7 @@ class DocumentSourceAuthorizationAdapter(DocumentSourceAuthorization):
         website_source = source.website_source
         try:
             job_ref = self._website_jobs.resolve_job_ref(
-                tenant_id=context.active_workspace_id,
+                workspace_id=context.active_workspace_id,
                 selection=WebsiteJobSelection(
                     provider=website.provider,
                     job_id=website.job_id,
@@ -239,7 +239,7 @@ class DocumentSourceAuthorizationAdapter(DocumentSourceAuthorization):
     def validate_stored_website(self, context: RequestContext, source_info: Mapping[str, object]) -> None:
         try:
             job_ref = self._website_jobs.validate_stored_source(
-                tenant_id=context.active_workspace_id,
+                workspace_id=context.active_workspace_id,
                 source_info=source_info,
             )
         except WebsiteCrawlError as error:

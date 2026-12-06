@@ -46,10 +46,10 @@ class KnowledgeUploadCatalog(Protocol):
 
 
 class WebsiteJobResolver(Protocol):
-    def resolve_job_ref(self, *, tenant_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
+    def resolve_job_ref(self, *, workspace_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
 
     def stored_job_ref(
-        self, *, tenant_id: str, provider: str, job_id: str, provider_instance_id: str | None
+        self, *, workspace_id: str, provider: str, job_id: str, provider_instance_id: str | None
     ) -> WebsiteJobRef: ...
 
 
@@ -156,7 +156,7 @@ class WebsiteSourceAdapter:
             raise IndexingInputSourceError("website source is missing a stable provider instance")
         try:
             return self._jobs.resolve_job_ref(
-                tenant_id=workspace_id,
+                workspace_id=workspace_id,
                 selection=selection,
             )
         except WebsiteCrawlError as error:
@@ -169,7 +169,7 @@ class WebsiteSourceAdapter:
             raise IndexingInputSourceError("website source is missing a stable provider instance")
         try:
             return self._jobs.stored_job_ref(
-                tenant_id=workspace_id, provider=provider, job_id=job_id, provider_instance_id=provider_instance_id
+                workspace_id=workspace_id, provider=provider, job_id=job_id, provider_instance_id=provider_instance_id
             )
         except WebsiteCrawlError as error:
             # A source that recorded an instance has always reported any identity failure as this field.

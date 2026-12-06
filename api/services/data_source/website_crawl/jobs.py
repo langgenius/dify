@@ -7,14 +7,14 @@ credential, and whatever the gateways and the job store report through their por
 
 import datetime
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from domain.website_crawl.job_ref import ClaimDecision, WebsiteJobRef, decide_claim, parse_job_id, single_page_ref
-from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider
+from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id, parse_provider
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
     CrawlStatus,
     ProviderCredential,
-    StoredSourceIdentity,
     WebsiteCrawlCredentialReader,
     WebsiteCrawlGateway,
     WebsiteCrawlJobStore,
@@ -43,12 +43,12 @@ class WebsiteJobService:
         self._jobs = jobs
         self._clock = clock
 
-    def credential_for(self, tenant_id: str, provider: WebsiteCrawlProvider) -> ProviderCredential:
+    def credential_for(self, workspace_id: str, provider: WebsiteCrawlProvider) -> ProviderCredential:
         """Return the workspace's credential for a provider and the endpoint instance it points to.
 
         Raises ``WebsiteCrawlCredentialError`` when the stored credential cannot be read or refreshed.
         """
-        stored = self._credentials.read_credential(tenant_id, provider)
+        stored = self._credentials.read_credential(workspace_id, provider)
         with domain_rules():
             instance_id = provider.instance_id(stored.base_url)
         return ProviderCredential(
@@ -68,7 +68,7 @@ class WebsiteJobService:
             raise WebsiteCrawlJobError(_JOB_NOT_FOUND)
         return credential
 
-    def resolve_job_ref(self, *, tenant_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef:
+    def resolve_job_ref(self, *, workspace_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef:
         """Claim a selected job for a workspace.
 
         The claim holds when the workspace recorded the job, or when the provider confirms the job through
@@ -76,13 +76,13 @@ class WebsiteJobService:
         """
         with domain_rules():
             provider = parse_provider(selection.provider)
-            page_ref = single_page_ref(tenant_id=tenant_id, provider=provider, job_id=selection.job_id)
+            page_ref = single_page_ref(tenant_id=workspace_id, provider=provider, job_id=selection.job_id)
             if page_ref is not None:
                 return page_ref
             job_id = _lookup_job_id(selection.job_id)
-            credential = self.credential_for(tenant_id, provider)
+            credential = self.credential_for(workspace_id, provider)
             ref = WebsiteJobRef(
-                tenant_id=tenant_id,
+                tenant_id=workspace_id,
                 provider=provider,
                 provider_instance_id=credential.instance_id,
                 job_id=job_id,
@@ -97,7 +97,7 @@ class WebsiteJobService:
         return ref
 
     def stored_job_ref(
-        self, *, tenant_id: str, provider: str, job_id: str, provider_instance_id: str | None
+        self, *, workspace_id: str, provider: str, job_id: str, provider_instance_id: str | None
     ) -> WebsiteJobRef:
         """Rebuild the job reference a persisted source recorded, without checking that it is still usable.
 
@@ -110,22 +110,22 @@ class WebsiteJobService:
             crawl_provider = parse_provider(provider)
             if provider_instance_id is not None:
                 return WebsiteJobRef(
-                    tenant_id=tenant_id,
+                    tenant_id=workspace_id,
                     provider=crawl_provider,
                     provider_instance_id=provider_instance_id,
                     job_id=job_id,
                 )
-            page_ref = single_page_ref(tenant_id=tenant_id, provider=crawl_provider, job_id=job_id)
+            page_ref = single_page_ref(tenant_id=workspace_id, provider=crawl_provider, job_id=job_id)
             if page_ref is not None:
                 return page_ref
             _lookup_job_id(job_id)
         raise WebsiteCrawlJobError("Crawl job provider instance is not recorded; crawl the source again")
 
-    def validate_stored_source(self, *, tenant_id: str, source_info: Mapping[str, object]) -> WebsiteJobRef:
+    def validate_stored_source(self, *, workspace_id: str, source_info: Mapping[str, object]) -> WebsiteJobRef:
         """Validate a persisted website source's identity without fetching or changing it."""
-        identity = StoredSourceIdentity.from_source_info(source_info)
+        identity = _read_stored_source_identity(source_info)
         ref = self.stored_job_ref(
-            tenant_id=tenant_id,
+            workspace_id=workspace_id,
             provider=identity.provider,
             job_id=identity.job_id,
             provider_instance_id=identity.provider_instance_id,
@@ -159,6 +159,37 @@ class WebsiteJobService:
             pages = progress.pages
             self._jobs.save_retained_results(job_ref, pages)
         return next((page for page in pages if page.source_url == url), None)
+
+
+@dataclass(frozen=True, slots=True)
+class _StoredSourceIdentity:
+    """The identity a knowledge document stored for its website source, type-checked but not yet resolved.
+
+    ``provider_instance_id`` is None for sources stored before provider instances were recorded.
+    """
+
+    provider: str
+    job_id: str
+    provider_instance_id: str | None
+
+
+def _read_stored_source_identity(source_info: Mapping[str, object]) -> _StoredSourceIdentity:
+    """Read the identity fields of a document's stored source.
+
+    Raises ``WebsiteCrawlJobError`` when a field has the wrong type or the provider instance is malformed.
+    """
+    provider = source_info.get("provider")
+    job_id = source_info.get("job_id", "")
+    provider_instance_id = source_info.get("provider_instance_id")
+    if not isinstance(provider, str):
+        raise WebsiteCrawlJobError("Website source provider is not recorded")
+    if not isinstance(job_id, str):
+        raise WebsiteCrawlJobError("Website source job ID is invalid")
+    if provider_instance_id is None:
+        return _StoredSourceIdentity(provider=provider, job_id=job_id, provider_instance_id=None)
+    if not isinstance(provider_instance_id, str) or not is_provider_instance_id(provider_instance_id):
+        raise WebsiteCrawlJobError("Website source provider instance is invalid")
+    return _StoredSourceIdentity(provider=provider, job_id=job_id, provider_instance_id=provider_instance_id)
 
 
 def _lookup_job_id(job_id: str) -> str:

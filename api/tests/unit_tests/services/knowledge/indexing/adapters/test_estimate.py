@@ -40,6 +40,7 @@ from services.knowledge.indexing.estimate import (
 )
 from services.moderation_service import ModerationPhase
 from tests.helpers.unit.core.model_moderation_fixtures import make_failing_moderated_model
+from tests.unit_tests.services.data_source.website_crawl.conftest import CrawlWorld
 
 
 class _CommitUnknownSession(Session):
@@ -101,7 +102,7 @@ def _file_extract_setting() -> ExtractSetting:
 
 @pytest.fixture
 def website_jobs() -> WebsiteJobService:
-    return create_autospec(WebsiteJobService, instance=True, spec_set=True)
+    return CrawlWorld().jobs
 
 
 def _dataset(dataset_id: str, workspace_id: str) -> Dataset:
@@ -463,7 +464,7 @@ def test_estimate_adapter_and_application_preserve_moderation_errors(
         BoundEstimateAdapter(
             session_factory=sqlite_session_factory,
             files=_FileServiceFake(),
-            website=create_autospec(WebsiteJobService, instance=True),
+            website=CrawlWorld().jobs,
         ).run("test-tenant-id", [], {"mode": "automatic"})
     assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
     with pytest.raises(ModerationInvocationError) as translated:

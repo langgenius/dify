@@ -19,7 +19,7 @@ from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.workflow.file_reference import resolve_file_record_id
 from domain.website_crawl.job_ref import StoredWebsiteSource
-from domain.website_crawl.provider import WebsiteCrawlProvider
+from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models import Account
@@ -66,8 +66,6 @@ from repositories.knowledge.metadata_repository import (
 )
 from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from repositories.knowledge.summary_repository import get_documents_summary_index_status
-from services.data_source.website_crawl.contracts import StoredSourceIdentity
-from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.document_sync import SyncDocumentRecord
 from services.knowledge.documents.contracts import (
@@ -862,19 +860,19 @@ class SQLAlchemyDocumentRepository:
 
     def list_website_source_refs(
         self,
-        tenant_id: str,
+        workspace_id: str,
         *,
         dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,
     ) -> frozenset[StoredWebsiteSource]:
         """Return the distinct crawl jobs referenced by a workspace's website documents.
 
-        Scoped to ``tenant_id``, and optionally to one dataset or to every dataset but one. Documents whose
+        Scoped to ``workspace_id``, and optionally to one dataset or to every dataset but one. Documents whose
         stored source does not name a job are skipped. Rows are streamed, so memory holds one entry per
         referenced job rather than one per document.
         """
         statement = select(Document.data_source_info).where(
-            Document.tenant_id == tenant_id,
+            Document.tenant_id == workspace_id,
             Document.data_source_type == DataSourceType.WEBSITE_CRAWL,
         )
         if dataset_id is not None:
@@ -1915,13 +1913,13 @@ def _stored_website_source(data_source_info: str | None) -> StoredWebsiteSource 
         return None
     if not isinstance(decoded, Mapping):
         return None
-    try:
-        identity = StoredSourceIdentity.from_source_info(decoded)
-        provider = WebsiteCrawlProvider(identity.provider)
-    except (WebsiteCrawlError, ValueError):
+    provider = decoded.get("provider")
+    job_id = decoded.get("job_id")
+    provider_instance_id = decoded.get("provider_instance_id")
+    if provider not in WebsiteCrawlProvider or not isinstance(job_id, str) or not job_id:
         return None
-    if not identity.job_id:
+    if provider_instance_id is not None and not is_provider_instance_id(provider_instance_id):
         return None
     return StoredWebsiteSource(
-        provider=provider, job_id=identity.job_id, provider_instance_id=identity.provider_instance_id
+        provider=WebsiteCrawlProvider(provider), job_id=job_id, provider_instance_id=provider_instance_id
     )

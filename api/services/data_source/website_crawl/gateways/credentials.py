@@ -19,10 +19,10 @@ class DatasourceCredentialGateway:
     def __init__(self, *, datasource_credentials: DatasourceCredentials) -> None:
         self._datasource_credentials = datasource_credentials
 
-    def read_credential(self, tenant_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
+    def read_credential(self, workspace_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
         try:
             stored = self._datasource_credentials.get_datasource_credentials(
-                tenant_id=tenant_id, provider=provider.value, plugin_id=provider.traits.plugin_id
+                tenant_id=workspace_id, provider=provider.value, plugin_id=provider.traits.plugin_id
             )
         except DatasourceCredentialUnavailableError as error:
             raise WebsiteCrawlCredentialError(str(error)) from error

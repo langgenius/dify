@@ -19,7 +19,6 @@ from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import AttachmentDocument, ChildDocument
 from core.rag.models.document import Document as IndexDocument
-from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -29,7 +28,7 @@ from models.enums import DataSourceType, IndexingStatus, ProcessRuleMode, Segmen
 from models.model import UploadFile
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
-from services.data_source.website_crawl.contracts import CrawledPage, WebsiteSourceMode
+from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.jobs import WebsiteJobService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import (
@@ -96,7 +95,7 @@ BackendFixture = tuple[
 
 @pytest.fixture
 def website_jobs() -> WebsiteJobService:
-    return create_autospec(WebsiteJobService, instance=True, spec_set=True)
+    return CrawlWorld().jobs
 
 
 @pytest.fixture
@@ -669,26 +668,22 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
         document.dataset_process_rule_id = rule.id
         session.add(rule)
 
-    sources = CompositeStoredSourceResolver(
-        adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(jobs=CrawlWorld().jobs)}
+    crawl_world = CrawlWorld()
+    jina = crawl_world.gateways[WebsiteCrawlProvider.JINA_READER]
+    # A scrape source is read afresh, so the page is served under no job.
+    jina.pages[("", "https://example.com/current")] = CrawledPage(
+        title="Current page", description=None, source_url="https://example.com/current", markdown="fresh Jina content"
     )
-    read_calls: list[tuple[WebsiteJobRef, str, WebsiteSourceMode, bool]] = []
-
-    def read_source_page(
-        job_ref: WebsiteJobRef, url: str, *, mode: WebsiteSourceMode, only_main_content: bool
-    ) -> CrawledPage:
-        read_calls.append((job_ref, url, mode, only_main_content))
-        return CrawledPage(title="Current page", description=None, source_url=url, markdown="fresh Jina content")
-
-    website = create_autospec(WebsiteJobService, instance=True, spec_set=True)
-    website.read_source_page.side_effect = read_source_page
+    sources = CompositeStoredSourceResolver(
+        adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(jobs=crawl_world.jobs)}
+    )
     adapter = IndexingExecutionAdapter(
         session_factory=sqlite_session_factory,
         documents=documents,
         segments=segments,
         sources=sources,
         files=_NoopFileService(),
-        website=website,
+        website=crawl_world.jobs,
     )
 
     indexing_user = Account(name="Indexer", email="indexer@example.com")
@@ -707,19 +702,9 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     ):
         service.run([job.ref])
 
-    assert read_calls == [
-        (
-            WebsiteJobRef(
-                tenant_id="workspace-1",
-                provider=WebsiteCrawlProvider.JINA_READER,
-                provider_instance_id=provider_instance_id,
-                job_id="",
-            ),
-            "https://example.com/current",
-            WebsiteSourceMode.SCRAPE,
-            True,
-        )
-    ]
+    [(credential, job_id, url)] = jina.read_page_calls
+    assert credential.instance_id == provider_instance_id
+    assert (job_id, url) == ("", "https://example.com/current")
     with sqlite_session_factory() as session:
         document = session.get_one(Document, "document-1")
         assert document.indexing_status == IndexingStatus.COMPLETED

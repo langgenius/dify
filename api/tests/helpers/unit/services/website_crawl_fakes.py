@@ -118,11 +118,11 @@ class StoredCredentials:
     calls: list[tuple[str, WebsiteCrawlProvider]] = field(default_factory=list)
     error: WebsiteCrawlCredentialError | None = None
 
-    def read_credential(self, tenant_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
-        self.calls.append((tenant_id, provider))
+    def read_credential(self, workspace_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
+        self.calls.append((workspace_id, provider))
         if self.error is not None:
             raise self.error
-        return DatasourceCredentialGateway(datasource_credentials=self).read_credential(tenant_id, provider)
+        return DatasourceCredentialGateway(datasource_credentials=self).read_credential(workspace_id, provider)
 
     def get_datasource_credentials(self, tenant_id: str, provider: str, plugin_id: str) -> Mapping[str, object]:
         return self.by_workspace.get((tenant_id, provider), {})
@@ -210,14 +210,14 @@ class InMemorySourceReferences:
 
     def list_website_source_refs(
         self,
-        tenant_id: str,
+        workspace_id: str,
         *,
         dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,
     ) -> frozenset[StoredWebsiteSource]:
         return frozenset(
             document.source
-            for document in self.by_tenant.get(tenant_id, [])
+            for document in self.by_tenant.get(workspace_id, [])
             if (dataset_id is None or document.dataset_id == dataset_id)
             and (excluding_dataset_id is None or document.dataset_id != excluding_dataset_id)
         )
@@ -227,14 +227,14 @@ class InMemorySourceReferences:
 class RecordingDatasetCrawlCleanup:
     """Stands in for the retention use case where a worker task only needs to trigger it."""
 
-    on_cleanup: Callable[[str, str], object] = lambda tenant_id, dataset_id: None
+    on_cleanup: Callable[[str, str], object] = lambda workspace_id, dataset_id: None
 
-    def cleanup_dataset(self, tenant_id: str, dataset_id: str) -> None:
-        self.on_cleanup(tenant_id, dataset_id)
+    def cleanup_dataset(self, workspace_id: str, dataset_id: str) -> None:
+        self.on_cleanup(workspace_id, dataset_id)
 
 
 def worker_crawl_retention(
-    on_cleanup: Callable[[str, str], object] = lambda tenant_id, dataset_id: None,
+    on_cleanup: Callable[[str, str], object] = lambda workspace_id, dataset_id: None,
 ) -> Callable[..., RecordingDatasetCrawlCleanup]:
     """Return a replacement for the worker composition function that records dataset cleanups."""
     retention = RecordingDatasetCrawlCleanup(on_cleanup=on_cleanup)

@@ -31,12 +31,12 @@ class WebsiteCrawlRetentionService:
         Cleanup is best effort: a failure is logged and never fails the crawl that triggered it.
         """
         if not self._jobs.claim_cleanup_turn(
-            tenant_id=ref.tenant_id, provider=ref.provider, provider_instance_id=ref.provider_instance_id
+            workspace_id=ref.tenant_id, provider=ref.provider, provider_instance_id=ref.provider_instance_id
         ):
             return
         try:
             self._cleanup_expired_receipts(
-                tenant_id=ref.tenant_id,
+                workspace_id=ref.tenant_id,
                 provider=ref.provider,
                 provider_instance_id=ref.provider_instance_id,
                 now=now,
@@ -53,7 +53,7 @@ class WebsiteCrawlRetentionService:
     def _cleanup_expired_receipts(
         self,
         *,
-        tenant_id: str,
+        workspace_id: str,
         provider: WebsiteCrawlProvider,
         provider_instance_id: str,
         now: datetime.datetime,
@@ -64,7 +64,7 @@ class WebsiteCrawlRetentionService:
         without a provider instance protects every matching job, because its instance is ambiguous.
         """
         expired = self._jobs.list_receipts_created_before(
-            tenant_id=tenant_id,
+            workspace_id=workspace_id,
             provider=provider,
             provider_instance_id=provider_instance_id,
             cutoff=now - RECEIPT_RETENTION,
@@ -72,12 +72,12 @@ class WebsiteCrawlRetentionService:
         )
         if not expired:
             return
-        sources = self._references.list_website_source_refs(tenant_id)
+        sources = self._references.list_website_source_refs(workspace_id)
         for ref in expired:
             if not _is_referenced(ref, sources):
                 self._jobs.delete_job_records(ref)
 
-    def cleanup_dataset(self, tenant_id: str, dataset_id: str) -> None:
+    def cleanup_dataset(self, workspace_id: str, dataset_id: str) -> None:
         """Delete the crawl records only this dataset references, before its documents are deleted.
 
         Records are scoped per workspace and provider instance, so another dataset may share a job. A
@@ -86,12 +86,12 @@ class WebsiteCrawlRetentionService:
         """
         candidates = {
             ref
-            for source in self._references.list_website_source_refs(tenant_id, dataset_id=dataset_id)
-            if (ref := _recorded_ref(tenant_id, source)) is not None
+            for source in self._references.list_website_source_refs(workspace_id, dataset_id=dataset_id)
+            if (ref := _recorded_ref(workspace_id, source)) is not None
         }
         if not candidates:
             return
-        others = self._references.list_website_source_refs(tenant_id, excluding_dataset_id=dataset_id)
+        others = self._references.list_website_source_refs(workspace_id, excluding_dataset_id=dataset_id)
         for ref in sorted(candidates, key=lambda ref: (ref.provider, ref.job_id, ref.provider_instance_id)):
             if not _is_referenced(ref, others):
                 self._jobs.delete_job_records(ref)
@@ -101,12 +101,12 @@ def _is_referenced(ref: WebsiteJobRef, sources: Iterable[StoredWebsiteSource]) -
     return any(source.may_reference(ref) for source in sources)
 
 
-def _recorded_ref(tenant_id: str, source: StoredWebsiteSource) -> WebsiteJobRef | None:
+def _recorded_ref(workspace_id: str, source: StoredWebsiteSource) -> WebsiteJobRef | None:
     """Return the job a stored source identifies, or None when it recorded no provider instance."""
     if source.provider_instance_id is None:
         return None
     return WebsiteJobRef(
-        tenant_id=tenant_id,
+        tenant_id=workspace_id,
         provider=source.provider,
         provider_instance_id=source.provider_instance_id,
         job_id=source.job_id,

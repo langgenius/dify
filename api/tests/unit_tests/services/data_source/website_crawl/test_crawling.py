@@ -18,6 +18,7 @@ from services.data_source.website_crawl.contracts import (
     ProviderCredential,
     StartCrawlCommand,
 )
+from services.data_source.website_crawl.crawling import parse_crawl_options
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlInputError,
     WebsiteCrawlJobError,
@@ -34,7 +35,7 @@ PAGE = CrawledPage(title="A", description="d", source_url="https://example.com/a
 
 def _command(provider: WebsiteCrawlProvider = FIRECRAWL, **options: object) -> StartCrawlCommand:
     return StartCrawlCommand(
-        provider=provider, url="https://example.com", options=CrawlOptions.from_mapping(options or {"limit": 1})
+        provider=provider, url="https://example.com", options=parse_crawl_options(options or {"limit": 1})
     )
 
 
@@ -138,7 +139,7 @@ class TestStartCrawl:
 
     def test_options_are_required(self) -> None:
         with pytest.raises(WebsiteCrawlInputError, match="Options are required"):
-            CrawlOptions.from_mapping({})
+            parse_crawl_options({})
 
     def test_records_nothing_when_the_provider_rejects_the_request(
         self, world: CrawlWorld, context: RequestContext

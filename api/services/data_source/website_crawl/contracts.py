@@ -12,8 +12,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from domain.website_crawl.job_ref import JobEvidence, StoredWebsiteSource, WebsiteJobRef
-from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
-from services.data_source.website_crawl.errors import WebsiteCrawlInputError, WebsiteCrawlJobError
+from domain.website_crawl.provider import WebsiteCrawlProvider
 
 __all__ = [
     "CrawlOptions",
@@ -27,7 +26,6 @@ __all__ = [
     "ProviderCredential",
     "StartCrawlCommand",
     "StoredProviderCredential",
-    "StoredSourceIdentity",
     "WebsiteCrawlCredentialReader",
     "WebsiteCrawlGateway",
     "WebsiteCrawlJobStore",
@@ -72,28 +70,6 @@ class CrawlOptions:
     max_depth: object = None
     use_sitemap: object = True
 
-    @classmethod
-    def from_mapping(cls, options: Mapping[str, object]) -> "CrawlOptions":
-        """Read the loosely typed option mapping callers send.
-
-        ``includes`` and ``excludes`` are comma-separated path patterns.
-        Raises ``WebsiteCrawlInputError`` when no option is given.
-        """
-        if not options:
-            raise WebsiteCrawlInputError("Options are required")
-        includes = options.get("includes")
-        excludes = options.get("excludes")
-        return cls(
-            limit=options.get("limit", 1),
-            crawl_sub_pages=options.get("crawl_sub_pages", False),
-            only_main_content=options.get("only_main_content", False),
-            include_paths=tuple(includes.split(",")) if isinstance(includes, str) and includes else (),
-            exclude_paths=tuple(excludes.split(",")) if isinstance(excludes, str) and excludes else (),
-            prompt=options.get("prompt"),
-            max_depth=options.get("max_depth"),
-            use_sitemap=options.get("use_sitemap", True),
-        )
-
 
 @dataclass(frozen=True, slots=True)
 class StartCrawlCommand:
@@ -108,37 +84,6 @@ class WebsiteJobSelection:
 
     provider: str
     job_id: str
-
-
-@dataclass(frozen=True, slots=True)
-class StoredSourceIdentity:
-    """The identity a knowledge document stored for its website source, type-checked but not yet resolved.
-
-    ``provider_instance_id`` is None for sources stored before provider instances were recorded.
-    """
-
-    provider: str
-    job_id: str
-    provider_instance_id: str | None
-
-    @classmethod
-    def from_source_info(cls, source_info: Mapping[str, object]) -> "StoredSourceIdentity":
-        """Read the identity fields of a document's stored source.
-
-        Raises ``WebsiteCrawlJobError`` when a field has the wrong type or the provider instance is malformed.
-        """
-        provider = source_info.get("provider")
-        job_id = source_info.get("job_id", "")
-        provider_instance_id = source_info.get("provider_instance_id")
-        if not isinstance(provider, str):
-            raise WebsiteCrawlJobError("Website source provider is not recorded")
-        if not isinstance(job_id, str):
-            raise WebsiteCrawlJobError("Website source job ID is invalid")
-        if provider_instance_id is None:
-            return cls(provider=provider, job_id=job_id, provider_instance_id=None)
-        if not isinstance(provider_instance_id, str) or not is_provider_instance_id(provider_instance_id):
-            raise WebsiteCrawlJobError("Website source provider instance is invalid")
-        return cls(provider=provider, job_id=job_id, provider_instance_id=provider_instance_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,7 +167,7 @@ class ProviderCrawlProgress:
 class WebsiteCrawlCredentialReader(Protocol):
     """Reads the credential a workspace stored for a crawl provider."""
 
-    def read_credential(self, tenant_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
+    def read_credential(self, workspace_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
         """Return the workspace's decrypted credential for a provider.
 
         Raises ``WebsiteCrawlCredentialError`` with a user-facing message when the stored credential
@@ -289,14 +234,16 @@ class WebsiteCrawlJobStore(Protocol):
         """
         ...
 
-    def claim_cleanup_turn(self, *, tenant_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str) -> bool:
+    def claim_cleanup_turn(
+        self, *, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str
+    ) -> bool:
         """Claim the periodic cleanup turn for one provider instance. Never raises."""
         ...
 
     def list_receipts_created_before(
         self,
         *,
-        tenant_id: str,
+        workspace_id: str,
         provider: WebsiteCrawlProvider,
         provider_instance_id: str,
         cutoff: datetime.datetime,
@@ -315,7 +262,7 @@ class WebsiteSourceReferenceQuery(Protocol):
 
     def list_website_source_refs(
         self,
-        tenant_id: str,
+        workspace_id: str,
         *,
         dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,

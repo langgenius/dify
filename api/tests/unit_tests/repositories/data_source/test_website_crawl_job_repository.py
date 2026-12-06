@@ -99,7 +99,9 @@ class TestPersistedFormat:
     def test_cleanup_turn_key_and_lifetime(
         self, repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache
     ) -> None:
-        claimed = repository.claim_cleanup_turn(tenant_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE)
+        claimed = repository.claim_cleanup_turn(
+            workspace_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE
+        )
 
         assert claimed is True
         assert cache.values == {CLEANUP_KEY: b"1"}
@@ -204,13 +206,17 @@ class TestStartMarker:
 
         assert repository.started_at(_ref()) is None
         assert (
-            repository.claim_cleanup_turn(tenant_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE)
+            repository.claim_cleanup_turn(workspace_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE)
             is False
         )
 
     def test_cleanup_turn_is_claimed_once(self, repository: WebsiteCrawlJobRepository) -> None:
-        first = repository.claim_cleanup_turn(tenant_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE)
-        second = repository.claim_cleanup_turn(tenant_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE)
+        first = repository.claim_cleanup_turn(
+            workspace_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE
+        )
+        second = repository.claim_cleanup_turn(
+            workspace_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE
+        )
 
         assert (first, second) == (True, False)
 
@@ -289,7 +295,7 @@ class TestListReceiptsCreatedBefore:
 
     def _list(self, repository: WebsiteCrawlJobRepository, *, limit: int = 100) -> tuple[WebsiteJobRef, ...]:
         return repository.list_receipts_created_before(
-            tenant_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE, cutoff=self.CUTOFF, limit=limit
+            workspace_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE, cutoff=self.CUTOFF, limit=limit
         )
 
     def test_returns_only_receipts_older_than_the_cutoff(self, repository: WebsiteCrawlJobRepository) -> None:
