@@ -16,10 +16,23 @@ import Panel from '../panel'
 import { createProvider, createStrategy } from './strategy-fixture'
 
 // Plugin metadata is an external service; the configuration and strategy owners stay real.
-vi.mock('@/service/use-plugins', () => ({
-  useFetchPluginsInMarketPlaceByIds: () => ({ isLoading: false, data: { data: { plugins: [] } } }),
-  useCheckInstalled: () => ({ data: { plugins: [] } }),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
+    }),
+  }
+})
+
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    pluginsByIdentifiers: async () => ({ data: { plugins: [], total: 0 } }),
+  })
+})
 
 // The strategy picker/form has its own interaction suite; drive its public callbacks here.
 vi.mock('../../_base/components/agent-strategy', () => ({
@@ -49,7 +62,7 @@ vi.mock('../../_base/components/agent-strategy', () => ({
         <span>{props.strategy?.agent_strategy_label}</span>
         <input
           aria-label="Instruction"
-          value={String(props.formValue.instruction || '')}
+          value={typeof props.formValue.instruction === 'string' ? props.formValue.instruction : ''}
           onChange={(event) => props.onFormValueChange({ instruction: event.target.value })}
         />
         <button
@@ -70,7 +83,7 @@ vi.mock('../../_base/components/agent-strategy', () => ({
               plugin_unique_identifier: 'provider/updated:1.0.0',
               meta: {
                 version: '2.0.0',
-              } as AgentNodeType['meta'],
+              },
             })
           }
         >
@@ -115,14 +128,14 @@ const createData = (overrides: Partial<AgentNodeType> = {}): AgentNodeType => ({
   agent_strategy_name: 'react',
   agent_strategy_label: 'React Agent',
   plugin_unique_identifier: 'provider/agent:1.0.0',
-  meta: { version: '1.0.0' } as AgentNodeType['meta'],
+  meta: { version: '1.0.0' },
   memory: {
     window: {
       enabled: false,
       size: 3,
     },
     query_prompt_template: '',
-  } as AgentNodeType['memory'],
+  },
   ...overrides,
 })
 

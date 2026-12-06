@@ -14,6 +14,7 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import IndexingProgressItem from './indexing-progress-item'
 import RuleDetail from './rule-detail'
 import UpgradeBanner from './upgrade-banner'
@@ -99,9 +100,7 @@ const EmbeddingProcess: FC<EmbeddingProcessProps> = ({
   )
   const queryClient = useQueryClient()
   const invalidDocumentList = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.get.key(),
-    })
+    invalidateQueryKeys(queryClient, [consoleQuery.datasets.byDatasetId.documents.get.key()])
   const apiReferenceUrl = useDatasetApiAccessUrl()
 
   // Polling hook for indexing status

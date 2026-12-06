@@ -3,8 +3,10 @@ import type { KnowledgeRetrievalNodeType } from '../types'
 import { render, screen } from '@testing-library/react'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { RETRIEVE_TYPE } from '@/types/app'
-import { DatasetsDetailContext } from '../../../datasets-detail-store/provider'
-import { createDatasetsDetailStore } from '../../../datasets-detail-store/store'
+import {
+  createDatasetsDetailStore,
+  DatasetsDetailContext,
+} from '../../../datasets-detail-store/store'
 import { BlockEnum } from '../../../types'
 import Node from '../node'
 import { MetadataFilteringModeEnum } from '../types'

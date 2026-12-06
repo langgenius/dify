@@ -1,12 +1,12 @@
 import type { ToolActivity } from './tool-activity-item'
 import type { ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { getPluginLanguage, renderI18nObject } from '@/i18n/metadata'
 import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
@@ -47,6 +47,28 @@ function getToolActivities(
   language: string,
   responding?: boolean,
 ): ToolActivity[] {
+  const activity = thought.tool_activity
+  if (activity) {
+    const languageKey = getPluginLanguage(language as Locale)
+    const active = activity.status === 'started' || activity.status === 'running'
+    return [
+      {
+        kind: SHELL_TOOL_NAMES.has(activity.tool_name) ? 'shell' : 'tool',
+        key: activity.id,
+        name: activity.tool_name,
+        label:
+          renderI18nObject(thought.tool_labels?.[activity.tool_name] ?? {}, languageKey) ||
+          activity.tool_name,
+        input: thought.tool_input,
+        output: thought.observation,
+        isFinished: !active || !responding,
+        status: active && !responding ? 'interrupted' : activity.status,
+        error: activity.error,
+        callLimit: activity.call_limit,
+      },
+    ]
+  }
+
   let toolNames = [thought.tool]
   let isArray = false
 

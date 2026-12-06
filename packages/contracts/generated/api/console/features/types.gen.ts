@@ -4,17 +4,23 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
-export type FeatureModel = {
+export type ConsoleFeatureResponse = {
+  agent_preview_enabled: boolean
   annotation_quota_limit: LimitationModel
   api_rate_limit: Quota
+  app_runs?: Quota
   apps: LimitationModel
   billing: BillingModel
   can_replace_logo: boolean
+  dify_builder_enabled: boolean
   documents_upload_quota: LimitationModel
   education: EducationModel
   enable_file_scan: boolean
   enable_knowledge_fs: boolean
   enable_skill: boolean
+  end_user_auth_enabled: boolean
+  evaluation_enabled: boolean
+  evaluation_upgrade_available: boolean
   human_input_email_delivery_enabled: boolean
   im_centrally_managed: boolean
   is_allow_transfer_workspace: boolean
@@ -24,6 +30,8 @@ export type FeatureModel = {
   trigger_event: Quota
   webapp_copyright_enabled: boolean
   workflow_collaboration_enabled: boolean
+  workflow_collaboration_upgrade_available: boolean
+  workflow_max_tree_depth: number | null
   workspace_members: LicenseLimitationModel
 }
 
@@ -94,7 +102,7 @@ export type GetFeaturesErrors = {
 export type GetFeaturesError = GetFeaturesErrors[keyof GetFeaturesErrors]
 
 export type GetFeaturesResponses = {
-  200: FeatureModel
+  200: ConsoleFeatureResponse
 }
 
 export type GetFeaturesResponse = GetFeaturesResponses[keyof GetFeaturesResponses]

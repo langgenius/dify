@@ -4,7 +4,7 @@ import type { CreateKnowledgeBaseReq } from '@/app/components/datasets/external-
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import ExternalKnowledgeBaseCreate from '@/app/components/datasets/external-knowledge-base/create'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -23,7 +23,7 @@ const ExternalKnowledgeBaseConnector = () => {
   const handleConnect = async (formValue: CreateKnowledgeBaseReq) => {
     try {
       setLoading(true)
-      const result = await createExternalKnowledgeBase({ body: formValue }, { silent: true })
+      const result = await createExternalKnowledgeBase({ body: formValue })
       if (result && result.id) {
         toast.success(t(($) => $['externalKnowledgeForm.connectedSuccess'], { ns: 'dataset' }))
         trackEvent('create_external_knowledge_base', {

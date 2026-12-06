@@ -30,7 +30,7 @@ const CreateEntryCard = ({
       <button
         type="button"
         title={title}
-        className="group flex h-21 w-full cursor-pointer items-center gap-3 p-4 text-start outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+        className="group flex h-21 w-full items-center gap-3 p-4 text-start outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
         onClick={onCreate}
       >
         <div className="flex size-10 shrink-0 items-center justify-center">
@@ -52,7 +52,7 @@ const CreateEntryCard = ({
         target="_blank"
         rel="noopener noreferrer"
         title={linkText}
-        className="flex h-8 items-center gap-0.5 border-t border-divider-subtle px-3 py-2 text-components-button-secondary-text outline-hidden hover:bg-components-panel-on-panel-item-bg-hover hover:text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+        className="flex h-8 items-center gap-0.5 border-t border-divider-subtle px-3 py-2 text-components-button-secondary-text outline-hidden hover:bg-components-panel-on-panel-item-bg-hover hover:text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
       >
         <div className="min-w-0 flex-1 px-0.5">
           <div className="truncate system-sm-medium" title={linkText}>

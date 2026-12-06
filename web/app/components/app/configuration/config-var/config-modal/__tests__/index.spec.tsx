@@ -558,7 +558,7 @@ describe('ConfigModal', () => {
       />,
     )
 
-    const editor = screen.getByRole('textbox', { name: 'JSON schema editor' })
+    const editor = await screen.findByRole('textbox', { name: 'JSON schema editor' })
     await user.click(editor)
     await user.clear(editor)
     await user.paste('{invalid}')

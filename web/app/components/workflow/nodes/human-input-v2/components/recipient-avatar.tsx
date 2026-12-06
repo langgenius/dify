@@ -24,8 +24,18 @@ type RecipientAvatarProps = {
   size: Extract<AvatarSize, 'xxs' | 'sm' | 'xl'>
 }
 
+export function InitiatorAvatar({ size, className }: { size: 'xxs' | 'sm'; className?: string }) {
+  return (
+    <Avatar aria-hidden="true" size={size} className={className}>
+      <AvatarFallback className="border border-divider-regular bg-components-icon-bg-indigo-solid bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100 text-text-primary-on-surface">
+        <span className={cn('i-ri-user-follow-line', size === 'xxs' ? 'size-3' : 'size-4')} />
+      </AvatarFallback>
+    </Avatar>
+  )
+}
+
 export function RecipientAvatar({ identity, avatar, name, size, className }: RecipientAvatarProps) {
-  const colorIndex = [...identity].reduce(
+  const colorIndex = Array.from(identity).reduce(
     (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
     0,
   )

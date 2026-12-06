@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
+import { createDeferred } from '@/test/deferred'
 import {
   useAppResourceWhitelist,
   useAppResourceWhitelistConfig,
@@ -300,5 +301,119 @@ describe('resource access config queries and mutations', () => {
     )
     expect(queryClient.getQueryState(keys['dataset-access-policy'])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(keys['dataset-whitelist'])?.isInvalidated).toBe(true)
+  })
+
+  it('cancels an in-flight first load of app user access settings before invalidating', async () => {
+    const { wrapper } = createHarness()
+    const firstLoad = createDeferred<{
+      data: Array<{
+        account: { account_id: string; account_name: string }
+        roles: []
+        access_policies: []
+      }>
+      pagination: {
+        current_page: number
+        per_page: number
+        total_count: number
+        total_pages: number
+      }
+    }>()
+    mocks.appUserGet.mockReturnValueOnce(firstLoad.promise).mockResolvedValueOnce({
+      data: [
+        {
+          account: { account_id: 'fresh-account', account_name: 'Fresh' },
+          roles: [],
+          access_policies: [],
+        },
+      ],
+      pagination: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+    })
+
+    const { result } = renderHook(
+      () => ({
+        settings: useAppUserAccessSettings('app-1', 'en', 1, 20),
+        update: useUpdateAppAutomaticIncludeWorkspaceMembers('app-1'),
+      }),
+      { wrapper },
+    )
+
+    await waitFor(() => expect(mocks.appUserGet).toHaveBeenCalledTimes(1))
+
+    await act(async () => result.current.update.mutateAsync(true))
+    await act(async () => {
+      firstLoad.resolve({
+        data: [
+          {
+            account: { account_id: 'stale-account', account_name: 'Stale' },
+            roles: [],
+            access_policies: [],
+          },
+        ],
+        pagination: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+      })
+    })
+
+    await waitFor(() =>
+      expect(result.current.settings.data?.data.map((item) => item.account.account_id)).toEqual([
+        'fresh-account',
+      ]),
+    )
+  })
+
+  it('cancels an in-flight first load of dataset user access settings before invalidating', async () => {
+    const { wrapper } = createHarness()
+    const firstLoad = createDeferred<{
+      data: Array<{
+        account: { account_id: string; account_name: string }
+        roles: []
+        access_policies: []
+      }>
+      pagination: {
+        current_page: number
+        per_page: number
+        total_count: number
+        total_pages: number
+      }
+    }>()
+    mocks.datasetUserGet.mockReturnValueOnce(firstLoad.promise).mockResolvedValueOnce({
+      data: [
+        {
+          account: { account_id: 'fresh-account', account_name: 'Fresh' },
+          roles: [],
+          access_policies: [],
+        },
+      ],
+      pagination: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+    })
+
+    const { result } = renderHook(
+      () => ({
+        settings: useDatasetUserAccessSettings('dataset-1', 'en', 1, 20),
+        update: useUpdateDatasetAutomaticIncludeWorkspaceMembers('dataset-1'),
+      }),
+      { wrapper },
+    )
+
+    await waitFor(() => expect(mocks.datasetUserGet).toHaveBeenCalledTimes(1))
+
+    await act(async () => result.current.update.mutateAsync(false))
+    await act(async () => {
+      firstLoad.resolve({
+        data: [
+          {
+            account: { account_id: 'stale-account', account_name: 'Stale' },
+            roles: [],
+            access_policies: [],
+          },
+        ],
+        pagination: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+      })
+    })
+
+    await waitFor(() =>
+      expect(result.current.settings.data?.data.map((item) => item.account.account_id)).toEqual([
+        'fresh-account',
+      ]),
+    )
   })
 })

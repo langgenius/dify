@@ -9,14 +9,19 @@ describe('resolvePlatform', () => {
     expect(resolvePlatform().id()).toBe(process.platform)
   })
 
-  it('configDir ends with the difyctl subdir', () => {
-    const p = resolvePlatform()
-    if (p.id() === 'win32') {
-      expect(p.configDir()).toMatch(/difyctl$/)
-    } else {
-      expect(p.configDir()).toBe(join(homedir(), '.config', SUBDIR))
-    }
-  })
+  it.runIf(process.platform === 'win32')(
+    'configDir ends with the difyctl subdir on Windows',
+    () => {
+      expect(resolvePlatform().configDir()).toMatch(/difyctl$/)
+    },
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'configDir ends with the difyctl subdir under ~/.config on POSIX',
+    () => {
+      expect(resolvePlatform().configDir()).toBe(join(homedir(), '.config', SUBDIR))
+    },
+  )
 
   it('atomicReplace is a function', () => {
     expect(resolvePlatform().atomicReplace).toBeTypeOf('function')
