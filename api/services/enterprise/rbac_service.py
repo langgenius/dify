@@ -910,6 +910,18 @@ class RBACService:
     # ------------------------------------------------------------------
     class AppAccess:
         @staticmethod
+        def user_access_policies(
+            tenant_id: str, account_id: str, app_id: str, *, options: ListOption
+        ) -> ResourceUserAccessPoliciesResponse:
+            """Return the requested page of app users and their policies."""
+            return _APP_ACCESS.user_access_policies(tenant_id, account_id, app_id, options=options)
+
+        @staticmethod
+        def whitelist_config(tenant_id: str, account_id: str, app_id: str) -> ResourceWhitelistConfig:
+            """Return the current app inclusion setting."""
+            return _APP_ACCESS.whitelist_config(tenant_id, account_id, app_id)
+
+        @staticmethod
         def whitelist_resources(
             tenant_id: str, account_id: str | None, *, language: str | None = None
         ) -> ResourceWhitelistResources:
@@ -960,6 +972,18 @@ class RBACService:
     # Per-dataset access (screenshot 1: Knowledge Base Access Config).
     # ------------------------------------------------------------------
     class DatasetAccess:
+        @staticmethod
+        def user_access_policies(
+            tenant_id: str, account_id: str, dataset_id: str, *, options: ListOption
+        ) -> ResourceUserAccessPoliciesResponse:
+            """Return the requested page of dataset users and their policies."""
+            return _DATASET_ACCESS.user_access_policies(tenant_id, account_id, dataset_id, options=options)
+
+        @staticmethod
+        def whitelist_config(tenant_id: str, account_id: str, dataset_id: str) -> ResourceWhitelistConfig:
+            """Return the current dataset inclusion setting."""
+            return _DATASET_ACCESS.whitelist_config(tenant_id, account_id, dataset_id)
+
         @staticmethod
         def whitelist_resources(
             tenant_id: str, account_id: str | None, *, language: str | None = None
