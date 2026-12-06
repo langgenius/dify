@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Protocol, cast
@@ -371,6 +372,60 @@ def test_task_repeated_delivery_updates_one_row(
         assert persisted is not None
         assert persisted.outputs_dict == {"delivery": 2}
     assert persisted.created_at == created_at.replace(tzinfo=None)
+
+
+@pytest.mark.usefixtures("sqlite_session_factory")
+def test_task_fences_upload_files_newly_referenced_by_insert_and_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    fenced: list[tuple[str, list[object], list[object]]] = []
+
+    def record_fence(
+        session: Session,
+        *,
+        tenant_id: str,
+        previous_payloads: Iterable[object] = (),
+        current_payloads: Iterable[object] = (),
+        direct_upload_file_ids: Iterable[str] = (),
+    ) -> None:
+        assert session.in_transaction()
+        assert not list(direct_upload_file_ids)
+        fenced.append((tenant_id, list(previous_payloads), list(current_payloads)))
+
+    monkeypatch.setattr(
+        "tasks.workflow_node_execution_tasks.lock_new_workflow_upload_file_references",
+        record_fence,
+    )
+    created_at = datetime(2026, 8, 12, 1, tzinfo=UTC)
+    first = _execution(created_at=created_at, outputs={"delivery": 1})
+    second = _execution(
+        created_at=created_at,
+        status=WorkflowNodeExecutionStatus.SUCCEEDED,
+        outputs={"delivery": 2},
+        finished_at=created_at + timedelta(seconds=5),
+    )
+    task_kwargs: _ExecutionTaskKwargs = {
+        "tenant_id": TENANT_ID,
+        "app_id": APP_ID,
+        "triggered_from": WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN.value,
+        "creator_user_id": ACCOUNT_ID,
+        "creator_user_role": CreatorUserRole.ACCOUNT.value,
+    }
+
+    assert save_workflow_node_execution_task.run(execution_data=first.model_dump(), **task_kwargs)
+    assert save_workflow_node_execution_task.run(execution_data=second.model_dump(), **task_kwargs)
+
+    assert [(tenant_id, len(previous), len(current)) for tenant_id, previous, current in fenced] == [
+        (TENANT_ID, 0, 4),
+        (TENANT_ID, 4, 4),
+    ]
+    inserted_outputs = fenced[0][2][2]
+    previous_outputs = fenced[1][1][2]
+    updated_outputs = fenced[1][2][2]
+    assert isinstance(inserted_outputs, str)
+    assert isinstance(previous_outputs, str)
+    assert isinstance(updated_outputs, str)
+    assert json.loads(inserted_outputs) == {"delivery": 1}
+    assert json.loads(previous_outputs) == {"delivery": 1}
+    assert json.loads(updated_outputs) == {"delivery": 2}
 
 
 @pytest.mark.parametrize(
