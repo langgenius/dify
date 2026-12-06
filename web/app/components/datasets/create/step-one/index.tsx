@@ -220,7 +220,7 @@ const StepOne = ({
         {/* Left Panel - Form */}
         <div className="relative w-full min-w-0 xl:h-full xl:w-1/2 xl:overflow-y-auto">
           <div className="flex min-w-0 justify-end">
-            <div className={cn(s.form)}>
+            <div className={cn(s.form, 'min-w-0')}>
               {shouldShowDataSourceTypeList && (
                 <>
                   <h1
