@@ -28,7 +28,12 @@ from services.agent_calls.contracts import (
     Target,
     TargetKind,
 )
-from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState, ExternalCancelReceipt
+from services.agent_calls.external_contracts import (
+    ExternalCallSnapshot,
+    ExternalCallState,
+    ExternalCallUnavailableError,
+    ExternalCancelReceipt,
+)
 from services.agent_calls.external_execution import ExternalAgentCallWorker
 from services.agent_calls.scheduling import TERMINAL_GRACE, DispatchLimits
 from services.agent_calls.service import AgentCallService
@@ -72,6 +77,8 @@ class ProviderScript:
     initial: list[ExternalCallState] = field(default_factory=list)
     next_state: ExternalCallState = ExternalCallState.INPUT_REQUIRED
     lost_reply: bool = False
+    pre_send_failure: bool = False
+    unusable_receipt: bool = False
     input_progress: JsonValue = None
     submitted: list[str] = field(default_factory=list)
     supplements: list[tuple[str, str | None, int, JsonValue]] = field(default_factory=list)
@@ -133,7 +140,11 @@ class ProviderScript:
         return snapshot
 
     def submit(self, attempt: DispatchInput) -> ExternalCallSnapshot:
+        if self.pre_send_failure:
+            raise ExternalCallUnavailableError("external_revision_changed")
         self.submitted.append(attempt.permit.call_id)
+        if self.unusable_receipt:
+            raise OSError("fixture never received a task identifier")
         persisted = self._save(attempt, self.initial.pop(0), submitted=True)
         if self.lost_reply:
             raise OSError("fixture lost the returned receipt")
@@ -321,3 +332,37 @@ def test_deadline_ends_local_wait_without_claiming_remote_cancellation(execution
     assert confirmed.stop_confirmed_source == "a2a_task_state"
     assert confirmed.last_execution_state == "canceled"
     assert execution.provider.cancels == [(call_id, task)]
+
+
+def test_known_pre_send_rejection_has_no_execution_ref_or_remote_stop(execution: Execution) -> None:
+    execution.provider.pre_send_failure = True
+    calls, scope = execution.calls, execution.scope
+    call_id = calls.admit(scope, AdmissionRequest("old-revision", execution.target, "request")).call_id
+    assert not execution.tick(call_id)
+
+    rejected = calls.get_call(scope, call_id)
+    assert rejected.status == CallStatus.NOT_EXECUTED
+    assert rejected.terminal_reason == "external_revision_changed"
+    assert rejected.execution_ref is None
+    assert execution.provider.submitted == []
+    assert execution.provider.cancels == []
+    assert call_id not in execution.worker.due_recovery()
+
+
+def test_unknown_submission_with_no_task_cannot_be_replayed_or_canceled(execution: Execution) -> None:
+    execution.provider.unusable_receipt = True
+    calls, scope = execution.calls, execution.scope
+    call_id = calls.admit(scope, AdmissionRequest("unknown-original", execution.target, "request")).call_id
+    assert not execution.tick(call_id)
+    assert calls.get_call(scope, call_id).status == CallStatus.OUTCOME_UNKNOWN
+    assert not execution.tick(call_id)
+
+    execution.clock.now += timedelta(seconds=30)
+    assert not execution.tick(call_id)
+    assert execution.provider.submitted == [call_id]
+    assert execution.provider.cancels == []
+    unresolved = calls.get_call(scope, call_id)
+    assert unresolved.status == CallStatus.STOP_UNCONFIRMED
+    assert unresolved.stop_requested_reason == "deadline_exceeded"
+    assert unresolved.execution_ref is None
+    assert unresolved.cancel_dispatched_at is None

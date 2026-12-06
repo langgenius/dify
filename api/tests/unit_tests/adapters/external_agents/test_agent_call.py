@@ -525,3 +525,21 @@ def test_unusable_supplement_keeps_the_original_task_and_never_posts(
     assert harness.adapter.supplement(attempt, 5, "Do not send a second answer") == blocked
     assert [method for method, _, _ in harness.requester.requests] == ["POST"]
     assert harness.adapter.recover(attempt.scope, attempt.permit.call_id) == blocked
+
+
+def test_recoverable_text_and_structured_artifacts_never_include_file_refs_or_secret_fields(harness: _Harness) -> None:
+    attempt = harness.prepare()
+    receipt = _part_message("Safe text")
+    receipt["parts"] = [
+        {"text": "Safe text"},
+        {"data": {"count": 3, "details": [{"zone": "east", "password": "peer-supplied-secret"}]}},
+        {"data": {"download": [{"fileId": "foreign-file", "url": "https://other.example.invalid/foreign"}]}},
+    ]
+    harness.requester.responses.append(response({"message": receipt}))
+
+    accepted = harness.adapter.submit(attempt)
+
+    assert accepted.state == ExternalCallState.SUCCEEDED
+    assert accepted.reason == "unowned_file_output"
+    assert accepted.output == {"text": "Safe text", "data": [{"count": 3, "details": [{"zone": "east"}]}]}
+    assert harness.adapter.recover(attempt.scope, attempt.permit.call_id) == accepted

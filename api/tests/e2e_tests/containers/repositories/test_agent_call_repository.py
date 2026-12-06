@@ -18,7 +18,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import Tenant
+from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
@@ -31,8 +33,10 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
+from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState
 from services.agent_calls.scheduling import DispatchLimits
 from services.agent_calls.service import AgentCallService
+from services.external_agents.runtime_contracts import RuntimeSettings
 from tests.e2e_tests.agent_calls import durable_postgres_probe as probe
 
 
@@ -308,3 +312,71 @@ def test_workspace_fifo_and_single_permit_with_independent_postgres_workers(call
     assert api.get_call(scopes[1], receipts[1].call_id).status == CallStatus.QUEUED
     api.finish_call(scopes[0], first.call_id, first.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED))
     assert api.dispatch(scopes[1], receipts[1].call_id) is not None
+
+
+@pytest.mark.parametrize("surface", list(ParentSurface))
+def test_external_continuation_preserves_invocation_on_postgres(call_engine: Engine, surface: ParentSurface) -> None:
+    """Regress the PostgreSQL dispatch edge where a generic execution reference is not a UUID column."""
+    scope = probe.scope_for(surface)
+    policy = probe.Policy()
+    policy.snapshot = probe.uid()
+    asset = Target(TargetKind.EXTERNAL, probe.uid())
+    sessions = sessionmaker(bind=call_engine)
+    with sessions.begin() as session:
+        session.add(
+            ExternalAgentConnectionRevision(
+                id=policy.snapshot,
+                tenant_id=scope.tenant_id,
+                agent_id=asset.id,
+                endpoint="https://peer.example.invalid",
+                interface_url="https://peer.example.invalid/a2a",
+                auth_type="none",
+                credential_ciphertext=None,
+                agent_card={},
+                capabilities={},
+                fingerprint="fixture",
+                auth_check="passed_for_read_endpoint",
+                created_by=scope.principal_id,
+                verified_at=datetime.now(UTC).replace(tzinfo=None),
+            )
+        )
+        session.add(
+            ExternalAgentHead(
+                agent_id=asset.id, tenant_id=scope.tenant_id, active_connection_revision_id=policy.snapshot
+            )
+        )
+    calls = probe.service(call_engine, policy)
+    runtime = ExternalRuntimeRepository(sessions, RuntimeSettings())
+    calls.register_parent(ParentRegistration(scope, datetime.now(UTC) + timedelta(minutes=5)))
+
+    first = calls.admit(scope, AdmissionRequest(probe.uid(), asset, "first")).call_id
+    first_permit = calls.dispatch(scope, first)
+    assert first_permit is not None
+    first_attempt = calls.get_dispatch(scope, first, first_permit.dispatch_token)
+    started = runtime.begin_agent_call(first_attempt, ({"text": "first"},), now=datetime.now(UTC))
+    assert started is not None
+    result = runtime.save_agent_call_observation(
+        first_attempt,
+        started,
+        ExternalCallSnapshot(
+            first, ExternalCallState.SUCCEEDED, "original-task", "retained-context", execution_state="completed"
+        ),
+        now=datetime.now(UTC),
+    )
+    calls.record_external_started(scope, first, first_permit.dispatch_token, result.invocation_id)
+    calls.finish_call(scope, first, first_permit.dispatch_token, TerminalResult("complete", CallStatus.SUCCEEDED))
+
+    continuation = calls.admit(scope, AdmissionRequest(probe.uid(), asset, "continue", previous_call_id=first))
+    permit = calls.dispatch(scope, continuation.call_id)
+    assert permit is not None
+    attempt = calls.get_dispatch(scope, continuation.call_id, permit.dispatch_token)
+    following = runtime.begin_agent_call(attempt, ({"text": "continue"},), now=datetime.now(UTC))
+
+    assert following is not None
+    assert following.invocation.id == continuation.call_id
+    assert following.invocation.id != first
+    assert following.invocation.carried_context_id == result.context_id
+    assert following.observation.task_id is None
+    remembered = runtime.read_agent_call(scope, first)
+    assert remembered is not None
+    assert remembered.observation == result
