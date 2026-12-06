@@ -8,7 +8,7 @@ import logging
 import uuid
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar, Token
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import wraps
 from typing import Literal, NotRequired, Protocol
@@ -89,6 +89,21 @@ class _CachedResolvedRow(TypedDict):
 _RESOLVED_ROW_CACHE_ADAPTER = TypeAdapter(_CachedResolvedRow)
 
 
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    """Read a stored timestamp as UTC.
+
+    Precondition: ``value`` is None or a datetime; naive values encode UTC because dialects
+    without zone-aware DATETIME (MySQL, SQLite) store UTC wall times without an offset.
+    Postcondition: the result is None, or an aware datetime at the same UTC instant as
+    ``value``, so expiry comparisons never mix aware and naive values.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 @dataclass(frozen=True, slots=True)
 class ResolvedRow:
     subject_email: str | None
@@ -110,13 +125,20 @@ class ResolvedRow:
 
     @classmethod
     def from_cache(cls, data: _CachedResolvedRow) -> ResolvedRow:
+        """Rebuild a row from its cached form.
+
+        Precondition: ``data`` validates against ``_CachedResolvedRow`` (the cache adapter
+        enforces this before calling).
+        Postcondition: ``expires_at`` is None or aware UTC (see ``_normalize_utc``), so a
+        legacy entry written without an offset still compares correctly against ``now``.
+        """
         return cls(
             subject_email=data["subject_email"],
             subject_issuer=data["subject_issuer"],
             account_id=uuid.UUID(data["account_id"]) if data["account_id"] else None,
             client_id=data.get("client_id"),
             token_id=uuid.UUID(data["token_id"]),
-            expires_at=datetime.fromisoformat(data["expires_at"]) if data["expires_at"] else None,
+            expires_at=_normalize_utc(datetime.fromisoformat(data["expires_at"])) if data["expires_at"] else None,
         )
 
 
@@ -256,13 +278,26 @@ class _TokenTypeResolver:
         self._token_type = token_type
 
     def resolve(self, token_hash: str) -> ResolvedRow | None:
+        """Answer the usable identity row for a token hash, from cache when possible.
+
+        Precondition: ``token_hash`` is the sha256 hex digest of a bearer string; the parent's
+        cache and session factory are wired.
+        Postcondition: None, or a row whose ``expires_at`` is None or an aware UTC instant still
+        in the future. A cache hit found expired hard-expires its row (revoked, cache entry
+        marked negative) and answers None; a DB miss answers None and marks the entry negative.
+        """
         cached = self._parent.cache_get(token_hash)
         if cached == "invalid":
             return None
         if cached is not None and not isinstance(cached, str):
             if not self._matches_subject(cached):
                 return None
-            return cached
+            expires_at = _normalize_utc(cached.expires_at)
+            if expires_at is not None and expires_at <= datetime.now(UTC):
+                session = self._parent.session_factory()
+                self._parent.hard_expire(session, str(cached.token_id), token_hash)
+                return None
+            return replace(cached, expires_at=expires_at)
 
         # Flask-SQLAlchemy's scoped_session is request-bound and not a
         # context manager; use it directly.
@@ -272,12 +307,8 @@ class _TokenTypeResolver:
             self._parent.cache_set_negative(token_hash)
             return None
 
-        now = datetime.now(UTC)
-        expires_at = row.expires_at
-        # Dialects without zone-aware DATETIME (MySQL, SQLite) return naive values stored in UTC.
-        if expires_at is not None and expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at is not None and expires_at <= now:
+        expires_at = _normalize_utc(row.expires_at)
+        if expires_at is not None and expires_at <= datetime.now(UTC):
             self._parent.hard_expire(session, row.id, token_hash)
             return None
 
