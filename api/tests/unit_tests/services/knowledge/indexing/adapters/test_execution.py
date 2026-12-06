@@ -19,6 +19,7 @@ from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import AttachmentDocument, ChildDocument
 from core.rag.models.document import Document as IndexDocument
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models import Account
@@ -27,9 +28,8 @@ from models.enums import DataSourceType, IndexingStatus, ProcessRuleMode, Segmen
 from models.model import UploadFile
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
-from services.data_source.entities.website import WebsiteJobRef
-from services.data_source.website_crawl_cache import website_crawl_provider_instance_id
-from services.data_source.website_service import WebsiteService
+from services.data_source.website_crawl.contracts import CrawledPage
+from services.data_source.website_crawl.jobs import WebsiteJobService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import (
     DatasourceType,
@@ -48,6 +48,7 @@ from services.knowledge.indexing.contracts import IndexingDocument
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.execution import DocumentIndexingService
 from tests.unit_tests.repositories.knowledge.test_document_repository import _dataset, _document
+from tests.unit_tests.services.data_source.website_crawl.conftest import CrawlWorld
 from tests.unit_tests.services.knowledge.indexing.test_execution import _TestIndexingLock
 
 MODULE = "services.knowledge.indexing.adapters.execution"
@@ -93,12 +94,12 @@ BackendFixture = tuple[
 
 
 @pytest.fixture
-def website_service() -> WebsiteService:
-    return create_autospec(WebsiteService, instance=True, spec_set=True)
+def website_jobs() -> WebsiteJobService:
+    return CrawlWorld().jobs
 
 
 @pytest.fixture
-def backend(sqlite_session_factory: sessionmaker[Session], website_service: WebsiteService) -> Iterator[BackendFixture]:
+def backend(sqlite_session_factory: sessionmaker[Session], website_jobs: WebsiteJobService) -> Iterator[BackendFixture]:
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [_dataset("dataset-1", "workspace-1"), _document("document-1", status=IndexingStatus.SPLITTING)]
@@ -113,7 +114,7 @@ def backend(sqlite_session_factory: sessionmaker[Session], website_service: Webs
         segments=segments,
         sources=sources,
         files=MagicMock(),
-        website=website_service,
+        website=website_jobs,
     )
     ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
     document = documents.get_indexing_document(ref)
@@ -288,7 +289,7 @@ def test_keyword_io_releases_transactions_and_commits_before_unlocking(
 )
 def test_extract_attaches_document_metadata_and_forwards_source_context(
     backend: BackendFixture,
-    website_service: WebsiteService,
+    website_jobs: WebsiteJobService,
     mode: str,
     expected_is_automatic: bool,
 ) -> None:
@@ -301,7 +302,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
         assert is_automatic is expected_is_automatic
         assert kwargs["capture_source_version"] is True
         assert kwargs["image_writer"] is None
-        assert kwargs["website_service"] is website_service
+        assert kwargs["website_pages"] is website_jobs
         return ExtractionResult(documents=[text])
 
     with patch(f"{MODULE}.ExtractProcessor.extract", side_effect=extract):
@@ -314,7 +315,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
 def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit(
     backend: BackendFixture,
     sqlite_session_factory: sessionmaker[Session],
-    website_service: WebsiteService,
+    website_jobs: WebsiteJobService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -325,7 +326,7 @@ def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit
         segments=segments,
         sources=sources,
         files=files,
-        website=website_service,
+        website=website_jobs,
     )
     artifacts: list[CreatedUploadArtifact] = []
 
@@ -375,7 +376,7 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
     backend: BackendFixture,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    website_service: WebsiteService,
+    website_jobs: WebsiteJobService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -389,7 +390,7 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
         segments=segments,
         sources=sources,
         files=files,
-        website=website_service,
+        website=website_jobs,
     )
     artifacts: list[CreatedUploadArtifact] = []
 
@@ -645,7 +646,7 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _adapter, documents, segments, _sources, job, _redis = backend
-    provider_instance_id = website_crawl_provider_instance_id(provider="jinareader")
+    provider_instance_id = WebsiteCrawlProvider.JINA_READER.instance_id()
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, "dataset-1").data_source_type = DataSourceType.WEBSITE_CRAWL
         document = session.get_one(Document, "document-1")
@@ -667,25 +668,22 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
         document.dataset_process_rule_id = rule.id
         session.add(rule)
 
-    sources = CompositeStoredSourceResolver(adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter()})
-    crawl_calls: list[tuple[WebsiteJobRef, str, bool]] = []
-
-    class WebsiteServiceStub:
-        @staticmethod
-        def get_crawl_url_data_by_ref(job_ref: WebsiteJobRef, url: str, *, use_job: bool) -> dict[str, str]:
-            crawl_calls.append((job_ref, url, use_job))
-            return {"content": "fresh Jina content", "url": url, "title": "Current page"}
-
-    website_stub = WebsiteServiceStub()
-    website = create_autospec(WebsiteService, instance=True, spec_set=True)
-    website.get_crawl_url_data_by_ref.side_effect = website_stub.get_crawl_url_data_by_ref
+    crawl_world = CrawlWorld()
+    jina = crawl_world.gateways[WebsiteCrawlProvider.JINA_READER]
+    # A scrape source is read afresh, so the page is served under no job.
+    jina.pages[("", "https://example.com/current")] = CrawledPage(
+        title="Current page", description=None, source_url="https://example.com/current", markdown="fresh Jina content"
+    )
+    sources = CompositeStoredSourceResolver(
+        adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(jobs=crawl_world.jobs)}
+    )
     adapter = IndexingExecutionAdapter(
         session_factory=sqlite_session_factory,
         documents=documents,
         segments=segments,
         sources=sources,
         files=_NoopFileService(),
-        website=website,
+        website=crawl_world.jobs,
     )
 
     indexing_user = Account(name="Indexer", email="indexer@example.com")
@@ -704,18 +702,9 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     ):
         service.run([job.ref])
 
-    assert crawl_calls == [
-        (
-            WebsiteJobRef(
-                tenant_id="workspace-1",
-                provider="jinareader",
-                provider_instance_id=provider_instance_id,
-                job_id="",
-            ),
-            "https://example.com/current",
-            False,
-        )
-    ]
+    [(credential, job_id, url)] = jina.read_page_calls
+    assert credential.instance_id == provider_instance_id
+    assert (job_id, url) == ("", "https://example.com/current")
     with sqlite_session_factory() as session:
         document = session.get_one(Document, "document-1")
         assert document.indexing_status == IndexingStatus.COMPLETED

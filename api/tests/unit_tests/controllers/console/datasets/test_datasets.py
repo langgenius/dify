@@ -51,7 +51,7 @@ from controllers.console.datasets.error import (
 from machinery.context import RequestContext
 from models.knowledge_fs import KnowledgeFSUpgradeJob, KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.entities.website import WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteJobSelection
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeModelsUnavailableError,

@@ -4,13 +4,15 @@ from dataclasses import dataclass, field
 import pytest
 
 from core.rag.extractor.notion_extractor import NotionExtractor
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_gateway import (
     DatasourceCredentialNotFoundError,
     DatasourceCredentialRefreshError,
 )
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.website_crawl_cache import website_crawl_provider_instance_id
+from services.data_source.website_crawl.contracts import WebsiteJobSelection
+from services.data_source.website_crawl.errors import WebsiteCrawlCredentialError
 from services.extraction.contracts import DatasourceType, UploadFileExtractionInput
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.sources import (
@@ -26,6 +28,7 @@ from services.knowledge.indexing.errors import (
     UnsupportedStoredSourceError,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.unit_tests.services.data_source.website_crawl.conftest import CrawlWorld
 
 
 def _source(
@@ -103,7 +106,7 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
     resolver = CompositeStoredSourceResolver(
         adapters={
             "upload_file": FileSourceAdapter(uploads=uploads),
-            "website_crawl": WebsiteSourceAdapter(),
+            "website_crawl": WebsiteSourceAdapter(jobs=CrawlWorld().jobs),
             "notion_import": notion,
         }
     )
@@ -116,7 +119,7 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
             "website_crawl",
             {
                 "provider": "firecrawl",
-                "provider_instance_id": website_crawl_provider_instance_id(provider="firecrawl"),
+                "provider_instance_id": WebsiteCrawlProvider.FIRECRAWL.instance_id(),
                 "job_id": "job-1",
                 "url": "https://example.com",
                 "mode": "crawl",
@@ -148,14 +151,14 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
 
 @pytest.mark.parametrize("mode", ["crawl", "scrape"])
 def test_stored_jina_single_page_source_accepts_empty_job_id(mode: str) -> None:
-    resolver = CompositeStoredSourceResolver(adapters={"website_crawl": WebsiteSourceAdapter()})
+    resolver = CompositeStoredSourceResolver(adapters={"website_crawl": WebsiteSourceAdapter(jobs=CrawlWorld().jobs)})
 
     extraction = resolver.resolve(
         _source(
             "website_crawl",
             {
                 "provider": "jinareader",
-                "provider_instance_id": website_crawl_provider_instance_id(provider="jinareader"),
+                "provider_instance_id": WebsiteCrawlProvider.JINA_READER.instance_id(),
                 "job_id": "",
                 "url": "https://example.com/single-page",
                 "mode": mode,
@@ -184,6 +187,23 @@ def test_async_website_crawl_source_still_requires_job_id(provider: str) -> None
                     "mode": "crawl",
                 },
             )
+        )
+
+
+def test_a_website_credential_that_cannot_be_refreshed_is_an_input_source_error() -> None:
+    world = CrawlWorld()
+    world.credentials.error = WebsiteCrawlCredentialError(
+        "Failed to refresh datasource credentials for provider firecrawl"
+    )
+
+    with pytest.raises(IndexingInputSourceError, match="Failed to refresh datasource credentials"):
+        WebsiteSourceAdapter(jobs=world.jobs).resolve_selection(
+            workspace_id="workspace-1",
+            job=WebsiteJobSelection(provider="firecrawl", job_id="job-1"),
+            url="https://example.com",
+            mode="crawl",
+            only_main_content=False,
+            document_model="text_model",
         )
 
 
@@ -397,3 +417,21 @@ def test_invalid_or_unknown_sources_are_rejected_at_the_adapter_boundary() -> No
         )
     with pytest.raises(UnsupportedStoredSourceError, match="mystery"):
         resolver.resolve(_source("mystery", {}))
+
+
+def test_a_website_source_cannot_be_resolved_without_the_crawl_job_service() -> None:
+    resolver = CompositeStoredSourceResolver(adapters={"website_crawl": WebsiteSourceAdapter()})
+
+    with pytest.raises(IndexingInputSourceError, match="website source is missing a stable provider instance"):
+        resolver.resolve(
+            _source(
+                "website_crawl",
+                {
+                    "provider": "firecrawl",
+                    "provider_instance_id": WebsiteCrawlProvider.FIRECRAWL.instance_id(),
+                    "job_id": "job-1",
+                    "url": "https://example.com",
+                    "mode": "crawl",
+                },
+            )
+        )

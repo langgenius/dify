@@ -13,7 +13,7 @@ from configs import dify_config
 from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from enums import DeploymentEdition
-from extensions.application_services.data_sources import build_website_service
+from extensions.application_services.data_sources import build_website_crawl_services_for_worker
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, DocumentSegment
@@ -51,8 +51,8 @@ _SYNC_ACTIVE_STATUSES = (
 
 
 def _validate_website_source_identity(*, tenant_id: str, source_info: dict[str, object]) -> None:
-    website = build_website_service(database_client=session_factory.get_session_maker())
-    website.validate_stored_source(tenant_id=tenant_id, source_info=source_info)
+    website = build_website_crawl_services_for_worker(database_client=session_factory.get_session_maker())
+    website.jobs.validate_stored_source(workspace_id=tenant_id, source_info=source_info)
 
 
 def _sync_marker_name(document_id: str) -> str:

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from core.rag.entities import Rule
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.entities.website import WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteJobSelection
 
 
 class EstimateValidationError(ValueError):

@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from configs import dify_config
+from domain.website_crawl.job_ref import WebsiteJobRef
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.credential_gateway import (
     ActorDatasourceCredentialResolver,
     NotionCredentialUnavailableError,
@@ -11,7 +13,8 @@ from services.data_source.credential_gateway import (
     resolve_stored_notion_access_token,
 )
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.entities.website import WebsiteJobRef, WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteJobSelection
+from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.extraction.contracts import (
     DatasourceType,
     ExtractSetting,
@@ -28,7 +31,7 @@ from services.knowledge.indexing.errors import (
 
 _NOTION_PROVIDER = "notion_datasource"
 _NOTION_PLUGIN = "langgenius/notion_datasource"
-_WEBSITE_PROVIDERS = frozenset({"firecrawl", "watercrawl", "jinareader"})
+_WEBSITE_PROVIDERS = frozenset(WebsiteCrawlProvider)
 _WEBSITE_MODES = frozenset({"crawl", "scrape"})
 
 
@@ -43,9 +46,11 @@ class KnowledgeUploadCatalog(Protocol):
 
 
 class WebsiteJobResolver(Protocol):
-    def resolve_job_ref(self, *, tenant_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
+    def resolve_job_ref(self, *, workspace_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
 
-    def resolve_stored_job_ref(self, *, tenant_id: str, provider: str, job_id: str) -> WebsiteJobRef: ...
+    def stored_job_ref(
+        self, *, workspace_id: str, provider: str, job_id: str, provider_instance_id: str | None
+    ) -> WebsiteJobRef: ...
 
 
 class FileSourceAdapter:
@@ -103,19 +108,12 @@ class WebsiteSourceAdapter:
         mode = _required_string(info, "mode")
         workspace_id = source.document_ref.dataset.tenant_id
         job_id = _website_job_id(info, provider=provider, mode=mode)
-        provider_instance_id = _string_value(info, "provider_instance_id")
-        if provider_instance_id is None:
-            job_ref = self._resolve_stored_job_ref(workspace_id=workspace_id, provider=provider, job_id=job_id)
-        else:
-            try:
-                job_ref = WebsiteJobRef(
-                    tenant_id=workspace_id,
-                    provider=provider,
-                    provider_instance_id=provider_instance_id,
-                    job_id=job_id,
-                )
-            except ValueError as error:
-                raise IndexingInputSourceError("invalid data source field: provider_instance_id") from error
+        job_ref = self._stored_job_ref(
+            workspace_id=workspace_id,
+            provider=provider,
+            job_id=job_id,
+            provider_instance_id=_string_value(info, "provider_instance_id"),
+        )
         return ExtractSetting(
             datasource_type=DatasourceType.WEBSITE,
             website_info=WebsiteInfo(
@@ -158,19 +156,25 @@ class WebsiteSourceAdapter:
             raise IndexingInputSourceError("website source is missing a stable provider instance")
         try:
             return self._jobs.resolve_job_ref(
-                tenant_id=workspace_id,
+                workspace_id=workspace_id,
                 selection=selection,
             )
-        except ValueError as error:
+        except WebsiteCrawlError as error:
             raise IndexingInputSourceError(str(error)) from error
 
-    def _resolve_stored_job_ref(self, *, workspace_id: str, provider: str, job_id: str) -> WebsiteJobRef:
+    def _stored_job_ref(
+        self, *, workspace_id: str, provider: str, job_id: str, provider_instance_id: str | None
+    ) -> WebsiteJobRef:
         if self._jobs is None:
             raise IndexingInputSourceError("website source is missing a stable provider instance")
         try:
-            return self._jobs.resolve_stored_job_ref(tenant_id=workspace_id, provider=provider, job_id=job_id)
-        except ValueError as error:
-            raise IndexingInputSourceError(str(error)) from error
+            return self._jobs.stored_job_ref(
+                workspace_id=workspace_id, provider=provider, job_id=job_id, provider_instance_id=provider_instance_id
+            )
+        except WebsiteCrawlError as error:
+            # A source that recorded an instance has always reported any identity failure as this field.
+            message = str(error) if provider_instance_id is None else "invalid data source field: provider_instance_id"
+            raise IndexingInputSourceError(message) from error
 
 
 class NotionSourceResolver:

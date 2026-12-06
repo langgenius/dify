@@ -1,59 +1,70 @@
-import inspect
+"""Console website crawl handlers: payload mapping, response shapes, and error translation."""
+
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from inspect import unwrap
 
 import pytest
 from flask import Flask
-from pytest_mock import MockerFixture
+from werkzeug.exceptions import UnprocessableEntity
 
-from controllers.console.datasets.error import WebsiteCrawlError
+from controllers.console.datasets import website as module
+from controllers.console.datasets.error import WebsiteCrawlRequestError
 from controllers.console.datasets.website import (
     WebsiteCrawlApi,
     WebsiteCrawlPayload,
     WebsiteCrawlStatusApi,
     WebsiteCrawlStatusQuery,
 )
-from services.data_source.entities.website import (
+from domain.website_crawl.provider import WebsiteCrawlProvider
+from machinery.context import RequestContext
+from services.data_source.website_crawl.contracts import (
     CrawledPage,
+    CrawlOptions,
     CrawlProgress,
     CrawlStarted,
     PageCrawled,
-    ScrapedPage,
+    StartCrawlCommand,
 )
-from services.data_source.website_service import (
-    WebsiteCrawlApiRequest,
-    WebsiteCrawlStatusApiRequest,
+from services.data_source.website_crawl.errors import (
+    WebsiteCrawlCredentialError,
+    WebsiteCrawlInputError,
+    WebsiteCrawlJobError,
+    WebsiteCrawlProviderError,
+    WebsiteCrawlStorageError,
 )
 
 
 @dataclass
-class RecordingWebsiteService:
+class RecordingCrawlService:
     crawl_result: CrawlStarted | PageCrawled = field(
         default_factory=lambda: CrawlStarted(status="active", job_id="job")
     )
     status_result: CrawlProgress = field(
-        default_factory=lambda: CrawlProgress(status="active", job_id="job", total=0, current=0, data=[])
+        default_factory=lambda: CrawlProgress(status="active", job_id="job", total=0, current=0, data=())
     )
-    crawl_error: Exception | None = None
-    status_error: Exception | None = None
-    crawl_calls: list[WebsiteCrawlApiRequest] = field(default_factory=list)
-    status_calls: list[WebsiteCrawlStatusApiRequest] = field(default_factory=list)
+    error: Exception | None = None
+    crawl_calls: list[tuple[RequestContext, StartCrawlCommand]] = field(default_factory=list)
+    status_calls: list[tuple[RequestContext, str, str]] = field(default_factory=list)
 
-    def crawl_url(self, request: WebsiteCrawlApiRequest) -> CrawlStarted | PageCrawled:
-        self.crawl_calls.append(request)
-        if self.crawl_error is not None:
-            raise self.crawl_error
+    def start_crawl(self, context: RequestContext, command: StartCrawlCommand) -> CrawlStarted | PageCrawled:
+        self.crawl_calls.append((context, command))
+        if self.error is not None:
+            raise self.error
         return self.crawl_result
 
-    def get_crawl_status_typed(self, request: WebsiteCrawlStatusApiRequest) -> CrawlProgress:
-        self.status_calls.append(request)
-        if self.status_error is not None:
-            raise self.status_error
+    def get_crawl_status(
+        self, context: RequestContext, *, provider: WebsiteCrawlProvider, job_id: str
+    ) -> CrawlProgress:
+        self.status_calls.append((context, provider, job_id))
+        if self.error is not None:
+            raise self.error
         return self.status_result
 
 
 @dataclass(frozen=True)
 class _DataSourceServices:
-    website: RecordingWebsiteService
+    website_crawl: RecordingCrawlService
 
 
 @dataclass(frozen=True)
@@ -68,188 +79,213 @@ def app() -> Flask:
     return app
 
 
-@pytest.fixture(autouse=True)
-def bypass_auth_and_setup(mocker: MockerFixture) -> None:
-    """Bypass setup/login/account decorators."""
-    mocker.patch(
-        "controllers.console.datasets.website.login_required",
-        lambda f: f,
-    )
-    mocker.patch(
-        "controllers.console.datasets.website.setup_required",
-        lambda f: f,
-    )
-    mocker.patch(
-        "controllers.console.datasets.website.account_initialization_required",
-        lambda f: f,
+@pytest.fixture
+def request_context() -> RequestContext:
+    return RequestContext(
+        request_id="request-1",
+        trace_id=None,
+        account_id="account-1",
+        active_workspace_id="tenant-1",
     )
 
 
 @pytest.fixture
-def website_service(mocker: MockerFixture) -> RecordingWebsiteService:
-    service = RecordingWebsiteService()
-    mocker.patch(
-        "controllers.console.datasets.website.application_services",
-        return_value=_ApplicationServices(data_sources=_DataSourceServices(website=service)),
-    )
+def crawl_service(monkeypatch: pytest.MonkeyPatch) -> RecordingCrawlService:
+    service = RecordingCrawlService()
+    services = _ApplicationServices(data_sources=_DataSourceServices(website_crawl=service))
+    monkeypatch.setattr(module, "application_services", lambda: services)
     return service
 
 
+def _after_admission(view: Callable[..., object]) -> Callable[..., object]:
+    """Return the handler as admission calls it: request validation still applies."""
+    handler = view
+    while hasattr(handler, "__wrapped__") and hasattr(handler.__wrapped__, "__wrapped__"):
+        handler = handler.__wrapped__
+    return handler
+
+
 class TestWebsiteCrawlApi:
-    def test_crawl_success(self, app: Flask, website_service: RecordingWebsiteService) -> None:
-        api = WebsiteCrawlApi()
-        method = inspect.unwrap(api.post)
+    def test_starts_a_crawl_for_the_admitted_workspace(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        payload = WebsiteCrawlPayload(provider="firecrawl", url="https://example.com", options={"limit": 3})
+        crawl_service.crawl_result = CrawlStarted(status="active", job_id="job-1")
 
-        payload = {
-            "provider": "firecrawl",
-            "url": "https://example.com",
-            "options": {"depth": 1},
-        }
-        req_data = WebsiteCrawlPayload.model_validate(payload)
-
-        with app.test_request_context("/", json=payload):
-            website_service.crawl_result = CrawlStarted(status="active", job_id="job-1")
-
-            result, status = method(api, req_data)
+        with app.test_request_context("/"):
+            result, status = unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
 
         assert status == 200
-        assert result["job_id"] == "job-1"
-        assert website_service.crawl_calls == [
-            WebsiteCrawlApiRequest(provider="firecrawl", url="https://example.com", options={"depth": 1})
+        assert result == {"status": "active", "job_id": "job-1"}
+        assert crawl_service.crawl_calls == [
+            (
+                request_context,
+                StartCrawlCommand(
+                    provider=WebsiteCrawlProvider.FIRECRAWL, url="https://example.com", options=CrawlOptions(limit=3)
+                ),
+            )
         ]
 
     def test_single_page_response_preserves_nullable_and_extra_fields(
-        self, app: Flask, website_service: RecordingWebsiteService
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
     ) -> None:
-        api = WebsiteCrawlApi()
-        method = inspect.unwrap(api.post)
-        payload: dict[str, object] = {
-            "provider": "jinareader",
-            "url": "https://example.com",
-            "options": {"crawl_sub_pages": False},
-        }
-        req_data = WebsiteCrawlPayload.model_validate(payload)
-        website_service.crawl_result = PageCrawled(
+        payload = WebsiteCrawlPayload(
+            provider="jinareader", url="https://example.com", options={"crawl_sub_pages": False}
+        )
+        crawl_service.crawl_result = PageCrawled(
             status="active",
-            data=ScrapedPage.model_validate(
-                {"title": None, "url": "https://example.com", "content": None, "language": "en"}
-            ),
+            data={"title": None, "url": "https://example.com", "content": None, "language": "en"},
         )
 
-        with app.test_request_context("/", json=payload):
-            result, status = method(api, req_data)
+        with app.test_request_context("/"):
+            result, status = unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
 
         assert status == 200
         assert result == {
             "status": "active",
-            "data": {
-                "title": None,
-                "url": "https://example.com",
-                "content": None,
-                "language": "en",
-            },
+            "data": {"title": None, "url": "https://example.com", "content": None, "language": "en"},
         }
 
-    def test_crawl_invalid_payload(self, app: Flask, mocker: MockerFixture) -> None:
-        api = WebsiteCrawlApi()
-        method = inspect.unwrap(api.post)
+    @pytest.mark.parametrize(
+        "error",
+        [
+            WebsiteCrawlInputError("URL is required"),
+            WebsiteCrawlCredentialError("Failed to refresh datasource credentials for provider firecrawl"),
+            WebsiteCrawlJobError("Invalid crawl job ID"),
+            WebsiteCrawlProviderError("Failed to crawl URL. Status code: 402"),
+            WebsiteCrawlStorageError("Error saving crawl data: disk full"),
+        ],
+    )
+    def test_reports_each_crawl_failure_with_its_message(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        crawl_service: RecordingCrawlService,
+        error: Exception,
+    ) -> None:
+        payload = WebsiteCrawlPayload(provider="firecrawl", url="https://example.com", options={"limit": 1})
+        crawl_service.error = error
 
-        payload = {
-            "provider": "firecrawl",
-            "url": "bad-url",
-            "options": dict[str, object](),
-        }
-        req_data = WebsiteCrawlPayload.model_validate(payload)
+        with app.test_request_context("/"), pytest.raises(WebsiteCrawlRequestError) as raised:
+            unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
 
-        with app.test_request_context("/", json=payload):
-            mocker.patch.object(
-                WebsiteCrawlApiRequest,
-                "from_args",
-                side_effect=ValueError("invalid payload"),
-            )
+        assert raised.value.code == 500
+        assert raised.value.error_code == "crawl_failed"
+        assert raised.value.description == str(error)
 
-            with pytest.raises(WebsiteCrawlError, match="invalid payload"):
-                method(api, req_data)
+    def test_does_not_disguise_an_unexpected_failure_as_a_crawl_failure(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        payload = WebsiteCrawlPayload(provider="firecrawl", url="https://example.com", options={"limit": 1})
+        crawl_service.error = RuntimeError("programming error")
 
-    def test_crawl_service_error(self, app: Flask, website_service: RecordingWebsiteService) -> None:
-        api = WebsiteCrawlApi()
-        method = inspect.unwrap(api.post)
+        with app.test_request_context("/"), pytest.raises(RuntimeError, match="programming error"):
+            unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
 
-        payload = {
-            "provider": "firecrawl",
-            "url": "https://example.com",
-            "options": {"limit": 1},
-        }
-        req_data = WebsiteCrawlPayload.model_validate(payload)
+    def test_reports_missing_options_as_a_crawl_failure(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        payload = WebsiteCrawlPayload(provider="firecrawl", url="https://example.com", options={})
 
-        with app.test_request_context("/", json=payload):
-            website_service.crawl_error = Exception("crawl failed")
+        with app.test_request_context("/"), pytest.raises(WebsiteCrawlRequestError) as raised:
+            unwrap(WebsiteCrawlApi.post)(WebsiteCrawlApi(), payload, request_context)
 
-            with pytest.raises(WebsiteCrawlError, match="crawl failed"):
-                method(api, req_data)
+        assert (raised.value.code, raised.value.error_code) == (500, "crawl_failed")
+        assert raised.value.description == "Options are required"
+        assert crawl_service.crawl_calls == []
 
-        assert website_service.crawl_calls == [
-            WebsiteCrawlApiRequest(provider="firecrawl", url="https://example.com", options={"limit": 1})
-        ]
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"provider": "unknown", "url": "https://example.com", "options": {"limit": 1}},
+            {"provider": "firecrawl", "options": {"limit": 1}},
+            {"provider": "firecrawl", "url": "https://example.com"},
+        ],
+    )
+    def test_rejects_an_invalid_payload_before_calling_the_use_case(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        crawl_service: RecordingCrawlService,
+        payload: dict[str, object],
+    ) -> None:
+        with app.test_request_context("/", method="POST", json=payload), pytest.raises(UnprocessableEntity):
+            _after_admission(WebsiteCrawlApi.post)(WebsiteCrawlApi(), request_context)
+
+        assert crawl_service.crawl_calls == []
 
 
 class TestWebsiteCrawlStatusApi:
-    def test_get_status_success(self, app: Flask, website_service: RecordingWebsiteService) -> None:
-        api = WebsiteCrawlStatusApi()
-        method = inspect.unwrap(api.get)
-
-        job_id = "job-123"
-        req_data = WebsiteCrawlStatusQuery.model_validate({"provider": "firecrawl"})
+    def test_reports_progress_for_the_admitted_workspace(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        query = WebsiteCrawlStatusQuery(provider="firecrawl")
+        crawl_service.status_result = CrawlProgress(
+            status="completed",
+            job_id="job-123",
+            total=1,
+            current=1,
+            data=(CrawledPage(title=None, description=None, source_url=None, markdown=None),),
+        )
 
         with app.test_request_context("/?provider=firecrawl"):
-            website_service.status_result = CrawlProgress(
-                status="completed",
-                job_id=job_id,
-                total=1,
-                current=1,
-                data=[CrawledPage(title=None, description=None, source_url=None, markdown=None)],
+            result, status = unwrap(WebsiteCrawlStatusApi.get)(
+                WebsiteCrawlStatusApi(), query, request_context, "job-123"
             )
-
-            result, status = method(api, req_data, job_id)
 
         assert status == 200
         assert result == {
             "status": "completed",
-            "job_id": job_id,
+            "job_id": "job-123",
             "total": 1,
             "current": 1,
             "data": [{"title": None, "description": None, "source_url": None, "markdown": None}],
         }
-        assert website_service.status_calls == [WebsiteCrawlStatusApiRequest(provider="firecrawl", job_id=job_id)]
+        assert crawl_service.status_calls == [(request_context, "firecrawl", "job-123")]
 
-    def test_get_status_invalid_provider(self, app: Flask, mocker: MockerFixture) -> None:
-        api = WebsiteCrawlStatusApi()
-        method = inspect.unwrap(api.get)
+    @pytest.mark.parametrize("time_consuming", ["12.34", 7.5])
+    def test_includes_elapsed_time_in_the_form_the_provider_reports_it(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        crawl_service: RecordingCrawlService,
+        time_consuming: str | float,
+    ) -> None:
+        query = WebsiteCrawlStatusQuery(provider="watercrawl")
+        crawl_service.status_result = CrawlProgress(
+            status="completed", job_id="job-123", total=0, current=0, data=(), time_consuming=time_consuming
+        )
 
-        job_id = "job-123"
-        req_data = WebsiteCrawlStatusQuery.model_validate({"provider": "firecrawl"})
+        with app.test_request_context("/?provider=watercrawl"):
+            result, _ = unwrap(WebsiteCrawlStatusApi.get)(WebsiteCrawlStatusApi(), query, request_context, "job-123")
 
-        with app.test_request_context("/?provider=firecrawl"):
-            mocker.patch.object(
-                WebsiteCrawlStatusApiRequest,
-                "from_args",
-                side_effect=ValueError("invalid provider"),
-            )
+        assert result["time_consuming"] == time_consuming
 
-            with pytest.raises(WebsiteCrawlError, match="invalid provider"):
-                method(api, req_data, job_id)
+    def test_reports_a_job_failure_with_its_message(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        query = WebsiteCrawlStatusQuery(provider="firecrawl")
+        crawl_service.error = WebsiteCrawlJobError("Crawl job not found")
 
-    def test_get_status_service_error(self, app: Flask, website_service: RecordingWebsiteService) -> None:
-        api = WebsiteCrawlStatusApi()
-        method = inspect.unwrap(api.get)
+        with app.test_request_context("/?provider=firecrawl"), pytest.raises(WebsiteCrawlRequestError) as raised:
+            unwrap(WebsiteCrawlStatusApi.get)(WebsiteCrawlStatusApi(), query, request_context, "job-123")
 
-        job_id = "job-123"
-        req_data = WebsiteCrawlStatusQuery.model_validate({"provider": "firecrawl"})
+        assert raised.value.error_code == "crawl_failed"
+        assert raised.value.description == "Crawl job not found"
 
-        with app.test_request_context("/?provider=firecrawl"):
-            website_service.status_error = Exception("status lookup failed")
+    def test_does_not_disguise_an_unexpected_failure_as_a_crawl_failure(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        query = WebsiteCrawlStatusQuery(provider="firecrawl")
+        crawl_service.error = RuntimeError("programming error")
 
-            with pytest.raises(WebsiteCrawlError, match="status lookup failed"):
-                method(api, req_data, job_id)
+        with app.test_request_context("/?provider=firecrawl"), pytest.raises(RuntimeError, match="programming error"):
+            unwrap(WebsiteCrawlStatusApi.get)(WebsiteCrawlStatusApi(), query, request_context, "job-123")
 
-        assert website_service.status_calls == [WebsiteCrawlStatusApiRequest(provider="firecrawl", job_id=job_id)]
+    def test_rejects_an_unknown_provider_before_calling_the_use_case(
+        self, app: Flask, request_context: RequestContext, crawl_service: RecordingCrawlService
+    ) -> None:
+        with app.test_request_context("/?provider=unknown"), pytest.raises(UnprocessableEntity):
+            _after_admission(WebsiteCrawlStatusApi.get)(WebsiteCrawlStatusApi(), request_context, job_id="job-123")
+
+        assert crawl_service.status_calls == []

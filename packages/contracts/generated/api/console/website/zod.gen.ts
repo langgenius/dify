@@ -3,15 +3,6 @@
 import * as z from 'zod'
 
 /**
- * WebsiteCrawlPayload
- */
-export const zWebsiteCrawlPayload = z.object({
-  options: z.record(z.string(), z.unknown()),
-  provider: z.enum(['firecrawl', 'jinareader', 'watercrawl']),
-  url: z.string(),
-})
-
-/**
  * ErrorResponse
  *
  * Documented non-2xx body emitted by ``register_external_error_handlers``.
@@ -38,6 +29,22 @@ export const zCrawlFailedError = zErrorResponse.and(
     status: z.literal(500),
   }),
 )
+
+/**
+ * WebsiteCrawlProvider
+ *
+ * A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources.
+ */
+export const zWebsiteCrawlProvider = z.enum(['firecrawl', 'jinareader', 'watercrawl'])
+
+/**
+ * WebsiteCrawlPayload
+ */
+export const zWebsiteCrawlPayload = z.object({
+  options: z.record(z.string(), z.unknown()),
+  provider: zWebsiteCrawlProvider,
+  url: z.string(),
+})
 
 /**
  * WebsiteCrawlStartedResponse

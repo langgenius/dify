@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.workflow.file_reference import resolve_file_record_id
+from domain.website_crawl.job_ref import StoredWebsiteSource
+from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models import Account
@@ -855,6 +857,34 @@ class SQLAlchemyDocumentRepository:
         session_factory: sessionmaker[Session],
     ) -> None:
         self._session_factory = session_factory
+
+    def list_website_source_refs(
+        self,
+        workspace_id: str,
+        *,
+        dataset_id: str | None = None,
+        excluding_dataset_id: str | None = None,
+    ) -> frozenset[StoredWebsiteSource]:
+        """Return the distinct crawl jobs referenced by a workspace's website documents.
+
+        Scoped to ``workspace_id``, and optionally to one dataset or to every dataset but one. Documents whose
+        stored source does not name a job are skipped. Rows are streamed, so memory holds one entry per
+        referenced job rather than one per document.
+        """
+        statement = select(Document.data_source_info).where(
+            Document.tenant_id == workspace_id,
+            Document.data_source_type == DataSourceType.WEBSITE_CRAWL,
+        )
+        if dataset_id is not None:
+            statement = statement.where(Document.dataset_id == dataset_id)
+        if excluding_dataset_id is not None:
+            statement = statement.where(Document.dataset_id != excluding_dataset_id)
+        with self._session_factory() as session:
+            return frozenset(
+                source
+                for info in session.scalars(statement.execution_options(yield_per=500))
+                if (source := _stored_website_source(info)) is not None
+            )
 
     def get_hit_testing_document_filter(self, ref: DatasetRef, conditions: dict[str, object]) -> list[str]:
         """Resolve manual metadata filters only within the active owned document set."""
@@ -1871,3 +1901,25 @@ class SQLAlchemyDocumentRepository:
             if isinstance(page_id, str) and page_id:
                 page_ids.add(page_id)
         return frozenset(page_ids)
+
+
+def _stored_website_source(data_source_info: str | None) -> StoredWebsiteSource | None:
+    """Parse a document's stored source, or return None when it does not name a crawl job."""
+    if not data_source_info:
+        return None
+    try:
+        decoded = json.loads(data_source_info)
+    except ValueError:
+        return None
+    if not isinstance(decoded, Mapping):
+        return None
+    provider = decoded.get("provider")
+    job_id = decoded.get("job_id")
+    provider_instance_id = decoded.get("provider_instance_id")
+    if provider not in WebsiteCrawlProvider or not isinstance(job_id, str) or not job_id:
+        return None
+    if provider_instance_id is not None and not is_provider_instance_id(provider_instance_id):
+        return None
+    return StoredWebsiteSource(
+        provider=WebsiteCrawlProvider(provider), job_id=job_id, provider_instance_id=provider_instance_id
+    )
