@@ -1,4 +1,5 @@
 import type {
+  SelectChangeEventDetails,
   SelectContentProps,
   SelectProps,
   SelectTriggerProps,
@@ -13,6 +14,7 @@ import { Form } from '../../form'
 import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Select,
+  SelectClear,
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
@@ -26,6 +28,7 @@ import {
   SelectPositioner,
   SelectSeparator,
   SelectTrigger,
+  SelectTriggerGroup,
   SelectValue,
 } from '../index'
 
@@ -600,6 +603,275 @@ describe('Select wrappers', () => {
     })
   })
 
+  describe('SelectClear', () => {
+    const cityItems = [
+      { label: 'Seattle', value: 'seattle' },
+      { label: 'New York', value: 'new-york' },
+    ] as const
+
+    const statusItems = [
+      { label: 'All statuses', value: 'all' },
+      { label: 'Succeeded', value: 'succeeded' },
+      { label: 'Failed', value: 'failed' },
+    ] as const
+
+    it('clears a controlled single select to null, restores the dropdown icon, and refocuses the trigger', async () => {
+      function ControlledClearableSelect() {
+        const [value, setValue] = React.useState<string | null>('seattle')
+        return (
+          <Select items={cityItems} value={value} onValueChange={setValue}>
+            <SelectLabel>City</SelectLabel>
+            <SelectTriggerGroup>
+              <SelectTrigger>
+                <SelectValue placeholder="Choose a city" />
+              </SelectTrigger>
+              <SelectClear aria-label="Clear City" />
+            </SelectTriggerGroup>
+            <SelectContent>
+              {cityItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  <SelectItemText>{item.label}</SelectItemText>
+                  <SelectItemIndicator />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )
+      }
+
+      const screen = await render(<ControlledClearableSelect />)
+      const trigger = screen.getByRole('combobox', { name: 'City' })
+      const clearButton = screen.getByRole('button', { name: 'Clear City' })
+
+      await expect.element(trigger).toHaveTextContent('Seattle')
+      await expect.element(clearButton).toBeVisible()
+      const chevron = trigger.element().querySelector('.i-dify-ui-ri-arrow-down-s-line')!
+      expect(chevron.checkVisibility()).toBe(false)
+
+      await clearButton.click()
+
+      await expect.element(trigger).toHaveTextContent('Choose a city')
+      await expect.element(clearButton).not.toBeInTheDocument()
+      await expect.element(trigger).toHaveFocus()
+      expect(chevron.checkVisibility()).toBe(true)
+    })
+
+    it('clears an uncontrolled select inside a form and respects canceled onValueChange events', async () => {
+      let blockClear = true
+      const onValueChange = vi.fn((_value: string | null, details: SelectChangeEventDetails) => {
+        if (blockClear) details.cancel()
+      })
+
+      const screen = await render(
+        <form aria-label="city form">
+          <Select
+            name="city"
+            items={cityItems}
+            defaultValue="seattle"
+            onValueChange={onValueChange}
+          >
+            <SelectLabel>City</SelectLabel>
+            <SelectTriggerGroup>
+              <SelectTrigger>
+                <SelectValue placeholder="Choose a city" />
+              </SelectTrigger>
+              <SelectClear aria-label="Clear City" />
+            </SelectTriggerGroup>
+            <SelectContent>
+              {cityItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  <SelectItemText>{item.label}</SelectItemText>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </form>,
+      )
+
+      const form = screen.getByRole('form', { name: 'city form' }).element() as HTMLFormElement
+      const trigger = screen.getByRole('combobox', { name: 'City' })
+      const clearButton = screen.getByRole('button', { name: 'Clear City' })
+
+      expect(new FormData(form).get('city')).toBe('seattle')
+
+      await clearButton.click()
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(onValueChange.mock.calls[0]?.[0]).toBeNull()
+      await expect.element(trigger).toHaveTextContent('Seattle')
+      expect(new FormData(form).get('city')).toBe('seattle')
+
+      blockClear = false
+      await clearButton.click()
+      expect(onValueChange).toHaveBeenCalledTimes(2)
+      expect(onValueChange.mock.calls[1]?.[0]).toBeNull()
+      await expect.element(trigger).toHaveTextContent('Choose a city')
+      await expect.element(clearButton).not.toBeInTheDocument()
+      expect(new FormData(form).get('city')).toBe('')
+    })
+
+    it('clears a multiple select to an empty array', async () => {
+      function MultipleClearableSelect() {
+        const [value, setValue] = React.useState<string[]>(['seattle', 'new-york'])
+        return (
+          <Select<string, true> multiple items={cityItems} value={value} onValueChange={setValue}>
+            <SelectLabel>Cities</SelectLabel>
+            <SelectTriggerGroup>
+              <SelectTrigger>
+                <SelectValue<string, true>>
+                  {(selected) => (selected?.length ? selected.join(', ') : 'No cities')}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectClear aria-label="Clear Cities" />
+            </SelectTriggerGroup>
+            <SelectContent>
+              {cityItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  <SelectItemText>{item.label}</SelectItemText>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )
+      }
+
+      const screen = await render(<MultipleClearableSelect />)
+      const trigger = screen.getByRole('combobox', { name: 'Cities' })
+      const clearButton = screen.getByRole('button', { name: 'Clear Cities' })
+
+      await expect.element(trigger).toHaveTextContent('seattle, new-york')
+      await clearButton.click()
+      await expect.element(trigger).toHaveTextContent('No cities')
+      await expect.element(clearButton).not.toBeInTheDocument()
+      await expect.element(trigger).toHaveFocus()
+    })
+
+    it('supports a non-null clearedValue baseline and keyboard clearing via Tab and Enter', async () => {
+      function FilterClearableSelect() {
+        const [status, setStatus] = React.useState<'all' | 'succeeded' | 'failed'>('all')
+        return (
+          <Select
+            items={statusItems}
+            value={status}
+            onValueChange={(nextValue) => {
+              if (nextValue) setStatus(nextValue)
+            }}
+          >
+            <SelectLabel>Status</SelectLabel>
+            <SelectTriggerGroup>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectClear clearedValue="all" aria-label="Clear Status" />
+            </SelectTriggerGroup>
+            <SelectContent>
+              {statusItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  <SelectItemText>{item.label}</SelectItemText>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )
+      }
+
+      const screen = await render(<FilterClearableSelect />)
+      const trigger = screen.getByRole('combobox', { name: 'Status' })
+      const clearButton = screen.getByRole('button', { name: 'Clear Status' })
+
+      await expect.element(trigger).toHaveTextContent('All statuses')
+      await expect.element(clearButton).not.toBeInTheDocument()
+
+      await trigger.click()
+      await screen.getByRole('option', { name: 'Failed' }).click()
+      await expect.element(trigger).toHaveTextContent('Failed')
+      await expect.element(clearButton).toBeVisible()
+
+      ;(trigger.element() as HTMLElement).focus()
+      await userEvent.keyboard('{Tab}')
+      await expect.element(clearButton).toHaveFocus()
+      await userEvent.keyboard('{Enter}')
+
+      await expect.element(trigger).toHaveTextContent('All statuses')
+      await expect.element(clearButton).not.toBeInTheDocument()
+      await expect.element(trigger).toHaveFocus()
+    })
+
+    it('disables SelectClear when Select or an enclosing Field is disabled and hides it when readOnly', async () => {
+      const screen = await render(
+        <div className="flex flex-col gap-3">
+          <Field disabled>
+            <Select items={cityItems} defaultValue="seattle">
+              <SelectLabel>Field disabled</SelectLabel>
+              <SelectTriggerGroup>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectClear aria-label="Clear Field disabled" />
+              </SelectTriggerGroup>
+              <SelectContent>
+                {cityItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    <SelectItemText>{item.label}</SelectItemText>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Select items={cityItems} defaultValue="seattle" disabled>
+            <SelectLabel>Select disabled</SelectLabel>
+            <SelectTriggerGroup>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectClear aria-label="Clear Select disabled" />
+            </SelectTriggerGroup>
+            <SelectContent>
+              {cityItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  <SelectItemText>{item.label}</SelectItemText>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select items={cityItems} defaultValue="seattle" readOnly>
+            <SelectLabel>Select readonly</SelectLabel>
+            <SelectTriggerGroup>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectClear aria-label="Clear Select readonly" />
+            </SelectTriggerGroup>
+            <SelectContent>
+              {cityItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  <SelectItemText>{item.label}</SelectItemText>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>,
+      )
+
+      await expect
+        .element(screen.getByRole('button', { name: 'Clear Field disabled' }))
+        .toBeDisabled()
+      await expect
+        .element(screen.getByRole('button', { name: 'Clear Select disabled' }))
+        .toBeDisabled()
+      await expect
+        .element(screen.getByRole('button', { name: 'Clear Select readonly' }))
+        .not.toBeInTheDocument()
+      const readonlyTrigger = screen.getByRole('combobox', { name: 'Select readonly' })
+      expect(
+        getComputedStyle(
+          readonlyTrigger.element().querySelector('.i-dify-ui-ri-arrow-down-s-line')!,
+        ).display,
+      ).not.toBe('none')
+    })
+  })
+
   describe('accessibility', () => {
     it('has no axe violations with the select popup open across light and dark themes', async () => {
       await expectA11yThemes({
@@ -666,6 +938,31 @@ describe('Select wrappers', () => {
                 </SelectItem>
               </SelectContent>
             </Select>
+          </div>
+        ),
+      })
+    })
+    it('has no axe violations with SelectClear visible across light and dark themes', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <div className="flex w-64 flex-col gap-3">
+            {(['small', 'medium', 'large'] as const).map((size) => (
+              <Select key={size} defaultValue="gpt-5">
+                <SelectLabel>{`Model ${size}`}</SelectLabel>
+                <SelectTriggerGroup size={size}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a model" />
+                  </SelectTrigger>
+                  <SelectClear aria-label={`Clear Model ${size}`} />
+                </SelectTriggerGroup>
+                <SelectContent>
+                  <SelectItem value="gpt-5">
+                    <SelectItemText>GPT-5</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            ))}
           </div>
         ),
       })

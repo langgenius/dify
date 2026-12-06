@@ -2,11 +2,12 @@
 
 import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
 import type { VariantProps } from 'class-variance-authority'
-import type * as React from 'react'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { cva } from 'class-variance-authority'
+import * as React from 'react'
 import { cn } from '../cn'
-import { focusRingClassName } from '../internal/focus'
+import { useFieldDisabled } from '../internal/field-disabled'
+import { focusRingClassName, insetFocusRingClassName } from '../internal/focus'
 import { formLabelClassName } from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
@@ -28,16 +29,165 @@ type SelectProps<Value, Multiple extends boolean | undefined = false> = BaseSele
 > &
   ([Multiple] extends [true] ? { multiple: true } : unknown)
 
+const EMPTY_MULTIPLE_VALUE: readonly never[] = []
+
+type SelectContextValue = {
+  value: unknown
+  multiple: boolean
+  disabled: boolean
+  readOnly: boolean
+  isItemEqualToValue: (itemValue: unknown, value: unknown) => boolean
+  clearValue: (nextValue: unknown, event: Event, trigger: Element | undefined) => boolean
+  triggerRef: React.RefObject<HTMLButtonElement | null>
+}
+
+const SelectContext = React.createContext<SelectContextValue | null>(null)
+
+function createSelectClearEventDetails(
+  event: Event,
+  trigger: Element | undefined,
+): SelectChangeEventDetails {
+  let canceled = false
+  let propagationAllowed = false
+  return {
+    reason: 'none',
+    event,
+    trigger,
+    cancel() {
+      canceled = true
+    },
+    allowPropagation() {
+      propagationAllowed = true
+    },
+    get isCanceled() {
+      return canceled
+    },
+    get isPropagationAllowed() {
+      return propagationAllowed
+    },
+  }
+}
+
+function isSelectValueCleared(
+  currentValue: unknown,
+  clearedValue: unknown,
+  multiple: boolean,
+  isItemEqualToValue: (itemValue: unknown, value: unknown) => boolean,
+) {
+  if (clearedValue !== undefined) {
+    if (multiple && Array.isArray(currentValue) && Array.isArray(clearedValue)) {
+      return (
+        currentValue.length === clearedValue.length &&
+        currentValue.every((item, index) => isItemEqualToValue(item, clearedValue[index]))
+      )
+    }
+    if (currentValue == null || clearedValue == null) return currentValue === clearedValue
+    return isItemEqualToValue(currentValue, clearedValue)
+  }
+
+  if (multiple) return !Array.isArray(currentValue) || currentValue.length === 0
+  return currentValue == null || (typeof currentValue === 'string' && currentValue === '')
+}
+
+function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
+  if (typeof ref === 'function') {
+    ref(value)
+    return
+  }
+  if (ref && typeof ref === 'object') {
+    ref.current = value
+  }
+}
+
 /**
  * Groups all parts of a single- or multiple-value select dropdown.
  * Doesn't render its own HTML element.
  *
  * Upstream: [Base UI Select](https://base-ui.com/react/components/select)
  */
-function Select<Value, Multiple extends boolean | undefined = false>(
-  props: SelectProps<Value, Multiple>,
-): React.JSX.Element {
-  return <BaseSelect.Root {...props} />
+function Select<Value, Multiple extends boolean | undefined = false>({
+  value: valueProp,
+  defaultValue,
+  onValueChange,
+  multiple,
+  disabled = false,
+  readOnly = false,
+  isItemEqualToValue,
+  children,
+  ...props
+}: SelectProps<Value, Multiple>): React.JSX.Element {
+  const isMultiple = Boolean(multiple)
+  const isControlled = valueProp !== undefined
+  const [uncontrolledValue, setUncontrolledValue] = React.useState<unknown>(() => {
+    if (defaultValue !== undefined) return defaultValue
+    return isMultiple ? EMPTY_MULTIPLE_VALUE : null
+  })
+  const currentValue = isControlled ? valueProp : uncontrolledValue
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+  const onValueChangeRef = React.useRef(onValueChange)
+  onValueChangeRef.current = onValueChange
+
+  const compareItems = React.useCallback(
+    (itemValue: unknown, selectedValue: unknown) =>
+      isItemEqualToValue
+        ? isItemEqualToValue(itemValue as Value, selectedValue as Value)
+        : Object.is(itemValue, selectedValue),
+    [isItemEqualToValue],
+  )
+
+  const handleValueChange = React.useCallback(
+    (
+      nextValue: Parameters<NonNullable<SelectProps<Value, Multiple>['onValueChange']>>[0],
+      eventDetails: SelectChangeEventDetails,
+    ) => {
+      onValueChangeRef.current?.(nextValue, eventDetails)
+      if (!eventDetails.isCanceled && !isControlled) setUncontrolledValue(nextValue)
+    },
+    [isControlled],
+  )
+
+  const clearValue = React.useCallback(
+    (nextValue: unknown, event: Event, trigger: Element | undefined) => {
+      const eventDetails = createSelectClearEventDetails(event, trigger)
+      onValueChangeRef.current?.(
+        nextValue as Parameters<NonNullable<SelectProps<Value, Multiple>['onValueChange']>>[0],
+        eventDetails,
+      )
+      if (eventDetails.isCanceled) return false
+      if (!isControlled) setUncontrolledValue(nextValue)
+      return true
+    },
+    [isControlled],
+  )
+
+  const contextValue = React.useMemo<SelectContextValue>(
+    () => ({
+      value: currentValue,
+      multiple: isMultiple,
+      disabled,
+      readOnly,
+      isItemEqualToValue: compareItems,
+      clearValue,
+      triggerRef,
+    }),
+    [clearValue, compareItems, currentValue, disabled, isMultiple, readOnly],
+  )
+
+  const rootProps = {
+    ...props,
+    multiple,
+    disabled,
+    readOnly,
+    isItemEqualToValue,
+    value: currentValue as SelectProps<Value, Multiple>['value'],
+    onValueChange: handleValueChange,
+  } as SelectProps<Value, Multiple>
+
+  return (
+    <SelectContext.Provider value={contextValue}>
+      <BaseSelect.Root {...rootProps}>{children}</BaseSelect.Root>
+    </SelectContext.Provider>
+  )
 }
 
 const SelectGroup = BaseSelect.Group
@@ -85,9 +235,12 @@ const selectTriggerVariants = cva(
     variants: {
       size: {
         // The text sits 4px further in than the icon: 8px around the control, 4px more for text.
-        small: 'h-6 gap-px rounded-md py-1 ps-2 pe-1 system-xs-regular',
-        medium: 'h-8 gap-0.5 rounded-lg py-2 ps-3 pe-2 system-sm-regular',
-        large: 'h-9 gap-0.5 rounded-[10px] py-2 ps-4 pe-3 system-md-regular',
+        small:
+          'h-6 gap-px rounded-md py-1 ps-2 pe-1 system-xs-regular group-has-data-dify-select-clear/select-trigger-group:pe-6',
+        medium:
+          'h-8 gap-0.5 rounded-lg py-2 ps-3 pe-2 system-sm-regular group-has-data-dify-select-clear/select-trigger-group:pe-7.5',
+        large:
+          'h-9 gap-0.5 rounded-[10px] py-2 ps-4 pe-3 system-md-regular group-has-data-dify-select-clear/select-trigger-group:pe-9',
       },
     },
     defaultVariants: {
@@ -97,27 +250,184 @@ const selectTriggerVariants = cva(
 )
 
 type SelectSize = NonNullable<VariantProps<typeof selectTriggerVariants>['size']>
-type SelectTriggerProps = BaseSelect.Trigger.Props & {
+
+const SelectTriggerGroupSizeContext = React.createContext<SelectSize | undefined>(undefined)
+
+type SelectTriggerGroupProps = React.ComponentProps<'div'> & {
   /**
-   * The height, padding, and type scale of the trigger.
+   * Default size shared by the `SelectTrigger` and `SelectClear` inside the group.
    * @default 'medium'
    */
   size?: SelectSize
 }
 
-function SelectTrigger({ className, children, size, ...props }: SelectTriggerProps) {
+/**
+ * Wraps `SelectTrigger` and `SelectClear` on a shared relative layout container so the clear
+ * action aligns with the trigger across sizes and replaces the trailing dropdown icon while shown.
+ * Renders a `<div>` element.
+ */
+function SelectTriggerGroup({ className, size, children, ...props }: SelectTriggerGroupProps) {
+  return (
+    <SelectTriggerGroupSizeContext.Provider value={size}>
+      <div
+        className={cn(
+          'group/select-trigger-group relative flex w-full min-w-0 items-center',
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </div>
+    </SelectTriggerGroupSizeContext.Provider>
+  )
+}
+
+type SelectTriggerProps = BaseSelect.Trigger.Props & {
+  /**
+   * The height, padding, and type scale of the trigger.
+   * Inherits from an enclosing `SelectTriggerGroup` when omitted.
+   * @default 'medium'
+   */
+  size?: SelectSize
+}
+
+function SelectTrigger({ className, children, size, ref, ...props }: SelectTriggerProps) {
+  const selectContext = React.useContext(SelectContext)
+  const groupSize = React.useContext(SelectTriggerGroupSizeContext)
+  const resolvedSize = size ?? groupSize ?? 'medium'
+
+  const mergedRef = React.useCallback(
+    (node: HTMLButtonElement | null) => {
+      if (selectContext) selectContext.triggerRef.current = node
+      assignRef(ref, node)
+    },
+    [ref, selectContext],
+  )
+
   return (
     <BaseSelect.Trigger
+      ref={mergedRef}
       className={(state) =>
-        cn(selectTriggerVariants({ size, className: resolveClassName(className, state) }))
+        cn(
+          selectTriggerVariants({
+            size: resolvedSize,
+            className: resolveClassName(className, state),
+          }),
+        )
       }
       {...props}
     >
       <span className="min-w-0 grow truncate">{children}</span>
-      <BaseSelect.Icon className="shrink-0 text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
+      <BaseSelect.Icon className="shrink-0 text-text-quaternary group-has-data-dify-select-clear/select-trigger-group:hidden group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
         <span className="i-dify-ui-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
       </BaseSelect.Icon>
     </BaseSelect.Trigger>
+  )
+}
+
+const selectClearVariants = cva(
+  [
+    'absolute top-1/2 flex shrink-0 -translate-y-1/2 touch-manipulation items-center justify-center rounded-md text-text-tertiary',
+    'hover:bg-components-input-bg-hover hover:text-text-secondary focus-visible:bg-components-input-bg-hover focus-visible:text-text-secondary',
+    insetFocusRingClassName,
+    'disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-tertiary disabled:focus-visible:bg-transparent',
+  ],
+  {
+    variants: {
+      size: {
+        small: 'inset-e-1 size-4',
+        medium: 'inset-e-1.5 size-5',
+        large: 'inset-e-2 size-5',
+      },
+    },
+    defaultVariants: {
+      size: 'medium',
+    },
+  },
+)
+
+type SelectClearProps<Value = unknown> = Omit<React.ComponentProps<'button'>, 'value'> & {
+  /**
+   * The size of the clear button, matching the surrounding `SelectTrigger` or `SelectTriggerGroup`.
+   * @default 'medium'
+   */
+  size?: SelectSize
+  /**
+   * The value written when cleared and treated as the already-cleared baseline.
+   * Defaults to `null` in single mode and an empty array in multiple mode.
+   */
+  clearedValue?: Value | null
+}
+
+/**
+ * Clears the current `Select` value when composed beside `SelectTrigger` inside
+ * `SelectTriggerGroup`. Hidden while read-only or already at the cleared baseline, and returns
+ * focus to `SelectTrigger` after clearing.
+ * Renders a `<button>` element.
+ */
+function SelectClear<Value = unknown>({
+  className,
+  children,
+  size,
+  clearedValue,
+  type = 'button',
+  disabled: disabledProp = false,
+  onClick,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+  ...props
+}: SelectClearProps<Value>) {
+  const selectContext = React.useContext(SelectContext)
+  const groupSize = React.useContext(SelectTriggerGroupSizeContext)
+  const fieldDisabled = useFieldDisabled()
+  const resolvedSize = size ?? groupSize ?? 'medium'
+
+  const isReadOnly = Boolean(selectContext?.readOnly)
+  const isCleared = selectContext
+    ? isSelectValueCleared(
+        selectContext.value,
+        clearedValue,
+        selectContext.multiple,
+        selectContext.isItemEqualToValue,
+      )
+    : false
+
+  if (isReadOnly || isCleared) return null
+
+  const isDisabled = fieldDisabled || Boolean(selectContext?.disabled) || disabledProp
+
+  return (
+    <button
+      type={type}
+      data-dify-select-clear=""
+      disabled={isDisabled}
+      aria-label={ariaLabel ?? (ariaLabelledBy ? undefined : 'Clear selection')}
+      aria-labelledby={ariaLabelledBy}
+      className={cn(selectClearVariants({ size: resolvedSize }), className)}
+      onClick={(event) => {
+        onClick?.(event)
+        if (event.defaultPrevented || isDisabled || isReadOnly) return
+        const nextValue =
+          clearedValue !== undefined ? clearedValue : selectContext?.multiple ? [] : null
+        const didClear = selectContext?.clearValue(
+          nextValue,
+          event.nativeEvent,
+          event.currentTarget,
+        )
+        if (didClear) selectContext?.triggerRef.current?.focus()
+      }}
+      {...props}
+    >
+      {children ?? (
+        <span
+          className={cn(
+            'i-dify-ui-ri-close-line',
+            resolvedSize === 'small' ? 'size-3.5' : 'size-4',
+          )}
+          aria-hidden="true"
+        />
+      )}
+    </button>
   )
 }
 
@@ -315,6 +625,7 @@ function SelectItemIndicator({ className, ...props }: SelectItemIndicatorProps) 
 
 export {
   Select,
+  SelectClear,
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
@@ -328,6 +639,7 @@ export {
   SelectPositioner,
   SelectSeparator,
   SelectTrigger,
+  SelectTriggerGroup,
   SelectValue,
 }
 
@@ -335,6 +647,7 @@ export type {
   SelectActions,
   SelectChangeEventDetails,
   SelectChangeEventReason,
+  SelectClearProps,
   SelectContentProps,
   SelectGroupLabelProps,
   SelectGroupProps,
@@ -349,6 +662,7 @@ export type {
   SelectPositionerProps,
   SelectProps,
   SelectSeparatorProps,
+  SelectTriggerGroupProps,
   SelectTriggerProps,
   SelectValueProps,
 }

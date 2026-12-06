@@ -3,6 +3,7 @@ title: Select
 description: A closed, scannable list that chooses one or more values without text entry.
 ---
 
+import { SelectClearableDemo } from './demos/clearable'
 import { SelectGroupsDemo } from './demos/groups'
 import { SelectHeroDemo } from './demos/hero'
 import { SelectMultipleDemo } from './demos/multiple'
@@ -20,12 +21,14 @@ import { SelectTypedValueDemo } from './demos/typed-value'
 - Pass `items` to the root so `SelectValue` renders the label of the selected value, including before the popup first opens.
 - Keep the caller's value type. `Select<Value>` infers it from `value`, `defaultValue` and `items`; do not widen a union of IDs to `string`.
 - `SelectContent` is at least as wide as the trigger and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
+- For optional or filter selects that can be cleared, wrap `SelectTrigger` and `SelectClear` in `SelectTriggerGroup` and localize `SelectClear`'s `aria-label`. Never nest a clear button inside `SelectTrigger`.
 
 ## Anatomy
 
 ```tsx
 import {
   Select,
+  SelectClear,
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
@@ -35,6 +38,7 @@ import {
   SelectLabel,
   SelectSeparator,
   SelectTrigger,
+  SelectTriggerGroup,
   SelectValue,
 } from '@langgenius/dify-ui/select'
 ```
@@ -42,9 +46,12 @@ import {
 ```tsx
 <Select>
   <SelectLabel />
-  <SelectTrigger>
-    <SelectValue />
-  </SelectTrigger>
+  <SelectTriggerGroup>
+    <SelectTrigger>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectClear />
+  </SelectTriggerGroup>
   <SelectContent>
     <SelectItem>
       <SelectItemText />
@@ -87,6 +94,14 @@ Group related items under a `SelectGroupLabel` and divide groups with `SelectSep
   <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
 </Demo>
 
+### Clearable selection
+
+Wrap `SelectTrigger` and `SelectClear` inside `SelectTriggerGroup` when users can clear the current choice. By default `SelectClear` hides while the value is empty (`null` or `[]`) and clears back to that empty value. Pass `clearedValue` for filters with a non-null default such as `'all'`. `SelectTrigger` automatically hides its trailing chevron while `SelectClear` is shown, and clearing returns focus to `SelectTrigger`.
+
+<Demo preview={<SelectClearableDemo />}>
+  <include meta='title="clearable.tsx"'>./demos/clearable.tsx</include>
+</Demo>
+
 ### Typed controlled value
 
 Control the value with `value` and `onValueChange` when another part of the page reads it. The value keeps its domain type.
@@ -105,6 +120,7 @@ Control the value with `value` and `onValueChange` when another part of the page
 | Printable characters                     | Highlights the next matching item; on a closed trigger, selects it. |
 | `Enter`, `Space`                         | Selects the highlighted item and closes the popup.                  |
 | `Escape`                                 | Closes the popup and returns focus to the trigger.                  |
+| `Tab` (when `SelectClear` is visible)    | Moves focus to `SelectClear`; `Enter` or `Space` clears and refocuses the trigger. |
 
 ## API reference
 

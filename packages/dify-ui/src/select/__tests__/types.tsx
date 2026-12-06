@@ -2,11 +2,14 @@ import type {
   SelectActions,
   SelectChangeEventDetails,
   SelectChangeEventReason,
+  SelectClearProps,
   SelectOpenChangeEventDetails,
   SelectProps,
+  SelectTriggerGroupProps,
 } from '@langgenius/dify-ui/select'
 import {
   Select,
+  SelectClear,
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
@@ -15,6 +18,7 @@ import {
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectTriggerGroup,
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
@@ -347,6 +351,29 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
   // @ts-expect-error SelectContent requires children.
   const emptyContent = <SelectContent />
 
+  const clearableGroupProps: SelectTriggerGroupProps = { size: 'small' }
+  const clearProps: SelectClearProps<Region> = {
+    size: 'small',
+    clearedValue: 'us-east',
+    'aria-label': 'Clear region',
+  }
+  const clearableSelect = (
+    <Select<Region> defaultValue="eu-west">
+      <SelectTriggerGroup {...clearableGroupProps}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectClear<Region> {...clearProps} />
+      </SelectTriggerGroup>
+    </Select>
+  )
+
+  // @ts-expect-error SelectClear<Region> rejects clearedValue outside Region | null.
+  const invalidClearedValue = <SelectClear<Region> clearedValue="cn-north" />
+
+  // @ts-expect-error SelectTriggerGroup size only accepts small, medium, or large.
+  const invalidGroupSize = <SelectTriggerGroup size="xl" />
+
   return {
     objectValues,
     recordItems,
@@ -361,5 +388,8 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
     invalidTriggerSize,
     indicatorWithChildren,
     emptyContent,
+    clearableSelect,
+    invalidClearedValue,
+    invalidGroupSize,
   }
 }
