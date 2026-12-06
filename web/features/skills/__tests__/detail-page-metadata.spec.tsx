@@ -22,6 +22,45 @@ const mocks = getMocks()
 describe('SkillDetailPage metadata', () => {
   beforeEach(resetDetailPageFixture)
 
+  it.each([
+    { createdBy: 'user-1', globalDelete: false },
+    { createdBy: 'other', globalDelete: true },
+  ])(
+    'handles detail deletion without edit: $createdBy, global=$globalDelete',
+    async ({ createdBy, globalDelete }) => {
+      mocks.canEdit = false
+      mocks.canDeleteSkill.mockImplementation((creator) => globalDelete || creator === 'user-1')
+      mocks.skillDetail = createSkillDetail({ created_by: createdBy })
+      const user = userEvent.setup()
+      renderSkillDetailPage()
+      await screen.findAllByText('github-actions-failure-debugging')
+      const menuName = 'skill.skillManagement.moreActions:{"name":"Untitled skill"}'
+      await user.click(await screen.findByRole('button', { name: menuName }))
+      expect(
+        screen.queryByRole('menuitem', { name: 'common.operation.duplicate' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('menuitem', { name: 'common.operation.rename' }),
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
+      expect(await screen.findByRole('alertdialog')).toBeVisible()
+    },
+  )
+
+  it('hides detail deletion for another creator without edit or global delete permission', async () => {
+    mocks.canEdit = false
+    mocks.canDeleteSkill.mockReturnValue(false)
+    mocks.skillDetail = createSkillDetail({ created_by: 'other' })
+    renderSkillDetailPage()
+    await screen.findAllByText('github-actions-failure-debugging')
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'skill.skillManagement.moreActions:{"name":"Untitled skill"}',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
   it('previews selected workspace tags immediately and saves once when the selector closes', async () => {
     const user = userEvent.setup()
     renderSkillDetailPage()

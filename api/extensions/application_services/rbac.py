@@ -40,6 +40,7 @@ def build_rbac_resource_queries(*, database_client: sessionmaker[Session]) -> Re
             session_factory=database_client,
             revoke_keys_after_commit=partial(ApiTokenCache.delete_after_commit, scope="dataset"),
         ),
+        skills=WorkspaceRepository(session_factory=database_client),
     )
 
 
@@ -52,7 +53,7 @@ def build_rbac_services(
 ) -> RBACServices:
     settings = DeploymentRBACSettings()
     return RBACServices(
-        queries=ResourceQueryService(apps=apps, datasets=datasets),
+        queries=ResourceQueryService(apps=apps, datasets=datasets, skills=workspaces),
         roles=RoleService(
             roles=enterprise.RBACService.KnowledgeFSRoles, catalog=enterprise.RBACService.Catalog, settings=settings
         ),
