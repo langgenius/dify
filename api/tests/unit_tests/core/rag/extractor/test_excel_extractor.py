@@ -1,7 +1,10 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 
 import core.rag.extractor.excel_extractor as excel_module
 from core.rag.extractor.excel_extractor import ExcelExtractor
@@ -69,6 +72,28 @@ class _ImageWriter:
 
 
 class TestExcelExtractor:
+    def test_extract_xlsx_skips_standalone_chart_sheet(self, tmp_path: Path) -> None:
+        """A chart between two worksheets must preserve both data rows in workbook order."""
+        workbook = Workbook()
+        west = workbook.worksheets[0]
+        west.title = "West"
+        west.append(["Units"])
+        west.append([12])
+
+        chart = BarChart()
+        chart.add_data(Reference(west, min_col=1, min_row=2, max_row=2))
+        workbook.create_chartsheet("Chart").add_chart(chart)
+
+        east = workbook.create_sheet("East")
+        east.append(["Units"])
+        east.append([7])
+        path = tmp_path / "sales.xlsx"
+        workbook.save(path)
+
+        documents = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in documents] == ['"Units":"12"', '"Units":"7"']
+
     def test_image_writer_failure_propagates(self, monkeypatch: pytest.MonkeyPatch) -> None:
         sheet = _FakeSheet(
             header_rows=[("Question", "Image")],
