@@ -2,13 +2,19 @@
 
 import copy
 import json
+from typing import override
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
+from machinery.context import RequestContext
 from models.dataset import Dataset, Pipeline
 from models.workflow import Workflow
+from repositories.workflow.draft_variable_repository import find_draft_workflow_id
+from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
+from services.workflow.draft_variables.contracts import DraftOwner
+from services.workflow.draft_variables.owner_use_cases import DraftOwnerReader
 
 
 def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
@@ -101,3 +107,25 @@ class SQLAlchemyRagPipelineDatasetProjectionWriter:
                 draft.graph = draft_graph
                 draft.updated_by = actor_id
                 draft.updated_at = naive_utc_now()
+
+
+class SQLAlchemyPipelineDraftOwners(DraftOwnerReader):
+    """Resolves a pipeline and its draft workflow inside the caller's workspace."""
+
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    @override
+    def find(self, context: RequestContext, owner_id: str) -> DraftOwner:
+        with self._session_factory() as session:
+            pipeline_id = session.scalar(
+                select(Pipeline.id).where(Pipeline.id == owner_id, Pipeline.tenant_id == context.active_workspace_id)
+            )
+            if pipeline_id is None:
+                raise RagPipelineResourceNotFoundError("Pipeline not found")
+            return DraftOwner(
+                owner_id=pipeline_id,
+                workflow_id=find_draft_workflow_id(
+                    session, tenant_id=context.active_workspace_id, owner_id=pipeline_id
+                ),
+            )

@@ -1737,6 +1737,18 @@ export const zWorkflowDraftVariableUpdatePayload = z.object({
 })
 
 /**
+ * ConflictError
+ *
+ * The variable type changed while you were editing. Refresh and try again.
+ */
+export const zConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * SecretVariableResetUnsupportedError
  *
  * This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.

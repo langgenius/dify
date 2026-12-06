@@ -49,10 +49,10 @@ from controllers.console.app import (
     statistic as statistic_module,
 )
 from controllers.console.app import (
-    workflow_app_log as workflow_app_log_module,
+    workflow as workflow_module,
 )
 from controllers.console.app import (
-    workflow_draft_variable as workflow_draft_variable_module,
+    workflow_app_log as workflow_app_log_module,
 )
 from controllers.console.app import (
     wraps as wraps_module,
@@ -68,13 +68,12 @@ from controllers.console.app.mcp_server import MCPServerCreatePayload, MCPServer
 from controllers.console.app.ops_trace import TraceConfigPayload, TraceProviderQuery
 from controllers.console.app.response import app_detail_response
 from controllers.console.app.site import AppSiteUpdatePayload
-from controllers.console.app.workflow import AdvancedChatWorkflowRunPayload, SyncDraftWorkflowPayload
-from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
-from controllers.console.app.workflow_draft_variable import (
+from controllers.console.app.workflow import (
+    AdvancedChatWorkflowRunPayload,
     EnvironmentVariableUpdatePayload,
-    WorkflowDraftVariableListQuery,
-    WorkflowDraftVariableUpdatePayload,
+    SyncDraftWorkflowPayload,
 )
+from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
 from libs.login import AccountWithTenant
@@ -566,40 +565,7 @@ class TestAppApisCases:
                 account_ids=(),
             )
 
-    class TestWorkflowDraftVariableEndpoints:
-        def test_workflow_variable_creation(self):
-            payload = WorkflowDraftVariableUpdatePayload(name="var1", value="test")
-            assert payload.name == "var1"
-
-        def test_workflow_variable_collection_get(self, database_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-            api = workflow_draft_variable_module.WorkflowVariableCollectionApi()
-            method = unwrap(api.get)
-
-            class DummyDraftService:
-                def __init__(self, session: Session):
-                    self.session = session
-
-                def list_variables_without_values(self, **_kwargs):
-                    assert self.session.get_bind() is db.engine
-                    return {"items": [], "total": 0}
-
-            class DummyWorkflowService:
-                def is_workflow_exist(self, *args, **kwargs):
-                    return True
-
-            monkeypatch.setattr(workflow_draft_variable_module, "WorkflowDraftVariableService", DummyDraftService)
-            monkeypatch.setattr(workflow_draft_variable_module, "WorkflowService", DummyWorkflowService)
-
-            with database_app.test_request_context("/?page=1&limit=20"):
-                result = method(
-                    api,
-                    WorkflowDraftVariableListQuery(page=1, limit=20),
-                    _make_account(),
-                    app_model=_make_app("app-1"),
-                )
-
-            assert result == {"items": [], "total": 0}
-
+    class TestDraftEnvironmentVariableDefinitionEndpoints:
         def test_environment_variable_update_payload_preserves_full_replace_default(self) -> None:
             payload = EnvironmentVariableUpdatePayload(environment_variables=[])
 
@@ -628,7 +594,7 @@ class TestAppApisCases:
         def test_environment_variable_collection_post_routes_patch_to_service(
             self, database_app: Flask, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            api = workflow_draft_variable_module.EnvironmentVariableCollectionApi()
+            api = workflow_module.EnvironmentVariableCollectionApi()
             method = unwrap(api.post)
             captured: dict = {}
 
@@ -639,7 +605,7 @@ class TestAppApisCases:
                 def update_draft_workflow_environment_variables(self, **_kwargs) -> None:
                     raise AssertionError("patch request must not use full replacement")
 
-            monkeypatch.setattr(workflow_draft_variable_module, "WorkflowService", DummyWorkflowService)
+            monkeypatch.setattr(workflow_module, "WorkflowService", DummyWorkflowService)
 
             with database_app.test_request_context(
                 "/",

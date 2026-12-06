@@ -21,6 +21,7 @@ import {
   zBillingUnavailableError,
   zBindingFileDownloadUnavailableError,
   zCompletionRequestError,
+  zConflictError,
   zConversationLogExportFileNotFoundError,
   zConversationLogExportTaskNotFoundError,
   zConversationLogExportTaskNotReadyError,
@@ -4670,6 +4671,8 @@ export const defaultWorkflowBlockConfigs = {
 }
 
 /**
+ * List the member's conversation draft variables, creating missing ones from the defined defaults
+ *
  * Get conversation variables for workflow
  */
 export const get79 = oc
@@ -4679,6 +4682,8 @@ export const get79 = oc
     method: 'GET',
     operationId: 'getAppsByAppIdWorkflowsDraftConversationVariables',
     path: '/apps/{app_id}/workflows/draft/conversation-variables',
+    summary:
+      "List the member's conversation draft variables, creating missing ones from the defined defaults",
     tags: ['console'],
   })
   .input(z.object({ params: zGetAppsByAppIdWorkflowsDraftConversationVariablesPath }))
@@ -4712,8 +4717,6 @@ export const conversationVariables2 = {
 }
 
 /**
- * Get draft workflow
- *
  * Get environment variables for workflow
  */
 export const get80 = oc
@@ -4723,7 +4726,6 @@ export const get80 = oc
     method: 'GET',
     operationId: 'getAppsByAppIdWorkflowsDraftEnvironmentVariables',
     path: '/apps/{app_id}/workflows/draft/environment-variables',
-    summary: 'Get draft workflow',
     tags: ['console'],
   })
   .input(z.object({ params: zGetAppsByAppIdWorkflowsDraftEnvironmentVariablesPath }))
@@ -5675,15 +5677,22 @@ export const get90 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 /**
+ * Rename a draft variable or replace its value
+ *
  * Update a workflow variable
+ * A file value is a file description, for example
+ * ``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;
+ * a file-list variable takes a list of them.
  */
 export const patch2 = oc
   .route({
-    description: 'Update a workflow variable',
+    description:
+      'Update a workflow variable\nA file value is a file description, for example\n``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;\na file-list variable takes a list of them.',
     inputStructure: 'detailed',
     method: 'PATCH',
     operationId: 'patchAppsByAppIdWorkflowsDraftVariablesByVariableId',
     path: '/apps/{app_id}/workflows/draft/variables/{variable_id}',
+    summary: 'Rename a draft variable or replace its value',
     tags: ['console'],
   })
   .input(
@@ -5693,7 +5702,10 @@ export const patch2 = oc
     }),
   )
   .output(zPatchAppsByAppIdWorkflowsDraftVariablesByVariableIdResponse)
-  .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
+  .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
+    conflict: { status: 409, data: zConflictError },
+  })
 
 export const byVariableId = {
   delete: delete12,
@@ -5720,7 +5732,7 @@ export const delete13 = oc
   .errors({ app_not_found: { status: 404, data: zAppNotFoundError } })
 
 /**
- * Get draft workflow
+ * List the member's draft variables without values
  *
  * Get draft workflow variables
  */
@@ -5731,7 +5743,7 @@ export const get91 = oc
     method: 'GET',
     operationId: 'getAppsByAppIdWorkflowsDraftVariables',
     path: '/apps/{app_id}/workflows/draft/variables',
-    summary: 'Get draft workflow',
+    summary: "List the member's draft variables without values",
     tags: ['console'],
   })
   .input(
