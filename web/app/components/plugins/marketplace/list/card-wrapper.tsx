@@ -74,7 +74,7 @@ const CardWrapperContent = ({
     return (
       <Link
         href={getPluginDetailPath(plugin)}
-        className="block rounded-xl focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => {
           trackMarketplaceSiteCardClick({
             itemId,
@@ -102,19 +102,19 @@ const CardWrapperContent = ({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
       ) : (
         <button
           type="button"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={showMarketplaceDetail}
         />
       )}
       {cardBody}
       {showInstallAction && (
-        <div className="pointer-events-none absolute right-[-0.5px] bottom-[-0.5px] left-[-0.5px] z-10 flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+        <div className="pointer-events-none absolute inset-s-[-0.5px] inset-e-[-0.5px] bottom-[-0.5px] z-10 flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
           <Button
             variant={isInstalled ? 'secondary' : 'primary'}
             className="min-w-0 flex-1 shadow-md"
@@ -160,14 +160,13 @@ const CardWrapperContent = ({
           onOpenChange={handleMarketplaceDetailOpenChange}
         />
       )}
-      {isShowInstallFromMarketplace && (
-        <InstallFromMarketplace
-          manifest={plugin}
-          uniqueIdentifier={plugin.latest_package_identifier}
-          onClose={hideInstallFromMarketplace}
-          onSuccess={hideInstallFromMarketplace}
-        />
-      )}
+      <InstallFromMarketplace
+        open={isShowInstallFromMarketplace}
+        manifest={plugin}
+        uniqueIdentifier={plugin.latest_package_identifier}
+        onClose={hideInstallFromMarketplace}
+        onSuccess={hideInstallFromMarketplace}
+      />
     </div>
   )
 }

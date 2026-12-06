@@ -2,7 +2,7 @@ import type { HotkeyRegistrationHandle } from '@tanstack/react-hotkeys'
 import { Dialog, DialogBackdrop, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay, getHotkeyManager } from '@tanstack/react-hotkeys'
+import { getHotkeyManager, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -24,12 +24,18 @@ export type ImageInfo = {
 }
 
 type ImagePreviewerProps = {
+  open?: boolean
   images: ImageInfo[]
   initialIndex?: number
   onClose: () => void
 }
 
+const isSameImageList = (nextImages: ImageInfo[], prevImages: ImageInfo[]) =>
+  nextImages.length === prevImages.length &&
+  nextImages.every((image, index) => image.url === prevImages[index]?.url)
+
 function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePreviewerProps) {
+  const formatForDisplay = useFormatForDisplay()
   const previewRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'workflow'])
   const [currentIndex, setCurrentIndex] = useState(initialIndex)
@@ -54,6 +60,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
     if (imageCache.has(url)) return
 
     try {
+      // oxlint-disable-next-line no-restricted-globals -- Fetch preview image URL bytes into a Blob URL to measure natural image dimensions.
       const res = await fetch(url)
       if (!res.ok) throw new Error(`Failed to load: ${url}`)
       const blob = await res.blob()
@@ -112,7 +119,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
         imageCache.delete(key)
       })
     }
-  }, [])
+  }, [fetchImage, images])
 
   const currentImage = useMemo(() => {
     return images[currentIndex]
@@ -187,7 +194,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
         aria-label={currentImage!.name.trim() || t(($) => $['common.preview'], { ns: 'workflow' })}
         className="image-previewer fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-background-overlay-fullscreen p-5 pb-4 backdrop-blur-[6px]"
       >
-        <div className="absolute top-6 right-6 z-10 flex cursor-pointer flex-col items-center gap-y-1">
+        <div className="absolute inset-e-6 top-6 z-10 flex cursor-pointer flex-col items-center gap-y-1">
           <IconButton
             variant="tertiary"
             size="xl"
@@ -236,7 +243,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
           size="xl"
           aria-label={t(($) => $['pagination.previous'], { ns: 'common' })}
           onClick={prevImage}
-          className="absolute top-1/2 left-8 z-10 -translate-y-1/2 rounded-full"
+          className="absolute inset-s-8 top-1/2 z-10 -translate-y-1/2 rounded-full"
           disabled={currentIndex === 0}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-5" />
@@ -246,7 +253,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
           size="xl"
           aria-label={t(($) => $['pagination.next'], { ns: 'common' })}
           onClick={nextImage}
-          className="absolute top-1/2 right-8 z-10 -translate-y-1/2 rounded-full"
+          className="absolute inset-e-8 top-1/2 z-10 -translate-y-1/2 rounded-full"
           disabled={currentIndex === images.length - 1}
         >
           <span aria-hidden className="i-ri-arrow-right-line size-5" />
@@ -256,17 +263,40 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
   )
 }
 
-function ImagePreviewer(props: ImagePreviewerProps) {
+function ImagePreviewer({ open = true, images, initialIndex = 0, onClose }: ImagePreviewerProps) {
+  const [retained, setRetained] = useState<{ images: ImageInfo[]; initialIndex: number }>(() =>
+    images.length > 0 ? { images, initialIndex } : { images: [], initialIndex: 0 },
+  )
+  if (
+    open &&
+    images.length > 0 &&
+    (!isSameImageList(images, retained.images) || initialIndex !== retained.initialIndex)
+  ) {
+    setRetained({ images, initialIndex })
+  }
+
+  const activeImages = images.length > 0 ? images : retained.images
+  const activeInitialIndex = images.length > 0 ? initialIndex : retained.initialIndex
+
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetained({ images: [], initialIndex: 0 })
       }}
       disablePointerDismissal
     >
       <DialogPortal>
-        <ImagePreviewerContent {...props} />
+        {activeImages.length > 0 && (
+          <ImagePreviewerContent
+            images={activeImages}
+            initialIndex={activeInitialIndex}
+            onClose={onClose}
+          />
+        )}
       </DialogPortal>
     </Dialog>
   )

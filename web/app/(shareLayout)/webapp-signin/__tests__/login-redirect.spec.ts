@@ -92,9 +92,13 @@ describe('navigateAfterWebAppLogin', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubGlobal('location', {
-      ...window.location,
+      href: window.location.href,
+      origin: window.location.origin,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
       replace: locationReplace,
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {

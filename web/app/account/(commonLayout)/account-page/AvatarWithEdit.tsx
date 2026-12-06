@@ -35,7 +35,9 @@ type AvatarWithEditProps = {
 const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
   const { t } = useTranslation(['app', 'common'])
   const { mutateAsync: updateProfile } = useMutation(
-    consoleQuery.account.profile.patch.mutationOptions({ context: { silent: true } }),
+    consoleQuery.account.profile.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
 
   const [inputImageInfo, setInputImageInfo] = useState<ImageIconInputValue | null>(null)
@@ -117,7 +119,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
         <button
           type="button"
           aria-label={t(($) => $['avatar.editAction'], { ns: 'common' })}
-          className="group relative inline-flex overflow-hidden rounded-full border-none bg-transparent p-0 outline-hidden hover:opacity-90 focus-visible:ring-2 focus-visible:ring-components-input-border-hover active:opacity-80"
+          className="group relative inline-flex overflow-hidden rounded-full border-none bg-transparent p-0 outline-hidden hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid active:opacity-80"
           onClick={() => {
             setInputImageInfo(null)
             setIsShowAvatarPicker(true)

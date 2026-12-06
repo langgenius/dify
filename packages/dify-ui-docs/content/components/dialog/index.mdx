@@ -1,0 +1,106 @@
+---
+title: Dialog
+description: A modal surface for a focused task that interrupts the page, with header, body and footer parts.
+---
+
+import { DialogAsyncCloseDemo } from './demos/async-close'
+import { DialogDetachedTriggerDemo } from './demos/detached-trigger'
+import { DialogHeroDemo } from './demos/hero'
+import { DialogPayloadDemo } from './demos/payload'
+import { DialogScrollingBodyDemo } from './demos/scrolling-body'
+
+<Demo preview={<DialogHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Dialog` for modal content that needs focus containment and scroll locking, such as editing settings or collecting short input. Use `AlertDialog` only for a destructive or must-confirm decision, and `Drawer` for a side panel.
+- Compose `DialogHeader`, `DialogBody` and `DialogFooter` inside `DialogContent`. The parts own the spacing, and `DialogBody` scrolls between the header and the footer when the surface reaches the viewport height.
+- Every dialog has a `DialogTitle`. Add a `DialogDescription` when a sentence of context helps before the user acts.
+- Use `DialogHeaderCloseButton` for the standard corner close icon and give it an `aria-label`. Use `DialogClose` with `render` for footer actions such as Cancel.
+- Outside-press dismissal is the default. Set `disablePointerDismissal` on the root only when an accidental close would throw away work the user would have to redo.
+- Use `DialogTrigger` under the root for a dedicated button. When a trigger lives outside the root or a menu command opens a sibling dialog, connect them with `createDialogHandle`.
+- Keep a dialog open while its request is pending only when closing would lose the way to see the outcome or retry. Close it on success and keep it open with the error on failure.
+
+## Anatomy
+
+```tsx
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
+```
+
+```tsx
+<Dialog>
+  <DialogTrigger />
+  <DialogContent>
+    <DialogHeader>
+      <DialogTitle />
+      <DialogDescription />
+      <DialogHeaderCloseButton />
+    </DialogHeader>
+    <DialogBody />
+    <DialogFooter>
+      <DialogClose />
+    </DialogFooter>
+  </DialogContent>
+</Dialog>
+```
+
+`DialogContent` bundles the portal, backdrop and centered popup. `DialogPopup` is the bare dialog element for a surface that places and dresses itself; compose it with `DialogPortal`, `DialogBackdrop` and `DialogViewport`.
+
+## Examples
+
+### Scrolling body
+
+Long content scrolls inside `DialogBody` while the header and footer stay in place.
+
+<Demo preview={<DialogScrollingBodyDemo />}>
+  <include meta='title="scrolling-body.tsx"'>./demos/scrolling-body.tsx</include>
+</Demo>
+
+### Closing after a request
+
+Control `open` to close the dialog when an async submission succeeds. While the request is pending, `onOpenChange` cancels dismissal and `DialogHeaderCloseButton` and Cancel stay disabled so the outcome remains visible. A failed request keeps the dialog open with the error and the user's input so they can retry; the first submit on each open fails in this demo.
+
+<Demo preview={<DialogAsyncCloseDemo />}>
+  <include meta='title="async-close.tsx"'>./demos/async-close.tsx</include>
+</Demo>
+
+### One dialog for a list of items
+
+A list whose items open the same dialog renders one `Dialog` around the list. Each `DialogTrigger` carries its item as `payload`, and the dialog reads the payload of the trigger that opened it.
+
+<Demo preview={<DialogPayloadDemo />}>
+  <include meta='title="payload.tsx"'>./demos/payload.tsx</include>
+</Demo>
+
+### Opening with a handle
+
+Keep a dialog opened by a menu command or a distant trigger as a sibling and connect it with `createDialogHandle`. Calling `open(null)` opens the dialog without controlled `open` state, and focus returns to the menu trigger when it closes.
+
+<Demo preview={<DialogDetachedTriggerDemo />}>
+  <include meta='title="detached-trigger.tsx"'>./demos/detached-trigger.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                | Action                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `Enter`, `Space`   | Opens the dialog from a focused trigger.                                                   |
+| `Tab`, `Shift+Tab` | Moves focus between the dialog's controls. Focus stays inside the dialog while it is open. |
+| `Escape`           | Closes the dialog and returns focus to the trigger.                                        |
+
+## API reference
+
+<ApiReference module="dialog" />

@@ -6,6 +6,7 @@ import type {
   ModelCredential,
   ModelProvider,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,8 +14,8 @@ import {
   ConfigurationMethodEnum,
   ModelModalModeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { Authorized } from '@/app/components/header/account-setting/model-provider-page/model-auth'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
+import Authorized from './authorized'
 
 type AddCredentialInLoadBalancingProps = {
   provider: ModelProvider
@@ -23,7 +24,7 @@ type AddCredentialInLoadBalancingProps = {
   currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
   modelCredential: ModelCredential
   onSelectCredential: (credential: Credential) => void
-  onUpdate?: (payload?: unknown, formValues?: Record<string, unknown>) => void
+  onUpdate?: CredentialSaved
   onRemove?: (credentialId: string) => void
 }
 const AddCredentialInLoadBalancing = ({
@@ -45,12 +46,6 @@ const AddCredentialInLoadBalancing = ({
     (canManageCredential && !!available_credentials?.length)
   const isCustomModel = configurationMethod === ConfigurationMethodEnum.customizableModel
   const notAllowCustomCredential = provider.allow_custom_token === false
-  const handleUpdate = useCallback(
-    (payload?: unknown, formValues?: Record<string, unknown>) => {
-      onUpdate?.(payload, formValues)
-    },
-    [onUpdate],
-  )
 
   const renderTrigger = useCallback(
     (open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
@@ -59,7 +54,7 @@ const AddCredentialInLoadBalancing = ({
           {...triggerProps}
           type="button"
           className={cn(
-            'flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-accent hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-accent hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             open && 'bg-state-base-hover',
           )}
         >
@@ -82,7 +77,7 @@ const AddCredentialInLoadBalancing = ({
       authParams={{
         isModelCredential: isCustomModel,
         mode: ModelModalModeEnum.configModelCredential,
-        onUpdate: handleUpdate,
+        onUpdate,
         onRemove,
       }}
       triggerOnlyOpenModal={

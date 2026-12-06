@@ -29,7 +29,7 @@ const ReasoningModePicker: FC<Props> = ({ type, onChange }) => {
   return (
     <Field
       title={t(($) => $[`${i18nPrefix}.reasoningMode`], { ns: 'workflowModels' })}
-      tooltip={t(($) => $[`${i18nPrefix}.reasoningModeTip`], { ns: 'workflowModels' })!}
+      tooltip={t(($) => $[`${i18nPrefix}.reasoningModeTip`], { ns: 'workflowModels' })}
     >
       <div className="grid grid-cols-2 gap-x-1">
         <OptionCard

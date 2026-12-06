@@ -16,12 +16,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { createEmptyDataset } from '@/service/datasets'
-import { getErrorMessage } from '@/utils/error-message'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import s from './index.module.css'
 
 type EmptyDatasetCreationContentProps = {
@@ -36,9 +37,10 @@ const EmptyDatasetCreationContent = ({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const { t } = useTranslation(['common', 'datasetCreation'])
   const router = useRouter()
+  const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+    void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
   const submit = async () => {
     if (isSubmitting) return
@@ -54,7 +56,7 @@ const EmptyDatasetCreationContent = ({
     onPendingChange(true)
     setIsSubmitting(true)
     try {
-      const dataset = await createEmptyDataset({ name: inputValue }, { silent: true })
+      const dataset = await createEmptyDataset({ name: inputValue })
       invalidDatasetList()
       trackEvent('create_empty_datasets', {
         name: inputValue,
@@ -64,7 +66,10 @@ const EmptyDatasetCreationContent = ({
       router.push(`/datasets/${dataset.id}/documents`)
     } catch (error) {
       toast.error(
-        getErrorMessage(error) ?? t(($) => $['stepOne.modal.failed'], { ns: 'datasetCreation' }),
+        describeRequestError(
+          error,
+          t(($) => $['stepOne.modal.failed'], { ns: 'datasetCreation' }),
+        ),
       )
     } finally {
       onPendingChange(false)

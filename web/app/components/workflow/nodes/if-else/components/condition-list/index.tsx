@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   CaseItem,
   HandleAddSubVariableCondition,
@@ -8,6 +9,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiLoopLeftLine } from '@remixicon/react'
@@ -34,6 +36,7 @@ type ConditionListProps = {
   onRemoveSubVariableCondition?: handleRemoveSubVariableCondition
   onUpdateSubVariableCondition?: HandleUpdateSubVariableCondition
   onToggleSubVariableConditionLogicalOperator?: HandleToggleSubVariableConditionLogicalOperator
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionList = ({
   isSubVariable,
@@ -54,11 +57,12 @@ const ConditionList = ({
   numberVariables,
   varsIsVarFileAttribute,
   filterVar,
+  renderConditionWrap,
 }: ConditionListProps) => {
   const { conditions, logical_operator } = caseItem
 
   const doToggleConditionLogicalOperator = useCallback(() => {
-    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId!, conditionId!)
+    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId, conditionId!)
     else onToggleConditionLogicalOperator?.(caseId)
   }, [
     caseId,
@@ -80,24 +84,25 @@ const ConditionList = ({
   }, [conditions.length, isSubVariable, logical_operator])
 
   return (
-    <div className={cn('relative', !isSubVariable && 'pl-15')}>
+    <div className={cn('relative', !isSubVariable && 'ps-15')}>
       {conditions.length > 1 && (
         <div
           className={cn(
-            'absolute top-0 bottom-0 left-0 w-15',
-            isSubVariable && logical_operator === LogicalOperator.and && '-left-2.5',
-            isSubVariable && logical_operator === LogicalOperator.or && '-left-4.5',
+            'absolute inset-s-0 top-0 bottom-0 w-15',
+            isSubVariable && logical_operator === LogicalOperator.and && '-inset-s-2.5',
+            isSubVariable && logical_operator === LogicalOperator.or && '-inset-s-4.5',
           )}
         >
-          <div className="absolute top-4 bottom-4 left-11.5 w-2.5 rounded-l-lg border border-r-0 border-divider-deep"></div>
-          <div className="absolute top-1/2 right-0 h-7.25 w-4 -translate-y-1/2 bg-components-panel-bg"></div>
-          <div
-            className="absolute top-1/2 right-1 flex h-5.25 -translate-y-1/2 cursor-pointer items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none"
+          <div className="absolute inset-s-11.5 top-4 bottom-4 w-2.5 rounded-s-lg border border-e-0 border-divider-deep"></div>
+          <div className="absolute inset-e-0 top-1/2 h-7.25 w-4 -translate-y-1/2 bg-components-panel-bg"></div>
+          <button
+            type="button"
+            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={doToggleConditionLogicalOperator}
           >
             {logical_operator.toUpperCase()}
-            <RiLoopLeftLine className="ml-0.5 size-3" />
-          </div>
+            <RiLoopLeftLine className="ms-0.5 size-3" aria-hidden />
+          </button>
         </div>
       )}
       {caseItem.conditions.map((condition) => (
@@ -126,6 +131,7 @@ const ConditionList = ({
               : undefined
           }
           isSubVariableKey={isSubVariable}
+          renderConditionWrap={renderConditionWrap}
         />
       ))}
     </div>

@@ -37,8 +37,10 @@ export function InfiniteScrollSentinel({
     const resolvedPreloadDistance =
       typeof preloadDistance === 'function' ? preloadDistance(scrollContainer) : preloadDistance
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) handleIntersection(entry)
+      (entries) => {
+        // The observer can batch several transitions for the same sentinel.
+        const latestEntry = entries.at(-1)
+        if (latestEntry) handleIntersection(latestEntry)
       },
       {
         root: scrollContainer,

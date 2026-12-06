@@ -17,6 +17,7 @@ import {
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { DocumentMetadataCreateForm } from './create-form'
 
 const metadataTypeIcon = {
@@ -25,11 +26,15 @@ const metadataTypeIcon = {
   time: 'i-ri-time-line',
 } satisfies Record<DocumentMetadataType, string>
 
+function focusSearchInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 type DocumentMetadataPickerProps = {
   allowedExistingName?: string
   creating: boolean
   disabled?: boolean
-  error: boolean
+  error?: unknown
   fields: DocumentMetadataField[]
   loading: boolean
   onCreate: (name: string, type: DocumentMetadataType) => Promise<void>
@@ -52,6 +57,8 @@ export function DocumentMetadataPicker({
 }: DocumentMetadataPickerProps) {
   const { t } = useTranslation(['knowledgeCitation', 'dataset'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
+  const failed = error != null
   const popoverActionsRef = useRef<PopoverActions>(null)
   const [view, setView] = useState<'create' | 'select'>('select')
 
@@ -101,14 +108,13 @@ export function DocumentMetadataPicker({
               <ComboboxInputGroup>
                 <span aria-hidden className="i-ri-search-line size-4 shrink-0 text-text-tertiary" />
                 <ComboboxInput
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Returning from the create view replaces the focused control in an open popover.
-                  autoFocus
+                  ref={focusSearchInput}
                   aria-label={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                   placeholder={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                 />
               </ComboboxInputGroup>
             </div>
-            {!loading && !error && (
+            {!loading && !failed && (
               <ComboboxList<DocumentMetadataField>>
                 {(field) => (
                   <ComboboxItem key={field.name} value={field}>
@@ -135,23 +141,26 @@ export function DocumentMetadataPicker({
                 {tCommon(($) => $.loading)}
               </div>
             )}
-            {error && !loading && (
+            {failed && !loading && (
               <div className="flex h-20 flex-col items-center justify-center gap-1 px-3 text-center">
                 <span role="status" className="system-xs-regular text-text-tertiary">
-                  {t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' })}
+                  {describeRequestError(
+                    error,
+                    t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
+                  )}
                 </span>
                 <Button onClick={onRetry} size="small" variant="ghost">
                   {tCommon(($) => $['operation.retry'])}
                 </Button>
               </div>
             )}
-            {!loading && !error && <ComboboxEmpty>{tCommon(($) => $.noData)}</ComboboxEmpty>}
+            {!loading && !failed && <ComboboxEmpty>{tCommon(($) => $.noData)}</ComboboxEmpty>}
             <ComboboxSeparator />
             <div className="flex items-center justify-between p-1">
               <Button
                 variant="ghost"
                 className="min-w-0 px-2"
-                disabled={loading || error}
+                disabled={loading || failed}
                 onClick={() => {
                   setView('create')
                 }}

@@ -1,6 +1,7 @@
 """The catalog on /openapi/v1: every guarded route is in it, and its schemas are a shape an agent can read raw."""
 
 import hashlib
+import json
 import re
 from collections.abc import Iterator
 
@@ -16,9 +17,11 @@ from controllers.openapi._catalog import (
     CATALOG_HEADER,
     CATALOG_PATH,
     CatalogOp,
+    _catalog_path,
     build_catalog,
     catalog_for,
     iter_handlers,
+    op_registry,
 )
 from controllers.openapi._errors import OpenApiErrorCode
 from controllers.openapi._models import Hinted
@@ -35,6 +38,8 @@ _UNCATALOGUED = {
     "/openapi/v1/openapi.json",
     "/openapi/v1/_health",
     "/openapi/v1/_version",
+    "/openapi/v1/mcp",
+    "/openapi/v1/transfers/<string:transfer_id>",
     CATALOG_PATH,
 }
 
@@ -203,22 +208,37 @@ def test_catalog_route_serves_canonical_bytes_and_every_response_carries_the_fin
     assert client.get("/openapi/v1/does-not-exist").headers[CATALOG_HEADER] == fingerprint
 
 
-def test_a_guarded_route_refuses_a_request_that_does_not_name_the_current_catalog(
+def test_a_guarded_route_refuses_a_request_built_from_another_catalog(
     admitted_bearer: AdmittedWorld,
 ) -> None:
     """The wire shape of the refusal: 412 with the canonical body, and the
     current fingerprint on the response so the client can refetch and retry.
-    The same bearer with the current fingerprint gets past the guard: the
-    unknown query answers 422 from `@accepts`, which sits inside it.
+    The same bearer with the current fingerprint, or with none, gets past the
+    guard: the unknown query answers 422 from `@accepts`, which sits inside it.
     """
     path = f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}/members?nope=1"
     current = admitted_bearer.headers[CATALOG_HEADER]
     without = {"Authorization": admitted_bearer.headers["Authorization"]}
 
-    refused = admitted_bearer.client.get(path, headers=without)
+    refused = admitted_bearer.client.get(path, headers={**without, CATALOG_HEADER: "stale"})
     admitted = admitted_bearer.client.get(path, headers=admitted_bearer.headers)
+    unnamed = admitted_bearer.client.get(path, headers=without)
 
     assert refused.status_code == 412
     assert refused.get_json()["code"] == OpenApiErrorCode.CATALOG_STALE
     assert refused.headers[CATALOG_HEADER] == current
     assert admitted.status_code == 422
+    assert unnamed.status_code == 422
+
+
+def test_the_op_registry_holds_each_catalog_op_with_its_spec_and_rule_built_once(app: Flask) -> None:
+    raw, _ = catalog_for(app)
+    with app.app_context():
+        registry = op_registry()
+        again = op_registry()
+
+    assert again is registry
+    assert {op: registered.entry for op, registered in registry.items()} == json.loads(raw)["ops"]
+    for op, registered in registry.items():
+        assert registered.spec.catalog.op == op
+        assert registered.entry["path"] == _catalog_path(registered.rule.rule)

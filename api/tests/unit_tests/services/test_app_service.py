@@ -5,7 +5,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime
 from types import SimpleNamespace
-from typing import NoReturn
+from typing import Literal, NoReturn
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -16,21 +16,29 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants.model_template import default_app_templates
 from core.errors.error import ProviderTokenNotInitError
 from enums import DeploymentEdition
+from enums.creator import CreatorUserRole
+from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.model_entities import ModelType
 from models import Account, Tenant
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
+    AgentHomeSnapshot,
     AgentIconType,
     AgentScope,
     AgentSource,
     AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.model import App, AppMode, AppModelConfig, IconType
+from models.model import App, AppMode, AppModelConfig, IconType, UploadFile
 from models.provider import TenantDefaultModel
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
@@ -76,6 +84,18 @@ def _persist_app(session: Session, *, tenant_id: str, name: str = "Visible App")
     session.add(app)
     session.commit()
     return app
+
+
+def _app_workspace(app: App) -> AgentWorkspace:
+    """Build an active conversation workspace owned by the supplied App."""
+    return AgentWorkspace(
+        tenant_id=app.tenant_id,
+        app_id=app.id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id=str(uuid4()),
+        owner_scope_key="root",
+        backend_workspace_ref="workspace-ref",
+    )
 
 
 @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
@@ -132,6 +152,25 @@ def _persist_agent_app(
     session.add_all([app, agent])
     session.commit()
     return app, agent
+
+
+def _persist_image_upload(session: Session, *, tenant_id: str) -> str:
+    upload = UploadFile(
+        tenant_id=tenant_id,
+        storage_type=StorageType.LOCAL,
+        key=f"upload_files/{tenant_id}/{uuid4()}.png",
+        name="icon.png",
+        size=10,
+        extension="png",
+        mime_type="image/png",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by=str(uuid4()),
+        created_at=datetime(2026, 1, 1),
+        used=True,
+    )
+    session.add(upload)
+    session.commit()
+    return upload.id
 
 
 class TestCreateAppTransactionBoundary:
@@ -241,6 +280,8 @@ class TestCreateAppTransactionBoundary:
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
         account = _persist_account(sqlite_session)
+        tenant_id = account.current_tenant_id
+        assert tenant_id is not None
         phase_events: list[str] = []
         event.listen(sqlite_session, "after_commit", lambda _session: phase_events.append("commit"))
 
@@ -259,7 +300,7 @@ class TestCreateAppTransactionBoundary:
             ),
         ):
             app = AppService().create_app(
-                account.current_tenant_id,
+                tenant_id,
                 CreateAppParams(name="Workflow", mode=AppMode.WORKFLOW.value),
                 account,
                 session=sqlite_session,
@@ -303,6 +344,8 @@ class TestCreateAppTransactionBoundary:
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
         account = _persist_account(sqlite_session)
+        tenant_id = account.current_tenant_id
+        assert tenant_id is not None
         model_type_instance = MagicMock()
         model_type_instance.get_model_schema.side_effect = ValueError("Base model unknown-model not found")
         model_instance = SimpleNamespace(
@@ -324,7 +367,7 @@ class TestCreateAppTransactionBoundary:
             ),
         ):
             app = AppService().create_app(
-                account.current_tenant_id,
+                tenant_id,
                 CreateAppParams(name="Chat", mode=AppMode.CHAT.value),
                 account,
                 session=sqlite_session,
@@ -348,7 +391,9 @@ class TestCreateAppRBACAccessInitialization:
     """`create_app` bootstraps RBAC access per app mode: agents get the agent flavour."""
 
     @staticmethod
-    def _create(session: Session, account: Account, mode: AppMode) -> App:
+    def _create(session: Session, account: Account, mode: Literal[AppMode.AGENT]) -> App:
+        tenant_id = account.current_tenant_id
+        assert tenant_id is not None
         with (
             patch("services.app_service.app_was_created.send"),
             patch(
@@ -357,7 +402,7 @@ class TestCreateAppRBACAccessInitialization:
             ),
         ):
             return AppService().create_app(
-                account.current_tenant_id,
+                tenant_id,
                 CreateAppParams(name=f"RBAC {mode.value}", mode=mode.value),
                 account,
                 session=session,
@@ -444,7 +489,7 @@ def test_unpublished_agent_app_access_cannot_be_enabled(
 class TestAppLookup:
     """The auth pipeline's app lookup preserves status and API enablement signals."""
 
-    def test_get_app_by_id_is_plain_session_get(self, sqlite_session: Session):
+    def test_get_app_by_id_is_plain_session_get(self, sqlite_session: Session) -> None:
         """``get_app_by_id`` must NOT apply status / visibility filters
         — callers (e.g. the openapi auth pipeline) need to differentiate
         404 (missing) from 403 (``enable_api`` off) and would lose that
@@ -455,7 +500,7 @@ class TestAppLookup:
 
         assert AppService.get_app_by_id(sentinel_app.id, sqlite_session) is sentinel_app
 
-    def test_get_app_by_id_returns_none_when_missing(self, sqlite_session: Session):
+    def test_get_app_by_id_returns_none_when_missing(self, sqlite_session: Session) -> None:
         assert AppService.get_app_by_id(str(uuid4()), sqlite_session) is None
 
 
@@ -523,7 +568,14 @@ def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session:
     statements: list[str] = []
     bind = sqlite_session.get_bind()
 
-    def record_sql(_conn, _cursor, statement, _parameters, _context, _executemany) -> None:
+    def record_sql(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
         statements.append(statement)
 
     event.listen(bind, "before_cursor_execute", record_sql)
@@ -550,7 +602,7 @@ def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session:
 class TestAppResponseViewAgentConfig:
     def test_masking_persistent_agent_config_does_not_change_database(
         self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-    ):
+    ) -> None:
         tenant_id = str(uuid4())
         app = _persist_app(sqlite_session, tenant_id=tenant_id)
         app.mode = AppMode.AGENT_CHAT
@@ -586,7 +638,7 @@ class TestAppResponseViewAgentConfig:
 class TestAgentAppType:
     """S1: new ``AppMode.AGENT`` app type wiring."""
 
-    def test_agent_mode_enum_and_template_exist(self):
+    def test_agent_mode_enum_and_template_exist(self) -> None:
         from constants.model_template import default_app_templates
         from models.model import AppMode
 
@@ -598,13 +650,13 @@ class TestAgentAppType:
         assert default_app_templates[AppMode.AGENT]["app"]["enable_site"] is False
         assert default_app_templates[AppMode.AGENT]["app"]["enable_api"] is False
 
-    def test_create_app_params_accepts_agent_mode(self):
+    def test_create_app_params_accepts_agent_mode(self) -> None:
         from services.app_service import CreateAppParams
 
         params = CreateAppParams(name="Iris", mode="agent")
         assert params.mode == "agent"
 
-    def test_list_filter_and_counts_use_server_owned_publication_state(self, sqlite_session: Session):
+    def test_list_filter_and_counts_use_server_owned_publication_state(self, sqlite_session: Session) -> None:
         tenant_id = str(uuid4())
         creator_id = str(uuid4())
         published_app, _ = _persist_agent_app(
@@ -675,7 +727,7 @@ class TestAgentAppType:
         assert searched_counts.published == 0
         assert searched_counts.drafts == 1
 
-    def test_bound_agent_id_is_none_for_non_agent_app(self):
+    def test_bound_agent_id_is_none_for_non_agent_app(self) -> None:
         """Non-agent apps short-circuit before the session is used."""
         from models.model import App, AppMode
 
@@ -686,9 +738,10 @@ class TestAgentAppType:
         # for a non-agent app, so passing None still exercises that path.
         assert app.bound_agent_id_with_session(session=None) is None  # type: ignore[arg-type]
 
-    def test_update_agent_app_syncs_backing_agent_identity(self, sqlite_session: Session):
+    def test_update_agent_app_syncs_backing_agent_identity(self, sqlite_session: Session) -> None:
         app, backing_agent = _persist_agent_app(sqlite_session)
         account_id = str(uuid4())
+        icon_file_id = _persist_image_upload(sqlite_session, tenant_id=app.tenant_id)
 
         with (
             patch("services.app_service.current_user", _account_identity(account_id)),
@@ -701,7 +754,7 @@ class TestAgentAppType:
                     "description": "agent app",
                     "role": "research assistant",
                     "icon_type": "image",
-                    "icon": "file-id",
+                    "icon": icon_file_id,
                     "icon_background": "#123456",
                     "use_icon_as_answer_icon": False,
                     "max_active_requests": 0,
@@ -714,13 +767,14 @@ class TestAgentAppType:
         assert backing_agent.description == "agent app"
         assert backing_agent.role == "research assistant"
         assert backing_agent.icon_type == AgentIconType.IMAGE
-        assert backing_agent.icon == "file-id"
+        assert backing_agent.icon == icon_file_id
         assert backing_agent.icon_background == "#123456"
         assert backing_agent.updated_by == account_id
         assert backing_agent.updated_at == updated_app.updated_at
 
-    def test_update_agent_app_preserves_role_when_args_omit_it(self, sqlite_session: Session):
+    def test_update_agent_app_preserves_role_when_args_omit_it(self, sqlite_session: Session) -> None:
         app, backing_agent = _persist_agent_app(sqlite_session)
+        icon_file_id = _persist_image_upload(sqlite_session, tenant_id=app.tenant_id)
 
         with (
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
@@ -732,7 +786,7 @@ class TestAgentAppType:
                     "name": "Iris",
                     "description": "agent app",
                     "icon_type": "image",
-                    "icon": "file-id",
+                    "icon": icon_file_id,
                     "icon_background": "#123456",
                     "use_icon_as_answer_icon": False,
                     "max_active_requests": 0,
@@ -742,8 +796,9 @@ class TestAgentAppType:
 
         assert backing_agent.role == "research assistant"
 
-    def test_update_agent_app_clears_role_when_args_set_empty_string(self, sqlite_session: Session):
+    def test_update_agent_app_clears_role_when_args_set_empty_string(self, sqlite_session: Session) -> None:
         app, backing_agent = _persist_agent_app(sqlite_session)
+        icon_file_id = _persist_image_upload(sqlite_session, tenant_id=app.tenant_id)
 
         with (
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
@@ -756,7 +811,7 @@ class TestAgentAppType:
                     "description": "agent app",
                     "role": "",
                     "icon_type": "image",
-                    "icon": "file-id",
+                    "icon": icon_file_id,
                     "icon_background": "#123456",
                     "use_icon_as_answer_icon": False,
                     "max_active_requests": 0,
@@ -766,7 +821,7 @@ class TestAgentAppType:
 
         assert backing_agent.role == ""
 
-    def test_update_agent_app_duplicate_name_rolls_back_and_raises_conflict(self, sqlite_session: Session):
+    def test_update_agent_app_duplicate_name_rolls_back_and_raises_conflict(self, sqlite_session: Session) -> None:
         app, backing_agent = _persist_agent_app(sqlite_session)
         existing = Agent(
             tenant_id=app.tenant_id,
@@ -806,10 +861,12 @@ class TestAgentAppType:
         sqlite_session.expire_all()
         assert sqlite_session.get(Agent, backing_agent.id).name == "Old"  # type: ignore[union-attr]
 
-    def test_delete_agent_app_archives_backing_agent(self, sqlite_session: Session):
+    def test_delete_agent_app_archives_backing_agent(self, sqlite_session: Session) -> None:
+        """Archive the backing Agent and retire its Workflow Binding before publishing cleanup."""
         app, backing_agent = _persist_agent_app(sqlite_session)
         workflow_app = _persist_app(sqlite_session, tenant_id=app.tenant_id, name="Workflow")
         workflow_app.mode = AppMode.WORKFLOW
+        snapshot_id = str(uuid4())
         referencing_workflow = Workflow.new(
             tenant_id=app.tenant_id,
             app_id=workflow_app.id,
@@ -830,7 +887,7 @@ class TestAgentAppType:
             node_id="agent-node",
             binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
             agent_id=backing_agent.id,
-            current_snapshot_id="snapshot-1",
+            current_snapshot_id=snapshot_id,
             node_job_config={},
         )
         workflow_agents = [
@@ -848,10 +905,58 @@ class TestAgentAppType:
             )
             for index in range(2)
         ]
-        sqlite_session.add_all([referencing_workflow, workflow_binding, *workflow_agents])
+        home = AgentHomeSnapshot(tenant_id=app.tenant_id, agent_id=backing_agent.id, snapshot_ref="home-ref")
+        workspace = _app_workspace(app)
+        workspace_binding = AgentWorkspaceBinding(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            workspace_id=workspace.id,
+            agent_id=workflow_agents[0].id,
+            agent_config_version_id="snapshot-1",
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+            backend_binding_ref="binding-ref",
+        )
+        workflow_workspace = AgentWorkspace(
+            tenant_id=workflow_app.tenant_id,
+            app_id=workflow_app.id,
+            owner_type=AgentWorkspaceOwnerType.WORKFLOW_RUN,
+            owner_id=str(uuid4()),
+            owner_scope_key=f"{workflow_binding.node_id}:{workflow_binding.id}",
+            backend_workspace_ref="workflow-workspace-ref",
+        )
+        backing_agent_binding = AgentWorkspaceBinding(
+            tenant_id=workflow_app.tenant_id,
+            app_id=workflow_app.id,
+            workspace_id=workflow_workspace.id,
+            agent_id=backing_agent.id,
+            base_home_snapshot_id=home.id,
+            agent_config_version_id=snapshot_id,
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+            backend_binding_ref="workflow-binding-ref",
+        )
+        sqlite_session.add_all(
+            [
+                referencing_workflow,
+                workflow_binding,
+                *workflow_agents,
+                home,
+                workspace,
+                workspace_binding,
+                workflow_workspace,
+                backing_agent_binding,
+            ]
+        )
         sqlite_session.commit()
         account_id = str(uuid4())
         events: list[str] = []
+
+        def record_retirement(_session: Session) -> None:
+            assert workspace.status is AgentWorkingResourceStatus.RETIRED
+            assert workspace_binding.status is AgentWorkingResourceStatus.RETIRED
+            assert backing_agent_binding.status is AgentWorkingResourceStatus.RETIRED
+            events.append("retire-app-workspaces")
+
+        event.listen(sqlite_session, "before_commit", record_retirement, once=True)
         event.listen(sqlite_session, "after_commit", lambda _session: events.append("commit"))
 
         with (
@@ -861,17 +966,12 @@ class TestAgentAppType:
             patch("services.app_service.EnterpriseService"),
             patch("services.app_service.SystemFeatureService"),
             patch(
+                "services.evaluation_service.EvaluationService.stage_target_evaluation_cleanup"
+            ) as mock_evaluation_cleanup,
+            patch(
                 "services.app_service.remove_app_and_related_data_task.delay",
                 side_effect=lambda **_kwargs: events.append("enqueue-app-cleanup"),
             ),
-            patch(
-                "services.app_service.AgentHomeSnapshotService.retire_all_for_agent",
-                return_value=["home-1"],
-            ) as mock_retire_homes,
-            patch(
-                "services.app_service.AgentWorkspaceService.retire_all_for_app",
-                side_effect=lambda **_kwargs: events.append("retire-app-workspaces") or ["workspace-1"],
-            ) as mock_retire_workspaces,
             patch(
                 "services.app_service.WorkflowAgentRetirementService.retire_unowned",
                 side_effect=lambda **_kwargs: events.append("retire-workflow-agents"),
@@ -894,9 +994,16 @@ class TestAgentAppType:
         persisted_agent = sqlite_session.get(Agent, backing_agent.id)
         assert persisted_agent is not None
         assert sqlite_session.get(App, app.id) is None
+        assert sqlite_session.get(App, workflow_app.id) is not None
         assert persisted_agent.status == AgentStatus.ARCHIVED
         assert persisted_agent.archived_by == account_id
         assert persisted_agent.archived_at is not None
+        mock_evaluation_cleanup.assert_called_once_with(
+            session=sqlite_session,
+            tenant_id=app.tenant_id,
+            target_type="agents",
+            target_id=backing_agent.id,
+        )
         persisted_workflow_binding = sqlite_session.get(WorkflowAgentNodeBinding, workflow_binding.id)
         assert persisted_workflow_binding is not None
         assert persisted_workflow_binding.agent_id == backing_agent.id
@@ -905,25 +1012,21 @@ class TestAgentAppType:
             agent_ids={agent.id for agent in workflow_agents},
             account_id=account_id,
         )
-        mock_retire_workspaces.assert_called_once_with(
-            session=sqlite_session,
-            tenant_id=app.tenant_id,
-            app_id=app.id,
-        )
-        mock_retire_homes.assert_called_once_with(
-            session=sqlite_session,
-            tenant_id=app.tenant_id,
-            agent_id=backing_agent.id,
-        )
+        assert workspace.status is AgentWorkingResourceStatus.RETIRED
+        assert workspace_binding.status is AgentWorkingResourceStatus.RETIRED
+        assert backing_agent_binding.status is AgentWorkingResourceStatus.RETIRED
+        assert home.status is AgentWorkingResourceStatus.RETIRED
         mock_enqueue_collection.assert_called_once_with(
             tenant_id=app.tenant_id,
-            workspace_ids=["workspace-1"],
-            binding_ids=[],
-            home_snapshot_ids=["home-1"],
+            workspace_ids=[workspace.id],
+            binding_ids=[backing_agent_binding.id],
+            home_snapshot_ids=[home.id],
             purge_agent_ids=[backing_agent.id],
         )
 
-    def test_delete_app_commit_failure_does_not_retire_workflow_agents_or_enqueue(self, sqlite_session: Session):
+    def test_delete_app_commit_failure_does_not_retire_workflow_agents_or_enqueue(
+        self, sqlite_session: Session
+    ) -> None:
         app = _persist_app(sqlite_session, tenant_id=str(uuid4()))
         app.mode = AppMode.WORKFLOW
         workflow_agent = Agent(
@@ -938,17 +1041,18 @@ class TestAgentAppType:
             workflow_id=str(uuid4()),
             workflow_node_id="node-1",
         )
-        sqlite_session.add(workflow_agent)
+        workspace = _app_workspace(app)
+        sqlite_session.add_all([workflow_agent, workspace])
         sqlite_session.commit()
 
         def fail_commit(_session: Session) -> None:
+            assert workspace.status is AgentWorkingResourceStatus.RETIRED
             raise RuntimeError("commit failed")
 
         event.listen(sqlite_session, "before_commit", fail_commit, once=True)
         with (
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
             patch("services.app_service.app_was_deleted.send"),
-            patch("services.app_service.AgentWorkspaceService.retire_all_for_app", return_value=["workspace-1"]),
             patch("services.app_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
             patch("services.app_service.enqueue_agent_resource_collection") as enqueue_collection,
             patch("services.app_service.remove_app_and_related_data_task.delay") as enqueue_app_cleanup,
@@ -959,8 +1063,10 @@ class TestAgentAppType:
         retire_unowned.assert_not_called()
         enqueue_collection.assert_not_called()
         enqueue_app_cleanup.assert_not_called()
+        sqlite_session.rollback()
+        assert workspace.status is AgentWorkingResourceStatus.ACTIVE
 
-    def test_delete_workflow_app_releases_all_bindings_before_retirement(self, sqlite_session: Session):
+    def test_delete_workflow_app_releases_all_bindings_before_retirement(self, sqlite_session: Session) -> None:
         app = _persist_app(sqlite_session, tenant_id=str(uuid4()))
         app.mode = AppMode.WORKFLOW
         workflow = Workflow.new(
@@ -1001,7 +1107,7 @@ class TestAgentAppType:
         sqlite_session.commit()
         events: list[str] = []
 
-        def retire_unowned(**kwargs):
+        def retire_unowned(**kwargs: object) -> None:
             events.append("retire")
             assert sqlite_session.get(WorkflowAgentNodeBinding, inline_binding.id) is None
             assert sqlite_session.get(WorkflowAgentNodeBinding, roster_binding.id) is None
@@ -1013,7 +1119,6 @@ class TestAgentAppType:
             patch("services.app_service.SystemFeatureService"),
             patch("services.app_service.BillingService"),
             patch("services.app_service.EnterpriseService"),
-            patch("services.app_service.AgentWorkspaceService.retire_all_for_app", return_value=[]),
             patch(
                 "services.app_service.remove_app_and_related_data_task.delay",
                 side_effect=lambda **_kwargs: events.append("enqueue-app-cleanup"),
@@ -1030,14 +1135,13 @@ class TestAgentAppType:
         assert sqlite_session.get(WorkflowAgentNodeBinding, inline_binding.id) is None
         assert sqlite_session.get(WorkflowAgentNodeBinding, roster_binding.id) is None
 
-    def test_delete_app_cleanup_enqueue_failure_propagates_before_retirement(self, sqlite_session: Session):
+    def test_delete_app_cleanup_enqueue_failure_propagates_before_retirement(self, sqlite_session: Session) -> None:
         app = _persist_app(sqlite_session, tenant_id=str(uuid4()))
         error = RuntimeError("broker unavailable")
 
         with (
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
             patch("services.app_service.app_was_deleted.send"),
-            patch("services.app_service.AgentWorkspaceService.retire_all_for_app", return_value=[]),
             patch("services.app_service.remove_app_and_related_data_task.delay", side_effect=error),
             patch("services.app_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
             patch("services.app_service.enqueue_agent_resource_collection") as enqueue_collection,
@@ -1099,6 +1203,8 @@ class TestSharedAppTemplateIsolation:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
         baseline = self._use_clean_template_model(monkeypatch, AppMode.CHAT)
         account = _persist_account(sqlite_session)
+        tenant_id = account.current_tenant_id
+        assert tenant_id is not None
         model_manager = self._tenant_default_model_manager()
 
         with (
@@ -1108,7 +1214,7 @@ class TestSharedAppTemplateIsolation:
             patch("services.app_service.SystemFeatureService.is_webapp_auth_enabled", return_value=False),
         ):
             app = AppService().create_app(
-                account.current_tenant_id,
+                tenant_id,
                 CreateAppParams(name="Chat", mode=AppMode.CHAT.value),
                 account,
                 session=sqlite_session,

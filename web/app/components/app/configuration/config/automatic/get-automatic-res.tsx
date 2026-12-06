@@ -17,6 +17,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateBasicAppFirstTimeRule, generateRule } from '@/service/debug'
 import { useAutoGenModel } from '../auto-gen-model-storage'
@@ -51,7 +52,7 @@ const TryLabel: FC<{
   return (
     <button
       type="button"
-      className="me-1 mt-2 flex h-7 shrink-0 cursor-pointer items-center rounded-lg bg-components-button-secondary-bg px-2"
+      className="me-1 mt-2 flex h-7 shrink-0 items-center rounded-lg bg-components-button-secondary-bg px-2"
       onClick={onClick}
     >
       <span aria-hidden className={`${iconClassName} size-4 text-text-tertiary`} />
@@ -231,7 +232,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
         apiRes = {
           ...res,
           modified: res.prompt,
-        } as GenRes
+        }
         if (error) {
           hasError = true
           toast.error(error)
@@ -252,6 +253,8 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
         }
       }
       if (!hasError) addVersion(apiRes)
+    } catch (error) {
+      reportRequestError(error)
     } finally {
       setLoadingFalse()
     }
@@ -264,6 +267,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
   return (
     <Dialog
       open={isShow}
+      disablePointerDismissal
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
@@ -381,13 +385,13 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
           {!isLoading && current && (
             <div className="min-w-0 bg-background-default-subtle p-6 pb-0 xl:h-full xl:flex-1">
               <Result
-                current={current!}
+                current={current}
                 isBasicMode={isBasicMode}
-                nodeId={nodeId!}
+                nodeId={nodeId}
                 currentVersionIndex={currentVersionIndex || 0}
                 setCurrentVersionIndex={setCurrentVersionIndex}
                 versions={versions || []}
-                onApply={() => onFinished(current!)}
+                onApply={() => onFinished(current)}
                 generatorType={GeneratorType.prompt}
               />
             </div>

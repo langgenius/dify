@@ -11,25 +11,19 @@ from typing import BinaryIO, cast
 from uuid import UUID
 
 import yaml
-from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_storage import storage
-from models.agent import (
-    APP_BACKED_AGENT_SOURCES,
-    Agent,
-    AgentConfigDraft,
-    AgentConfigDraftType,
-    AgentConfigSnapshot,
-    AgentScope,
-    AgentStatus,
-)
+from models.agent import Agent
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import AppStatus
-from models.model import App, AppMode
+from models.model import App
+from repositories.agent.agent_app_queries import find_roster_package_source
+from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_roster_queries import find_roster_package_draft
+from repositories.agent.agent_version_queries import find_visible_agent_snapshot
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
     AgentAppDsl,
@@ -48,7 +42,6 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageExport,
     RosterAgentPackageManifest,
 )
-from services.agent.roster_service import AgentRosterService
 from services.app_dsl_service import AppDslService
 from services.entities.site_dsl import SiteDsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -78,27 +71,11 @@ class RosterAgentPackageExporter:
 
     @staticmethod
     def _load_source(*, session: Session, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
-        row = session.execute(
-            select(Agent, App)
-            .join(
-                App,
-                (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id),
-            )
-            .where(
-                Agent.id == agent_id,
-                Agent.tenant_id == tenant_id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-                or_(Agent.backing_app_id == Agent.app_id, Agent.backing_app_id.is_(None)),
-                App.mode == AppMode.AGENT,
-                App.status == AppStatus.NORMAL,
-            )
-            .limit(1)
-        ).one_or_none()
-        if row is None:
+        """Resolve the admitted Roster Agent and its package App in the export session."""
+        source = find_roster_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
+        if source is None:
             raise AgentNotFoundError()
-        return row[0], row[1]
+        return source
 
     def collect(
         self, *, tenant_id: str, agent_id: str, version_id: UUID | None
@@ -111,33 +88,20 @@ class RosterAgentPackageExporter:
             draft = None
             snapshot_id = agent.active_config_snapshot_id
             if version_id is not None:
-                snapshot = AgentRosterService(session).get_visible_agent_version_snapshot(
-                    tenant_id=tenant_id, agent_id=agent.id, version_id=version_id
+                snapshot = find_visible_agent_snapshot(
+                    session, tenant_id=tenant_id, agent=agent, version_id=str(version_id)
                 )
+                if snapshot is None:
+                    raise AgentVersionNotFoundError()
                 snapshot_id = snapshot.id
                 soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
             else:
-                draft = session.scalar(
-                    select(AgentConfigDraft)
-                    .where(
-                        AgentConfigDraft.tenant_id == tenant_id,
-                        AgentConfigDraft.agent_id == agent.id,
-                        AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
-                        AgentConfigDraft.draft_owner_key == "",
-                    )
-                    .limit(1)
-                )
+                draft = find_roster_package_draft(session, tenant_id=tenant_id, agent_id=agent.id)
                 if draft is not None:
                     soul = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
                 else:
-                    active_snapshot = session.scalar(
-                        select(AgentConfigSnapshot)
-                        .where(
-                            AgentConfigSnapshot.id == snapshot_id,
-                            AgentConfigSnapshot.tenant_id == tenant_id,
-                            AgentConfigSnapshot.agent_id == agent.id,
-                        )
-                        .limit(1)
+                    active_snapshot = find_agent_snapshot(
+                        session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=snapshot_id
                     )
                     if active_snapshot is None:
                         raise AgentVersionNotFoundError()

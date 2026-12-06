@@ -288,7 +288,7 @@ async function readMultipartRunBody(
   return { json, parts }
 }
 
-const SLOW_STREAM_GAP_MS = 200
+export const SLOW_STREAM_GAP_MS = 1000
 
 function sseResponse(body: string | ReadableStream<Uint8Array>): Response {
   return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
@@ -360,7 +360,7 @@ async function handleRun(
     body = json
     if (state !== undefined) state.lastRunParts = parts
   } else {
-    body = (await c.req.json()) as Record<string, unknown>
+    body = await c.req.json<Record<string, unknown>>()
     if (state !== undefined) state.lastRunParts = null
   }
   if (state !== undefined) state.lastRunBody = body
@@ -693,7 +693,7 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
   })
 
   app.post('/openapi/v1/workspaces/:wsId/apps/imports', async (c) => {
-    const body = (await c.req.json()) as Record<string, unknown>
+    const body = await c.req.json<Record<string, unknown>>()
     if (state !== undefined) state.lastImportBody = body
     const scenario = getScenario()
     if (scenario === 'import-failed')

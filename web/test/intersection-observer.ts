@@ -38,7 +38,7 @@ export function mockIntersectionObserver() {
   vi.stubGlobal('IntersectionObserver', Observer)
   return (isIntersecting = true, options: { target?: Element; intersectionRatio?: number } = {}) =>
     act(() => {
-      for (const observer of [...observers]) {
+      for (const observer of Array.from(observers)) {
         const targets = [...observer.targets].filter(
           (target) => !options.target || target === options.target,
         )
