@@ -231,10 +231,15 @@ it('persists custom tool labels when the refreshed parent still has the old labe
   const { onRefreshData } = renderDetail(custom)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const editor = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
-  await user.click(within(editor).getByRole('button', { name: 'pluginTags.tags.search' }))
-  await user.click(await screen.findByRole('checkbox', { name: 'pluginTags.tags.search' }))
-  await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.productivity' }))
+  await user.click(
+    within(editor).getByRole('combobox', {
+      name: 'tools.createTool.toolInput.label pluginTags.tags.search',
+    }),
+  )
+  await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
+  await user.click(screen.getByRole('option', { name: 'pluginTags.tags.productivity' }))
   await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
   await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
   await waitFor(() =>
     expect(api.customUpdate).toHaveBeenCalledWith({
@@ -257,7 +262,9 @@ it('persists custom tool labels when the refreshed parent still has the old labe
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const reopened = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
   expect(
-    within(reopened).getByRole('button', { name: 'pluginTags.tags.productivity' }),
+    within(reopened).getByRole('combobox', {
+      name: 'tools.createTool.toolInput.label pluginTags.tags.productivity',
+    }),
   ).toBeInTheDocument()
 })
 
