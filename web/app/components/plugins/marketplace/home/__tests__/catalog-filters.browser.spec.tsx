@@ -2,6 +2,7 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import common from '@/i18n/locales/en-US/common.json'
 import pluginTags from '@/i18n/locales/en-US/plugin-tags.json'
 import plugin from '@/i18n/locales/en-US/plugin.json'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -15,7 +16,7 @@ async function renderFilters(searchParams = '') {
   await i18n.init({
     lng: 'en-US',
     keySeparator: false,
-    resources: { 'en-US': { plugin, pluginTags } },
+    resources: { 'en-US': { common, plugin, pluginTags } },
   })
   const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper({
     hasMemory: true,
@@ -81,37 +82,38 @@ describe('Marketplace catalog filters', () => {
 
   it('filters real tag options, preserves multiple selections, and restores focus after clearing', async () => {
     const { onUrlUpdate, screen } = await renderFilters('?q=search&languages=ja')
-    const trigger = screen.getByRole('button', { name: 'All Tags' })
+    const trigger = screen.getByRole('combobox', { name: 'All Tags' })
 
     await trigger.click()
-    const search = screen.getByRole('searchbox', { name: 'Search Tags' })
+    const search = screen.getByRole('combobox', { name: 'Search Tags' })
+    const option = (name: string) => screen.getByRole('option', { name })
     await expect.element(search).toHaveFocus()
     await search.fill('agent')
-    await screen.getByRole('checkbox', { name: 'Agent' }).click()
+    await option('Agent').click()
 
-    await expect.element(screen.getByRole('button', { name: 'Agent' })).toBeVisible()
+    await expect.element(screen.getByRole('combobox', { name: 'Agent Tags' })).toBeVisible()
     await expect
       .poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('tags'))
       .toBe('agent')
-    await expect.element(screen.getByRole('checkbox', { name: 'Agent' })).toBeChecked()
+    await expect.element(option('Agent')).toHaveAttribute('aria-selected', 'true')
 
     await search.fill('search')
-    await screen.getByRole('checkbox', { name: 'Search' }).click()
+    await option('Search').click()
     await expect
       .poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('tags'))
       .toBe('agent,search')
     await search.fill('')
-    await expect.element(screen.getByRole('checkbox', { name: 'Agent' })).toBeChecked()
-    await expect.element(screen.getByRole('checkbox', { name: 'Search' })).toBeChecked()
+    await expect.element(option('Agent')).toHaveAttribute('aria-selected', 'true')
+    await expect.element(option('Search')).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Escape}')
-    const selected = screen.getByRole('button', { name: 'Agent, Search' })
+    const selected = screen.getByRole('combobox', { name: 'Agent, Search Tags' })
     await expect.element(selected).toHaveFocus()
     await selected.click()
-    await expect.element(screen.getByRole('checkbox', { name: 'Agent' })).toBeChecked()
-    await expect.element(screen.getByRole('checkbox', { name: 'Search' })).toBeChecked()
+    await expect.element(option('Agent')).toHaveAttribute('aria-selected', 'true')
+    await expect.element(option('Search')).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Escape}')
     await screen.getByRole('button', { name: 'Clear selected tags: Agent, Search' }).click()
-    await expect.element(screen.getByRole('button', { name: 'All Tags' })).toHaveFocus()
+    await expect.element(screen.getByRole('combobox', { name: 'All Tags' })).toHaveFocus()
     await expect
       .poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.toString())
       .toBe('q=search&languages=ja')

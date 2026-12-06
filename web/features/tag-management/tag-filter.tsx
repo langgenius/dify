@@ -1,6 +1,5 @@
 import type { TagResponse as Tag, TagType } from '@dify/contracts/api/console/tags/types.gen'
 import type { ComboboxPortalProps, ComboboxProps } from '@langgenius/dify-ui/combobox'
-import type { PopoverPortalProps } from '@langgenius/dify-ui/popover'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Combobox,
@@ -14,9 +13,9 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FilterCombobox, FilterComboboxContent } from '@/app/components/base/filter-combobox'
 import { consoleQuery } from '@/service/console'
 import { CompactTagFilterTrigger } from './compact-tag-filter-trigger'
-import { TagFilterPopover } from './tag-filter-popover'
 import { TagSearchContent } from './tag-search-content'
 
 const tagFilterComboboxFilter: NonNullable<ComboboxProps<Tag['id'], true, Tag>['filter']> = (
@@ -53,38 +52,39 @@ export function CompactTagFilter({
   onChange,
   container,
 }: Pick<TagFilterProps, 'type' | 'value' | 'onChange'> & {
-  container?: PopoverPortalProps['container']
+  container?: ComboboxPortalProps['container']
 }) {
   const { t } = useTranslation(['common'])
   const { data: tagList = [] } = useWorkspaceTags(type)
-  const options = tagList
-    .filter((tag) => tag.type === type)
-    .map((tag) => ({ name: tag.id, label: tag.name }))
-  const names = new Map(options.map(({ name, label }) => [name, label]))
+  const options = useMemo(
+    () =>
+      tagList.filter((tag) => tag.type === type).map((tag) => ({ value: tag.id, label: tag.name })),
+    [tagList, type],
+  )
+  const names = new Map(options.map((option) => [option.value, option.label]))
   const selectedLabels = value.flatMap((id) => names.get(id) ?? [])
   const placeholder = t(($) => $['tag.placeholder'], { ns: 'common' })
-  const label =
-    value.length && selectedLabels.length !== value.length
-      ? t(($) => $['dynamicSelect.selected'], { ns: 'common', count: value.length })
-      : selectedLabels.join(', ') || placeholder
   return (
-    <TagFilterPopover
-      options={options}
-      value={value}
-      onValueChange={onChange}
-      label={placeholder}
-      searchLabel={t(($) => $['tag.searchTags'], { ns: 'common' })}
-      emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
-      container={container}
-    >
+    <FilterCombobox options={options} value={value} onValueChange={onChange}>
       <CompactTagFilterTrigger
         selectedLabels={selectedLabels}
         selectedCount={value.length}
-        label={label}
+        label={placeholder}
+        unresolvedSummary={t(($) => $['dynamicSelect.selected'], {
+          ns: 'common',
+          count: value.length,
+        })}
         clearLabel={t(($) => $['operation.clear'], { ns: 'common' })}
         onClear={() => onChange([])}
       />
-    </TagFilterPopover>
+      <FilterComboboxContent
+        label={placeholder}
+        searchLabel={t(($) => $['tag.searchTags'], { ns: 'common' })}
+        emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
+        container={container}
+        alignOffset={-6}
+      />
+    </FilterCombobox>
   )
 }
 

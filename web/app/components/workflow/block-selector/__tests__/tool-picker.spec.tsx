@@ -470,8 +470,8 @@ describe('ToolPicker', () => {
       if (filter === 'search') {
         await user.type(screen.getByRole('searchbox', { name: 'plugin.searchTools' }), 'plugin')
       } else {
-        await user.click(screen.getByRole('button', { name: 'pluginTags.allTags' }))
-        await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.weather' }))
+        await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
+        await user.click(screen.getByRole('option', { name: 'pluginTags.tags.weather' }))
         await user.keyboard('{Escape}')
       }
 

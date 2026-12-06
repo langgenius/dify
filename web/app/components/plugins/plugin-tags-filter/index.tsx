@@ -1,9 +1,10 @@
 'use client'
 
+import { useMemo } from 'react'
 import { useTranslation } from '#i18n'
+import { FilterCombobox, FilterComboboxContent } from '@/app/components/base/filter-combobox'
 import { useTags } from '@/app/components/plugins/hooks'
 import { CompactTagFilterTrigger } from '@/features/tag-management/compact-tag-filter-trigger'
-import { TagFilterPopover } from '@/features/tag-management/tag-filter-popover'
 import LabeledTrigger from './labeled-trigger'
 
 type PluginTagsFilterProps = {
@@ -16,30 +17,37 @@ export function PluginTagsFilter({
   onValueChange,
   variant = 'compact',
 }: PluginTagsFilterProps) {
-  const { t } = useTranslation(['pluginTags'])
+  const { t } = useTranslation(['pluginTags', 'common'])
   const { tags, tagsMap } = useTags()
-  const allTags = t(($) => $.allTags, { ns: 'pluginTags' })
+  const options = useMemo(() => tags.map((tag) => ({ value: tag.name, label: tag.label })), [tags])
+  const tagsLabel = t(($) => $['tag.tags'], { ns: 'common' })
   const selectedLabels = value.flatMap((id) => tagsMap[id]?.label ?? [])
-  const label = selectedLabels.join(', ') || allTags
   return (
-    <TagFilterPopover
-      options={tags}
-      value={value}
-      onValueChange={onValueChange}
-      label={allTags}
-      searchLabel={t(($) => $.searchTags, { ns: 'pluginTags' })}
-    >
+    <FilterCombobox options={options} value={value} onValueChange={onValueChange}>
       {variant === 'labeled' ? (
         <LabeledTrigger tags={value} tagsMap={tagsMap} onTagsChange={onValueChange} />
       ) : (
         <CompactTagFilterTrigger
           selectedLabels={selectedLabels}
           selectedCount={value.length}
-          label={label}
-          clearLabel={t(($) => $.clearSelectedTags, { ns: 'pluginTags', tags: label })}
+          label={tagsLabel}
+          unresolvedSummary={t(($) => $['dynamicSelect.selected'], {
+            ns: 'common',
+            count: value.length,
+          })}
+          clearLabel={t(($) => $.clearSelectedTags, {
+            ns: 'pluginTags',
+            tags: selectedLabels.join(', ') || t(($) => $.allTags, { ns: 'pluginTags' }),
+          })}
           onClear={() => onValueChange([])}
         />
       )}
-    </TagFilterPopover>
+      <FilterComboboxContent
+        label={tagsLabel}
+        searchLabel={t(($) => $.searchTags, { ns: 'pluginTags' })}
+        emptyText={t(($) => $['tag.noTag'], { ns: 'common' })}
+        alignOffset={-6}
+      />
+    </FilterCombobox>
   )
 }

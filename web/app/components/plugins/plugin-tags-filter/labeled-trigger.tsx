@@ -1,9 +1,9 @@
 import type { Tag } from '../hooks'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { ComboboxTrigger } from '@langgenius/dify-ui/combobox'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useEffect, useRef } from 'react'
+import { memo, useRef } from 'react'
 import { useTranslation } from '#i18n'
 
 type LabeledTriggerProps = {
@@ -13,87 +13,70 @@ type LabeledTriggerProps = {
 }
 
 function LabeledTrigger({ tags, tagsMap, onTagsChange }: LabeledTriggerProps) {
-  const { t } = useTranslation(['pluginTags'])
+  const { t } = useTranslation(['pluginTags', 'common'])
   const selectedTagsLength = tags.length
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const shouldRestoreFocusRef = useRef(false)
-  const selectedTagLabels = tags.map((tag) => tagsMap[tag]?.label).filter(Boolean)
-  const triggerLabel = selectedTagLabels.length
-    ? selectedTagLabels.join(', ')
-    : t(($) => $.allTags, { ns: 'pluginTags' })
-
-  useEffect(() => {
-    if (selectedTagsLength || !shouldRestoreFocusRef.current) return
-
-    shouldRestoreFocusRef.current = false
-    triggerRef.current?.focus()
-  }, [selectedTagsLength])
+  const allTags = t(($) => $.allTags, { ns: 'pluginTags' })
+  const selectedTagLabels = tags.flatMap((tag) => tagsMap[tag]?.label ?? [])
+  const summary = selectedTagLabels.slice(0, 2).join(', ')
+  const overflow = selectedTagsLength > 2 ? `+${selectedTagsLength - 2}` : ''
 
   return (
     <div className="relative inline-flex h-8 shrink-0 items-center">
-      <PopoverTrigger
+      <ComboboxTrigger
+        ref={triggerRef}
+        aria-label={
+          selectedTagsLength
+            ? [summary, overflow, t(($) => $['tag.tags'], { ns: 'common' })]
+                .filter(Boolean)
+                .join(' ')
+            : allTags
+        }
         render={
           <Button
-            ref={triggerRef}
             variant="ghost"
             size="medium"
-            aria-label={triggerLabel}
             className={cn(
               'h-8 justify-start px-2 py-1 text-text-tertiary focus-visible:-outline-offset-2',
               !!selectedTagsLength &&
                 'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg pe-8 shadow-xs shadow-shadow-shadow-3',
               !selectedTagsLength && 'data-popup-open:bg-state-base-hover',
             )}
-          >
-            <span className="py-0.5">
-              <span
-                aria-hidden
-                className={cn(
-                  'i-ri-filter-3-line block size-4',
-                  !!selectedTagsLength && 'text-text-secondary',
-                )}
-              />
-            </span>
-            <span className="flex items-center gap-x-1 py-1 system-sm-medium">
-              {!selectedTagsLength && <span>{t(($) => $.allTags, { ns: 'pluginTags' })}</span>}
-              {!!selectedTagsLength && (
-                <span className="text-text-secondary">
-                  {tags
-                    .map((tag) => tagsMap[tag]?.label)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .join(',')}
-                </span>
-              )}
-              {selectedTagsLength > 2 && (
-                <span className="system-xs-medium text-text-tertiary">
-                  +{selectedTagsLength - 2}
-                </span>
-              )}
-            </span>
-            {!selectedTagsLength && (
-              <span className="py-0.5">
-                <span
-                  aria-hidden
-                  className="i-ri-arrow-down-s-line block size-4 text-text-tertiary"
-                />
-              </span>
-            )}
-          </Button>
+          />
         }
-      />
+      >
+        <span className="py-0.5">
+          <span
+            aria-hidden
+            className={cn(
+              'i-ri-filter-3-line block size-4',
+              !!selectedTagsLength && 'text-text-secondary',
+            )}
+          />
+        </span>
+        <span className="flex items-center gap-x-1 py-1 system-sm-medium">
+          {!selectedTagsLength && <span>{allTags}</span>}
+          {!!selectedTagsLength && <span className="text-text-secondary">{summary}</span>}
+          {overflow && <span className="system-xs-medium text-text-tertiary">{overflow}</span>}
+        </span>
+        {!selectedTagsLength && (
+          <span className="py-0.5">
+            <span aria-hidden className="i-ri-arrow-down-s-line block size-4 text-text-tertiary" />
+          </span>
+        )}
+      </ComboboxTrigger>
       {!!selectedTagsLength && (
         <IconButton
           variant="ghost"
           size="md"
           aria-label={t(($) => $.clearSelectedTags, {
             ns: 'pluginTags',
-            tags: triggerLabel,
+            tags: selectedTagLabels.join(', ') || allTags,
           })}
           className="absolute inset-e-1 focus-visible:-outline-offset-2"
           onClick={() => {
-            shouldRestoreFocusRef.current = true
             onTagsChange([])
+            triggerRef.current?.focus()
           }}
         >
           <span aria-hidden className="i-ri-close-circle-fill size-4 text-text-quaternary" />

@@ -157,8 +157,8 @@ it('filters the displayed snippets using the selected tag', async () => {
   requests.list.mockResolvedValueOnce(page()).mockResolvedValue(page([]))
   renderSnippets()
   await screen.findByRole('button', { name: /Customer Review/ })
-  await user.click(screen.getByRole('button', { name: 'common.tag.placeholder' }))
-  await user.click(await screen.findByRole('checkbox', { name: 'Sales' }))
+  await user.click(screen.getByRole('combobox', { name: 'common.tag.placeholder' }))
+  await user.click(await screen.findByRole('option', { name: 'Sales' }))
   expect(await screen.findByText('workflow.tabs.noSnippetsFound')).toBeInTheDocument()
   expect(requests.list).toHaveBeenLastCalledWith({
     query: { page: 1, limit: 30, tag_ids: ['tag-1'], is_published: true },

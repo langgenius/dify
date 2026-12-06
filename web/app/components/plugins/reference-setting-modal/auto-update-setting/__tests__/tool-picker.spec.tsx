@@ -100,8 +100,8 @@ describe('ToolPicker', () => {
     await user.click(screen.getByRole('button', { name: 'plugin.category.tools' }))
     expect(screen.getAllByRole('checkbox', { name: /^(tool-|model-|datasource-)/ })).toHaveLength(2)
 
-    await user.click(screen.getByRole('button', { name: 'pluginTags.allTags' }))
-    await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.rag' }))
+    await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
+    await user.click(screen.getByRole('option', { name: 'pluginTags.tags.rag' }))
     expect(screen.getAllByRole('checkbox', { name: /^(tool-|model-|datasource-)/ })).toHaveLength(1)
     expect(screen.getByText('tool-rag')).toBeInTheDocument()
     await user.keyboard('{Escape}')
