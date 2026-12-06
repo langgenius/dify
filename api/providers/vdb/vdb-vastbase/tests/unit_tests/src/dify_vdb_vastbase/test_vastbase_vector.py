@@ -3,9 +3,9 @@ import importlib
 import json
 import sys
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from types import ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -73,7 +73,11 @@ def _config(module: ModuleType) -> "VastbaseVectorConfig":
     )
 
 
-def _cursor_ctx(cursor: MagicMock) -> Callable[[], AbstractContextManager[MagicMock]]:
+def _vector(module: ModuleType) -> "VastbaseVector":
+    return module.VastbaseVector("collection_1", _config(module))
+
+
+def _cursor_ctx(cursor: MagicMock) -> Callable[[], Any]:
     @contextmanager
     def _ctx() -> Generator[MagicMock]:
         yield cursor
@@ -129,24 +133,22 @@ def test_init_sets_table_name_index_hash_and_type(vastbase_module: ModuleType, m
 
 
 def test_get_cursor_closes_commits_and_returns_connection(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
-    pool = MagicMock()
+    vector = _vector(vastbase_module)
     conn = MagicMock()
     cur = MagicMock()
-    pool.getconn.return_value = conn
+    vector.pool.getconn.return_value = conn
     conn.cursor.return_value = cur
-    vector.pool = pool
 
     with vector._get_cursor() as got_cur:
         assert got_cur is cur
 
     cur.close.assert_called_once()
     conn.commit.assert_called_once()
-    pool.putconn.assert_called_once_with(conn)
+    vector.pool.putconn.assert_called_once_with(conn)
 
 
 def test_create_calls_collection_insert_and_index(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
+    vector = _vector(vastbase_module)
     vector._create_collection = MagicMock()
     vector.add_texts = MagicMock(return_value=["seg-1"])
     vector._create_index = MagicMock()
@@ -181,8 +183,7 @@ def test_add_texts_uses_execute_values(vastbase_module: ModuleType, monkeypatch:
 
 
 def test_text_exists_and_get_by_ids(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
-    vector.table_name = "embedding_collection_1"
+    vector = _vector(vastbase_module)
     cursor = MagicMock()
     cursor.fetchone.return_value = ("seg-1",)
     cursor.__iter__.return_value = iter([({"doc_id": "1"}, "text-1"), ({"doc_id": "2"}, "text-2")])
@@ -195,8 +196,7 @@ def test_text_exists_and_get_by_ids(vastbase_module: ModuleType) -> None:
 
 
 def test_delete_and_metadata_field_queries(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
-    vector.table_name = "embedding_collection_1"
+    vector = _vector(vastbase_module)
     cursor = MagicMock()
     vector._get_cursor = _cursor_ctx(cursor)
 
@@ -211,7 +211,7 @@ def test_delete_and_metadata_field_queries(vastbase_module: ModuleType) -> None:
 
 
 def test_delete_by_ids_short_circuits_with_empty_input(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
+    vector = _vector(vastbase_module)
     vector._get_cursor = MagicMock()
 
     vector.delete_by_ids([])
@@ -220,8 +220,7 @@ def test_delete_by_ids_short_circuits_with_empty_input(vastbase_module: ModuleTy
 
 
 def test_delete_by_ids_swallows_undefined_table(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
-    vector.table_name = "embedding_collection_1"
+    vector = _vector(vastbase_module)
     cursor = MagicMock()
     cursor.execute.side_effect = vastbase_module.psycopg2.errors.UndefinedTable("missing")
     vector._get_cursor = _cursor_ctx(cursor)
@@ -231,14 +230,13 @@ def test_delete_by_ids_swallows_undefined_table(vastbase_module: ModuleType) -> 
 
 
 def test_search_by_vector_validates_top_k(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
+    vector = _vector(vastbase_module)
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
         vector.search_by_vector([0.1, 0.2], top_k=0)
 
 
 def test_search_by_vector_applies_threshold_and_metadata_filter(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
-    vector.table_name = "embedding_collection_1"
+    vector = _vector(vastbase_module)
     cursor = MagicMock()
     cursor.__iter__.return_value = iter(
         [
@@ -259,8 +257,7 @@ def test_search_by_vector_applies_threshold_and_metadata_filter(vastbase_module:
 
 
 def test_search_by_vector_without_filter_omits_where_clause(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
-    vector.table_name = "embedding_collection_1"
+    vector = _vector(vastbase_module)
     cursor = MagicMock()
     cursor.__iter__.return_value = iter([({"doc_id": "1"}, "text-1", 0.2)])
     vector._get_cursor = _cursor_ctx(cursor)
@@ -274,14 +271,13 @@ def test_search_by_vector_without_filter_omits_where_clause(vastbase_module: Mod
 
 
 def test_search_by_full_text_validates_top_k(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
+    vector = _vector(vastbase_module)
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
         vector.search_by_full_text("query", top_k=0)
 
 
 def test_search_by_full_text_uses_bm25_and_metadata_filter(vastbase_module: ModuleType) -> None:
-    vector = vastbase_module.VastbaseVector.__new__(vastbase_module.VastbaseVector)
-    vector.table_name = "embedding_collection_1"
+    vector = _vector(vastbase_module)
     cursor = MagicMock()
     cursor.__iter__.return_value = iter([({"doc_id": "3"}, "full-text", 0.7)])
     vector._get_cursor = _cursor_ctx(cursor)
