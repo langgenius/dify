@@ -146,6 +146,11 @@ it.each([
   { name: 'includes the current user', value: ['user-1'], added: ['user-1', 'user-2'] },
   { name: 'omits the current user', value: [], added: ['user-2'] },
   {
+    name: 'keeps an id that is no longer in the member list',
+    value: ['user-1', 'removed-user'],
+    added: ['user-1', 'removed-user', 'user-2'],
+  },
+  {
     name: 'lists the current user after another member',
     value: ['user-3', 'user-1'],
     added: ['user-3', 'user-1', 'user-2'],
@@ -243,6 +248,7 @@ it('moves from the visibility options to the member search and toggles members f
   await expect.element(jane).toHaveAttribute('data-highlighted')
   await userEvent.keyboard('{Enter}')
   await expect.element(jane).toHaveAttribute('aria-selected', 'true')
+  await expect.element(search).toHaveValue('')
   await expect
     .element(screen.getByRole('dialog', { name: 'Permissions', exact: true }))
     .toBeVisible()
@@ -264,6 +270,14 @@ it('filters members by name or email ignoring case, shows an empty result and st
   await search.fill('smith')
   await expect.element(john).not.toBeInTheDocument()
   await expect.element(jane).toBeVisible()
+  await expect
+    .element(screen.getByRole('option', { name: 'Current User(You) current@example.com' }))
+    .not.toBeInTheDocument()
+  await search.fill('CURRENT')
+  await expect
+    .element(screen.getByRole('option', { name: 'Current User(You) current@example.com' }))
+    .toBeVisible()
+  await expect.element(john).not.toBeInTheDocument()
   await search.fill('JOHN@')
   await expect.element(john).toBeVisible()
   await expect.element(jane).not.toBeInTheDocument()
