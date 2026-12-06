@@ -1,6 +1,7 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import type { ExternalTraceRun } from '../external-trace-row'
+import type { TracingPanelProps } from '../tracing-panel'
 import type { LoopDurationMap, LoopVariableMap, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -14,8 +15,8 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import TracingPanel from '@/app/components/workflow/run/tracing-panel'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
+import TracingList from '../tracing-list'
 
 const i18nPrefix = 'singleRun'
 
@@ -36,6 +37,7 @@ type Props = {
   readonly loopDurationMap?: LoopDurationMap
   readonly loopVariableMap?: LoopVariableMap
   readonly externalTraceRun?: ExternalTraceRun
+  readonly renderTracingPanel?: (props: TracingPanelProps) => ReactNode
 }
 
 const LoopResultPanel: FC<Props> = ({
@@ -44,6 +46,7 @@ const LoopResultPanel: FC<Props> = ({
   loopDurationMap,
   loopVariableMap,
   externalTraceRun,
+  renderTracingPanel,
 }) => {
   const { t } = useTranslation(['workflow', 'workflowLogic'])
   const [expandedLoops, setExpandedLoops] = useState<Record<number, boolean>>({})
@@ -99,14 +102,14 @@ const LoopResultPanel: FC<Props> = ({
     <div className="bg-components-panel-bg">
       <button
         type="button"
-        className="flex h-8 w-full cursor-pointer items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
+        className="flex h-8 w-full items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
           onBack()
         }}
       >
-        <RiArrowLeftLine className="mr-1 size-4" />
+        <RiArrowLeftLine className="me-1 size-4" />
         <div className="system-sm-medium">
           {t(($) => $[`${i18nPrefix}.back`], { ns: 'workflow' })}
         </div>
@@ -122,9 +125,9 @@ const LoopResultPanel: FC<Props> = ({
               type="button"
               aria-expanded={!!expandedLoops[index]}
               className={cn(
-                'flex w-full cursor-pointer items-center justify-between px-3',
+                'flex w-full items-center justify-between px-3',
                 expandedLoops[index] ? 'pt-3 pb-2' : 'py-3',
-                'rounded-xl text-left',
+                'rounded-xl text-start',
               )}
               onClick={() => toggleLoop(index)}
             >
@@ -168,11 +171,17 @@ const LoopResultPanel: FC<Props> = ({
                   />
                 </div>
               )}
-              <TracingPanel
-                list={loop}
-                className="bg-background-section-burn"
-                externalTraceRun={externalTraceRun}
-              />
+              {renderTracingPanel ? (
+                renderTracingPanel({
+                  list: loop,
+                  className: 'bg-background-section-burn',
+                  externalTraceRun,
+                })
+              ) : (
+                <div className="bg-background-section-burn py-2">
+                  <TracingList list={loop} externalTraceRun={externalTraceRun} />
+                </div>
+              )}
             </div>
           </div>
         ))}

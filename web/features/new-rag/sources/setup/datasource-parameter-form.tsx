@@ -35,7 +35,7 @@ function ParameterLabel({ label, required }: { label: string; required: boolean 
     <>
       {label}
       {required && (
-        <span aria-hidden className="ml-0.5 text-text-destructive">
+        <span aria-hidden className="ms-0.5 text-text-destructive">
           *
         </span>
       )}
@@ -78,9 +78,8 @@ function DatasourceParameterField({
     : localizedDatasourceText(parameter.placeholder, i18n.language, '')
   const invalid = Boolean(
     (parameter.required && (value === undefined || (typeof value === 'string' && !value.trim()))) ||
-    invalidDatasourceParameters([parameter], {
-      ...(value === undefined ? {} : { [parameter.name]: value }),
-    }).length,
+    invalidDatasourceParameters([parameter], value === undefined ? {} : { [parameter.name]: value })
+      .length,
   )
   const showError = touched && invalid
   const error = showError
@@ -321,11 +320,17 @@ export function WebsiteDatasourceParameterForm({
   disabled = false,
   parameters,
   schemas,
+  primaryFallback,
   onChange,
 }: {
   additionalPrimaryField?: ReactNode
   disabled?: boolean
   parameters: DatasourceParameters
+  /**
+   * Shown next to `additionalPrimaryField` while the schemas are unavailable. Rendering it here
+   * keeps that field mounted, and focused, when the schemas arrive.
+   */
+  primaryFallback?: ReactNode
   schemas: DatasourceParameterSchema[]
   onChange: (parameters: DatasourceParameters) => void
 }) {
@@ -343,7 +348,7 @@ export function WebsiteDatasourceParameterForm({
     onChange({ ...next, ...optionDefaults })
   }
 
-  if (!schemas.length) return null
+  if (!schemas.length && !primaryFallback) return null
 
   return (
     <div className="flex flex-col gap-3">
@@ -364,6 +369,7 @@ export function WebsiteDatasourceParameterForm({
             }}
           />
         ))}
+        {primaryFallback}
       </div>
       {optionSchemas.length > 0 && (
         <Collapsible
@@ -386,14 +392,14 @@ export function WebsiteDatasourceParameterForm({
                 {t(($) => $.crawlOptions, { ns: 'knowledgeSources' })}
               </span>
               {!optionsOpen && usingDefaultOptions && (
-                <span aria-hidden className="ml-auto shrink-0 system-xs-regular text-text-tertiary">
+                <span aria-hidden className="ms-auto shrink-0 system-xs-regular text-text-tertiary">
                   {t(($) => $.usingDefaults, { ns: 'knowledgeSources' })}
                 </span>
               )}
             </CollapsibleTrigger>
             {optionsOpen && (
               <Button
-                className="mr-2"
+                className="me-2"
                 disabled={disabled}
                 size="small"
                 variant="tertiary"

@@ -119,7 +119,7 @@ describe('question-classifier/class-item', () => {
     expect(screen.getByRole('button', { name: 'CLASS 1' })).toBeInTheDocument()
     await replacePromptEditorText(screen.getByRole('textbox'), 'Billing questions updated')
     await waitFor(() =>
-      expect(JSON.parse(screen.getByRole('status', { name: 'Saved class' }).textContent!)).toEqual({
+      expect(JSON.parse(screen.getByRole('status', { name: 'Saved class' }).textContent)).toEqual({
         id: 'topic-1',
         name: 'Billing questions updated',
       }),
@@ -153,7 +153,7 @@ describe('question-classifier/class-item', () => {
     await replacePromptEditorText(screen.getByRole('textbox'), 'Billing questions updated')
 
     await waitFor(() =>
-      expect(JSON.parse(screen.getByRole('status', { name: 'Saved class' }).textContent!)).toEqual({
+      expect(JSON.parse(screen.getByRole('status', { name: 'Saved class' }).textContent)).toEqual({
         id: 'topic-1',
         name: 'Billing questions updated',
         label: 'Billing',

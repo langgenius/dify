@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { PluginSource } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { ModalContextProvider } from '@/context/modal-context-provider'
+import { consoleQuery } from '@/service/console'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -42,17 +42,17 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.models.modelTypes.byModelType.get': api.models,
       'workspaces.current.modelProviders.summary.get': async () => ({ data: [], plugins: {} }),
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
+      'workspaces.current.plugin.permission.fetch.get': async () => ({
+        install_permission: 'everyone',
+        debug_permission: 'everyone',
+      }),
+      'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.upload.github.post': api.upload,
       'workspaces.current.plugin.upgrade.github.post': api.upgrade,
       'workspaces.current.plugin.upgrade.marketplace.post': api.marketplaceUpgrade,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.plugin.permission.fetch.get': async () => ({
-        install_permission: 'everyone',
-        debug_permission: 'everyone',
-      }),
-      'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
     }),
   }
 })
@@ -106,8 +106,9 @@ const releases = [
     ],
   },
 ]
+let queryClient: ReturnType<typeof createConsoleQueryClient>
 const render = createNuqsTestRenderer((ui: ReactElement, enableMarketplace: boolean = true) => {
-  const queryClient = createConsoleQueryClient()
+  queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   return renderWithConsoleQuery(ui, {
     queryClient,
@@ -118,10 +119,10 @@ const render = createNuqsTestRenderer((ui: ReactElement, enableMarketplace: bool
 function setup(props: Partial<ComponentProps<typeof DetailHeader>> = {}, enableMarketplace = true) {
   const onUpdate = vi.fn<() => void | Promise<void>>()
   render(
-    <ModalContextProvider>
+    <>
       <DetailHeader detail={detail} onUpdate={onUpdate} {...props} />
       <AppToaster timeout={0} />
-    </ModalContextProvider>,
+    </>,
     enableMarketplace,
   )
   return { user: userEvent.setup(), onUpdate }
@@ -183,12 +184,9 @@ it('updates the selected GitHub package, refreshes model catalogs, and keeps the
   )
   await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
   expect(api.releases).toHaveBeenCalledExactlyOnceWith('https://ungh.cc/repos/owner/repo/releases')
-  expect(api.upload).toHaveBeenCalledWith(
-    {
-      body: { repo: 'owner/repo', version: 'v2.0.0', package: 'plugin.difypkg' },
-    },
-    { context: { silent: true } },
-  )
+  expect(api.upload).toHaveBeenCalledWith({
+    body: { repo: 'owner/repo', version: 'v2.0.0', package: 'plugin.difypkg' },
+  })
   expect(api.upgrade).toHaveBeenCalledWith({
     body: {
       repo: 'owner/repo',
@@ -202,7 +200,16 @@ it('updates the selected GitHub package, refreshes model catalogs, and keeps the
     within(dialog).getByRole('button', { name: 'plugin.installModal.installing' }),
   ).toHaveAttribute('aria-disabled', 'true')
   expect(dialog).toBeInTheDocument()
-  await waitFor(() => expect(api.models).toHaveBeenCalledWith({ params: { model_type: 'llm' } }))
+  // No model picker is on screen, so the model catalog is marked stale instead of refetched.
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(
+        consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+          input: { params: { model_type: 'llm' } },
+        }),
+      )?.isInvalidated,
+    ).toBe(true),
+  )
   await act(async () => refresh.resolve())
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(
@@ -276,16 +283,13 @@ it.each([
     const dialog = await screen.findByRole(warning ? 'alertdialog' : 'dialog', {
       name: warning ? 'plugin.autoUpdate.pluginDowngradeWarning.title' : 'plugin.upgrade.title',
     })
-    if (warning)
-      expect(
-        within(dialog).getByRole('button', {
-          name: 'plugin.autoUpdate.pluginDowngradeWarning.exclude',
-        }),
-      ).toBeInTheDocument()
-    else
-      expect(
-        within(dialog).getByRole('button', { name: 'plugin.upgrade.upgrade' }),
-      ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', {
+        name: warning
+          ? 'plugin.autoUpdate.pluginDowngradeWarning.exclude'
+          : 'plugin.upgrade.upgrade',
+      }),
+    ).toBeInTheDocument()
     await user.click(
       within(dialog).getByRole('button', {
         name: warning ? 'app.newApp.Cancel' : 'common.operation.cancel',
@@ -338,18 +342,22 @@ it('uses the newly selected target after cancelling a downgrade', async () => {
   await waitFor(() => expect(upgrade).not.toBeInTheDocument())
 })
 
+it('offers an enabled update button for a newer marketplace version', () => {
+  setup({ detail: { ...detail, source: PluginSource.marketplace, latest_version: '2.0.0' } })
+  expect(screen.getByRole('button', { name: 'plugin.detailPanel.operation.update' })).toBeEnabled()
+})
+
 it.each([
-  [PluginSource.marketplace, '2.0.0', true],
-  [PluginSource.marketplace, '1.0.0', false],
-  [PluginSource.marketplace, '', false],
-  [PluginSource.local, '2.0.0', false],
+  [PluginSource.marketplace, '1.0.0'],
+  [PluginSource.marketplace, ''],
+  [PluginSource.local, '2.0.0'],
 ] as const)(
-  'offers an update for source %s and latest version %s only when actionable',
-  (source, latest_version, available) => {
+  'omits the update button when source %s and latest version %s are not actionable',
+  (source, latest_version) => {
     setup({ detail: { ...detail, source, latest_version } })
-    const button = screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' })
-    if (available) expect(button).toBeEnabled()
-    else expect(button).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+    ).not.toBeInTheDocument()
   },
 )
 

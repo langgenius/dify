@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ModalContextProvider } from '@/context/modal-context-provider'
+import { TriggerEventsLimitPrompt } from '@/app/components/billing/trigger-events-limit-modal/prompt'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
@@ -13,7 +13,6 @@ import Billing from '../billing-page'
 
 vi.mock('@/service/base', () => ({
   request: vi.fn(() => new Promise(() => {})),
-  sseGeneratorPost: vi.fn(),
 }))
 vi.mock('../upgrade-btn', () => ({ default: () => null }))
 vi.mock('../hooks/use-education-discount', () => ({
@@ -64,7 +63,7 @@ it('reveals the plan and all usage together when both billing queries have data'
 
 it('renders annotation usage only from returned data and preserves zero as an unlimited quota', async () => {
   const queryClient = createConsoleQueryClient()
-  const { wrapper } = createConsoleQueryWrapper({ queryClient })
+  const { wrapper } = createConsoleQueryWrapper({ queryClient, features: null })
   render(<AnnotationUsage />, { wrapper })
   expect(
     screen.queryByRole('group', { name: 'billing.annotatedResponse.quotaTitle' }),
@@ -79,43 +78,58 @@ it('renders annotation usage only from returned data and preserves zero as an un
   expect(within(annotation).getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
 })
 
+function renderBillingQuotas(limit: number, usage: number) {
+  const { queryClient, wrapper } = createConsoleQueryWrapper({
+    systemFeatures: { deployment_edition: 'CLOUD' },
+    features: {
+      trigger_event: { limit, usage },
+      api_rate_limit: { limit, usage },
+      apps: { size: 4, limit: 0 },
+    },
+  })
+  queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
+    size: 256,
+    limit: 900,
+    usage_unknown: false,
+  })
+  render(<Billing />, { wrapper })
+}
+
 it.each([
   { limit: 0, usage: 0, percent: 100 },
-  { limit: -1, usage: 25, percent: 0 },
   { limit: 100, usage: 25, percent: 25 },
   { limit: 100, usage: 100, percent: 100 },
 ])(
   'renders event and API quotas with limit $limit and usage $usage',
   async ({ limit, usage, percent }) => {
-    const { queryClient, wrapper } = createConsoleQueryWrapper({
-      systemFeatures: { deployment_edition: 'CLOUD' },
-      features: {
-        trigger_event: { limit, usage },
-        api_rate_limit: { limit, usage },
-        apps: { size: 4, limit: 0 },
-      },
-    })
-    queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
-      size: 256,
-      limit: 900,
-      usage_unknown: false,
-    })
-    render(<Billing />, { wrapper })
+    renderBillingQuotas(limit, usage)
 
     for (const name of ['billing.usagePage.triggerEvents', 'billing.plansCommon.apiRateLimit']) {
       const quota = within(await screen.findByRole('group', { name }))
-      expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(
-        `${usage}/${limit === -1 ? 'billing.plansCommon.unlimited' : limit}`,
-      )
+      expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(`${usage}/${limit}`)
       expect(quota.getByRole('meter', { name })).toHaveAttribute('aria-valuenow', String(percent))
-      if (limit !== -1)
-        expect(quota.queryByText('billing.plansCommon.unlimited')).not.toBeInTheDocument()
+      expect(quota.queryByText('billing.plansCommon.unlimited')).not.toBeInTheDocument()
     }
 
     const apps = within(screen.getByRole('group', { name: 'billing.usagePage.buildApps' }))
     expect(apps.getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
   },
 )
+
+it('renders unlimited event and API quotas when limit is -1', async () => {
+  renderBillingQuotas(-1, 25)
+
+  for (const name of ['billing.usagePage.triggerEvents', 'billing.plansCommon.apiRateLimit']) {
+    const quota = within(await screen.findByRole('group', { name }))
+    expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(
+      '25/billing.plansCommon.unlimited',
+    )
+    expect(quota.getByRole('meter', { name })).toHaveAttribute('aria-valuenow', '0')
+  }
+
+  const apps = within(screen.getByRole('group', { name: 'billing.usagePage.buildApps' }))
+  expect(apps.getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
+})
 
 it('shows a dismissible limit dialog when the workspace receives a zero event quota', async () => {
   const key = 'trigger-events-limit-dismissed-workspace-zero-quota-professional-0-none'
@@ -130,9 +144,10 @@ it('shows a dismissible limit dialog when the workspace receives a zero event qu
     const { wrapper: NuqsWrapper } = createNuqsTestWrapper()
     render(
       <NuqsWrapper>
-        <ModalContextProvider>
+        <>
           <span>Workspace</span>
-        </ModalContextProvider>
+          <TriggerEventsLimitPrompt />
+        </>
       </NuqsWrapper>,
       { wrapper },
     )

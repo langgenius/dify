@@ -91,7 +91,7 @@ it('renames real input variables and keeps the template synchronized through sub
   const variable = screen.getByRole('textbox', { name: 'workflow.common.variableNamePlaceholder' })
   // One change event represents replacing the selected identifier, preserving a valid name throughout.
   fireEvent.change(variable, { target: { value: 'renamed_input' } })
-  expect(screen.getByRole('textbox', { name: 'Template editor' })).toHaveValue(
+  expect(await screen.findByRole('textbox', { name: 'Template editor' })).toHaveValue(
     '{{ renamed_input }}',
   )
   await user.click(
@@ -103,7 +103,7 @@ it('renames real input variables and keeps the template synchronized through sub
     screen.getAllByRole('textbox', { name: 'workflow.common.variableNamePlaceholder' }),
   ).toHaveLength(2)
   expect(variable).toHaveValue('renamed_input')
-  expect(screen.getByRole('textbox', { name: 'Template editor' })).toHaveValue(
+  expect(await screen.findByRole('textbox', { name: 'Template editor' })).toHaveValue(
     '{{ renamed_input }}',
   )
   expect(
@@ -114,7 +114,7 @@ it('renames real input variables and keeps the template synchronized through sub
 it('keeps both variable names and the template readonly when editing is denied', async () => {
   const user = userEvent.setup()
   setup(true)
-  await user.type(screen.getByRole('textbox', { name: 'Template editor' }), 'changed')
+  await user.type(await screen.findByRole('textbox', { name: 'Template editor' }), 'changed')
   expect(screen.getByRole('textbox', { name: 'Template editor' })).toHaveValue(payload.template)
   expect(
     screen.queryByRole('button', {

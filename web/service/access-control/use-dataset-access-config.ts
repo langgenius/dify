@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { AccessControlTemplateLanguage } from '@/i18n/language'
 import type {
   RemoveResourceAccessPolicyMemberBindingsRequest,
@@ -5,11 +6,17 @@ import type {
 } from '@/models/access-control'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { normalizeDatasetAccessMatrix, normalizeDatasetUserAccessPolicies } from './normalizers'
 
 const NAME_SPACE = 'dataset-access-config'
 const datasetRbacContract = consoleQuery.workspaces.current.rbac.datasets.byDatasetId
 const datasetRbacClient = consoleClient.workspaces.current.rbac.datasets.byDatasetId
+
+const invalidateDatasetAccessQueries = (queryClient: QueryClient, datasetId: string) =>
+  invalidateQueryKeys(queryClient, [
+    datasetRbacContract.key({ input: { params: { dataset_id: datasetId } } }),
+  ])
 
 type DatasetAccessConfigQueryOptions = {
   enabled?: boolean
@@ -110,19 +117,8 @@ export const useUpdateDatasetUserAccessSettings = (datasetId: string) => {
           access_policy_ids: payload.accessPolicyIds,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this knowledge base can change with membership.
+    onSuccess: () => invalidateDatasetAccessQueries(queryClient, datasetId),
   })
 }
 
@@ -145,19 +141,8 @@ export const useRemoveDatasetAccessPolicyMemberBindings = (datasetId: string) =>
           }),
         ),
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this knowledge base can change with membership.
+    onSuccess: () => invalidateDatasetAccessQueries(queryClient, datasetId),
   })
 }
 
@@ -175,18 +160,7 @@ export const useUpdateDatasetAutomaticIncludeWorkspaceMembers = (datasetId: stri
           automatic_include_workspace_members: automaticIncludeWorkspaceMembers,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelistConfig.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this knowledge base can change with membership.
+    onSuccess: () => invalidateDatasetAccessQueries(queryClient, datasetId),
   })
 }

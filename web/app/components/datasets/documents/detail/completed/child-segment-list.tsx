@@ -11,7 +11,7 @@ import { EditSlice } from '../../../formatted-text/flavours/edit-slice'
 import { FormattedText } from '../../../formatted-text/formatted'
 import { useDocumentContext } from '../context'
 import Empty from './common/empty'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 import FullDocListSkeleton from './skeleton/full-doc-list-skeleton'
 
 type IChildSegmentCardProps = {
@@ -26,6 +26,7 @@ type IChildSegmentCardProps = {
   inputValue?: string
   onClearFilter?: () => void
   isLoading?: boolean
+  isPlaceholderData?: boolean
   focused?: boolean
 }
 
@@ -76,6 +77,7 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
   inputValue,
   onClearFilter,
   isLoading,
+  isPlaceholderData,
   focused = false,
 }) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -104,7 +106,7 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
   const renderCollapseIcon = () => {
     if (!isParagraphMode) return null
     const Icon = collapsed ? RiArrowRightSLine : RiArrowDownSLine
-    return <Icon className={cn('mr-0.5 size-4 text-text-secondary', collapsed && 'opacity-50')} />
+    return <Icon className={cn('me-0.5 size-4 text-text-secondary', collapsed && 'opacity-50')} />
   }
 
   const renderChildChunkItem = (childChunk: ChildChunkResponse) => {
@@ -151,7 +153,8 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
         </FormattedText>
       )
     }
-    if (inputValue !== '') {
+    // An empty result kept from the previous search says nothing about the next one.
+    if (inputValue !== '' && !isPlaceholderData) {
       return (
         <div className="size-full">
           <Empty onClearFilter={onClearFilter!} />
@@ -174,25 +177,37 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
       <div
         className={cn(
           'flex items-center justify-between',
-          isFullDocMode && 'sticky -top-2 left-0 bg-background-default pt-2 pb-3',
+          isFullDocMode && 'sticky inset-s-0 -top-2 bg-background-default pt-2 pb-3',
         )}
       >
         <div
           className={cn(
-            'flex h-7 items-center rounded-lg pr-3 pl-1',
-            isParagraphMode && 'cursor-pointer',
+            'flex h-7 items-center rounded-lg ps-1 pe-3',
             isParagraphMode && collapsed && 'bg-dataset-child-chunk-expand-btn-bg',
-            isFullDocMode && 'pl-0',
+            isFullDocMode && 'ps-0',
           )}
-          onClick={(event) => {
-            event.stopPropagation()
-            toggleCollapse()
-          }}
         >
-          {renderCollapseIcon()}
-          <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+          {isParagraphMode ? (
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              className="flex items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={(event) => {
+                event.stopPropagation()
+                toggleCollapse()
+              }}
+            >
+              {renderCollapseIcon()}
+              <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+            </button>
+          ) : (
+            <div className="flex items-center">
+              {renderCollapseIcon()}
+              <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
+            </div>
+          )}
           <span
-            className={cn('pl-1.5 text-xs font-medium text-text-quaternary', hoverVisibleClass)}
+            className={cn('ps-1.5 text-xs font-medium text-text-quaternary', hoverVisibleClass)}
           >
             ·
           </span>
@@ -224,7 +239,14 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
       </div>
       {isLoading && <FullDocListSkeleton />}
       {showContent && (
-        <div className={cn('flex gap-x-0.5', isFullDocMode ? 'mb-6 grow' : 'items-center')}>
+        <div
+          aria-busy={isPlaceholderData || undefined}
+          className={cn(
+            'flex gap-x-0.5',
+            isFullDocMode ? 'mb-6 grow' : 'items-center',
+            isPlaceholderData && 'opacity-60 transition-opacity',
+          )}
+        >
           {isParagraphMode && (
             <div className="self-stretch">
               <Separator

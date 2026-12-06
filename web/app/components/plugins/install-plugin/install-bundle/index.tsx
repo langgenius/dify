@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import type { Dependency, InstallStatus, Plugin, VersionProps } from '../../types'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogContent,
@@ -33,6 +32,7 @@ const InstallType = {
 type InstallType = (typeof InstallType)[keyof typeof InstallType]
 
 type Props = Readonly<{
+  open?: boolean
   installType?: InstallType
   fromDSLPayload: Dependency[]
   // plugins?: PluginDeclaration[]
@@ -41,11 +41,56 @@ type Props = Readonly<{
 }>
 
 const InstallBundle: FC<Props> = ({
+  open = true,
   installType = InstallType.fromMarketplace,
   fromDSLPayload,
   onClose,
   onInstallComplete,
 }) => {
+  const { popupRef, foldAnimInto, setIsInstalling, handleStartToInstall } = useHideLogic(onClose)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) foldAnimInto()
+      }}
+    >
+      <DialogContent
+        backdropProps={{ forceRender: true }}
+        ref={popupRef}
+        className="max-h-[calc(100dvh-3rem)] w-140"
+      >
+        {fromDSLPayload.length > 0 && (
+          <InstallBundleContent
+            installType={installType}
+            fromDSLPayload={fromDSLPayload}
+            setIsInstalling={setIsInstalling}
+            handleStartToInstall={handleStartToInstall}
+            onClose={onClose}
+            onInstallComplete={onInstallComplete}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function InstallBundleContent({
+  installType,
+  fromDSLPayload,
+  setIsInstalling,
+  handleStartToInstall,
+  onClose,
+  onInstallComplete,
+}: {
+  installType: InstallType
+  fromDSLPayload: Dependency[]
+  setIsInstalling: (installing: boolean) => void
+  handleStartToInstall: () => void
+  onClose: () => void
+  onInstallComplete?: InstallBundleCompleteCallback
+}) {
   const { t } = useTranslation(['common', 'plugin'])
   const [step, setStep] = useState<InstallStep>(
     installType === InstallType.fromMarketplace
@@ -53,8 +98,7 @@ const InstallBundle: FC<Props> = ({
       : InstallStep.uploading,
   )
 
-  const { modalClassName, foldAnimInto, setIsInstalling, handleStartToInstall } =
-    useHideLogic(onClose)
+  React.useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
   const getTitle = useCallback(() => {
     if (step === InstallStep.uploadFailed)
@@ -66,31 +110,21 @@ const InstallBundle: FC<Props> = ({
   }, [step, t])
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) foldAnimInto()
-      }}
-    >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        className={cn('w-140', modalClassName, 'max-h-[calc(100dvh-3rem)]')}
-      >
-        <DialogHeader>
-          <DialogTitle>{getTitle()}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <ReadyToInstall
-          step={step}
-          onStepChange={setStep}
-          onStartToInstall={handleStartToInstall}
-          setIsInstalling={setIsInstalling}
-          allPlugins={fromDSLPayload}
-          onClose={onClose}
-          onInstallComplete={onInstallComplete}
-        />
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogHeader>
+        <DialogTitle>{getTitle()}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <ReadyToInstall
+        step={step}
+        onStepChange={setStep}
+        onStartToInstall={handleStartToInstall}
+        setIsInstalling={setIsInstalling}
+        allPlugins={fromDSLPayload}
+        onClose={onClose}
+        onInstallComplete={onInstallComplete}
+      />
+    </>
   )
 }
 

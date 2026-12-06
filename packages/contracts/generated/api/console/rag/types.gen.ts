@@ -27,6 +27,7 @@ export type SimpleDataResponse = {
 }
 
 export type RagPipelineDatasetImportPayload = {
+  icon_info?: RagPipelineIconInfo | null
   yaml_content: string
 }
 
@@ -361,11 +362,21 @@ export type WorkflowDraftVariablePatchPayload = {
   value?: unknown | null
 }
 
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
+}
+
 export type RagPipelinePublishedWorkflowResponse = WorkflowResponse | null
 
 export type RagPipelineWorkflowPublishResponse = {
   created_at: number
   result: string
+}
+
+export type DatasetConcurrentUpdateError = ErrorResponse & {
+  code: 'dataset_concurrent_update'
+  status: 409
 }
 
 export type DatasourceContentPreviewPayload = {
@@ -395,6 +406,13 @@ export type RagPipelinePublishedRunResponse = PipelineGenerateResponse | Workflo
 export type WorkflowUpdatePayload = {
   marked_comment?: string | null
   marked_name?: string | null
+}
+
+export type RagPipelineIconInfo = {
+  icon: string
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
 }
 
 export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
@@ -2026,6 +2044,7 @@ export type PutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetD
 
 export type PutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2075,6 +2094,7 @@ export type PostRagPipelinesByPipelineIdWorkflowsPublishData = {
 
 export type PostRagPipelinesByPipelineIdWorkflowsPublishErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 

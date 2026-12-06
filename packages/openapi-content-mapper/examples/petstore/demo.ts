@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { CreatePetBody, GetPetInput, ListQuery, Pet, PetList } from './types.js'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -6,38 +7,44 @@ import { ApiError, createClient } from '@dify/openapi-content-mapper'
 import { api as jsonApi } from './pets.openapi'
 import { api } from './pets.openapi.yaml'
 
+async function handleRequest(req: IncomingMessage, res: ServerResponse, pets: Pet[]) {
+  const url = new URL(req.url!, 'http://localhost')
+  res.setHeader('Content-Type', 'application/json')
+  if (req.method === 'GET' && url.pathname === '/pets') {
+    res.end(
+      JSON.stringify(
+        pets.filter(
+          (pet) => !url.searchParams.has('status') || pet.status === url.searchParams.get('status'),
+        ),
+      ),
+    )
+    return
+  }
+  if (req.method === 'POST' && url.pathname === '/pets') {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const input = JSON.parse(body)
+    const pet = { id: pets.length + 1, name: input.name, status: input.status ?? 'available' }
+    pets.push(pet)
+    res.writeHead(201).end(JSON.stringify(pet))
+    return
+  }
+  const pet = pets.find((pet) => url.pathname === `/pets/${pet.id}`)
+  if (pet && req.method === 'DELETE') {
+    pets.splice(pets.indexOf(pet), 1)
+    res.writeHead(204).end()
+    return
+  }
+  res.writeHead(pet ? 200 : 404).end(JSON.stringify(pet ?? { message: 'Pet not found' }))
+}
+
 async function main() {
   const pets: Pet[] = [{ id: 1, name: 'Mochi', status: 'available' }]
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url!, 'http://localhost')
-    res.setHeader('Content-Type', 'application/json')
-    if (req.method === 'GET' && url.pathname === '/pets') {
-      res.end(
-        JSON.stringify(
-          pets.filter(
-            (pet) =>
-              !url.searchParams.has('status') || pet.status === url.searchParams.get('status'),
-          ),
-        ),
-      )
-      return
-    }
-    if (req.method === 'POST' && url.pathname === '/pets') {
-      let body = ''
-      for await (const chunk of req) body += chunk
-      const input = JSON.parse(body)
-      const pet = { id: pets.length + 1, name: input.name, status: input.status ?? 'available' }
-      pets.push(pet)
-      res.writeHead(201).end(JSON.stringify(pet))
-      return
-    }
-    const pet = pets.find((pet) => url.pathname === `/pets/${pet.id}`)
-    if (pet && req.method === 'DELETE') {
-      pets.splice(pets.indexOf(pet), 1)
-      res.writeHead(204).end()
-      return
-    }
-    res.writeHead(pet ? 200 : 404).end(JSON.stringify(pet ?? { message: 'Pet not found' }))
+  const server = createServer((req, res) => {
+    void handleRequest(req, res, pets).catch((error: unknown) => {
+      console.error(error)
+      if (!res.headersSent) res.writeHead(500).end()
+    })
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')

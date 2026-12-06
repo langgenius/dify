@@ -12,9 +12,11 @@ Primary collaborators include ``PipelineRunner``,
 """
 
 import json
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
+from unittest.mock import create_autospec
 
 import pytest
+from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -25,6 +27,7 @@ from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.queue_entities import AppQueueEvent, QueueWorkflowFailedEvent
+from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.engine_events import EngineEvent, GraphRunFailedEvent
 from graphon.graph import Graph
@@ -35,7 +38,9 @@ from models.enums import DocumentCreatedFrom
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_dataset, make_document, make_end_user, make_workflow
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 def _pipeline(*, tenant_id: str = "tenant", pipeline_id: str = "pipe") -> Pipeline:
@@ -55,7 +60,9 @@ def _dataset(*, tenant_id: str = "tenant", dataset_id: str = "ds", pipeline_id: 
     )
 
 
-def _workflow(*, tenant_id: str = "tenant", pipeline_id: str = "pipe", graph: dict | None = None) -> Workflow:
+def _workflow(
+    *, tenant_id: str = "tenant", pipeline_id: str = "pipe", graph: Mapping[str, object] | None = None
+) -> Workflow:
     return make_workflow(
         tenant_id=tenant_id,
         app_id=pipeline_id,
@@ -134,6 +141,7 @@ def isolate_queue_redis(monkeypatch: pytest.MonkeyPatch) -> None:
 def _build_runner(
     app_generate_entity: RagPipelineGenerateEntity, sqlite_engine: Engine, workflow: Workflow
 ) -> PipelineRunner:
+    sessions = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     return PipelineRunner(
         application_generate_entity=app_generate_entity,
         queue_manager=PipelineQueueManager(
@@ -145,20 +153,23 @@ def _build_runner(
         variable_loader=DUMMY_VARIABLE_LOADER,
         workflow=workflow,
         system_user_id="sys",
-        documents=SQLAlchemyDocumentRepository(session_factory=sessionmaker(bind=sqlite_engine)),
+        documents=SQLAlchemyDocumentRepository(session_factory=sessions),
+        knowledge_retrieval=make_knowledge_retriever(),
+        summary_index_service=create_autospec(SummaryIndexServiceProtocol, instance=True, spec_set=True),
+        files=build_file_service(session_factory=sessions),
     )
 
 
 @pytest.fixture
-def runner(sqlite_engine: Engine):
+def runner(sqlite_engine: Engine) -> PipelineRunner:
     return _build_runner(_build_app_generate_entity(), sqlite_engine, _workflow())
 
 
-def test_get_app_id(runner):
+def test_get_app_id(runner: PipelineRunner) -> None:
     assert runner._get_app_id() == "pipe"
 
 
-def test_get_workflow_returns_workflow(runner, sqlite_session: Session):
+def test_get_workflow_returns_workflow(runner: PipelineRunner, sqlite_session: Session) -> None:
     pipeline, _, workflow = _persist_scope(sqlite_session)
 
     result = runner.get_workflow(session=sqlite_session, pipeline=pipeline, workflow_id="wf")
@@ -166,7 +177,7 @@ def test_get_workflow_returns_workflow(runner, sqlite_session: Session):
     assert result == workflow
 
 
-def test_init_rag_pipeline_graph_invalid_config(mocker, runner):
+def test_init_rag_pipeline_graph_invalid_config(mocker: MockerFixture, runner: PipelineRunner) -> None:
     workflow = _workflow(graph={})
 
     with pytest.raises(ValueError, match="nodes or edges not found in workflow graph"):
@@ -190,7 +201,7 @@ def test_init_rag_pipeline_graph_invalid_config(mocker, runner):
         )
 
 
-def test_init_rag_pipeline_graph_not_found(mocker, runner):
+def test_init_rag_pipeline_graph_not_found(mocker: MockerFixture, runner: PipelineRunner) -> None:
     workflow = _workflow()
     mocker.patch.object(module.Graph, "init", return_value=None)
 
@@ -201,7 +212,7 @@ def test_init_rag_pipeline_graph_not_found(mocker, runner):
         )
 
 
-def test_init_rag_pipeline_graph_honors_canonical_root_ownership(runner):
+def test_init_rag_pipeline_graph_honors_canonical_root_ownership(runner: PipelineRunner) -> None:
     workflow = _workflow(
         graph={
             "nodes": [
@@ -223,7 +234,7 @@ def test_init_rag_pipeline_graph_honors_canonical_root_ownership(runner):
     assert set(graph.nodes) == {"start", "end"}
 
 
-def test_update_document_status_on_failure(runner, sqlite_session: Session):
+def test_update_document_status_on_failure(runner: PipelineRunner, sqlite_session: Session) -> None:
     document = _document()
     _, dataset, _ = _persist_scope(sqlite_session, documents=(document,))
 
@@ -243,7 +254,7 @@ def test_update_document_status_on_failure(runner, sqlite_session: Session):
     assert updated.error == "boom"
 
 
-def test_update_document_status_skips_when_document_not_found(runner, sqlite_session: Session):
+def test_update_document_status_skips_when_document_not_found(runner: PipelineRunner, sqlite_session: Session) -> None:
     _, dataset, _ = _persist_scope(sqlite_session)
 
     runner._update_document_status(
@@ -256,7 +267,7 @@ def test_update_document_status_skips_when_document_not_found(runner, sqlite_ses
     assert sqlite_session.get(Document, "missing") is None
 
 
-def test_update_document_status_skips_without_document_ref(runner, sqlite_engine: Engine):
+def test_update_document_status_skips_without_document_ref(runner: PipelineRunner, sqlite_engine: Engine) -> None:
     checkouts = 0
 
     def record_checkout(*_args) -> None:
@@ -277,7 +288,7 @@ def test_update_document_status_skips_without_document_ref(runner, sqlite_engine
     assert checkouts == 0
 
 
-def test_run_pipeline_not_found(sqlite_engine: Engine):
+def test_run_pipeline_not_found(sqlite_engine: Engine) -> None:
     app_generate_entity = _build_app_generate_entity()
     app_generate_entity.invoke_from = InvokeFrom.WEB_APP
     app_generate_entity.single_iteration_run = None
@@ -289,7 +300,7 @@ def test_run_pipeline_not_found(sqlite_engine: Engine):
         runner.prepare()
 
 
-def test_run_pipeline_from_other_tenant_is_not_found(runner: PipelineRunner, sqlite_session: Session):
+def test_run_pipeline_from_other_tenant_is_not_found(runner: PipelineRunner, sqlite_session: Session) -> None:
     pipeline = _pipeline(tenant_id="other-tenant")
     sqlite_session.add(pipeline)
     sqlite_session.commit()
@@ -315,7 +326,7 @@ def test_run_rejects_unowned_pipeline_dataset(
     runner: PipelineRunner,
     dataset: Dataset | None,
     sqlite_session: Session,
-):
+) -> None:
     pipeline = _pipeline()
     sqlite_session.add(pipeline)
     if dataset is not None:
@@ -331,7 +342,7 @@ def test_run_rejects_document_outside_pipeline_dataset_after_async_boundary(
     monkeypatch: pytest.MonkeyPatch,
     runner: PipelineRunner,
     sqlite_session: Session,
-):
+) -> None:
     runner.application_generate_entity.document_id = "foreign-doc"
     runner.application_generate_entity.original_document_id = "foreign-doc"
     _persist_scope(sqlite_session)
@@ -345,7 +356,7 @@ def test_run_rejects_original_document_outside_pipeline_dataset_after_async_boun
     monkeypatch: pytest.MonkeyPatch,
     runner: PipelineRunner,
     sqlite_session: Session,
-):
+) -> None:
     runner.application_generate_entity.document_id = "doc"
     runner.application_generate_entity.original_document_id = "foreign-doc"
     _persist_scope(sqlite_session, documents=(_document(),))
@@ -355,7 +366,7 @@ def test_run_rejects_original_document_outside_pipeline_dataset_after_async_boun
         runner.prepare()
 
 
-def test_run_workflow_not_initialized(sqlite_session: Session, sqlite_engine: Engine):
+def test_run_workflow_not_initialized(sqlite_session: Session, sqlite_engine: Engine) -> None:
     app_generate_entity = _build_app_generate_entity()
 
     pipeline = _pipeline()
@@ -375,7 +386,9 @@ def _start_workflow() -> Workflow:
     )
 
 
-def test_run_single_iteration_path(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine):
+def test_run_single_iteration_path(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
     app_generate_entity = _build_app_generate_entity()
     app_generate_entity.single_iteration_run = RagPipelineGenerateEntity.SingleIterationRunEntity(
         node_id="start", inputs={}
@@ -425,7 +438,9 @@ def test_run_single_iteration_path(monkeypatch: pytest.MonkeyPatch, sqlite_sessi
     assert published[0].error == failure.error
 
 
-def test_run_normal_path_builds_graph(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine):
+def test_run_normal_path_builds_graph(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
     app_generate_entity = _build_app_generate_entity()
     events: list[str] = []
     workflow = _start_workflow()

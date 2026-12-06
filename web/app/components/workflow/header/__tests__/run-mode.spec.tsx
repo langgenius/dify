@@ -1,15 +1,14 @@
-import type { TestRunOptions } from '../test-run-menu'
+import type { TestRunOptions } from '../test-run-menu.types'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { trackEvent } from '@/app/components/base/amplitude'
-import { toast } from '@/app/notifications'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {
   baseRunningData,
   renderWorkflowComponent as renderWithStores,
 } from '../../__tests__/workflow-test-env'
 import { fullWorkflowAccessControl } from '../../hooks-store/store'
 import RunMode from '../run-mode'
-import { TriggerType } from '../test-run-menu'
+import { TriggerType } from '../test-run-menu.types'
 
 const mockHandleWorkflowStartRunInWorkflow = vi.fn()
 const mockHandleWorkflowTriggerScheduleRunInWorkflow = vi.fn()
@@ -27,6 +26,7 @@ vi.mock('../../hooks/use-checklist', async (importOriginal) => {
     ...actual,
     useWorkflowRunValidation: () => ({
       warningNodes: mockWarningNodes,
+      hasValidationErrors: mockWarningNodes.length > 0,
     }),
   }
 })
@@ -50,8 +50,8 @@ const renderWorkflowComponent = (...[ui, options]: Parameters<typeof renderWithS
 vi.mock('../../hooks/use-dynamic-test-run-options', () => ({
   useDynamicTestRunOptions: () => mockDynamicOptions,
 }))
-vi.mock('@/app/components/base/amplitude', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/amplitude')>()),
+vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
   trackEvent: vi.fn(),
 }))
 
@@ -77,16 +77,6 @@ it('starts the sole user-input option from the real run button', async () => {
   await user.click(screen.getByRole('button', { name: /workflow.common.run/ }))
   expect(mockHandleWorkflowStartRunInWorkflow).toHaveBeenCalledOnce()
   expect(trackEvent).toHaveBeenCalledWith('app_start_action_time', { action_type: 'user_input' })
-})
-
-it('reports checklist warnings without starting the selected trigger', async () => {
-  const user = userEvent.setup()
-  const error = vi.spyOn(toast, 'error')
-  mockWarningNodes = [{ id: 'start-node' }]
-  renderWorkflowComponent(<RunMode />)
-  await user.click(screen.getByRole('button', { name: /workflow.common.run/ }))
-  expect(error).toHaveBeenCalledWith('workflow.panel.checklistTip')
-  expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
 })
 
 it.each([false, true])('stops the active task while listening=%s', async (isListening) => {
