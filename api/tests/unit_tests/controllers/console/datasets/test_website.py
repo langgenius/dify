@@ -16,6 +16,7 @@ from controllers.console.datasets.website import (
     WebsiteCrawlStatusApi,
     WebsiteCrawlStatusQuery,
 )
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from machinery.context import RequestContext
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
@@ -24,7 +25,6 @@ from services.data_source.website_crawl.contracts import (
     CrawlStarted,
     PageCrawled,
     StartCrawlCommand,
-    WebsiteCrawlProvider,
 )
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,

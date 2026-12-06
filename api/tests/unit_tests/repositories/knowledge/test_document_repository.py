@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.clean_document_task as clean_document_task_module
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from domain.website_crawl.job_ref import StoredWebsiteSource
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -16,7 +18,6 @@ from models.dataset import Dataset, DatasetProcessRule, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, ProcessRuleMode
 from models.model import UploadFile
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository, save_prepared_documents
-from services.data_source.website_crawl.contracts import StoredWebsiteSource, WebsiteCrawlProvider
 from services.knowledge.documents.contracts import (
     DocumentBatchCleanupJob,
     DocumentCleanupJob,
@@ -1384,7 +1385,12 @@ def test_skips_documents_whose_stored_source_names_no_job(sqlite_session_factory
                 _stored_source_document("doc-4", "{not json"),
                 _stored_source_document("doc-5", json.dumps(["firecrawl", "job"])),
                 _stored_source_document("doc-6", json.dumps({"provider": "notion", "job_id": "job"})),
-                _stored_source_document("doc-7", json.dumps({"provider": "firecrawl", "job_id": "a/b"})),
+                _stored_source_document("doc-7", json.dumps({"provider": "firecrawl"})),
+                _stored_source_document("doc-8", json.dumps({"provider": "firecrawl", "job_id": 5})),
+                _stored_source_document(
+                    "doc-9",
+                    json.dumps({"provider": "firecrawl", "job_id": "job", "provider_instance_id": "not-a-hash"}),
+                ),
             ]
         )
 

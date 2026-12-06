@@ -1,8 +1,8 @@
 """Records and ports of the website crawl slice.
 
 Records are immutable values that cross the slice boundary. Ports are owned by the use cases in this
-package; the provider gateways and the crawl job repository implement them. Other slices take the crawl
-domain types they need from here, not from the domain package.
+package; the provider gateways and the crawl job repository implement them. Every name here is defined
+here: crawl domain types are imported from ``domain.website_crawl``.
 """
 
 import datetime
@@ -12,8 +12,8 @@ from enum import StrEnum
 from typing import Protocol
 
 from domain.website_crawl.job_ref import JobEvidence, StoredWebsiteSource, WebsiteJobRef
-from domain.website_crawl.provider import WebsiteCrawlProvider
-from services.data_source.website_crawl.errors import WebsiteCrawlInputError
+from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
+from services.data_source.website_crawl.errors import WebsiteCrawlInputError, WebsiteCrawlJobError
 
 __all__ = [
     "CrawlOptions",
@@ -26,12 +26,11 @@ __all__ = [
     "ProviderCrawlStart",
     "ProviderCredential",
     "StartCrawlCommand",
-    "StoredWebsiteSource",
+    "StoredProviderCredential",
+    "StoredSourceIdentity",
     "WebsiteCrawlCredentialReader",
     "WebsiteCrawlGateway",
     "WebsiteCrawlJobStore",
-    "WebsiteCrawlProvider",
-    "WebsiteJobRef",
     "WebsiteJobSelection",
     "WebsiteSourceMode",
     "WebsiteSourceReferenceQuery",
@@ -112,6 +111,37 @@ class WebsiteJobSelection:
 
 
 @dataclass(frozen=True, slots=True)
+class StoredSourceIdentity:
+    """The identity a knowledge document stored for its website source, type-checked but not yet resolved.
+
+    ``provider_instance_id`` is None for sources stored before provider instances were recorded.
+    """
+
+    provider: str
+    job_id: str
+    provider_instance_id: str | None
+
+    @classmethod
+    def from_source_info(cls, source_info: Mapping[str, object]) -> "StoredSourceIdentity":
+        """Read the identity fields of a document's stored source.
+
+        Raises ``WebsiteCrawlJobError`` when a field has the wrong type or the provider instance is malformed.
+        """
+        provider = source_info.get("provider")
+        job_id = source_info.get("job_id", "")
+        provider_instance_id = source_info.get("provider_instance_id")
+        if not isinstance(provider, str):
+            raise WebsiteCrawlJobError("Website source provider is not recorded")
+        if not isinstance(job_id, str):
+            raise WebsiteCrawlJobError("Website source job ID is invalid")
+        if provider_instance_id is None:
+            return cls(provider=provider, job_id=job_id, provider_instance_id=None)
+        if not isinstance(provider_instance_id, str) or not is_provider_instance_id(provider_instance_id):
+            raise WebsiteCrawlJobError("Website source provider instance is invalid")
+        return cls(provider=provider, job_id=job_id, provider_instance_id=provider_instance_id)
+
+
+@dataclass(frozen=True, slots=True)
 class CrawledPage:
     """One crawled or scraped page in provider-neutral form. ``markdown`` is None when the provider sent none."""
 
@@ -145,6 +175,14 @@ class CrawlProgress:
     current: int
     data: tuple[CrawledPage, ...]
     time_consuming: str | float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoredProviderCredential:
+    """What a workspace stored for a provider. Both fields are None when nothing is configured."""
+
+    api_key: str | None
+    base_url: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,8 +222,8 @@ class ProviderCrawlProgress:
 class WebsiteCrawlCredentialReader(Protocol):
     """Reads the credential a workspace stored for a crawl provider."""
 
-    def read_credential(self, tenant_id: str, provider: WebsiteCrawlProvider) -> Mapping[str, object]:
-        """Return the decrypted credential fields. An empty mapping means none is configured.
+    def read_credential(self, tenant_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
+        """Return the workspace's decrypted credential for a provider.
 
         Raises ``WebsiteCrawlCredentialError`` with a user-facing message when the stored credential
         cannot be read or refreshed.

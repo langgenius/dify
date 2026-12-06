@@ -2400,23 +2400,6 @@ forbidden_modules =
     tasks
     werkzeug
 
-[importlinter:contract:website-crawl-domain-privacy]
-name = Other slices reach the website crawl domain through the slice's application contracts
-type = forbidden
-source_modules =
-    controllers
-    core
-    extensions
-    repositories
-    services
-    tasks
-forbidden_modules =
-    domain.website_crawl
-ignore_imports =
-    services.data_source.website_crawl.** -> domain.website_crawl.**
-    repositories.data_source.website_crawl_job_repository -> domain.website_crawl.**
-allow_indirect_imports = True
-
 [importlinter:contract:console-website-crawl-transport-boundary]
 name = Console website crawl reaches persistence and providers through the composition root
 type = forbidden

@@ -2,6 +2,7 @@
 
 import datetime
 import logging
+from collections.abc import Iterable
 
 from domain.website_crawl.job_ref import StoredWebsiteSource, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
@@ -71,16 +72,9 @@ class WebsiteCrawlRetentionService:
         )
         if not expired:
             return
-        expired_job_ids = {ref.job_id for ref in expired}
-        protected_job_ids = {
-            source.job_id
-            for source in self._references.list_website_source_refs(tenant_id)
-            if source.provider is provider
-            and source.job_id in expired_job_ids
-            and (source.provider_instance_id is None or source.provider_instance_id == provider_instance_id)
-        }
+        sources = self._references.list_website_source_refs(tenant_id)
         for ref in expired:
-            if ref.job_id not in protected_job_ids:
+            if not _is_referenced(ref, sources):
                 self._jobs.delete_job_records(ref)
 
     def cleanup_dataset(self, tenant_id: str, dataset_id: str) -> None:
@@ -97,18 +91,14 @@ class WebsiteCrawlRetentionService:
         }
         if not candidates:
             return
-        for other in self._references.list_website_source_refs(tenant_id, excluding_dataset_id=dataset_id):
-            other_ref = _recorded_ref(tenant_id, other)
-            if other_ref is None:
-                candidates = {
-                    candidate
-                    for candidate in candidates
-                    if candidate.provider is not other.provider or candidate.job_id != other.job_id
-                }
-            else:
-                candidates.discard(other_ref)
+        others = self._references.list_website_source_refs(tenant_id, excluding_dataset_id=dataset_id)
         for ref in sorted(candidates, key=lambda ref: (ref.provider, ref.job_id, ref.provider_instance_id)):
-            self._jobs.delete_job_records(ref)
+            if not _is_referenced(ref, others):
+                self._jobs.delete_job_records(ref)
+
+
+def _is_referenced(ref: WebsiteJobRef, sources: Iterable[StoredWebsiteSource]) -> bool:
+    return any(source.may_reference(ref) for source in sources)
 
 
 def _recorded_ref(tenant_id: str, source: StoredWebsiteSource) -> WebsiteJobRef | None:

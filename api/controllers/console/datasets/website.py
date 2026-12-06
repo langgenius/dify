@@ -8,12 +8,13 @@ from controllers.console import console_ns
 from controllers.console.datasets.error import WebsiteCrawlRequestError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.data_source.website_crawl.contracts import CrawlOptions, StartCrawlCommand, WebsiteCrawlProvider
+from services.data_source.website_crawl.contracts import CrawlOptions, StartCrawlCommand
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 
 

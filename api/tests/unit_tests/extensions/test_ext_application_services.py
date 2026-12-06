@@ -23,6 +23,7 @@ from core.llm_generator.prompts import CONVERSATION_TITLE_PROMPT
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.plugin.impl import base as plugin_http
 from core.tools.tool_file_manager import ToolFileManager
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions import ext_application_services
 from extensions.application_services.app import AppServices
@@ -124,7 +125,6 @@ from services.data_source.binding_application_service import DataSourceBindingAp
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.data_source.notion_import_adapters import PluginNotionSourceGateway
 from services.data_source.notion_import_application_service import NotionImportApplicationService
-from services.data_source.website_crawl.contracts import WebsiteCrawlProvider
 from services.data_source.website_crawl.crawling import WebsiteCrawlService
 from services.data_source.website_crawl.gateways.credentials import DatasourceCredentialGateway
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway

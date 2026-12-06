@@ -13,6 +13,7 @@ from constants import DOCUMENT_EXTENSIONS
 from core.entities.document_task import DocumentTask
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
+from domain.website_crawl.job_ref import WebsiteJobRef
 from enums.creator import CreatorUserRole
 from enums.knowledge import KnowledgeProviderFailure
 from extensions.ext_redis import RedisClientWrapper
@@ -36,7 +37,7 @@ from services.data_source.credential_gateway import (
     DatasourceCredentialError,
     DatasourceCredentialNotFoundError,
 )
-from services.data_source.website_crawl.contracts import WebsiteJobRef, WebsiteJobSelection
+from services.data_source.website_crawl.contracts import WebsiteJobSelection
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.base import NoPermissionError

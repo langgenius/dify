@@ -16,7 +16,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef, has_path_unsafe_characters
+from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlStorageError
@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 _STORAGE_PREFIX = "website_files/"
 _RECEIPT_SUFFIX = ".receipt.json"
+# A workspace identifier containing one of these could escape the path segment it is written into.
+_PATH_UNSAFE_CHARACTERS = "/\\\x00"
 _START_MARKER_TTL_SECONDS = 24 * 60 * 60
 _CLEANUP_TURN_SECONDS = 60 * 60
 
@@ -106,7 +108,7 @@ class WebsiteCrawlJobRepository:
             has_marker = False
         if has_marker:
             return JobEvidence.UNRECEIPTED_RECORD
-        if ref.provider.traits.retains_completed_results and self._storage.exists(_retained_results_key(ref)):
+        if self._storage.exists(_retained_results_key(ref)):
             return JobEvidence.UNRECEIPTED_RECORD
         return None
 
@@ -223,9 +225,7 @@ class WebsiteCrawlJobRepository:
         return ref if receipt.created_at <= cutoff else None
 
     def delete_job_records(self, ref: WebsiteJobRef) -> None:
-        keys = [_retained_results_key(ref)] if ref.provider.traits.retains_completed_results else []
-        keys.append(_receipt_key(ref))
-        for key in keys:
+        for key in (_retained_results_key(ref), _receipt_key(ref)):
             try:
                 self._storage.delete(key)
             except FileNotFoundError:
@@ -310,7 +310,7 @@ def _instance_prefix(*, tenant_id: str, provider: WebsiteCrawlProvider, provider
 
 
 def _validate_owner_scope(*, tenant_id: str, provider_instance_id: str) -> None:
-    if not tenant_id or has_path_unsafe_characters(tenant_id):
+    if not tenant_id or any(char in tenant_id for char in _PATH_UNSAFE_CHARACTERS):
         raise ValueError("Invalid tenant ID")
     if not is_provider_instance_id(provider_instance_id):
         raise ValueError("Invalid provider instance ID")

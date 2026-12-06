@@ -115,20 +115,10 @@ class TestFindEvidence:
 
         assert repository.find_evidence(_ref()) is JobEvidence.UNRECEIPTED_RECORD
 
-    def test_retained_results_of_a_provider_that_retains_them(
-        self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
-    ) -> None:
+    def test_retained_results(self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage) -> None:
         storage.objects[RESULTS_KEY] = b"[]"
 
         assert repository.find_evidence(_ref()) is JobEvidence.UNRECEIPTED_RECORD
-
-    def test_a_results_file_is_no_evidence_for_a_provider_that_does_not_retain_results(
-        self, repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
-    ) -> None:
-        ref = _ref(provider=WATERCRAWL)
-        storage.objects[f"website_files/tenant-1/watercrawl/{ref.provider_instance_id}/{JOB_DIGEST}.json"] = b"[]"
-
-        assert repository.find_evidence(ref) is None
 
     def test_receipt_outranks_weaker_evidence(self, repository: WebsiteCrawlJobRepository) -> None:
         repository.mark_started(_ref(), started_at=CREATED_AT)

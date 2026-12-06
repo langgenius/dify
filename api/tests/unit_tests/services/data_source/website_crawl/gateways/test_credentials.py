@@ -5,8 +5,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from services.data_source.credential_gateway import DatasourceCredentialUnavailableError
-from services.data_source.website_crawl.contracts import WebsiteCrawlProvider
+from services.data_source.website_crawl.contracts import StoredProviderCredential
 from services.data_source.website_crawl.errors import WebsiteCrawlCredentialError
 from services.data_source.website_crawl.gateways.credentials import DatasourceCredentialGateway
 
@@ -35,13 +36,15 @@ class _DatasourceCredentials:
 def test_reads_the_credential_of_the_providers_datasource_plugin(
     provider: WebsiteCrawlProvider, plugin_id: str
 ) -> None:
-    datasource_credentials = _DatasourceCredentials(stored={"api_key": "secret-key"})
+    datasource_credentials = _DatasourceCredentials(
+        stored={provider.traits.credential_key: "secret-key", "base_url": "https://crawl.example.com"}
+    )
 
     credential = DatasourceCredentialGateway(datasource_credentials=datasource_credentials).read_credential(
         "tenant-1", provider
     )
 
-    assert credential == {"api_key": "secret-key"}
+    assert credential == StoredProviderCredential(api_key="secret-key", base_url="https://crawl.example.com")
     assert datasource_credentials.calls == [("tenant-1", provider.value, plugin_id)]
 
 

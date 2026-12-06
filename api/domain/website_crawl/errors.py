@@ -29,20 +29,6 @@ class InvalidCrawlJobIdError(WebsiteCrawlDomainError):
         super().__init__(message)
 
 
-class CrawlJobNotFoundError(WebsiteCrawlDomainError):
-    def __init__(self, message: str = "Crawl job not found") -> None:
-        super().__init__(message)
-
-
 class CrawlJobUnclaimableError(WebsiteCrawlDomainError):
     def __init__(self, message: str = "Crawl job provider instance is not recorded") -> None:
         super().__init__(message)
-
-
-class ProviderEndpointChangedError(WebsiteCrawlDomainError):
-    def __init__(self, message: str = "Website provider endpoint has changed") -> None:
-        super().__init__(message)
-
-
-class StoredWebsiteSourceError(WebsiteCrawlDomainError):
-    """A persisted website source cannot identify the job it was created from."""

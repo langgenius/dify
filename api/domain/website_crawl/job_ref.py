@@ -6,23 +6,17 @@ different endpoint is a different job.
 """
 
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum, auto
 
 from domain.website_crawl.errors import (
-    CrawlJobNotFoundError,
     CrawlJobUnclaimableError,
     InvalidCrawlJobIdError,
     InvalidProviderInstanceError,
-    ProviderEndpointChangedError,
-    StoredWebsiteSourceError,
-    WebsiteCrawlDomainError,
 )
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id, parse_provider
 
 _JOB_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,255}")
-_PATH_UNSAFE_CHARACTERS = "/\\\x00"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,13 +75,6 @@ def parse_job_id(job_id: object) -> str:
     return job_id
 
 
-def parse_lookup_job_id(job_id: str) -> str:
-    """Validate a caller-supplied job identifier used to look a job up."""
-    if not job_id:
-        raise CrawlJobNotFoundError
-    return parse_job_id(job_id)
-
-
 def single_page_ref(*, tenant_id: str, provider: WebsiteCrawlProvider, job_id: str) -> WebsiteJobRef | None:
     """Return the identity of a job-less single-page source, or None when the source has a job.
 
@@ -103,66 +90,6 @@ def single_page_ref(*, tenant_id: str, provider: WebsiteCrawlProvider, job_id: s
     return None
 
 
-def resolve_stored_ref_without_instance(*, tenant_id: str, provider: str, job_id: str) -> WebsiteJobRef:
-    """Resolve a persisted source that recorded no provider instance.
-
-    Only a job-less single-page source resolves. For any other source, access to the job through the
-    currently configured endpoint cannot prove the source was not created on another endpoint, so this
-    fails closed with ``StoredWebsiteSourceError`` instead of reinterpreting the source's identity.
-    """
-    crawl_provider = parse_provider(provider)
-    ref = single_page_ref(tenant_id=tenant_id, provider=crawl_provider, job_id=job_id)
-    if ref is not None:
-        return ref
-    parse_lookup_job_id(job_id)
-    raise StoredWebsiteSourceError("Crawl job provider instance is not recorded; crawl the source again")
-
-
-def has_path_unsafe_characters(value: str) -> bool:
-    """Whether an identifier could escape the storage path segment it is written into."""
-    return any(char in value for char in _PATH_UNSAFE_CHARACTERS)
-
-
-@dataclass(frozen=True, slots=True)
-class StoredSourceIdentity:
-    """The identity fields of a persisted website source, type-checked but not yet resolved."""
-
-    provider: str
-    job_id: str
-    provider_instance_id: str | None
-
-
-def parse_stored_source_identity(source_info: Mapping[str, object]) -> StoredSourceIdentity:
-    """Read the identity a knowledge document stored for its website source.
-
-    Raises ``StoredWebsiteSourceError`` when a field has the wrong type or the provider instance is malformed.
-    """
-    provider = source_info.get("provider")
-    job_id = source_info.get("job_id", "")
-    provider_instance_id = source_info.get("provider_instance_id")
-    if not isinstance(provider, str):
-        raise StoredWebsiteSourceError("Website source provider is not recorded")
-    if not isinstance(job_id, str):
-        raise StoredWebsiteSourceError("Website source job ID is invalid")
-    if provider_instance_id is None:
-        return StoredSourceIdentity(provider=provider, job_id=job_id, provider_instance_id=None)
-    if not isinstance(provider_instance_id, str) or not is_provider_instance_id(provider_instance_id):
-        raise StoredWebsiteSourceError("Website source provider instance is invalid")
-    return StoredSourceIdentity(provider=provider, job_id=job_id, provider_instance_id=provider_instance_id)
-
-
-def require_usable_ref(ref: WebsiteJobRef, *, current_instance_id: str) -> None:
-    """Check that a job can still be reached through the workspace's current credential.
-
-    Raises ``ProviderEndpointChangedError`` when the credential points at another endpoint than the job was
-    recorded on, and ``CrawlJobNotFoundError`` when a provider that always creates jobs has none recorded.
-    """
-    if current_instance_id != ref.provider_instance_id:
-        raise ProviderEndpointChangedError
-    if not ref.job_id and not ref.provider.traits.reads_single_page_without_job:
-        raise CrawlJobNotFoundError
-
-
 @dataclass(frozen=True, slots=True)
 class StoredWebsiteSource:
     """A knowledge document's reference to a crawl job, as retention rules read it.
@@ -174,21 +101,12 @@ class StoredWebsiteSource:
     job_id: str
     provider_instance_id: str | None
 
-    @classmethod
-    def parse(cls, source_info: object) -> "StoredWebsiteSource | None":
-        """Return the reference a stored source holds, or None when it does not name a job.
+    def may_reference(self, ref: WebsiteJobRef) -> bool:
+        """Whether this source may be the reason ``ref``'s records are still needed.
 
-        Retention only decides which records to keep, so this accepts any stored job identifier that
-        cannot escape a storage path instead of applying the stricter format required to claim a job.
+        A source stored without a provider instance cannot say which endpoint its job ran on, so it
+        stands for the job with its identifier on every endpoint of its provider.
         """
-        if not isinstance(source_info, Mapping):
-            return None
-        try:
-            identity = parse_stored_source_identity(source_info)
-            provider = parse_provider(identity.provider)
-        except WebsiteCrawlDomainError:
-            return None
-        job_id = identity.job_id
-        if not job_id or has_path_unsafe_characters(job_id):
-            return None
-        return cls(provider=provider, job_id=job_id, provider_instance_id=identity.provider_instance_id)
+        if self.provider is not ref.provider or self.job_id != ref.job_id:
+            return False
+        return self.provider_instance_id is None or self.provider_instance_id == ref.provider_instance_id

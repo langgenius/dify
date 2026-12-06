@@ -8,6 +8,7 @@ from services.data_source.website_crawl.contracts import (
     CrawledPage,
     ProviderCrawlProgress,
     ProviderCredential,
+    StoredSourceIdentity,
     WebsiteJobSelection,
     WebsiteSourceMode,
 )
@@ -163,19 +164,56 @@ class TestResolveJobRef:
             _resolve(world, "firecrawl", "job-1")
 
 
-class TestResolveStoredJobRef:
-    def test_a_jina_single_page_resolves(self, world: CrawlWorld) -> None:
-        ref = world.jobs.resolve_stored_job_ref(tenant_id=TENANT, provider="jinareader", job_id="")
+class TestUsableCredential:
+    @pytest.mark.parametrize("provider", [FIRECRAWL, WATERCRAWL])
+    def test_a_missing_job_is_not_found_for_providers_that_always_create_one(
+        self, world: CrawlWorld, provider: WebsiteCrawlProvider
+    ) -> None:
+        with pytest.raises(WebsiteCrawlJobError, match="Crawl job not found"):
+            world.jobs.usable_credential(world.ref(provider, ""))
+
+    def test_a_jina_single_page_needs_no_job(self, world: CrawlWorld) -> None:
+        credential = world.jobs.usable_credential(world.ref(JINA, ""))
+
+        assert credential.instance_id == JINA.instance_id()
+
+
+class TestStoredJobRef:
+    def test_rebuilds_the_reference_a_source_recorded(self, world: CrawlWorld) -> None:
+        instance = FIRECRAWL.instance_id(SELF_HOSTED)
+
+        ref = world.jobs.stored_job_ref(
+            tenant_id=TENANT, provider="firecrawl", job_id="job-1", provider_instance_id=instance
+        )
+
+        assert ref == WebsiteJobRef(tenant_id=TENANT, provider=FIRECRAWL, provider_instance_id=instance, job_id="job-1")
+
+    def test_a_malformed_recorded_instance_is_refused(self, world: CrawlWorld) -> None:
+        with pytest.raises(WebsiteCrawlJobError, match="Invalid provider instance ID"):
+            world.jobs.stored_job_ref(
+                tenant_id=TENANT, provider="firecrawl", job_id="job-1", provider_instance_id="not-a-hash"
+            )
+
+    def test_a_jina_single_page_stored_without_its_endpoint_resolves(self, world: CrawlWorld) -> None:
+        ref = world.jobs.stored_job_ref(tenant_id=TENANT, provider="jinareader", job_id="", provider_instance_id=None)
 
         assert ref == world.ref(JINA, "")
 
-    def test_a_job_stored_without_its_endpoint_fails_closed(self, world: CrawlWorld) -> None:
+    @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl", "jinareader"])
+    def test_a_job_stored_without_its_endpoint_fails_closed(self, world: CrawlWorld, provider: str) -> None:
         with pytest.raises(WebsiteCrawlJobError, match="crawl the source again"):
-            world.jobs.resolve_stored_job_ref(tenant_id=TENANT, provider="firecrawl", job_id="job-1")
+            world.jobs.stored_job_ref(tenant_id=TENANT, provider=provider, job_id="job-1", provider_instance_id=None)
 
-    def test_an_unknown_provider_is_an_input_error(self, world: CrawlWorld) -> None:
+    def test_a_missing_job_is_reported_before_the_missing_endpoint(self, world: CrawlWorld) -> None:
+        with pytest.raises(WebsiteCrawlJobError, match="Crawl job not found"):
+            world.jobs.stored_job_ref(tenant_id=TENANT, provider="firecrawl", job_id="", provider_instance_id=None)
+
+    @pytest.mark.parametrize("instance", [FIRECRAWL.instance_id(), None])
+    def test_an_unknown_provider_is_an_input_error(self, world: CrawlWorld, instance: str | None) -> None:
         with pytest.raises(WebsiteCrawlInputError, match="Invalid provider"):
-            world.jobs.resolve_stored_job_ref(tenant_id=TENANT, provider="notion", job_id="job-1")
+            world.jobs.stored_job_ref(
+                tenant_id=TENANT, provider="notion", job_id="job-1", provider_instance_id=instance
+            )
 
 
 class TestValidateStoredSource:
@@ -215,6 +253,11 @@ class TestValidateStoredSource:
 
         with pytest.raises(WebsiteCrawlJobError, match="crawl the source again"):
             world.jobs.validate_stored_source(tenant_id=TENANT, source_info=source)
+
+    def test_a_source_that_names_no_job_or_endpoint_reads_as_empty(self) -> None:
+        identity = StoredSourceIdentity.from_source_info({"provider": "jinareader"})
+
+        assert identity == StoredSourceIdentity(provider="jinareader", job_id="", provider_instance_id=None)
 
     @pytest.mark.parametrize(
         ("overrides", "message"),

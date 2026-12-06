@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.workflow.file_reference import resolve_file_record_id
+from domain.website_crawl.job_ref import StoredWebsiteSource
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models import Account
@@ -64,7 +66,8 @@ from repositories.knowledge.metadata_repository import (
 )
 from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from repositories.knowledge.summary_repository import get_documents_summary_index_status
-from services.data_source.website_crawl.contracts import StoredWebsiteSource
+from services.data_source.website_crawl.contracts import StoredSourceIdentity
+from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.document_sync import SyncDocumentRecord
 from services.knowledge.documents.contracts import (
@@ -1910,4 +1913,15 @@ def _stored_website_source(data_source_info: str | None) -> StoredWebsiteSource 
         decoded = json.loads(data_source_info)
     except ValueError:
         return None
-    return StoredWebsiteSource.parse(decoded)
+    if not isinstance(decoded, Mapping):
+        return None
+    try:
+        identity = StoredSourceIdentity.from_source_info(decoded)
+        provider = WebsiteCrawlProvider(identity.provider)
+    except (WebsiteCrawlError, ValueError):
+        return None
+    if not identity.job_id:
+        return None
+    return StoredWebsiteSource(
+        provider=provider, job_id=identity.job_id, provider_instance_id=identity.provider_instance_id
+    )
