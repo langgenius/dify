@@ -26,14 +26,14 @@ const mockAccounts = [
 ]
 
 const getTrigger = () =>
-  screen.getByRole('button', {
-    name: 'workspaceMembers.members.transferModal.transferPlaceholder',
-  })
+  screen.getByRole('combobox', { name: 'workspaceMembers.members.transferModal.transferLabel' })
 
-const getMemberButtons = () =>
-  screen.getAllByRole('button', {
-    name: /@example\.com/,
-  })
+const getSearchInput = () => screen.getByRole('combobox', { name: 'common.operation.search' })
+
+const openSelector = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(getTrigger())
+  await screen.findByRole('option', { name: /Jane Smith/ })
+}
 
 describe('MemberSelector', () => {
   const mockOnSelect = vi.fn()
@@ -43,79 +43,85 @@ describe('MemberSelector', () => {
     mockMembersHook.mockResolvedValue({ accounts: mockAccounts })
   })
 
-  it('should render selected member info', async () => {
-    render(<MemberSelector value="1" onSelect={mockOnSelect} />)
-    expect(
-      await screen.findByRole('button', {
-        name: /John Doe.*john@example\.com/,
-      }),
-    ).toBeInTheDocument()
+  it('should name the trigger with the visible label', () => {
+    render(<MemberSelector onSelect={mockOnSelect} />)
+
+    const label = screen.getByText('workspaceMembers.members.transferModal.transferLabel')
+    expect(getTrigger()).toHaveAttribute('aria-labelledby', label.id)
   })
 
-  it('should open dropdown and show filtered list on click', async () => {
+  it('should mark the trigger as empty while no member is chosen', async () => {
+    render(<MemberSelector value="" onSelect={mockOnSelect} />)
+
+    await waitFor(() => expect(getTrigger()).toHaveAttribute('data-placeholder'))
+    expect(getTrigger()).toHaveTextContent(
+      'workspaceMembers.members.transferModal.transferPlaceholder',
+    )
+  })
+
+  it('should show the selected member on the trigger', async () => {
+    render(<MemberSelector value="1" onSelect={mockOnSelect} />)
+
+    await waitFor(() => expect(getTrigger()).toHaveTextContent('John Doe'))
+    expect(getTrigger()).toHaveTextContent('john@example.com')
+    expect(getTrigger()).not.toHaveAttribute('data-placeholder')
+  })
+
+  it('should show the placeholder when the value matches no member', async () => {
+    const user = userEvent.setup()
+    render(<MemberSelector value="nonexistent-id" onSelect={mockOnSelect} />)
+
+    await openSelector(user)
+    expect(getTrigger()).toHaveTextContent(
+      'workspaceMembers.members.transferModal.transferPlaceholder',
+    )
+  })
+
+  it('should list members without the excluded ones', async () => {
     const user = userEvent.setup()
     render(<MemberSelector onSelect={mockOnSelect} exclude={['1']} />)
 
-    await user.click(getTrigger())
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
+    await openSelector(user)
 
-    const items = getMemberButtons()
-    expect(items).toHaveLength(2) // Jane and Bob (John excluded)
-    expect(screen.queryByText('John Doe')).not.toBeInTheDocument()
-    expect(screen.getByText('Jane Smith')).toBeInTheDocument()
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      expect.stringContaining('Jane Smith'),
+      expect.stringContaining('Bob Wilson'),
+    ])
   })
 
-  it('should filter list by search value', async () => {
+  it('should mark the selected member as selected', async () => {
+    const user = userEvent.setup()
+    render(<MemberSelector value="2" onSelect={mockOnSelect} />)
+
+    await waitFor(() => expect(getTrigger()).toHaveTextContent('Jane Smith'))
+    await openSelector(user)
+
+    expect(screen.getByRole('option', { name: /Jane Smith/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('option', { name: /Bob Wilson/ })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    )
+  })
+
+  it.each([
+    { by: 'name', query: 'jANE', expected: 'Jane Smith' },
+    { by: 'email', query: 'JOHN@', expected: 'John Doe' },
+  ])('should filter members by $by ignoring case', async ({ query, expected }) => {
     const user = userEvent.setup()
     render(<MemberSelector onSelect={mockOnSelect} />)
 
-    await user.click(getTrigger())
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    await user.type(screen.getByRole('searchbox', { name: 'common.operation.search' }), 'Jane')
+    await openSelector(user)
+    await user.type(getSearchInput(), query)
 
-    const items = getMemberButtons()
-    expect(items).toHaveLength(1)
-    expect(screen.getByText('Jane Smith')).toBeInTheDocument()
-    expect(screen.queryByText('Bob Wilson')).not.toBeInTheDocument()
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(1)
+    expect(options[0]).toHaveTextContent(expected)
   })
 
-  it('should call onSelect and close dropdown when an item is clicked', async () => {
-    const user = userEvent.setup()
-    render(<MemberSelector onSelect={mockOnSelect} />)
-
-    await user.click(getTrigger())
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    await user.click(screen.getByRole('button', { name: /Jane Smith.*jane@example\.com/ }))
-
-    expect(mockOnSelect).toHaveBeenCalledWith('2')
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('searchbox', { name: 'common.operation.search' }),
-      ).not.toBeInTheDocument()
-    })
-  })
-
-  it('should filter list by email when name does not match', async () => {
-    const user = userEvent.setup()
-    render(<MemberSelector onSelect={mockOnSelect} />)
-
-    await user.click(getTrigger())
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    await user.type(screen.getByRole('searchbox', { name: 'common.operation.search' }), 'john@')
-
-    const items = getMemberButtons()
-    expect(items).toHaveLength(1)
-    expect(screen.getByText('John Doe')).toBeInTheDocument()
-    expect(screen.queryByText('Jane Smith')).not.toBeInTheDocument()
-  })
-
-  it('should show placeholder when value does not match any account', () => {
-    render(<MemberSelector value="nonexistent-id" onSelect={mockOnSelect} />)
-
-    expect(getTrigger()).toBeInTheDocument()
-  })
-
-  it('should filter by email when account name is empty', async () => {
+  it('should find a member without a name by email', async () => {
     const user = userEvent.setup()
     mockMembersHook.mockResolvedValue({
       accounts: [
@@ -125,60 +131,70 @@ describe('MemberSelector', () => {
     })
     render(<MemberSelector onSelect={mockOnSelect} />)
 
-    await user.click(getTrigger())
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    await user.type(screen.getByRole('searchbox', { name: 'common.operation.search' }), 'noname@')
+    await openSelector(user)
+    await user.type(getSearchInput(), 'noname@')
 
-    const items = getMemberButtons()
-    expect(items).toHaveLength(1)
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(1)
+    expect(options[0]).toHaveTextContent('noname@example.com')
   })
 
-  it('should not match account when neither name nor email contains search value', async () => {
+  it('should show the empty state when no member matches the search', async () => {
     const user = userEvent.setup()
     render(<MemberSelector onSelect={mockOnSelect} />)
 
-    await user.click(getTrigger())
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    await user.type(
-      screen.getByRole('searchbox', { name: 'common.operation.search' }),
-      'xyz-no-match-xyz',
-    )
+    await openSelector(user)
+    await user.type(getSearchInput(), 'xyz-no-match-xyz')
 
-    expect(screen.queryAllByRole('button', { name: /@example\.com/ })).toHaveLength(0)
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
+    expect(screen.getByText('common.noData')).toBeInTheDocument()
   })
 
-  it.each([
-    ['Enter', '{Enter}'],
-    ['Space', ' '],
-  ])('should open the dropdown with the %s key', async (_, key) => {
+  it('should select a member on click and close the popup', async () => {
     const user = userEvent.setup()
     render(<MemberSelector onSelect={mockOnSelect} />)
 
-    const trigger = getTrigger()
-    trigger.focus()
-    await user.keyboard(key)
-
-    expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    expect(getMemberButtons()).toHaveLength(3)
-  })
-
-  it.each([
-    ['Enter', '{Enter}'],
-    ['Space', ' '],
-  ])('should select a member with the %s key', async (_, key) => {
-    const user = userEvent.setup()
-    render(<MemberSelector onSelect={mockOnSelect} />)
-
-    await user.click(getTrigger())
-    await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    const jane = screen.getByRole('button', { name: /Jane Smith.*jane@example\.com/ })
-    jane.focus()
-    await user.keyboard(key)
+    await openSelector(user)
+    await user.click(screen.getByRole('option', { name: /Jane Smith/ }))
 
     expect(mockOnSelect).toHaveBeenCalledWith('2')
-    expect(
-      screen.queryByRole('searchbox', { name: 'common.operation.search' }),
-    ).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+  })
+
+  it('should select the highlighted member with arrow keys and Enter and close the popup', async () => {
+    const user = userEvent.setup()
+    render(<MemberSelector onSelect={mockOnSelect} />)
+
+    await openSelector(user)
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+
+    expect(mockOnSelect).toHaveBeenCalledWith('2')
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+  })
+
+  it('should open the popup with the Space key on the trigger', async () => {
+    const user = userEvent.setup()
+    render(<MemberSelector onSelect={mockOnSelect} />)
+
+    getTrigger().focus()
+    await user.keyboard(' ')
+
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+    expect(getTrigger()).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('should clear the search when the popup reopens', async () => {
+    const user = userEvent.setup()
+    render(<MemberSelector onSelect={mockOnSelect} />)
+
+    await openSelector(user)
+    await user.type(getSearchInput(), 'Jane')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(getTrigger()).toHaveAttribute('aria-expanded', 'false'))
+    expect(mockOnSelect).not.toHaveBeenCalled()
+
+    await openSelector(user)
+    expect(getSearchInput()).toHaveValue('')
+    expect(screen.getAllByRole('option')).toHaveLength(3)
   })
 })

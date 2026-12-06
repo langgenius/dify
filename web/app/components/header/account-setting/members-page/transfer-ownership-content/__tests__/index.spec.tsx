@@ -156,11 +156,14 @@ describe('TransferOwnershipContent', () => {
     const transfer = screen.getByRole('button', { name: /members\.transferModal\.transfer$/i })
     expect(transfer).toBeDisabled()
     await user.click(
-      screen.getByRole('button', { name: /members\.transferModal\.transferPlaceholder/i }),
+      screen.getByRole('combobox', { name: /members\.transferModal\.transferLabel/i }),
     )
-    expect(screen.queryByRole('button', { name: /Current Owner/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /New Owner/ }))
-    await user.click(screen.getByRole('button', { name: /members\.transferModal\.transfer$/i }))
+    const newOwner = await screen.findByRole('option', { name: /New Owner/ })
+    expect(screen.queryByRole('option', { name: /Current Owner/ })).not.toBeInTheDocument()
+    await user.click(newOwner)
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(transfer).toBeEnabled()
+    await user.click(transfer)
   }
 
   it('should complete ownership transfer flow through all steps', async () => {
@@ -198,6 +201,29 @@ describe('TransferOwnershipContent', () => {
       )
       expect(window.location.reload).toHaveBeenCalled()
     })
+  })
+
+  it('closes only the member picker on Escape and returns focus to its trigger', async () => {
+    const user = userEvent.setup()
+    mockEmailVerification()
+
+    renderModal()
+    await goToTransferStep(user)
+    const trigger = await screen.findByRole('combobox', {
+      name: /members\.transferModal\.transferLabel/i,
+    })
+    await user.click(trigger)
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(trigger).toHaveFocus()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(mockOnClose).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('button', { name: /members\.transferModal\.transfer$/i }),
+    ).toBeDisabled()
   })
 
   it('should handle timer countdown and resend', async () => {
