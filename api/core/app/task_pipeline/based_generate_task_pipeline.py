@@ -22,6 +22,7 @@ from core.app.entities.task_entities import (
 from core.errors.error import QuotaExceededError
 from core.moderation.factory import get_app_moderation
 from core.moderation.output_moderation import ModerationRule, OutputModeration
+from core.plugin.impl.exc import PluginRuntimeError
 from extensions.application_services.moderation_policy import platform_owns_openai_moderation
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 from models.enums import MessageStatus
@@ -67,7 +68,7 @@ class BasedGenerateTaskPipeline[AppGenerateEntityT: AppGenerateEntity]:
         match e:
             case InvokeAuthorizationError():
                 err = InvokeAuthorizationError("Incorrect API key provided")
-            case InvokeError() | ValueError() | AgentBackendError():
+            case InvokeError() | ValueError() | AgentBackendError() | PluginRuntimeError():
                 err = e
             case _:
                 description = getattr(e, "description", None)

@@ -47,6 +47,7 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id
+from core.plugin.impl.exc import PluginRuntimeError
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
@@ -218,6 +219,8 @@ class CompletionMessageApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -592,6 +595,8 @@ def _chat_generation_errors() -> Generator[None]:
         raise
     except CompletionRequestError:
         raise
+    except PluginRuntimeError as e:
+        raise InternalServerError(description=e.description) from e
     except InvokeError as e:
         raise CompletionRequestError(e.description) from e
     except ValueError as e:

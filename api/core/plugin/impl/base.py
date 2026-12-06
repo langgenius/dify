@@ -73,6 +73,47 @@ logger = logging.getLogger(__name__)
 PLUGIN_DAEMON_MAX_PATH_LENGTH = 4096
 PLUGIN_DAEMON_MAX_PATH_DECODE_DEPTH = 8
 
+# Provider plugins (e.g. Tongyi/DashScope) sometimes forward the SDK's
+# ServiceUnavailableError while embedding HTTP 429 in the message instead of
+# raising InvokeRateLimitError. Remap those mislabels at the plugin boundary.
+_PROVIDER_RATE_LIMIT_MISLABEL_TYPES = frozenset(
+    {
+        "ServiceUnavailableError",
+        InvokeServerUnavailableError.__name__,
+    }
+)
+_PROVIDER_HTTP_429_MARKERS = (
+    "status code: 429",
+    "status_code: 429",
+    "status code 429",
+    "http 429",
+)
+
+
+def _plugin_invoke_error_message(error_object: Mapping[str, Any]) -> str | None:
+    """Return the plugin invoke detail string when present.
+
+    Preconditions: ``error_object`` is the decoded PluginInvokeError payload.
+    Postconditions: returns the ``message`` field only when it is a ``str``.
+    """
+    message = error_object.get("message")
+    return message if isinstance(message, str) else None
+
+
+def _indicates_provider_http_429(message: str | None) -> bool:
+    """Detect provider payloads that report an HTTP 429 rate limit.
+
+    Preconditions: ``message`` is the plugin-provided detail string or ``None``.
+    Postconditions: True only when the text reports HTTP 429 / rate limiting;
+    unrelated unavailable errors stay False.
+    """
+    if message is None:
+        return False
+    normalized = message.casefold()
+    if any(marker in normalized for marker in _PROVIDER_HTTP_429_MARKERS):
+        return True
+    return "429" in normalized and "rate limit" in normalized
+
 _httpx_client: httpx.Client = get_pooled_http_client(
     "plugin_daemon",
     lambda: httpx.Client(limits=httpx.Limits(max_keepalive_connections=50, max_connections=100), trust_env=False),
@@ -418,6 +459,14 @@ class BasePluginClient:
             case PluginInvokeError.__name__:
                 error_object = json.loads(message)
                 invoke_error_type = error_object.get("error_type")
+                invoke_message = _plugin_invoke_error_message(error_object)
+                # Tongyi and similar plugins may label HTTP 429 as ServiceUnavailableError.
+                if (
+                    isinstance(invoke_error_type, str)
+                    and invoke_error_type in _PROVIDER_RATE_LIMIT_MISLABEL_TYPES
+                    and _indicates_provider_http_429(invoke_message)
+                ):
+                    raise InvokeRateLimitError(description=invoke_message)
                 match invoke_error_type:
                     case NotImplementedError.__name__:
                         raise PluginNotImplementedError(description=message)
