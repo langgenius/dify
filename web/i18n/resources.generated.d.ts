@@ -6225,6 +6225,7 @@ export default interface Resources {
     'detailPanel.endpoints': 'Endpoints'
     'detailPanel.endpointsDocLink': 'View the document'
     'detailPanel.endpointsEmpty': "Click the '+' button to add an endpoint"
+    'detailPanel.endpointsLoadMore': 'Load more'
     'detailPanel.endpointsTip': 'This integration provides specific functionalities via endpoints, and you can configure multiple endpoint sets for current workspace.'
     'detailPanel.modelNum': '{{num}} MODELS INCLUDED'
     'detailPanel.operation.back': 'Back'
