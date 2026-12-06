@@ -43,6 +43,7 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
+from core.plugin.impl.exc import PluginRuntimeError
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
@@ -202,7 +203,7 @@ class CompletionApi(Resource):
             400: (
                 "- `app_unavailable` : App unavailable or misconfigured.\n"
                 "- `provider_not_initialize` : No valid model provider credentials found.\n"
-                "- `provider_quota_exceeded` : Model provider quota exhausted.\n"
+                "- `provider_quota_exceeded` : Hosted model provider quota or credits exhausted.\n"
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Text generation failed."
             ),
@@ -286,6 +287,8 @@ class CompletionApi(Resource):
             raise ProviderModelCurrentlyNotSupportError() from caught_error
         except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
             raise InvokeRateLimitHttpError(ex.description) from ex
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -373,7 +376,7 @@ class ChatApi(Resource):
                 "- `not_chat_app` : App mode does not match the API route.\n"
                 "- `conversation_completed` : The conversation has ended.\n"
                 "- `provider_not_initialize` : No valid model provider credentials found.\n"
-                "- `provider_quota_exceeded` : Model provider quota exhausted.\n"
+                "- `provider_quota_exceeded` : Hosted model provider quota or credits exhausted.\n"
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Text generation failed."
             ),
@@ -488,6 +491,8 @@ class ChatApi(Resource):
             raise ProviderModelCurrentlyNotSupportError() from caught_error
         except (InvokeRateLimitError, ProviderInvokeRateLimitError) as ex:
             raise InvokeRateLimitHttpError(ex.description) from ex
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:

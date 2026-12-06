@@ -80,3 +80,9 @@ def test_error_classes_have_description() -> None:
             continue
         assert isinstance(cls.description, str), f"{cls.__name__} missing description"
         assert len(cls.description) > 0, f"{cls.__name__} has empty description"
+
+
+def test_provider_quota_exceeded_message_identifies_hosted_provider() -> None:
+    """provider_quota_exceeded should name the hosted model provider, not legacy Hosted OpenAI."""
+    assert "Hosted Model Provider" in ProviderQuotaExceededError.description
+    assert "OpenAI" not in ProviderQuotaExceededError.description
