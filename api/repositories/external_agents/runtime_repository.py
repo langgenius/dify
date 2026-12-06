@@ -1385,9 +1385,10 @@ class ExternalRuntimeRepository:
                 observation = replace(
                     current.observation, state=ExternalCallState.UNKNOWN, reason="task_correlation_failed"
                 )
-            changed_action = (observation.execution_state, observation.action) != (
+            changed_action = (observation.execution_state, observation.action, observation.can_supplement) != (
                 current.observation.execution_state,
                 current.observation.action,
+                current.observation.can_supplement,
             )
             observation = replace(observation, version=current.observation.version + int(changed_action))
             terminal = observation.state in _CALL_FINAL
@@ -1396,12 +1397,20 @@ class ExternalRuntimeRepository:
                 ExternalCallState.FAILED: LocalState.FAILED,
                 ExternalCallState.CANCELLED: LocalState.STOPPED,
             }.get(observation.state, LocalState.WAITING)
+            if (
+                current.invocation.submission_state == SubmissionState.ACCEPTED
+                or observation.task_id is not None
+                or observation.execution_state == "completed"
+            ):
+                submission = SubmissionState.ACCEPTED
+            elif observation.state == ExternalCallState.FAILED:
+                submission = SubmissionState.REJECTED
+            else:
+                submission = SubmissionState.UNKNOWN
             value = replace(
                 current.invocation,
                 version=current.invocation.version + 1,
-                submission_state=SubmissionState.UNKNOWN
-                if observation.state == ExternalCallState.UNKNOWN
-                else SubmissionState.ACCEPTED,
+                submission_state=submission,
                 remote_task_id=observation.task_id,
                 remote_context_id=observation.context_id,
                 remote_state=observation.execution_state or current.invocation.remote_state,

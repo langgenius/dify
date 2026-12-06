@@ -191,6 +191,19 @@ class ExternalAgentCallWorker:
             return False
         unavailable = snapshot.state == ExternalCallState.INPUT_REQUIRED and not snapshot.can_supplement
         authorization = snapshot.state == ExternalCallState.AUTH_REQUIRED
+        if snapshot.output is not None:
+            # Progress can advance while a provider reports the same state.
+            # Stable content keys suppress replay without hiding later output.
+            serialized = json.dumps(snapshot.output, sort_keys=True, ensure_ascii=False, allow_nan=False)
+            digest = sha256(serialized.encode()).hexdigest()
+            self._calls.append_child_message(
+                scope,
+                permit.call_id,
+                permit.dispatch_token,
+                f"external-progress:{digest}",
+                MessageKind.PROGRESS,
+                snapshot.output,
+            )
         if snapshot.action is not None and snapshot.state in (
             ExternalCallState.INPUT_REQUIRED,
             ExternalCallState.AUTH_REQUIRED,
@@ -206,19 +219,6 @@ class ExternalAgentCallWorker:
                 f"external-action:{snapshot.version}",
                 MessageKind.NEEDS_INPUT,
                 payload,
-            )
-        elif snapshot.output is not None:
-            # Progress can advance while a provider reports the same state.
-            # Stable content keys suppress replay without hiding later output.
-            serialized = json.dumps(snapshot.output, sort_keys=True, ensure_ascii=False, allow_nan=False)
-            digest = sha256(serialized.encode()).hexdigest()
-            self._calls.append_child_message(
-                scope,
-                permit.call_id,
-                permit.dispatch_token,
-                f"external-progress:{digest}",
-                MessageKind.PROGRESS,
-                snapshot.output,
             )
         if authorization or unavailable:
             reason = "external_auth_required" if authorization else "external_input_unsupported"

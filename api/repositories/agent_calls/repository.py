@@ -813,6 +813,27 @@ def _external_blocker(session: Session, call: AgentCall, after_sequence: int) ->
     )
 
 
+def _actionable_message(session: Session, call: AgentCall, message: CallMessage) -> CallMessage:
+    """Include the safe output observed with an external question without changing its replay identity."""
+    if call.target_kind != TargetKind.EXTERNAL or not isinstance(message.payload, dict):
+        return message
+    progress = session.scalar(
+        select(AgentCallMessage)
+        .where(
+            AgentCallMessage.tenant_id == call.tenant_id,
+            AgentCallMessage.call_id == call.id,
+            AgentCallMessage.sequence < message.sequence,
+            AgentCallMessage.kind == MessageKind.PROGRESS.value,
+            AgentCallMessage.message_key.startswith("external-progress:"),
+        )
+        .order_by(AgentCallMessage.sequence.desc())
+        .limit(1)
+    )
+    if progress is None:
+        return message
+    return replace(message, payload={**message.payload, "partial_output": deepcopy(progress.payload)})
+
+
 def _terminal_offer(call: AgentCall, now: datetime, *, replay: bool) -> ResultOffer | None:
     """Reserve once and optionally replay the identical unacknowledged result identity."""
     if call.terminal_at is None or call.delivery_consumed_at is not None:
@@ -1587,7 +1608,12 @@ class SqlAlchemyAgentCallRepository:
                 return CallDelivery(DeliveryKind.CLOSED, call.id, after_sequence)
             blocker = _external_blocker(session, call, after_sequence)
             if blocker is not None:
-                return CallDelivery(DeliveryKind.ACTIONABLE, call.id, blocker.sequence, message=_message(blocker))
+                return CallDelivery(
+                    DeliveryKind.ACTIONABLE,
+                    call.id,
+                    blocker.sequence,
+                    message=_actionable_message(session, call, _message(blocker)),
+                )
             if call.terminal_at is not None:
                 offer = _terminal_offer(call, now, replay=True)
                 if offer is not None:
@@ -1623,7 +1649,12 @@ class SqlAlchemyAgentCallRepository:
                 if message.kind == MessageKind.NEEDS_INPUT and isinstance(payload, dict):
                     question = payload.get("question")
                     if isinstance(question, str) and question.strip():
-                        return CallDelivery(DeliveryKind.ACTIONABLE, call.id, message.sequence, message=message)
+                        return CallDelivery(
+                            DeliveryKind.ACTIONABLE,
+                            call.id,
+                            message.sequence,
+                            message=_actionable_message(session, call, message),
+                        )
             return CallDelivery(DeliveryKind.PENDING, call.id, page.next_sequence)
 
     def pending_result_offers(

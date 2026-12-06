@@ -244,7 +244,7 @@ class ExternalAgentCallAdapter:
             response = self._gateway.get_task(connection, current.task_id, timeout_seconds=self._io_timeout)
             snapshot = self._observation(owned, connection, response)
         except (GatewayError, RuntimeError) as error:
-            snapshot = replace(current, state=ExternalCallState.UNKNOWN, reason=error.code, can_supplement=False)
+            snapshot = replace(current, state=ExternalCallState.UNKNOWN, reason=error.code)
         return self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
 
     def supplement(self, attempt: DispatchInput, sequence: int, payload: JsonValue) -> ExternalCallSnapshot:
@@ -308,9 +308,15 @@ class ExternalAgentCallAdapter:
         if receipt.kind == GatewayReceiptKind.MESSAGE:
             actual_task = receipt.payload.get("taskId") if isinstance(receipt.payload.get("taskId"), str) else None
         if current.task_id and current.task_id != actual_task:
-            raise GatewayError("task_correlation_failed", "The response belongs to another external Task.")
+            raise GatewayError(
+                "task_correlation_failed", "The response belongs to another external Task.", submission_unknown=True
+            )
         if context and receipt.context_id != context:
-            raise GatewayError("context_correlation_failed", "The response belongs to another external context.")
+            raise GatewayError(
+                "context_correlation_failed",
+                "The response belongs to another external context.",
+                submission_unknown=True,
+            )
 
     @staticmethod
     def _status_message(receipt: GatewayReceipt) -> JsonObject:
@@ -323,7 +329,11 @@ class ExternalAgentCallAdapter:
             or message.get("taskId") not in (None, receipt.task_id)
             or message.get("contextId") not in (None, receipt.context_id)
         ):
-            raise GatewayError("task_correlation_failed", "The status Message belongs to another external Task.")
+            raise GatewayError(
+                "task_correlation_failed",
+                "The status Message belongs to another external Task.",
+                submission_unknown=True,
+            )
         return message
 
     def _observation(
@@ -335,7 +345,9 @@ class ExternalAgentCallAdapter:
         current = owned.observation
         if receipt.kind == GatewayReceiptKind.MESSAGE:
             if receipt.payload.get("taskId") is not None:
-                raise GatewayError("task_correlation_failed", "A direct output cannot assign an unbound Task.")
+                raise GatewayError(
+                    "task_correlation_failed", "A direct output cannot assign an unbound Task.", submission_unknown=True
+                )
             data = _safe_output(_part_list(receipt.payload), limit=self._limit)
             return ExternalCallSnapshot(
                 current.invocation_id,
@@ -346,7 +358,9 @@ class ExternalAgentCallAdapter:
                 execution_state="completed",
             )
         if task is None or receipt.state not in _REMOTE_STATES:
-            raise GatewayError("invalid_response", "The remote Task has no supported identity or state.")
+            raise GatewayError(
+                "invalid_response", "The remote Task has no supported identity or state.", submission_unknown=True
+            )
         remote_state, state = _REMOTE_STATES[receipt.state]
         message = self._status_message(receipt)
         artifacts = receipt.payload.get("artifacts")
