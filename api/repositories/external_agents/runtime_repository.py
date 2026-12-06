@@ -1279,7 +1279,9 @@ class ExternalRuntimeRepository:
                 AgentCall.target_id == call.target_id,
                 AgentCall.context_id == call.context_id,
                 AgentCall.snapshot_id == call.snapshot_id,
-                AgentCall.execution_ref == AgentCall.id,
+                # The verified Invocation ID equals the Call ID, but the generic execution
+                # reference is text (and PostgreSQL does not compare it to a UUID column).
+                AgentCall.execution_ref == call.previous_call_id,
                 AgentCall.terminal_at.is_not(None),
             )
         )
