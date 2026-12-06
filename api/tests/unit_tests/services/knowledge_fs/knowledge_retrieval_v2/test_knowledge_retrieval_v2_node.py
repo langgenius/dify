@@ -505,16 +505,24 @@ def _node(
 
 
 def test_query_accepts_secret_environment_variable() -> None:
+    secret_var = SecretVariable(name="query", value="  camera  ")
     runtime_state = _runtime_state()
-    runtime_state.variable_pool.add(["env", "query"], SecretVariable(name="query", value="  camera  "))
-    node = KnowledgeRetrievalV2Node(
-        node_id="retrieval-v2",
-        data=KnowledgeRetrievalV2NodeData.model_validate(_node_data(query_variable_selector=["env", "query"])),
-        init_params=build_test_graph_init_params(),
+    runtime_state.variable_pool.add(["env", "query"], secret_var)
+    service = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.9, space="space-a", text="A")})
+    node = _node(
+        service=service,
+        spaces=["space-a"],
         runtime_state=runtime_state,
+        node_data_overrides={"query_variable_selector": ["env", "query"]},
     )
 
     assert node._resolve_query() == "camera"
+    result = node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert service.calls[0]["payload"].query == "camera"  # type: ignore[union-attr]
+    assert result.inputs["query"] == SecretVariable(name="query", value="camera").log
+    assert result.inputs["query"] != "camera"
 
 
 def test_node_data_normalizes_space_ids_and_rejects_auto_or_unbounded_spaces() -> None:

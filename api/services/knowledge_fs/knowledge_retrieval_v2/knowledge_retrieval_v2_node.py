@@ -209,7 +209,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         started_at = time.perf_counter()
         usage = LLMUsage.empty_usage()
         try:
-            query = self._resolve_query()
+            query, logged_query = self._resolve_query_and_logged_query()
             run_context = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
             query_images, query_image_inputs = self._resolve_query_images(run_context)
             if not query and not query_images:
@@ -234,7 +234,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
             if not result_items and all(not response.items for _, response in responses):
                 self._enqueue_failed_retrieval_captures(
                     run_context=run_context,
-                    query=query,
+                    query=logged_query,
                     responses=responses,
                 )
             metrics = self._aggregate_metrics(
@@ -245,7 +245,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
             )
             return NodeRunResult(
                 status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                inputs={"query": query, **({"query_images": query_image_inputs} if query_image_inputs else {})},
+                inputs={"query": logged_query, **({"query_images": query_image_inputs} if query_image_inputs else {})},
                 process_data={"knowledge_fs": metrics},
                 outputs={
                     "result": ArrayObjectSegment(value=result_items),
@@ -280,13 +280,17 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
 
         Unsupported types and queries exceeding 16,000 characters raise a configuration error.
         """
+        query, _ = self._resolve_query_and_logged_query()
+        return query
 
+    def _resolve_query_and_logged_query(self) -> tuple[str, str]:
+        """Return (raw_query, redacted_query) so SecretSegment values are masked in persisted inputs and OTel."""
         selector = self._node_data.query_variable_selector
         if not selector:
-            return ""
+            return "", ""
         variable = self.runtime_state.variable_pool.get(selector)
         if variable is None:
-            return ""
+            return "", ""
         if not isinstance(variable, (StringSegment, SecretSegment)):
             raise KnowledgeFSRetrievalConfigurationError("Agent Knowledge Base query variable must be a string")
         query = variable.value.strip()
@@ -294,7 +298,8 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
             raise KnowledgeFSRetrievalConfigurationError(
                 "Agent Knowledge Base query variable must contain at most 16000 characters"
             )
-        return query
+        logged_query = SecretSegment(value=query).log if isinstance(variable, SecretSegment) else query
+        return query, logged_query
 
     def _resolve_query_images(
         self,

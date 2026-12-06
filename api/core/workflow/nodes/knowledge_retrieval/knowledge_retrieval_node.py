@@ -94,6 +94,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
                 llm_usage=usage,
             )
         variables: dict[str, Any] = {}
+        logged_inputs: dict[str, Any] = {}
         # extract variables
         if self._node_data.query_variable_selector:
             variable = self.runtime_state.variable_pool.get(self._node_data.query_variable_selector)
@@ -105,6 +106,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
                 )
             query = variable.value
             variables["query"] = query
+            logged_inputs["query"] = variable.log if isinstance(variable, SecretSegment) else query
 
         if self._node_data.query_attachment_selector:
             variable = self.runtime_state.variable_pool.get(self._node_data.query_attachment_selector)
@@ -118,6 +120,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
                 variables["attachments"] = variable.value
             else:
                 variables["attachments"] = [variable.value]
+            logged_inputs["attachments"] = variables["attachments"]
 
         try:
             result = self._retrieve(node_data=self._node_data, variables=variables)
@@ -125,7 +128,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
             outputs = {"result": ArrayObjectSegment(value=[item.model_dump(by_alias=True) for item in result.sources])}
             return NodeRunResult(
                 status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                inputs=variables,
+                inputs=logged_inputs,
                 process_data={"usage": jsonable_encoder(usage)},
                 outputs=outputs,
                 metadata={
@@ -139,7 +142,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
             logger.warning(e, exc_info=True)
             return NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
-                inputs=variables,
+                inputs=logged_inputs,
                 error=str(e),
                 error_type=type(e).__name__,
                 llm_usage=usage,
@@ -148,7 +151,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
             logger.warning("Error when running knowledge retrieval node", exc_info=True)
             return NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
-                inputs=variables,
+                inputs=logged_inputs,
                 error=str(e),
                 error_type=type(e).__name__,
                 llm_usage=usage,
@@ -158,7 +161,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
             logger.warning(e, exc_info=True)
             return NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
-                inputs=variables,
+                inputs=logged_inputs,
                 error=str(e),
                 error_type=type(e).__name__,
                 llm_usage=usage,
