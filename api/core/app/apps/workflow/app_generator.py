@@ -34,7 +34,12 @@ from core.app.entities.task_entities import (
     WorkflowAppPausedBlockingResponse,
     WorkflowAppStreamResponse,
 )
-from core.app.file_access import grant_upload_file_access
+from core.app.file_access import (
+    FileAccessScope,
+    bind_file_access_scope,
+    get_current_file_access_scope,
+    grant_upload_file_access,
+)
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import (
@@ -77,6 +82,23 @@ def _extract_trace_session_id_from_debug_args(args: Mapping[str, Any] | Any) -> 
     if isinstance(args, Mapping):
         return extract_trace_session_id_from_args(args)
     return extract_trace_session_id_from_args({"trace_session_id": getattr(args, "trace_session_id", None)})
+
+
+def _stream_with_file_access_scope[ResponseT](
+    response: Generator[ResponseT], scope: FileAccessScope
+) -> Generator[ResponseT]:
+    """Resume and close lazy response serialization under the Workflow's original file grants."""
+    try:
+        while True:
+            with bind_file_access_scope(scope):
+                try:
+                    chunk = next(response)
+                except StopIteration:
+                    return
+            yield chunk
+    finally:
+        with bind_file_access_scope(scope):
+            response.close()
 
 
 class WorkflowAppGenerator(BaseAppGenerator):
@@ -426,6 +448,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             grant_file_default_access(application_generate_entity.app_config.variables)
             # Restore grants before copying contexts for both workers and responses.
             restore_file_access()
+            response_file_scope = get_current_file_access_scope()
             # init queue manager
             queue_manager = WorkflowAppQueueManager(
                 task_id=application_generate_entity.task_id,
@@ -491,6 +514,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 raise
 
             if isinstance(converted_response, Generator):
+                if response_file_scope is not None:
+                    converted_response = _stream_with_file_access_scope(converted_response, response_file_scope)
                 return self._wrap_stream_with_worker_thread_join(converted_response, worker_thread)
 
             self._join_worker_thread(worker_thread)
