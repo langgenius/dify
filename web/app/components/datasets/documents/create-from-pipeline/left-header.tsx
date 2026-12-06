@@ -16,7 +16,7 @@ type LeftHeaderProps = {
 }
 
 const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
   const { t } = useTranslation(['common'])
 
   return (

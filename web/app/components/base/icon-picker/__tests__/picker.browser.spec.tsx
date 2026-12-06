@@ -3,9 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { apiError, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { emojiCatalogOptions } from '../emoji-data'
 import { IconPickerDialog } from './harness'
+import { uploadImage } from './upload-image'
 
 const emojis = [
   '😀',
@@ -97,7 +98,7 @@ it('navigates a visible candidate after filtering, confirms with Enter, and disc
   await expect.element(input).not.toHaveAttribute('aria-activedescendant', first.element().id)
   const chosen = document.getElementById(
     input.element().getAttribute('aria-activedescendant')!,
-  )!.textContent!
+  )!.textContent
   await userEvent.keyboard('{Enter}')
   await expect.element(input).toHaveValue('Face')
   const green = page.getByRole('radio', { name: 'app.iconPicker.color.green' })
@@ -171,12 +172,7 @@ it('distinguishes keyboard focus from the selected color', async () => {
 })
 
 it('locks image editing during submission and restores it after failure', async () => {
-  let rejectUpload!: (reason: Error) => void
-  fake.console.files.upload.post.mockReturnValueOnce(
-    new Promise((_, reject) => {
-      rejectUpload = reject
-    }),
-  )
+  const upload = hold(fake.console.files.upload.post)
   const client = new QueryClient()
   client.setQueryData(emojiCatalogOptions.queryKey, [])
   await render(
@@ -193,7 +189,7 @@ it('locks image editing during submission and restores it after failure', async 
   const blob = await new Promise<Blob>((resolve) =>
     canvas.toBlob((value) => resolve(value!), 'image/png'),
   )
-  await page.getByTestId('image-input').upload(new File([blob], 'icon.png', { type: 'image/png' }))
+  await uploadImage(new File([blob], 'icon.png', { type: 'image/png' }))
   const crop = page.getByRole('group', { name: 'app.iconPicker.crop' })
   await expect.element(crop).toBeVisible()
   const cropElement = crop.element() as HTMLElement
@@ -201,11 +197,12 @@ it('locks image editing during submission and restores it after failure', async 
   await expect.element(crop).toHaveFocus()
   const zoom = page.getByRole('slider', { name: 'app.iconPicker.zoom' })
   await page.getByRole('button', { name: 'app.iconPicker.ok' }).click()
-  await expect.poll(() => fake.console.files.upload.post.mock.calls.length).toBe(1)
   await expect.element(zoom).toBeDisabled()
+  // Cropping and encoding take a while on a slow runner; wait for the request itself.
+  await upload.arrived
   cropElement.focus()
   expect(document.activeElement).not.toBe(cropElement)
-  rejectUpload(apiError({ status: 503, code: 'UPLOAD_FAILED', message: 'Upload failed' }))
+  upload.reject(apiError({ status: 503, code: 'UPLOAD_FAILED', message: 'Upload failed' }))
   await expect.element(page.getByRole('alert')).toBeVisible()
   await expect.element(zoom).toBeEnabled()
   cropElement.focus()

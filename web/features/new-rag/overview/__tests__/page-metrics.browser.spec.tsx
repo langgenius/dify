@@ -7,6 +7,7 @@ import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { createOverviewData } from '@/test/new-rag-overview'
+import { createTestNavigation } from '@/test/next-navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeOverviewPage } from '../page'
 
@@ -23,13 +24,6 @@ vi.mock('@/next/link', () => ({
       {children}
     </a>
   ),
-}))
-
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/datasets/new/space-1/overview',
-  useRouter: () => ({ push: vi.fn() }),
 }))
 
 type OverviewResource =
@@ -146,39 +140,49 @@ function hold(resource: OverviewResource) {
     gate.resolve()
   }
 }
-async function renderOverview({
-  deploymentEdition = 'COMMUNITY',
-  searchParams = '',
-  settle = true,
-  spacePermissions = ['knowledge_space_document_write'],
-}: {
+type RenderOverviewOptions = {
   deploymentEdition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   searchParams?: string
-  settle?: boolean
   spacePermissions?: KnowledgeFsProductPermission[]
-} = {}) {
+}
+
+async function renderUnsettledOverview({
+  deploymentEdition = 'COMMUNITY',
+  searchParams = '',
+  spacePermissions = ['knowledge_space_document_write'],
+}: RenderOverviewOptions = {}) {
   const onUrlUpdate = vi.fn()
   const { wrapper: Wrapper, queryClient } = createConsoleQueryWrapper({
     knowledgeFsFeatures: { upload_enabled: true },
     systemFeatures: { deployment_edition: deploymentEdition },
   })
   onTestFinished(() => queryClient.clear())
+  const { NavigationProvider } = createTestNavigation({
+    url: `/datasets/new/space-1/overview${searchParams}`,
+  })
   const view = await render(
-    <Wrapper>
-      <QueryTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
-        <KnowledgeSpaceTestProvider
-          space={createKnowledgeSpaceFixture({ permission_keys: spacePermissions })}
-        >
-          <KnowledgeOverviewPage knowledgeSpaceId="space-1" />
-        </KnowledgeSpaceTestProvider>
-      </QueryTestingAdapter>
-    </Wrapper>,
+    <NavigationProvider>
+      <Wrapper>
+        <QueryTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
+          <KnowledgeSpaceTestProvider
+            space={createKnowledgeSpaceFixture({ permission_keys: spacePermissions })}
+          >
+            <KnowledgeOverviewPage knowledgeSpaceId="space-1" />
+          </KnowledgeSpaceTestProvider>
+        </QueryTestingAdapter>
+      </Wrapper>
+    </NavigationProvider>,
   )
-  if (settle) await expect.poll(() => queryClient.isFetching()).toBe(0)
   const refetch = async (path: () => readonly unknown[]) => {
     await queryClient.invalidateQueries({ queryKey: path() })
   }
   return { ...view, queryClient, onUrlUpdate, refetch }
+}
+
+async function renderOverview(options: RenderOverviewOptions = {}) {
+  const rendered = await renderUnsettledOverview(options)
+  await expect.poll(() => rendered.queryClient.isFetching()).toBe(0)
+  return rendered
 }
 const overviewKeys = {
   attention: () => consoleQuery.knowledgeFs.spaces.byControlSpaceId.overview.attention.get.key(),
@@ -284,7 +288,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       ['activity', 'attention', 'inventory', 'outcomes', 'stats', 'tasks'] as const
     ).map((resource) => [resource, hold(resource)] as const)
     const release = Object.fromEntries(releases)
-    await renderOverview({ settle: false })
+    await renderUnsettledOverview()
     await expect
       .element(page.getByRole('radiogroup', { name: 'knowledgeOverview.overview.timeRange' }))
       .toBeInTheDocument()
@@ -310,6 +314,9 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
   })
 
   it('shows an activity error with a retry action instead of an empty state', async () => {
+    // A completed task makes the page invalidate activity once React commits the task list, which
+    // can land after the error is shown and replace it before the retry click.
+    queryData.tasks = []
     server.failing.add('activity')
     await renderOverview()
     await expect.element(page.getByText('knowledgeSpace.tasksErrorDescription')).toBeInTheDocument()

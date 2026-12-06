@@ -5,45 +5,44 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from libs.datetime_utils import naive_utc_now
 from libs.helper import to_timestamp
 from models.agent import (
     Agent,
-    AgentConfigDraftType,
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
-    AgentDebugConversation,
+    AgentIconType,
     AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
-    AgentWorkspaceOwnerType,
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model
-from models.enums import ConversationFromSource
-from models.model import App, Conversation, IconType
-from repositories.agent_roster_queries import (
+from models.model import App, IconType
+from repositories.agent.agent_app_queries import get_app_backing_agent, get_roster_agent_app
+from repositories.agent.agent_debug_conversations import (
+    find_current_agent_preview_conversation,
+    stage_agent_preview_rotation,
+)
+from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
     load_published_workflows_by_agent_id,
     load_reference_counts_by_agent_id,
+    project_referencing_workflow,
 )
-from repositories.agent_version_queries import visible_version_ids, visible_version_operations
-from repositories.app.agent_app_queries import get_app_backing_agent, get_roster_agent_app
-from repositories.app.agent_debug_conversations import (
-    count_agent_debug_conversation_messages,
-    create_agent_debug_conversation,
-    get_or_create_agent_debug_conversation,
-)
-from repositories.app.agent_runtime_app import (
+from repositories.agent.agent_runtime_app import (
     create_backing_agent_for_app,
     create_hidden_backing_app,
     ensure_workflow_agent_backing_app,
-    find_runtime_app,
     find_runtime_resolvable_agent,
+    get_or_create_agent_build_conversation,
     resolve_agent_runtime_app,
 )
+from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import (
     AgentArchivedError,
@@ -52,43 +51,43 @@ from services.agent.errors import (
     AgentVersionNotFoundError,
 )
 from services.agent.knowledge_spaces import validate_agent_knowledge_spaces
-from services.agent.workspace_service import AgentWorkspaceNotFoundError, AgentWorkspaceService, WorkspaceOwnerScope
-from services.app.agent_app_contracts import AgentReferencingWorkflow
-from services.app_service import AppService, CreateAppParams
-from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.agent_entities import RosterAgentCreatePayload, RosterAgentUpdatePayload
+from services.file_reference_parser import added_trusted_upload_file_ids
 from services.rbac_agent_access_service import initialize_agent_rbac_access
-from services.system_feature_service import SystemFeatureService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 logger = logging.getLogger(__name__)
 
 
 class AgentRosterService:
-    _APP_MODEL_CONFIG_COPY_FIELDS = (
-        "opening_statement",
-        "suggested_questions",
-        "suggested_questions_after_answer",
-        "speech_to_text",
-        "text_to_speech",
-        "more_like_this",
-        "model",
-        "user_input_form",
-        "dataset_query_variable",
-        "pre_prompt",
-        "agent_mode",
-        "sensitive_word_avoidance",
-        "retriever_resource",
-        "prompt_type",
-        "chat_prompt_config",
-        "completion_prompt_config",
-        "dataset_configs",
-        "external_data_tools",
-        "file_upload",
-    )
-
     def __init__(self, session: Any):
         self._session = session
+
+    @staticmethod
+    def _image_icon_id(*, icon_type: AgentIconType | IconType | str | None, icon: str | None) -> str | None:
+        icon_type_value = icon_type.value if isinstance(icon_type, AgentIconType | IconType) else icon_type
+        return icon if icon_type_value == AgentIconType.IMAGE.value and icon else None
+
+    def _lock_new_agent_file_references(
+        self,
+        *,
+        tenant_id: str,
+        previous_icon_id: str | None = None,
+        current_icon_type: AgentIconType | IconType | str | None = None,
+        current_icon: str | None = None,
+        previous_config: object = None,
+        current_config: object = None,
+    ) -> None:
+        current_icon_id = self._image_icon_id(icon_type=current_icon_type, icon=current_icon)
+        file_ids = added_trusted_upload_file_ids(previous=previous_config, current=current_config)
+        if current_icon_id is not None and current_icon_id != previous_icon_id:
+            file_ids.add(current_icon_id)
+        if file_ids:
+            lock_and_validate_owned_upload_files_in_session(
+                self._session,
+                tenant_id=tenant_id,
+                upload_file_ids=tuple(file_ids),
+            )
 
     @staticmethod
     def serialize_agent(
@@ -252,6 +251,13 @@ class AgentRosterService:
         self._session.add(agent)
         self._session.flush()
 
+        self._lock_new_agent_file_references(
+            tenant_id=tenant_id,
+            current_icon_type=payload.icon_type,
+            current_icon=payload.icon,
+            current_config=payload.agent_soul.model_dump(mode="json"),
+        )
+
         version = AgentConfigSnapshot(
             tenant_id=tenant_id,
             agent_id=agent.id,
@@ -342,24 +348,6 @@ class AgentRosterService:
 
         return agent.backing_app_id or agent.app_id
 
-    def _get_or_create_agent_app_debug_conversation(
-        self, *, agent: Agent, account_id: str, draft_type: AgentConfigDraftType
-    ) -> str:
-        """Return the editor's conversation for one Agent draft surface."""
-
-        backing_app_id = ensure_workflow_agent_backing_app(self._session, agent=agent, account_id=account_id)
-        if not backing_app_id:
-            raise AgentNotFoundError()
-
-        return get_or_create_agent_debug_conversation(
-            self._session,
-            tenant_id=agent.tenant_id,
-            agent_id=agent.id,
-            backing_app_id=backing_app_id,
-            account_id=account_id,
-            draft_type=draft_type,
-        )
-
     def get_or_create_build_conversation(
         self,
         *,
@@ -368,23 +356,15 @@ class AgentRosterService:
         account_id: str,
         commit: bool = True,
     ) -> str:
-        """Return the current editor's stable Build conversation."""
+        """Resolve the active tenant Agent's Build conversation, committing if requested.
 
-        agent = self._session.scalar(
-            select(Agent).where(
-                Agent.tenant_id == tenant_id,
-                Agent.id == agent_id,
-                Agent.status == AgentStatus.ACTIVE,
-            )
+        Raise AgentNotFoundError when the Agent or its backing App id is unavailable.
+        """
+        conversation_id = get_or_create_agent_build_conversation(
+            self._session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
         )
-        if agent is None:
+        if conversation_id is None:
             raise AgentNotFoundError()
-
-        conversation_id = self._get_or_create_agent_app_debug_conversation(
-            agent=agent,
-            account_id=account_id,
-            draft_type=AgentConfigDraftType.DEBUG_BUILD,
-        )
         if commit:
             self._session.commit()
         return conversation_id
@@ -398,25 +378,9 @@ class AgentRosterService:
     ) -> str | None:
         """Return the editor's current Preview conversation without creating one."""
 
-        return self._session.scalar(
-            select(Conversation.id)
-            .join(AgentDebugConversation, AgentDebugConversation.conversation_id == Conversation.id)
-            .where(
-                AgentDebugConversation.tenant_id == tenant_id,
-                AgentDebugConversation.agent_id == agent_id,
-                AgentDebugConversation.account_id == account_id,
-                AgentDebugConversation.draft_type == AgentConfigDraftType.DRAFT,
-                AgentDebugConversation.app_id == Conversation.app_id,
-                Conversation.from_source == ConversationFromSource.CONSOLE,
-                Conversation.from_account_id == account_id,
-                Conversation.is_deleted.is_(False),
-            )
+        return find_current_agent_preview_conversation(
+            self._session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
         )
-
-    def count_agent_app_debug_conversation_messages(self, *, conversation_id: str) -> int:
-        """Return the number of visible messages in an Agent App debug conversation."""
-
-        return count_agent_debug_conversation_messages(self._session, conversation_id=conversation_id)
 
     def rotate_preview_conversation(self, *, tenant_id: str, agent_id: str, account_id: str) -> str:
         """Rotate Preview and retire its exact Conversation-owned Binding.
@@ -443,77 +407,10 @@ class AgentRosterService:
         if not backing_app_id:
             raise AgentNotFoundError()
 
-        retired_binding_id: str | None = None
         try:
-            conversation_id = create_agent_debug_conversation(
-                self._session,
-                app_id=backing_app_id,
-                account_id=account_id,
+            conversation_id, retired_binding_id = stage_agent_preview_rotation(
+                self._session, tenant_id=tenant_id, agent_id=agent_id, app_id=backing_app_id, account_id=account_id
             )
-            mapping = self._session.scalar(
-                select(AgentDebugConversation).where(
-                    AgentDebugConversation.tenant_id == tenant_id,
-                    AgentDebugConversation.agent_id == agent_id,
-                    AgentDebugConversation.account_id == account_id,
-                    AgentDebugConversation.draft_type == AgentConfigDraftType.DRAFT,
-                )
-            )
-            if mapping is None:
-                self._session.add(
-                    AgentDebugConversation(
-                        tenant_id=tenant_id,
-                        agent_id=agent_id,
-                        app_id=backing_app_id,
-                        account_id=account_id,
-                        draft_type=AgentConfigDraftType.DRAFT,
-                        conversation_id=conversation_id,
-                    )
-                )
-            else:
-                previous_app_id = mapping.app_id or backing_app_id
-                previous_conversation_id = mapping.conversation_id
-                if previous_conversation_id:
-                    previous_conversation = self._session.scalar(
-                        select(Conversation).where(
-                            Conversation.id == previous_conversation_id,
-                            Conversation.app_id == previous_app_id,
-                            Conversation.from_source == ConversationFromSource.CONSOLE,
-                            Conversation.from_account_id == account_id,
-                            Conversation.is_deleted.is_(False),
-                        )
-                    )
-                    if (
-                        previous_conversation is not None
-                        and previous_conversation.agent_workspace_binding_id is not None
-                    ):
-                        binding_id = previous_conversation.agent_workspace_binding_id
-                        binding = AgentWorkspaceService.get_active_binding(
-                            session=self._session,
-                            tenant_id=tenant_id,
-                            binding_id=binding_id,
-                            expected_owner_scope=WorkspaceOwnerScope(
-                                tenant_id=tenant_id,
-                                app_id=previous_app_id,
-                                owner_type=AgentWorkspaceOwnerType.CONVERSATION,
-                                owner_id=previous_conversation.id,
-                            ),
-                        )
-                        if binding is None or binding.agent_id != agent_id:
-                            raise AgentWorkspaceNotFoundError(
-                                "Agent debug Conversation participant Binding is unavailable"
-                            )
-                        retired_binding_id = AgentWorkspaceService.retire_binding(
-                            session=self._session,
-                            tenant_id=tenant_id,
-                            binding_id=binding_id,
-                        )
-                        if retired_binding_id is None:
-                            raise AgentWorkspaceNotFoundError(
-                                "Agent debug Conversation participant Binding is unavailable"
-                            )
-                mapping.app_id = backing_app_id
-                mapping.conversation_id = conversation_id
-            self._session.flush()
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -528,18 +425,6 @@ class AgentRosterService:
     def get_app_backing_agent(self, *, tenant_id: str, app_id: str) -> Agent | None:
         """Return the roster Agent that backs the given Agent App, if any."""
         return get_app_backing_agent(self._session, tenant_id=tenant_id, app_id=app_id)
-
-    def get_published_agent_soul_for_app(self, *, tenant_id: str, app_id: str) -> AgentSoulConfig | None:
-        """Return the active Agent Soul used by a published Agent App runtime."""
-        agent = self.get_app_backing_agent(tenant_id=tenant_id, app_id=app_id)
-        if agent is None:
-            return None
-        version = self._get_version(
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            version_id=agent.active_config_snapshot_id,
-        )
-        return AgentSoulConfig.model_validate(version.config_snapshot_dict)
 
     def get_agent_app_model(self, *, tenant_id: str, agent_id: str) -> App:
         """Resolve the Agent App hidden behind an app-backed Agent id.
@@ -571,183 +456,12 @@ class AgentRosterService:
             return None
         return agent.app_id
 
-    def get_existing_agent_runtime_app_model(self, *, tenant_id: str, agent_id: str) -> App:
-        """Resolve an existing runtime App without creating or committing state.
-
-        Workflow-only Agents must already have a hidden backing App. Their
-        parent workflow App must never stand in for a missing runtime App.
-        """
-        agent = find_runtime_resolvable_agent(self._session, tenant_id=tenant_id, agent_id=agent_id)
-        if agent is None:
-            raise AgentNotFoundError()
-        app_id = agent.backing_app_id if agent.scope == AgentScope.WORKFLOW_ONLY else self.runtime_backing_app_id(agent)
-        if not app_id:
-            raise AgentNotFoundError()
-        app = find_runtime_app(self._session, tenant_id=tenant_id, app_id=app_id)
-        if app is None:
-            raise AgentNotFoundError()
-        return app
-
     def get_agent_runtime_app_model(self, *, tenant_id: str, agent_id: str) -> App:
         """Resolve the Agent's runtime App, materializing a hidden backing App when required."""
         app = resolve_agent_runtime_app(self._session, tenant_id=tenant_id, agent_id=agent_id)
         if app is None:
             raise AgentNotFoundError()
         return app
-
-    def duplicate_agent_app(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        account: Any,
-        name: str | None = None,
-        description: str | None = None,
-        role: str | None = None,
-        icon_type: Any = None,
-        icon: str | None = None,
-        icon_background: str | None = None,
-    ) -> App:
-        source_app = self.get_agent_app_model(tenant_id=tenant_id, agent_id=agent_id)
-        source_agent = self.get_app_backing_agent(tenant_id=tenant_id, app_id=source_app.id)
-        if source_agent is None:
-            raise AgentNotFoundError()
-
-        copied_name = name or self._next_duplicate_agent_name(tenant_id=tenant_id, base_name=source_app.name)
-        copied_description = description if description is not None else source_app.description
-        copied_role = role if role is not None else source_agent.role or ""
-        copied_icon_type = icon_type if icon_type is not None else source_app.icon_type
-        copied_icon = icon if icon is not None else source_app.icon
-        copied_icon_background = icon_background if icon_background is not None else source_app.icon_background
-
-        target_app = AppService().create_app(
-            tenant_id,
-            CreateAppParams(
-                name=copied_name,
-                description=copied_description,
-                mode="agent",
-                agent_role=copied_role,
-                icon_type=self._normalize_app_icon_type(copied_icon_type),
-                icon=copied_icon,
-                icon_background=copied_icon_background,
-                api_rph=source_app.api_rph or 0,
-                api_rpm=source_app.api_rpm or 0,
-                max_active_requests=source_app.max_active_requests,
-            ),
-            account,
-            session=self._session,
-        )
-
-        # A copy owns a new publication history. It remains private until its
-        # first successful publish even when the source Agent is public.
-        target_app.enable_site = False
-        target_app.enable_api = False
-        target_app.use_icon_as_answer_icon = source_app.use_icon_as_answer_icon
-        target_app.tracing = source_app.tracing
-
-        self._copy_app_model_config(source_app=source_app, target_app=target_app, account_id=account.id)
-        self._copy_agent_active_snapshot(
-            tenant_id=tenant_id,
-            source_agent=source_agent,
-            target_app_id=target_app.id,
-            account_id=account.id,
-        )
-        from services.skill_management_service import SkillManagementService
-
-        target_agent = self.get_app_backing_agent(tenant_id=tenant_id, app_id=target_app.id)
-        if target_agent is None:
-            raise AgentNotFoundError()
-        SkillManagementService(session=self._session).copy_agent_bindings(
-            tenant_id=tenant_id,
-            source_agent_id=source_agent.id,
-            source_snapshot_id=source_agent.active_config_snapshot_id or "",
-            target_agent_id=target_agent.id,
-            user_id=account.id,
-            source_include_draft=not source_agent.active_config_is_published,
-        )
-        self._session.commit()
-        if SystemFeatureService.is_webapp_auth_enabled():
-            try:
-                original_settings = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(source_app.id)
-                access_mode = original_settings.access_mode
-            except Exception:
-                access_mode = "public"
-            EnterpriseService.WebAppAuth.update_app_access_mode(target_app.id, access_mode)
-
-        return target_app
-
-    @staticmethod
-    def _normalize_app_icon_type(icon_type: Any | None) -> str | None:
-        if icon_type is None:
-            return None
-        if isinstance(icon_type, IconType) or hasattr(icon_type, "value"):
-            return icon_type.value
-        return icon_type
-
-    def _copy_app_model_config(self, *, source_app: App, target_app: App, account_id: str) -> None:
-        source_config = source_app.app_model_config_with_session(session=self._session)
-        target_config = target_app.app_model_config_with_session(session=self._session)
-        if source_config is None or target_config is None:
-            return
-
-        for field_name in self._APP_MODEL_CONFIG_COPY_FIELDS:
-            setattr(target_config, field_name, getattr(source_config, field_name))
-        target_config.updated_by = account_id
-
-    def _copy_agent_active_snapshot(
-        self,
-        *,
-        tenant_id: str,
-        source_agent: Agent,
-        target_app_id: str,
-        account_id: str,
-    ) -> None:
-        target_agent = self.get_app_backing_agent(tenant_id=tenant_id, app_id=target_app_id)
-        if target_agent is None:
-            raise AgentNotFoundError()
-
-        source_version = self._get_version(
-            tenant_id=tenant_id,
-            agent_id=source_agent.id,
-            version_id=source_agent.active_config_snapshot_id,
-        )
-        target_version = self._get_version(
-            tenant_id=tenant_id,
-            agent_id=target_agent.id,
-            version_id=target_agent.active_config_snapshot_id,
-        )
-
-        target_version.config_snapshot = AgentSoulConfig.model_validate(source_version.config_snapshot_dict)
-        target_version.summary = source_version.summary
-        target_version.version_note = source_version.version_note
-        target_version.created_by = account_id
-        target_agent.active_config_has_model = agent_soul_has_model(target_version.config_snapshot)
-        target_agent.active_config_is_published = False
-        target_agent.updated_by = account_id
-
-    def _next_duplicate_agent_name(self, *, tenant_id: str, base_name: str) -> str:
-        suffix = " copy"
-        max_base_len = 255 - len(suffix)
-        first_candidate = f"{base_name[:max_base_len]}{suffix}"
-        candidates = [first_candidate]
-        for index in range(2, 100):
-            numbered_suffix = f" copy {index}"
-            candidates.append(f"{base_name[: 255 - len(numbered_suffix)]}{numbered_suffix}")
-
-        existing_names = set(
-            self._session.scalars(
-                select(Agent.name).where(
-                    Agent.tenant_id == tenant_id,
-                    Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
-                    Agent.name.in_(candidates),
-                )
-            ).all()
-        )
-        for candidate in candidates:
-            if candidate not in existing_names:
-                return candidate
-        return f"{base_name[:245]} copy {int(naive_utc_now().timestamp())}"
 
     def list_workflows_referencing_app_agent(self, *, tenant_id: str, app_id: str) -> list[AgentReferencingWorkflow]:
         """List the workflow apps that reference this Agent App's bound Agent.
@@ -793,13 +507,31 @@ class AgentRosterService:
     def update_roster_agent(
         self, *, tenant_id: str, agent_id: str, account_id: str, payload: RosterAgentUpdatePayload
     ) -> dict[str, Any]:
-        agent = self._get_agent(tenant_id=tenant_id, agent_id=agent_id, roster_only=True)
+        agent = self._session.scalar(
+            select(Agent)
+            .where(
+                Agent.tenant_id == tenant_id,
+                Agent.id == agent_id,
+                Agent.scope == AgentScope.ROSTER,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if agent is None:
+            raise AgentNotFoundError()
         if agent.status == AgentStatus.ARCHIVED:
             raise AgentArchivedError()
 
+        previous_icon_id = self._image_icon_id(icon_type=agent.icon_type, icon=agent.icon)
         update_data = payload.model_dump(exclude_unset=True)
         for key, value in update_data.items():
             setattr(agent, key, value)
+        self._lock_new_agent_file_references(
+            tenant_id=tenant_id,
+            previous_icon_id=previous_icon_id,
+            current_icon_type=agent.icon_type,
+            current_icon=agent.icon,
+        )
         agent.updated_by = account_id
 
         try:
@@ -837,21 +569,19 @@ class AgentRosterService:
     ) -> AgentConfigSnapshot:
         """Resolve a version exposed in the roster history within its complete owner scope."""
         agent = self._get_agent(tenant_id=tenant_id, agent_id=agent_id, roster_only=True)
-        visible_ids = visible_version_ids(tenant_id=tenant_id, agent_id=agent_id, agent=agent)
-        snapshot = self._session.scalar(
-            select(AgentConfigSnapshot).where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == str(version_id),
-                AgentConfigSnapshot.id.in_(select(visible_ids.c.current_snapshot_id)),
-            )
+        snapshot = find_visible_agent_snapshot(
+            self._session, tenant_id=tenant_id, agent=agent, version_id=str(version_id)
         )
         if snapshot is None:
             raise AgentVersionNotFoundError()
         return snapshot
 
     def _get_agent(self, *, tenant_id: str, agent_id: str, roster_only: bool = False) -> Agent:
-        stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+        # Native configuration/version mutations cannot bypass the External
+        # control plane's Owner/Admin, revision and test-generation rules.
+        stmt = select(Agent).where(
+            Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.agent_kind == AgentKind.DIFY_AGENT
+        )
         if roster_only:
             stmt = stmt.where(Agent.scope == AgentScope.ROSTER)
         agent = self._session.scalar(stmt.limit(1))
@@ -860,18 +590,11 @@ class AgentRosterService:
         return agent
 
     def _get_version(self, *, tenant_id: str, agent_id: str, version_id: str | None) -> AgentConfigSnapshot:
-        if not version_id:
-            raise AgentVersionNotFoundError()
-        version = self._session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == version_id,
-            )
-            .limit(1)
+        """Require the tenant and Agent's snapshot in the caller's session."""
+        version = find_agent_snapshot(
+            session=self._session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id
         )
-        if not version:
+        if version is None:
             raise AgentVersionNotFoundError()
         return version
 
@@ -914,21 +637,7 @@ class AgentRosterService:
     ) -> dict[str, list[AgentReferencingWorkflow]]:
         """Return the legacy response shape for current published references in this tenant."""
         return {
-            agent_id: [
-                AgentReferencingWorkflow(
-                    app_id=reference.app.id,
-                    app_name=reference.app.name,
-                    app_icon_type=reference.app.icon_type.value if reference.app.icon_type else None,
-                    app_icon=reference.app.icon,
-                    app_icon_background=reference.app.icon_background,
-                    app_mode=str(reference.app.mode),
-                    app_updated_at=to_timestamp(reference.app.updated_at),
-                    workflow_id=reference.workflow_id,
-                    workflow_version=reference.workflow_version,
-                    node_ids=list(reference.node_ids),
-                )
-                for reference in references
-            ]
+            agent_id: [project_referencing_workflow(reference) for reference in references]
             for agent_id, references in load_published_workflows_by_agent_id(
                 self._session, tenant_id=tenant_id, agent_ids=agent_ids
             ).items()

@@ -9,9 +9,11 @@ import Header from '@/app/components/base/chat/embedded-chatbot/header'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import LogoHeader from '@/app/components/base/logo/logo-embedded-chat-header'
+import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { AppSourceType } from '@/service/share'
+import { resolveWebAppAddress } from '@/service/webapp-address'
 import { EmbeddedChatbotContext, useEmbeddedChatbotContext } from './context'
 import { useEmbeddedChatbot } from './hooks'
 import { createTheme } from './theme/theme'
@@ -25,6 +27,7 @@ const Chatbot = () => {
     appData,
     appChatListDataLoading,
     chatShouldReloadKey,
+    conversationSession,
     handleNewConversation,
     theme,
   } = useEmbeddedChatbotContext()
@@ -44,9 +47,7 @@ const Chatbot = () => {
           'flex flex-col rounded-2xl',
           isBelowSm ? 'h-[calc(100vh-60px)] shadow-xs' : 'h-screen bg-chatbot-bg',
         )}
-        style={
-          isBelowSm ? Object.assign({}, CssTransform(theme?.backgroundHeaderColorStyle ?? '')) : {}
-        }
+        style={isBelowSm ? CssTransform(theme?.backgroundHeaderColorStyle ?? '') : {}}
       >
         <Header
           isBelowSm={isBelowSm}
@@ -63,7 +64,9 @@ const Chatbot = () => {
           )}
         >
           {appChatListDataLoading && <LoadingPlaceholder className="h-full" />}
-          {!appChatListDataLoading && <ChatWrapper key={chatShouldReloadKey} />}
+          {!appChatListDataLoading && (
+            <ChatWrapper key={JSON.stringify([chatShouldReloadKey, conversationSession])} />
+          )}
         </div>
       </div>
       {/* powered by */}
@@ -119,6 +122,7 @@ const EmbeddedChatbotWrapper = () => {
     handleChangeConversation,
     handleNewConversationCompleted,
     chatShouldReloadKey,
+    conversationSession,
     isInstalledApp,
     allowResetChat,
     appId,
@@ -137,6 +141,10 @@ const EmbeddedChatbotWrapper = () => {
     appData?.site?.chat_color_theme ?? null,
     appData?.site?.chat_color_theme_inverted ?? false,
   )
+
+  const address = resolveWebAppAddress()
+  const chat = <Chatbot />
+  const supportsConnections = appData?.mode === 'advanced-chat' && address?.kind === 'default'
 
   return (
     <EmbeddedChatbotContext.Provider
@@ -160,6 +168,7 @@ const EmbeddedChatbotWrapper = () => {
         handleChangeConversation,
         handleNewConversationCompleted,
         chatShouldReloadKey,
+        conversationSession: supportsConnections ? conversationSession : undefined,
         isBelowSm,
         isInstalledApp,
         allowResetChat,
@@ -177,7 +186,17 @@ const EmbeddedChatbotWrapper = () => {
         initUserVariables,
       }}
     >
-      <Chatbot />
+      {supportsConnections ? (
+        <WebAppConnectionsProvider
+          address={address}
+          conversationId={currentConversationId || undefined}
+          selectionSession={conversationSession}
+        >
+          {chat}
+        </WebAppConnectionsProvider>
+      ) : (
+        chat
+      )}
     </EmbeddedChatbotContext.Provider>
   )
 }

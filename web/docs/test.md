@@ -21,7 +21,7 @@ Decide whether a regression needs lasting automated coverage before choosing its
 
 Coverage is a diagnostic signal, not a quality target. This guide defines no required percentage and reviewers should not request tests solely to increase coverage. Use a report to find suspicious gaps, then decide whether each gap represents a product risk worth protecting.
 
-The unit coverage report includes authored JavaScript and TypeScript throughout `web/`, including runtime entry points, scripts, plugins, and files that no test imports. It excludes test infrastructure, stories, declarations, generated sources, tool configuration, build output, and vendored static code. TypeScript modules containing only erased types have no executable statements and are not meaningful zero-coverage findings. Local coverage runs also produce an HTML report at `coverage/index.html`.
+The unit coverage report includes authored JavaScript and TypeScript throughout `web/`, including runtime entry points, scripts, plugins, and files that no test imports. It excludes test infrastructure, declarations, generated sources, tool configuration, build output, and vendored static code. TypeScript modules containing only erased types have no executable statements and are not meaningful zero-coverage findings. Local coverage runs also produce an HTML report at `coverage/index.html`.
 
 Run the full `unit` project before using coverage to identify untested modules. A focused run measures only the selected tests. CI collects Browser Mode coverage separately and combines it with unit coverage under the same Codecov `web` flag. Zero unit coverage does not imply that Browser Mode or E2E never exercises the file; E2E does not contribute to the coverage report. Anonymous VM scripts and subprocesses can also execute code without attributing coverage to its source file. Check existing tests and separate product modules from development tooling when prioritizing the findings.
 
@@ -36,7 +36,7 @@ Use the smallest boundary that includes the behavior owner and proves the produc
 - Exercise component and feature behavior through rendered DOM or external side effects.
 - Use integration tests for behavior that crosses meaningful module boundaries.
 - Default rendered component and feature tests to the `browser` project under [Browser Mode Admission]. Keep non-DOM logic in `unit`.
-- Follow the [Dify UI testing contract] for the Storybook and Vitest boundary of Dify UI primitives.
+- Follow the [Dify UI testing contract] for the Vitest Browser unit and visual testing boundary of Dify UI primitives.
 
 Test the behavior owner. Barrel exports, pass-through wrappers, and purely presentational children do not need separate tests when the owning feature already proves their contract. Do not repeat generic behavior already owned by Base UI, React Aria, or the browser; test Dify's integration, overrides, and known regressions.
 
@@ -124,6 +124,7 @@ Browser specs serve API data from the fake API in `web/test/fake-api.ts`, never 
 - The fake also rejects request shapes the Python API would: form bodies sent to JSON endpoints (only bodies with a file field accept forms), bodies Flask would not read as JSON (no `Content-Type`, or a type other than `application/json` or `application/*+json`), paths with a trailing slash, and JSON or form bodies that do not parse.
 - Shared fixtures use UUIDs for IDs that appear in request paths (`web/test/console/ids.ts`), because the contract validates them.
 - Do not mark a spec that uses the fake API with `it.fails` or the `{ fails: true }` option: Vitest also inverts the fake's contract failures. For a known product bug, keep the test normal, invert only the assertion that shows the bug, and link the issue in a `TODO` next to it.
+- Browser specs using `installFakeApi` (or `setupFakeApi`) that render intent-prefetching cards (`AppCard`, `StarredAppCard`, `DatasetCard`, `KnowledgeSpaceCard`) should stub the card's detail `get` handler (and any secondary prefetched queries), because closing a popover or moving focus can leave pointer/focus on a card and trigger the 150ms prefetch.
 
 ## Async, Time, and Isolation
 
@@ -140,13 +141,19 @@ Browser specs serve API data from the fake API in `web/test/fake-api.ts`, never 
 - Following [Vite+ testing configuration], tests under `web/` use two explicit projects; rendered component and feature tests default to `browser`, and non-DOM logic stays in `unit`. Both projects are configured in `web/vite.config.ts`. Supported commands and CI select one project explicitly: `unit` runs in `happy-dom` and loads `web/vitest.setup.ts`, while `browser` runs matching `{app,features}/**/*.browser.spec.{ts,tsx}` files in Playwright Chromium and loads `web/vitest.browser.setup.ts`. Bare `vp test` runs both registered projects.
 - Browser string locators use Vitest 5's exact, case-sensitive matching; use a regular expression or a per-locator `{ exact: false }` only when partial matching protects the intended behavior. Node tests use `@testing-library/jest-dom/vitest`; in Browser Mode, `toHaveTextContent` checks the entire normalized text, while `toMatchTextContent` handles substring or regular-expression checks, including negated partial checks.
 - Browser Mode omits dependency sourcemaps. Application sourcemaps, mapped error stacks, and failure screenshots remain available. Pass `--browser.dependencySourcemaps` when debugging into third-party dependencies.
-- Tests in one browser file share a page. `web/vitest.browser.setup.ts` resets the viewport and pointer before each test; set the viewport a test depends on inside that test.
+- Browser files running in parallel share one system clipboard, so reading it back races other files. Capture clipboard writes at the clipboard API instead, and prefer driving editors by typing over copy and paste.
+- Monaco runs for real in Browser specs: production loads it from `public/vs`. Assert its content through visible text and its `Editor content` textbox; editable Monaco specs may keep a mock, because auto-closing rewrites typed input.
+- Specs mounting transparently lazy-loaded heavy widgets (e.g. `CodeEditor`) should await the rendered UI asynchronously (`findBy*` in RTL, `expect.element` in Browser Mode) instead of asserting synchronously immediately after render.
+- The browser context runs in the `UTC` time zone with the `en-US` locale and `prefers-reduced-motion: reduce`, whatever the host machine uses, so local runs match CI. Assert dates and numbers in that environment instead of reformatting them in the test. When the browser's own time zone is the contract, call `emulateTimezone` from `web/test/browser-media-emulation.ts`. Production motion that honors reduced motion is off; when an animation, transition or autoplay is the contract, call `emulateReducedMotion(false)` in that test, or in `beforeEach` for a suite whose every case depends on motion, so assertions that motion stops cannot pass because it never started. Both helpers restore the default when the test finishes.
+- Tests in one browser file share a page. The default viewport is 414×896, and `web/vitest.browser.setup.ts` restores it and moves the pointer away before each test; set the viewport a test depends on inside that test.
+- A Browser test fails when it logs `console.error`, such as a React warning or a request that reached the real network. A request failure the test produced, through `apiError()`, `networkError()` or another stubbed `fetch`, is exempt wherever production logs it, so failure-path specs need no silencing. Fix any other cause. When a different error is the expected outcome of the scenario, silence it in that test with `vi.spyOn(console, 'error').mockImplementation(() => {})` and assert the visible result. `web/test/console-error-allowlist.ts` lists existing offenders by exact path; delete an entry once its spec is clean and do not add new ones.
 - Keep one behavior domain per Browser spec and split suites near 500 lines. Scope fixtures and mocks to the file that uses them; extract only genuinely shared, side-effect-free presets.
 - Browser failures keep screenshots under `web/.vitest-browser/`; CI uploads that directory only when failure artifacts exist. Playwright traces are disabled locally and in CI because recording one, even with `retain-on-failure`, roughly doubles the browser project's CI time. To debug a failure, rerun the spec locally with `--browser.trace=on` and open the trace from `web/.vitest-browser/traces/`. Browser Mode does not own coverage or report merging.
 - New component and feature specs should generally use a sibling `__tests__/` directory. Existing colocated utility and hook specs may follow their owning module's convention. Cross-feature integration specs belong in `web/__tests__/`.
 - Shared test helpers must have no import-time side effects: no `beforeEach`/`afterEach` registration, global or fetch stubbing, or assertions. Render helpers accept initial store state and injected props and return the real stores and query client. When two or more specs need the same query-cache seed, extract a side-effect-free preset under `web/test/`, distinct from `__mocks__`, that seeds only the client passed in.
 - The shared `react-i18next` mock is loaded globally. Use `createReactI18nextMock` from `web/test/i18n-mock` only when a test needs custom translations.
 - For `nuqs` behavior, use the helpers in `web/test/nuqs-testing.tsx` and assert URL updates. Mock `nuqs` only when URL synchronization is explicitly outside the test contract.
+- In Browser specs, keep `@/next/navigation` real: render inside the `NavigationProvider` from `createTestNavigation` in `web/test/next-navigation.tsx`, which supplies Next's router, pathname, search-param and route-param contexts. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because Next keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `segments` for `useSelectedLayoutSegment(s)`.
 - Do not add another test runner, DOM environment, or network interception library without a demonstrated project-level need.
 
 ## Workflow
@@ -190,7 +197,6 @@ Always pass `--project unit` or `--project browser`. Bare `vp test` runs both re
 - [Vitest Browser Mode documentation]
 - [Vitest Browser Mode locators]
 - [Vitest Browser Mode traces]
-- [Storybook Vitest addon]
 - [Testing Library guiding principles]
 - [React Testing Library documentation]
 - [Testing Library query guidance]
@@ -198,9 +204,8 @@ Always pass `--project unit` or `--project browser`. Bare `vp test` runs both re
 - [Testing Library user-event convenience APIs]
 
 [Browser Mode Admission]: #browser-mode-admission
-[Dify UI testing contract]: ../../packages/dify-ui/docs/testing.md
+[Dify UI testing contract]: ../../packages/dify-ui-docs/content/contributing/testing/index.mdx
 [React Testing Library documentation]: https://testing-library.com/docs/react-testing-library/intro
-[Storybook Vitest addon]: https://storybook.js.org/docs/writing-tests/integrations/vitest-addon
 [Testing Library guiding principles]: https://testing-library.com/docs/guiding-principles
 [Testing Library query guidance]: https://testing-library.com/docs/queries/about
 [Testing Library user-event convenience APIs]: https://testing-library.com/docs/user-event/convenience

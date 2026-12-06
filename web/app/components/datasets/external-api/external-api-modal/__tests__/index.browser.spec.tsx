@@ -76,7 +76,11 @@ it('submits the entered settings and returns the saved API before closing', asyn
   const screen = await setup()
   await expect.element(save(screen)).toBeDisabled()
   await expect
-    .element(screen.getByRole('link', { name: 'dataset.externalAPIPanelDocumentation' }))
+    .element(
+      screen.getByRole('link', {
+        name: 'dataset.externalAPIPanelDocumentation common.operation.opensInNewTab',
+      }),
+    )
     .toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/self-host/use-dify/knowledge/external-knowledge-api',
@@ -109,39 +113,48 @@ it('preserves entered settings after a failed creation and lets the user retry',
   await expect.element(screen.getByText('Saved Product API')).toBeVisible()
 })
 
-it.each([false, true])(
-  'saves an edited API with dataset confirmation only when bound (%s)',
-  async (bound) => {
-    const screen = await setup({
-      ...response,
-      dataset_bindings: bound ? [{ id: 'ds-1', name: 'Guide' }] : [],
-    })
-    await screen.getByLabelText(/Name/).fill('Product API updated')
-    await save(screen).click()
-    if (bound) {
-      const confirm = screen.getByRole('alertdialog')
-      await expect.element(confirm).toBeVisible()
-      expect(
-        fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
-      ).not.toHaveBeenCalled()
-      await confirm.getByRole('button', { name: 'common.operation.cancel' }).click()
-      await expect.element(confirm).not.toBeInTheDocument()
-      await expect.element(save(screen)).toHaveFocus()
-      await save(screen).click()
-      await confirm.getByRole('button', { name: 'common.operation.confirm' }).click()
-    }
-    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-    expect(
-      fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
-    ).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        params: { external_knowledge_api_id: response.id },
-        body: { ...data, name: 'Product API updated' },
-      }),
-    )
-    expect(fake.console.datasets.externalKnowledgeApi.post).not.toHaveBeenCalled()
-  },
-)
+async function expectEditedApiPatchedAndClosed(screen: Screen, name: string) {
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  expect(
+    fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
+  ).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      params: { external_knowledge_api_id: response.id },
+      body: { ...data, name },
+    }),
+  )
+  expect(fake.console.datasets.externalKnowledgeApi.post).not.toHaveBeenCalled()
+}
+
+it('saves an edited API immediately without confirmation when no dataset is bound', async () => {
+  const screen = await setup({ ...response, dataset_bindings: [] })
+  await screen.getByLabelText(/Name/).fill('Product API updated')
+  await save(screen).click()
+  await expectEditedApiPatchedAndClosed(screen, 'Product API updated')
+})
+
+it('requires dataset confirmation before saving an edited bound API', async () => {
+  const screen = await setup({
+    ...response,
+    dataset_bindings: [{ id: 'ds-1', name: 'Guide' }],
+  })
+  await screen.getByLabelText(/Name/).fill('Product API updated')
+  await save(screen).click()
+
+  const confirm = screen.getByRole('alertdialog')
+  await expect.element(confirm).toBeVisible()
+  expect(
+    fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,
+  ).not.toHaveBeenCalled()
+
+  await confirm.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect.element(confirm).not.toBeInTheDocument()
+  await expect.element(save(screen)).toHaveFocus()
+
+  await save(screen).click()
+  await confirm.getByRole('button', { name: 'common.operation.confirm' }).click()
+  await expectEditedApiPatchedAndClosed(screen, 'Product API updated')
+})
 
 it.each(['dataset.externalAPIForm.cancel', 'common.operation.close'])(
   'dismisses the form without saving through %s',
@@ -163,6 +176,7 @@ it('validates a bound API before confirmation and locks the draft while saving',
   const endpoint = screen.getByLabelText(/API Endpoint/)
   await endpoint.fill('invalid')
   await save(screen).click()
+  await expect.element(endpoint).toHaveAttribute('aria-invalid', 'true')
   await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
   expect(
     fake.console.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch,

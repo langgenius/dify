@@ -6,7 +6,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { installFakeApi } from '@/test/fake-api'
+import { apiError, installFakeApi } from '@/test/fake-api'
 import { createTestQueryClient } from '@/test/query-client'
 import ScopeDetails from '../scope-details'
 import { renderWithTokenMessages as render } from './browser-test-env'
@@ -45,26 +45,7 @@ const builtIn: PersonalAccessTokenResourceResponse = {
   app_deployments: [production, staging],
 }
 
-it.each([
-  {
-    name: 'only Built-in is granted',
-    resources: [builtIn],
-    hasBuiltIn: true,
-    hasProduction: false,
-  },
-  {
-    name: 'only Production is granted',
-    resources: [production],
-    hasBuiltIn: false,
-    hasProduction: true,
-  },
-  {
-    name: 'Built-in and Production are granted',
-    resources: [builtIn, production],
-    hasBuiltIn: true,
-    hasProduction: true,
-  },
-])('shows only the saved grants when $name', async ({ resources, hasBuiltIn, hasProduction }) => {
+async function renderScopeDetailsTable(resources: PersonalAccessTokenResourceResponse[]) {
   const detail: PersonalAccessTokenDetailResponse = {
     token: {
       id: '019a0000-0000-7000-8000-000000000001',
@@ -102,20 +83,38 @@ it.each([
   )
   const table = screen.getByRole('dialog', { name: 'Access scope' }).getByRole('table')
   await expect.element(table).toBeVisible()
-  const builtInCell = table.getByRole('cell', { name: 'Acme · Built-in', exact: true })
-  const productionCell = table.getByRole('cell', { name: 'Acme · Production', exact: true })
-  if (hasBuiltIn) await expect.element(builtInCell).toBeVisible()
-  else await expect.element(builtInCell).not.toBeInTheDocument()
-  if (hasProduction) {
-    await expect.element(productionCell).toBeVisible()
-    await expect.element(table.getByText(production.display_name, { exact: true })).toBeVisible()
-  } else {
-    await expect.element(productionCell).not.toBeInTheDocument()
-    await expect
-      .element(table.getByText(production.display_name, { exact: true }))
-      .not.toBeInTheDocument()
-  }
   await expect.element(table.getByText(/Staging/)).not.toBeInTheDocument()
+  return {
+    builtInCell: table.getByRole('cell', { name: 'Acme · Built-in', exact: true }),
+    productionCell: table.getByRole('cell', { name: 'Acme · Production', exact: true }),
+    productionName: table.getByText(production.display_name, { exact: true }),
+  }
+}
+
+it('shows only the saved grants when only Built-in is granted', async () => {
+  const { builtInCell, productionCell, productionName } = await renderScopeDetailsTable([builtIn])
+  await expect.element(builtInCell).toBeVisible()
+  await expect.element(productionCell).not.toBeInTheDocument()
+  await expect.element(productionName).not.toBeInTheDocument()
+})
+
+it('shows only the saved grants when only Production is granted', async () => {
+  const { builtInCell, productionCell, productionName } = await renderScopeDetailsTable([
+    production,
+  ])
+  await expect.element(builtInCell).not.toBeInTheDocument()
+  await expect.element(productionCell).toBeVisible()
+  await expect.element(productionName).toBeVisible()
+})
+
+it('shows only the saved grants when Built-in and Production are granted', async () => {
+  const { builtInCell, productionCell, productionName } = await renderScopeDetailsTable([
+    builtIn,
+    production,
+  ])
+  await expect.element(builtInCell).toBeVisible()
+  await expect.element(productionCell).toBeVisible()
+  await expect.element(productionName).toBeVisible()
 })
 
 it('opens saved expired access with workspace roles and unavailable items without offering a secret', async () => {
@@ -243,4 +242,36 @@ it('explains cross-workspace deployment access without labeling it revoked or ex
   await expect.element(dialog.getByText('Switch to this workspace to check access')).toBeVisible()
   await expect.element(dialog.getByText('Deleted', { exact: true })).not.toBeInTheDocument()
   await expect.element(dialog.getByText(/Expired on/)).not.toBeInTheDocument()
+})
+
+it('reports that the saved scope could not load', async () => {
+  onTestFinished(
+    installFakeApi({
+      console: {
+        account: {
+          personalAccessTokens: {
+            byTokenId: {
+              get: () => {
+                throw apiError({ status: 404, code: 'not_found', message: 'Token not found' })
+              },
+            },
+          },
+        },
+      },
+    }),
+  )
+  const queryClient = createTestQueryClient()
+  seedSystemFeatures(queryClient)
+  const screen = await render(
+    <QueryClientTestProvider queryClient={queryClient}>
+      <Dialog defaultOpen>
+        <DialogContent>
+          <ScopeDetails tokenId="019a0000-0000-7000-8000-000000000001" />
+        </DialogContent>
+      </Dialog>
+    </QueryClientTestProvider>,
+  )
+  await expect
+    .element(screen.getByRole('dialog').getByRole('alert'))
+    .toMatchTextContent(/Could not load access tokens/)
 })

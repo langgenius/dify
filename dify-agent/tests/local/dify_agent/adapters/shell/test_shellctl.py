@@ -40,7 +40,9 @@ class _Status:
 class _Client:
     run_result: object = field(default_factory=_Job)
     delete_error: Exception | None = None
-    run_calls: list[tuple[str, str | None, dict[str, str] | None, float, JobMode]] = field(default_factory=list)
+    run_calls: list[tuple[str, str | None, dict[str, str] | None, float, JobMode, str | None]] = field(
+        default_factory=list
+    )
     wait_calls: list[tuple[str, int, float]] = field(default_factory=list)
     delete_calls: list[tuple[str, bool, float | None]] = field(default_factory=list)
 
@@ -52,8 +54,9 @@ class _Client:
         env=None,
         timeout=30.0,
         mode: JobMode = JobMode.PTY,
+        tunnel_id: str | None = None,
     ):
-        self.run_calls.append((script, cwd, env, timeout, mode))
+        self.run_calls.append((script, cwd, env, timeout, mode, tunnel_id))
         if isinstance(self.run_result, Exception):
             raise self.run_result
         return self.run_result
@@ -95,7 +98,7 @@ def test_commands_apply_runtime_layout_and_home_environment() -> None:
 
     asyncio.run(scenario())
     assert client.run_calls == [
-        ("pwd", "/workspace/reports", {"TOKEN": "value", "HOME": "/home/binding"}, 2.5, JobMode.PTY)
+        ("pwd", "/workspace/reports", {"TOKEN": "value", "HOME": "/home/binding"}, 2.5, JobMode.PTY, None)
     ]
 
 
@@ -107,7 +110,18 @@ def test_commands_forward_stdio_mode() -> None:
         await commands.run("printf result", timeout=2.5, mode="stdio")
 
     asyncio.run(scenario())
-    assert client.run_calls == [("printf result", None, None, 2.5, JobMode.STDIO)]
+    assert client.run_calls == [("printf result", None, None, 2.5, JobMode.STDIO, None)]
+
+
+def test_commands_forward_tunnel_id() -> None:
+    client = _Client()
+
+    async def scenario() -> None:
+        commands = ShellctlCommands(_client(client))
+        await commands.run("dify-agent connect", timeout=2.5, mode="stdio", tunnel_id="tun-123")
+
+    asyncio.run(scenario())
+    assert client.run_calls == [("dify-agent connect", None, None, 2.5, JobMode.STDIO, "tun-123")]
 
 
 def test_commands_reject_cwd_outside_runtime_layout() -> None:

@@ -2,22 +2,29 @@
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from inspect import unwrap
+from unittest.mock import MagicMock, create_autospec
 from uuid import UUID, uuid4
 
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, Forbidden, NotFound, TooManyRequests
+from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
 from controllers.console import evaluation as controller
+from controllers.console.error import (
+    EvaluationConfigInvalidHTTPError,
+    EvaluationDatasetInvalidHTTPError,
+    EvaluationFrameworkNotConfiguredHTTPError,
+    EvaluationMaxConcurrentRunsHTTPError,
+)
 from core.evaluation.entities.config_entity import EvaluationFrameworkEnum
 from core.evaluation.entities.evaluation_entity import DefaultMetric, NodeInfo
 from core.evaluation.exceptions import EvaluationErrorCode, new_public_evaluation_error
-from models.account import Account
-from models.dataset import Dataset
+from extensions.ext_application_services import ApplicationServices
 from models.evaluation import (
     EvaluationConfiguration,
     EvaluationRun,
@@ -36,10 +43,27 @@ from services.errors.evaluation import (
     EvaluationNotFoundError,
 )
 from services.evaluation_service import EvaluationService
-from services.knowledge.dataset_service import DatasetService
+from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
+from services.knowledge.datasets.application import DatasetApplicationService
+from services.knowledge.entities.resource_scope import DatasetRef
 from services.rbac.contracts import MyPermissionsResponse, ResourceWhitelistResources
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.model_factories import make_account, make_app, make_dataset, make_upload_file, make_workflow
+
+
+@pytest.fixture(autouse=True)
+def knowledge_datasets(monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices) -> MagicMock:
+    """Keep evaluation routing behind the configured knowledge application port."""
+    datasets = create_autospec(DatasetApplicationService, instance=True, spec_set=True)
+    datasets.require_accessible.side_effect = lambda context, dataset_id: DatasetRef(
+        context.active_workspace_id, dataset_id
+    )
+    services = replace(
+        account_application_services,
+        knowledge=replace(account_application_services.knowledge, datasets=datasets),
+    )
+    monkeypatch.setattr(controller, "application_services", lambda: services)
+    return datasets
 
 
 def _evaluation_run(
@@ -143,12 +167,12 @@ def test_load_evaluation_dataset_rejects_missing_and_unreadable_files(
 @pytest.mark.parametrize(
     ("error", "http_error"),
     [
-        (EvaluationFrameworkNotConfiguredError(), BadRequest),
-        (EvaluationDatasetInvalidError(), BadRequest),
+        (EvaluationFrameworkNotConfiguredError(), EvaluationFrameworkNotConfiguredHTTPError),
+        (EvaluationDatasetInvalidError(), EvaluationDatasetInvalidHTTPError),
         (EvaluationNotFoundError(), NotFound),
-        (EvaluationMaxConcurrentRunsError(), TooManyRequests),
+        (EvaluationMaxConcurrentRunsError(), EvaluationMaxConcurrentRunsHTTPError),
         (NoPermissionError("denied"), Forbidden),
-        (ValueError("invalid target"), BadRequest),
+        (ValueError("invalid target"), EvaluationConfigInvalidHTTPError),
     ],
 )
 def test_start_run_maps_service_errors_to_http_status(
@@ -174,6 +198,63 @@ def test_start_run_maps_service_errors_to_http_status(
             account_id="account-1",
             payload=payload,
         )
+
+
+def test_start_run_keeps_the_dataset_reason_under_its_own_code(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload = make_upload_file(file_id="file-1", name="dataset.csv")
+    sqlite_session.add(upload)
+    sqlite_session.flush()
+    monkeypatch.setattr(controller.storage, "load_once", lambda _key: b"index,query\n1,hello\n")
+    reason = "Dataset input 'temperature' must be a number; invalid row: 7."
+
+    def fail_run(**_kwargs: object) -> EvaluationRun:
+        raise EvaluationDatasetInvalidError(reason)
+
+    monkeypatch.setattr(EvaluationService, "start_evaluation_run", fail_run)
+
+    with pytest.raises(EvaluationDatasetInvalidHTTPError) as raised:
+        controller._start_run(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            target_type="apps",
+            target_id="target-1",
+            account_id="account-1",
+            payload=controller.EvaluationRunPayload(file_id=upload.id),
+        )
+
+    assert raised.value.data == {"code": "evaluation_dataset_invalid", "message": reason, "status": 400}
+
+
+def test_start_run_reports_the_concurrent_run_limit(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    upload = make_upload_file(file_id="file-1", name="dataset.csv")
+    sqlite_session.add(upload)
+    sqlite_session.flush()
+    monkeypatch.setattr(controller.storage, "load_once", lambda _key: b"index,query\n1,hello\n")
+
+    def fail_run(**_kwargs: object) -> EvaluationRun:
+        raise EvaluationMaxConcurrentRunsError("Maximum concurrent runs (3) reached.", limit=3)
+
+    monkeypatch.setattr(EvaluationService, "start_evaluation_run", fail_run)
+
+    with pytest.raises(EvaluationMaxConcurrentRunsHTTPError) as raised:
+        controller._start_run(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            target_type="apps",
+            target_id="target-1",
+            account_id="account-1",
+            payload=controller.EvaluationRunPayload(file_id=upload.id),
+        )
+
+    assert raised.value.code == 429
+    assert raised.value.data == {
+        "code": "evaluation_max_concurrent_runs",
+        "message": "Maximum concurrent runs (3) reached.",
+        "status": 429,
+        "details": {"limit": 3},
+    }
 
 
 def test_run_detail_and_cancel_use_persisted_scoped_run(sqlite_session: Session) -> None:
@@ -286,33 +367,24 @@ def test_available_workflow_response_requires_a_timestamp() -> None:
 
 
 def test_accessible_dataset_checks_tenant_and_permission(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session,
+    knowledge_datasets: MagicMock,
 ) -> None:
     dataset_id = str(uuid4())
-    dataset = make_dataset(dataset_id=dataset_id)
-    sqlite_session.add(dataset)
-    sqlite_session.flush()
     account = make_account()
-    monkeypatch.setattr(controller.dify_config, "RBAC_ENABLED", False)
-    checked_datasets: list[str] = []
+    result = controller._get_accessible_dataset(sqlite_session, UUID(dataset_id), account, "tenant-1")
+    assert result.id == dataset_id
+    assert result.workspace_id == "tenant-1"
+    context, requested_id = knowledge_datasets.require_accessible.call_args.args
+    assert requested_id == dataset_id
+    assert context.account_id == account.id
+    assert context.active_workspace_id == "tenant-1"
 
-    def check_permission(dataset: object, user: Account, session: Session) -> None:
-        assert session is sqlite_session
-        assert user is account
-        assert isinstance(dataset, Dataset)
-        checked_datasets.append(dataset.id)
-
-    monkeypatch.setattr(DatasetService, "check_dataset_permission", check_permission)
-    assert controller._get_accessible_dataset(sqlite_session, UUID(dataset_id), account, "tenant-1") is dataset
-    assert checked_datasets == [dataset_id]
-
+    knowledge_datasets.require_accessible.side_effect = DatasetNotFoundError()
     with pytest.raises(NotFound):
         controller._get_accessible_dataset(sqlite_session, UUID(dataset_id), account, "other-tenant")
 
-    def deny_permission(_dataset: object, _user: Account, _session: Session) -> None:
-        raise NoPermissionError("access denied")
-
-    monkeypatch.setattr(DatasetService, "check_dataset_permission", deny_permission)
+    knowledge_datasets.require_accessible.side_effect = DatasetAccessDeniedError("access denied")
     with pytest.raises(Forbidden, match="access denied"):
         controller._get_accessible_dataset(sqlite_session, UUID(dataset_id), account, "tenant-1")
 
@@ -404,11 +476,11 @@ def test_retry_run_rejects_missing_dataset_file(sqlite_session: Session) -> None
 @pytest.mark.parametrize(
     ("error", "http_error"),
     [
-        (EvaluationFrameworkNotConfiguredError(), BadRequest),
-        (EvaluationDatasetInvalidError(), BadRequest),
-        (EvaluationMaxConcurrentRunsError(), TooManyRequests),
+        (EvaluationFrameworkNotConfiguredError(), EvaluationFrameworkNotConfiguredHTTPError),
+        (EvaluationDatasetInvalidError(), EvaluationDatasetInvalidHTTPError),
+        (EvaluationMaxConcurrentRunsError(), EvaluationMaxConcurrentRunsHTTPError),
         (NoPermissionError("denied"), Forbidden),
-        (ValueError("invalid target"), BadRequest),
+        (ValueError("invalid target"), EvaluationConfigInvalidHTTPError),
     ],
 )
 def test_retry_run_maps_service_errors(
@@ -638,7 +710,6 @@ def test_evaluation_configuration_routes_report_invalid_target_configuration(
     sqlite_session.flush()
     monkeypatch.setattr(controller, "current_account_with_tenant", lambda: (account, "tenant-1"))
     monkeypatch.setattr(controller.dify_config, "RBAC_ENABLED", False)
-    monkeypatch.setattr(DatasetService, "check_dataset_permission", lambda *_args: None)
 
     def invalid_config(*_args: object, **_kwargs: object) -> None:
         raise ValueError("invalid evaluation configuration")
@@ -648,22 +719,55 @@ def test_evaluation_configuration_routes_report_invalid_target_configuration(
     monkeypatch.setattr(EvaluationService, "get_dataset_column_names", invalid_config)
     flask_app = Flask(__name__)
     with flask_app.test_request_context("/", json={}):
-        for route in (
-            lambda: unwrap(controller.EvaluationDatasetTemplateDownloadApi.post)(
-                controller.EvaluationDatasetTemplateDownloadApi(), sqlite_session, app, "apps"
+        for route, http_error in (
+            (
+                lambda: unwrap(controller.EvaluationDatasetTemplateDownloadApi.post)(
+                    controller.EvaluationDatasetTemplateDownloadApi(), sqlite_session, app, "apps"
+                ),
+                EvaluationDatasetInvalidHTTPError,
             ),
-            lambda: unwrap(controller.EvaluationDetailApi.put)(
-                controller.EvaluationDetailApi(), sqlite_session, app, "apps"
+            (
+                lambda: unwrap(controller.EvaluationDetailApi.put)(
+                    controller.EvaluationDetailApi(), sqlite_session, app, "apps"
+                ),
+                EvaluationConfigInvalidHTTPError,
             ),
-            lambda: unwrap(controller.EvaluationTemplateColumnsApi.post)(
-                controller.EvaluationTemplateColumnsApi(), sqlite_session, app, "apps"
+            (
+                lambda: unwrap(controller.EvaluationTemplateColumnsApi.post)(
+                    controller.EvaluationTemplateColumnsApi(), sqlite_session, app, "apps"
+                ),
+                EvaluationDatasetInvalidHTTPError,
             ),
-            lambda: unwrap(controller.DatasetEvaluationDetailApi.put)(
-                controller.DatasetEvaluationDetailApi(), sqlite_session, UUID(dataset.id)
+            (
+                lambda: unwrap(controller.DatasetEvaluationDetailApi.put)(
+                    controller.DatasetEvaluationDetailApi(), sqlite_session, UUID(dataset.id)
+                ),
+                EvaluationConfigInvalidHTTPError,
             ),
         ):
-            with pytest.raises(BadRequest, match="invalid evaluation configuration"):
+            with pytest.raises(http_error, match="invalid evaluation configuration"):
                 route()
+
+
+def test_saving_an_invalid_configuration_keeps_its_reason_under_its_own_code(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = make_account()
+    app = make_app(app_id="target-1", mode=AppMode.WORKFLOW)
+    sqlite_session.add(app)
+    sqlite_session.flush()
+    monkeypatch.setattr(controller, "current_account_with_tenant", lambda: (account, "tenant-1"))
+    reason = "answer_relevancy needs a default embedding model."
+
+    def invalid_config(*_args: object, **_kwargs: object) -> None:
+        raise ValueError(reason)
+
+    monkeypatch.setattr(EvaluationService, "save_evaluation_config", invalid_config)
+    with Flask(__name__).test_request_context("/", json={}):
+        with pytest.raises(EvaluationConfigInvalidHTTPError) as raised:
+            unwrap(controller.EvaluationDetailApi.put)(controller.EvaluationDetailApi(), sqlite_session, app, "apps")
+
+    assert raised.value.data == {"code": "evaluation_config_invalid", "message": reason, "status": 400}
 
 
 def test_dataset_routes_scope_config_runs_and_files_to_the_dataset(
@@ -685,7 +789,6 @@ def test_dataset_routes_scope_config_runs_and_files_to_the_dataset(
     assert config is not None
     monkeypatch.setattr(controller, "current_account_with_tenant", lambda: (account, "tenant-1"))
     monkeypatch.setattr(controller.dify_config, "RBAC_ENABLED", False)
-    monkeypatch.setattr(DatasetService, "check_dataset_permission", lambda *_args: None)
     monkeypatch.setattr(controller.storage, "load_once", lambda _key: b"index,query\n1,hello\n")
     template_languages: list[str] = []
 

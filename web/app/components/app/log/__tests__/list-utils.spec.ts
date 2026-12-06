@@ -141,8 +141,8 @@ describe('log list utils', () => {
   it('should prepend new chat items without duplicating existing messages', () => {
     const prevItems = createChatItems()
     const merged = mergeUniqueChatItems(prevItems, [
-      { id: 'answer-2', content: 'reply', isAnswer: true } as IChatItem,
-      { id: 'answer-3', content: 'final', isAnswer: true } as IChatItem,
+      { id: 'answer-2', content: 'reply', isAnswer: true },
+      { id: 'answer-3', content: 'final', isAnswer: true },
     ])
 
     expect(merged.map((item) => item.id)).toEqual([

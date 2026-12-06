@@ -152,14 +152,14 @@ describe('Tracing overview panel', () => {
       const { client } = renderPanel({ mode })
       const user = await openConfiguredPanel()
       await expandCapture(user)
-      const content = screen.getByRole('switch', { name: 'app.tracing.captureContent' })
+      const content = screen.getByRole('switch', { name: 'app.tracing.appContentAuthorization' })
       const agent = screen.getByRole('switch', { name: 'app.tracing.captureAgent' })
       expect(content).not.toBeChecked()
       expect(agent).toBeChecked()
       expect(screen.getByRole('group', { name: 'app.tracing.captureTitle' })).toContainElement(
-        content,
+        agent,
       )
-      expect(content).toHaveAccessibleDescription('app.tracing.captureContentDescription')
+      expect(content).toHaveAccessibleDescription('app.tracing.appContentAuthorizationDescription')
       await user.click(content)
       await waitFor(() => expect(client.isMutating()).toBe(0))
       await user.click(agent)
@@ -206,7 +206,7 @@ describe('Tracing overview panel', () => {
       renderPanel({ mode })
       await openConfiguredPanel()
       expect(
-        screen.queryByRole('switch', { name: 'app.tracing.captureContent' }),
+        screen.queryByRole('switch', { name: 'app.tracing.appContentAuthorization' }),
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole('switch', { name: 'app.tracing.captureAgent' }),
@@ -247,7 +247,7 @@ describe('Tracing overview panel', () => {
     renderPanel({ readOnly: true, mode: 'workflow' })
     const user = await openConfiguredPanel()
     await expandCapture(user)
-    const content = screen.getByRole('switch', { name: 'app.tracing.captureContent' })
+    const content = screen.getByRole('switch', { name: 'app.tracing.appContentAuthorization' })
     const agent = screen.getByRole('switch', { name: 'app.tracing.captureAgent' })
     await user.click(content)
     await user.click(agent)
@@ -274,18 +274,22 @@ describe('Tracing overview panel', () => {
     const { client } = renderPanel({ mode: 'workflow' })
     const user = await openConfiguredPanel()
     await expandCapture(user)
-    const content = screen.getByRole('switch', { name: 'app.tracing.captureContent' })
+    const content = screen.getByRole('switch', { name: 'app.tracing.appContentAuthorization' })
     const agent = screen.getByRole('switch', { name: 'app.tracing.captureAgent' })
     await user.click(content)
     await user.click(agent)
     expect(content).toBeChecked()
     expect(agent).not.toBeChecked()
     expect(saves).toHaveLength(1)
-    await act(() => saves[0]!.complete())
+    await act(async () => {
+      saves[0]!.complete()
+    })
     await waitFor(() => expect(saves).toHaveLength(2))
     expect(content).toBeChecked()
     expect(agent).not.toBeChecked()
-    await act(() => saves[1]!.complete(true))
+    await act(async () => {
+      saves[1]!.complete(true)
+    })
     await waitFor(() => expect(client.isMutating()).toBe(0))
     expect(content).toBeChecked()
     expect(agent).toBeChecked()
@@ -293,7 +297,9 @@ describe('Tracing overview panel', () => {
     expect(writes).toHaveLength(1)
     await user.click(agent)
     await waitFor(() => expect(saves).toHaveLength(3))
-    await act(() => saves[2]!.complete())
+    await act(async () => {
+      saves[2]!.complete()
+    })
     await waitFor(() => expect(client.isMutating()).toBe(0))
     expect(agent).not.toBeChecked()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -312,7 +318,7 @@ describe('Tracing overview panel', () => {
     const user = await openConfiguredPanel()
     await expandCapture(user)
     expect(await screen.findByRole('alert')).toHaveTextContent('app.tracing.capabilitiesLoadFailed')
-    await user.click(screen.getByRole('switch', { name: 'app.tracing.captureContent' }))
+    await user.click(screen.getByRole('switch', { name: 'app.tracing.appContentAuthorization' }))
     await waitFor(() => expect(client.isMutating()).toBe(0))
     expect(writes).toHaveLength(1)
     failCapabilities = false
@@ -323,7 +329,7 @@ describe('Tracing overview panel', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('keeps Workflow capture settings collapsed until they are opened', async () => {
+  it('keeps Native Agent internals collapsed while showing App content authorization', async () => {
     mockServer()
     renderPanel({ mode: 'workflow' })
     await openConfiguredPanel()
@@ -332,7 +338,10 @@ describe('Tracing overview panel', () => {
       'false',
     )
     expect(
-      screen.queryByRole('switch', { name: 'app.tracing.captureContent' }),
+      screen.getByRole('switch', { name: 'app.tracing.appContentAuthorization' }),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('switch', { name: 'app.tracing.captureAgent' }),
     ).not.toBeInTheDocument()
   })
 
@@ -411,7 +420,9 @@ describe('Tracing overview panel', () => {
     renderPanel({ mode: 'workflow' })
     await openConfiguredPanel()
 
-    expect(await screen.findByRole('note')).toHaveTextContent('app.tracing.agentTracingUnavailable')
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'app.tracing.appAgentTracingUnavailable',
+    )
     expect(
       screen.queryByRole('button', { name: 'app.tracing.captureTitle' }),
     ).not.toBeInTheDocument()
@@ -421,23 +432,32 @@ describe('Tracing overview panel', () => {
     expect(requested('/trace-capabilities')).toEqual([])
   })
 
-  it.each([true, false])(
-    'shows deployment availability before a provider is selected (Agent tracing enabled: %s)',
-    async (enabled) => {
-      agentTracingEnabled = enabled
-      mockServer(false)
-      renderPanel({ searchParams: 'tracing=configure', mode: 'workflow' })
-      expect(
-        await screen.findByRole('group', { name: 'app.tracing.langfuse.title' }),
-      ).toBeInTheDocument()
-      if (enabled) expect(screen.queryByRole('note')).not.toBeInTheDocument()
-      else expect(screen.getByRole('note')).toHaveTextContent('app.tracing.agentTracingUnavailable')
-      expect(
-        screen.queryByRole('button', { name: 'app.tracing.captureTitle' }),
-      ).not.toBeInTheDocument()
-      expect(requested('/trace-capabilities')).toEqual([])
-    },
-  )
+  async function renderUnselectedWorkflowTracing(enabled: boolean) {
+    agentTracingEnabled = enabled
+    mockServer(false)
+    renderPanel({ searchParams: 'tracing=configure', mode: 'workflow' })
+    expect(
+      await screen.findByRole('group', { name: 'app.tracing.langfuse.title' }),
+    ).toBeInTheDocument()
+  }
+
+  it('shows deployment availability before a provider is selected when Agent tracing is enabled', async () => {
+    await renderUnselectedWorkflowTracing(true)
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'app.tracing.captureTitle' }),
+    ).not.toBeInTheDocument()
+    expect(requested('/trace-capabilities')).toEqual([])
+  })
+
+  it('shows unavailable note before a provider is selected when Agent tracing is disabled', async () => {
+    await renderUnselectedWorkflowTracing(false)
+    expect(screen.getByRole('note')).toHaveTextContent('app.tracing.appAgentTracingUnavailable')
+    expect(
+      screen.queryByRole('button', { name: 'app.tracing.captureTitle' }),
+    ).not.toBeInTheDocument()
+    expect(requested('/trace-capabilities')).toEqual([])
+  })
 
   it('shows a loading placeholder instead of an unconfigured trigger before status is known', () => {
     request.mockImplementation(() => new Promise<Response>(() => {}))

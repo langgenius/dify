@@ -19,9 +19,9 @@ import {
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
 import * as React from 'react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -34,6 +34,7 @@ type IRunOnceProps = {
   inputsRef: React.RefObject<Record<string, InputValueTypes>>
   onInputsChange: (inputs: Record<string, InputValueTypes>) => void
   onSend: () => void
+  disabled?: boolean
   visionConfig: VisionSettings
   onVisionFilesChange: (files: VisionFile[]) => void
   runControl?: {
@@ -48,13 +49,14 @@ const RunOnce: FC<IRunOnceProps> = ({
   inputsRef,
   onInputsChange,
   onSend,
+  disabled = false,
   visionConfig,
   onVisionFilesChange,
   runControl,
 }) => {
   const { t } = useTranslation(['common', 'share', 'workflow'])
   const baseId = useId()
-  const [isInitialized, setIsInitialized] = useState(false)
+  const initializedRef = useRef(false)
   const fileUploadersRef = useRef(new Map<string, FileUploaderInAttachmentRef>())
 
   const handleInputsChange = useCallback(
@@ -81,7 +83,7 @@ const RunOnce: FC<IRunOnceProps> = ({
 
   const onSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault()
-    onSend()
+    if (!disabled) onSend()
   }
   const isRunning = !!runControl
   const stopLabel = t(($) => $['generation.stopRun'], { ns: 'share', defaultValue: 'Stop Run' })
@@ -94,8 +96,13 @@ const RunOnce: FC<IRunOnceProps> = ({
     [isRunning, runControl],
   )
 
+  const handleInputsInit = useEffectEvent((newInputs: Record<string, InputValueTypes>) => {
+    onInputsChange(newInputs)
+  })
+
   useEffect(() => {
-    if (isInitialized) return
+    if (initializedRef.current) return
+    initializedRef.current = true
     const newInputs: Record<string, any> = {}
     promptConfig.prompt_variables.forEach((item) => {
       if (item.type === 'select') newInputs[item.key] = item.default
@@ -112,19 +119,15 @@ const RunOnce: FC<IRunOnceProps> = ({
         newInputs[item.key] = Array.isArray(item.default) ? item.default : []
       else newInputs[item.key] = undefined
     })
-    onInputsChange(newInputs)
-    setIsInitialized(true)
-  }, [promptConfig.prompt_variables, onInputsChange])
+    handleInputsInit(newInputs)
+  }, [promptConfig.prompt_variables])
 
   return (
     <div className="">
       <section>
         {/* input form */}
         <form onSubmit={onSubmit}>
-          {inputs === null ||
-          inputs === undefined ||
-          Object.keys(inputs).length === 0 ||
-          !isInitialized
+          {inputs === null || inputs === undefined || Object.keys(inputs).length === 0
             ? null
             : promptConfig.prompt_variables
                 .filter((item) => item.hide !== true)
@@ -219,7 +222,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                         {item.type === 'checkbox' && (
                           <BoolInput
                             name={item.name || item.key}
-                            value={!!inputs[item.key] as boolean}
+                            value={!!inputs[item.key]}
                             required={item.required}
                             onChange={(value) => {
                               handleInputsChange({ ...inputsRef.current, [item.key]: value })
@@ -245,7 +248,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                             }}
                             fileConfig={{
                               ...item.config,
-                              fileUploadConfig: (visionConfig as any).fileUploadConfig,
+                              fileUploadConfig: visionConfig.fileUploadConfig,
                             }}
                           />
                         )}
@@ -265,8 +268,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                             }}
                             fileConfig={{
                               ...item.config,
-                              // oxlint-disable-next-line typescript/no-explicit-any
-                              fileUploadConfig: (visionConfig as any).fileUploadConfig,
+                              fileUploadConfig: visionConfig.fileUploadConfig,
                             }}
                           />
                         )}
@@ -327,7 +329,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                 className="max-md:grow"
                 type={isRunning ? 'button' : 'submit'}
                 variant={isRunning ? 'secondary' : 'primary'}
-                disabled={isRunning && runControl?.isStopping}
+                disabled={isRunning ? runControl?.isStopping : disabled}
                 onClick={handlePrimaryClick}
               >
                 {isRunning ? (

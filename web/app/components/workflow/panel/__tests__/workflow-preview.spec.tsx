@@ -1,10 +1,12 @@
 import type { ComponentProps } from 'react'
 import type { Shape } from '../../store/workflow'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
+import { useNodes } from 'reactflow'
 import {
+  createNode,
   createNodeTracing,
   createStartNode,
   createWorkflowRunningData,
@@ -29,6 +31,17 @@ const getChildExecutions = vi.hoisted(() =>
     typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get
   >(),
 )
+const getTraceRun = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.apps.byAppId.traceRuns.bySourceKind.bySourceId.get
+  >(),
+)
+const preflight = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.testCredentials.preflight.post
+  >(),
+)
+const credentialInfo = vi.hoisted(() => vi.fn())
 const getPauseDetails = vi.hoisted(() =>
   vi.fn<
     typeof import('@/service/console').consoleClient.workflow.byWorkflowRunId.pauseDetails.get
@@ -40,8 +53,11 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': getTraceRun,
       'apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get':
         getChildExecutions,
+      'apps.byAppId.workflows.draft.testCredentials.preflight.post': preflight,
+      'workspaces.current.toolProvider.builtin.byProvider.credential.info.get': credentialInfo,
       'workflow.byWorkflowRunId.pauseDetails.get': getPauseDetails,
     }),
   }
@@ -72,6 +88,12 @@ vi.mock('react-i18next', async () => {
 const renderPreview = (options: Parameters<typeof renderWorkflowEditor>[1] = {}) =>
   renderWorkflowEditor(<WorkflowPreview />, options)
 const mockSubmitHumanInputForm = vi.mocked(submitHumanInputForm)
+
+// Preload the real renderer so output assertions wait for preview state changes.
+beforeAll(async () => {
+  await import('@/app/components/base/markdown/streamdown-wrapper')
+})
+
 type PreviewRun = NonNullable<Shape['workflowRunningData']>
 const createPreviewRunningData = (overrides: Partial<PreviewRun> = {}): PreviewRun => ({
   ...createWorkflowRunningData(),
@@ -122,12 +144,112 @@ const createHumanInputFilledFormData = (
   ...overrides,
 })
 
+const createConnectionTool = (id = 'tool-1', data: Record<string, unknown> = {}) =>
+  createNode({
+    id,
+    data: {
+      type: BlockEnum.Tool,
+      title: `Tool ${id}`,
+      provider_id: 'provider',
+      provider_name: 'Test Provider',
+      provider_type: 'builtin',
+      tool_name: 'search',
+      tool_parameters: {},
+      tool_configurations: {},
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['api-key'] },
+      test_credential_id: 'key-1',
+      ...data,
+    },
+  })
+
+function ConnectionGraph() {
+  const nodes = useNodes()
+  return <output aria-label="Connection graph">{JSON.stringify(nodes)}</output>
+}
+const readConnectionGraph = () =>
+  JSON.parse(screen.getByLabelText('Connection graph').textContent) as ReturnType<
+    typeof createNode
+  >[]
+
+const connectionReadiness = (status: 'connected' | 'invalid' = 'connected') => ({
+  ready: status === 'connected',
+  credentials: [
+    { node_id: 'tool-1', node_ids: ['tool-1'], credential_id: 'key-1', status, check: null },
+  ],
+})
+
+const renderConnectionPreview = ({
+  startNode = createStartNode(),
+  nodes = [createConnectionTool()],
+  sync = vi.fn(async () => ({ hash: 'hash', updatedAt: 1 })),
+  handleRun = vi.fn(),
+  initialStoreState = {},
+}: {
+  startNode?: ReturnType<typeof createStartNode>
+  nodes?: ReturnType<typeof createNode>[]
+  sync?: () => Promise<{ hash: string; updatedAt: number } | null>
+  handleRun?: (params: unknown) => void
+  initialStoreState?: Partial<Shape>
+} = {}) => {
+  const { queryClient } = createConsoleQueryWrapper({
+    workspacePermissionKeys: ['credential.use', 'credential.create', 'credential.manage'],
+  })
+  queryClient.setQueryData(consoleQuery.workspaces.current.tools.builtin.get.queryKey(), [])
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.schema.byCredentialType.get.queryKey(
+      {
+        input: { params: { provider: 'provider', credential_type: 'api-key' } },
+      },
+    ),
+    [],
+  )
+  const rendered = renderWorkflowEditor(
+    <>
+      <WorkflowPreview />
+      <ConnectionGraph />
+    </>,
+    {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      nodes: [startNode, ...nodes],
+      edges: [],
+      initialStoreState: {
+        showDebugAndPreviewPanel: true,
+        showInputsPanel: true,
+        ...initialStoreState,
+      },
+      hooksStoreProps: { handleRun, doSyncWorkflowDraft: sync },
+      queryClient,
+    },
+  )
+  return { ...rendered, sync, handleRun }
+}
+
 beforeEach(() => {
+  getTraceRun.mockImplementation(async ({ params }) => ({
+    status: 'not_collected',
+    source_kind: params.source_kind,
+    source_id: params.source_id,
+  }))
   getChildExecutions.mockReset()
   getPauseDetails.mockReset()
   mockSubmitHumanInputForm.mockReset().mockResolvedValue({ result: 'success' })
   vi.mocked(copy).mockReset().mockResolvedValue(true)
   vi.spyOn(toast, 'success')
+  preflight.mockReset().mockResolvedValue({ ready: true, credentials: [] })
+  credentialInfo.mockReset().mockResolvedValue({
+    credentials: [
+      {
+        id: 'key-1',
+        name: 'Workspace key',
+        provider: 'provider',
+        credential_type: 'api-key',
+        is_default: true,
+      },
+    ],
+    supported_credential_types: ['api-key'],
+    allow_custom_token: true,
+  })
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -171,7 +293,194 @@ it('validates the real input form before starting a run and clears the preview s
   await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
   expect(store.getState().showDebugAndPreviewPanel).toBe(false)
   expect(store.getState().workflowRunningData).toBeUndefined()
+  expect(preflight).not.toHaveBeenCalled()
 })
+
+it('waits for draft saving and credential preflight before starting a Workflow test run', async () => {
+  const user = userEvent.setup()
+  let finishSaving!: (value: { hash: string; updatedAt: number }) => void
+  let finishPreflight!: (value: ReturnType<typeof connectionReadiness>) => void
+  const sync = vi.fn(
+    () =>
+      new Promise<{ hash: string; updatedAt: number }>((resolve) => {
+        finishSaving = resolve
+      }),
+  )
+  preflight.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishPreflight = resolve
+      }),
+  )
+  const { handleRun } = renderConnectionPreview({ sync })
+
+  expect(screen.getByText('Test Run')).toBeVisible()
+  expect(screen.getByRole('region', { name: 'share.connections.configure.title' })).toBeVisible()
+  const run = screen.getByRole('button', { name: 'workflow.singleRun.startRun' })
+  await user.click(run)
+  expect(sync).toHaveBeenCalledOnce()
+  expect(preflight).not.toHaveBeenCalled()
+  expect(handleRun).not.toHaveBeenCalled()
+  expect(run).toHaveAttribute('aria-disabled', 'true')
+
+  await act(async () => finishSaving({ hash: 'saved', updatedAt: 1 }))
+  await waitFor(() => expect(preflight).toHaveBeenCalledWith({ params: { app_id: 'app-1' } }))
+  expect(handleRun).not.toHaveBeenCalled()
+  await act(async () => finishPreflight(connectionReadiness()))
+  await waitFor(() => expect(handleRun).toHaveBeenCalledExactlyOnceWith({ inputs: {}, files: [] }))
+  expect(
+    screen.queryByRole('button', { name: 'workflow.singleRun.startRun' }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'share.connections.configure.title' })).toBeVisible()
+})
+
+it('validates required inputs before saving and checking test credentials', async () => {
+  const user = userEvent.setup()
+  preflight.mockResolvedValue(connectionReadiness())
+  const { sync, handleRun } = renderConnectionPreview({
+    startNode: createStartNode({
+      data: {
+        variables: [
+          {
+            type: InputVarType.textInput,
+            variable: 'query',
+            label: 'Question',
+            required: true,
+            max_length: 100,
+          },
+        ],
+      },
+    }),
+  })
+  const run = screen.getByRole('button', { name: 'workflow.singleRun.startRun' })
+  await user.click(run)
+  expect(sync).not.toHaveBeenCalled()
+  expect(preflight).not.toHaveBeenCalled()
+  expect(handleRun).not.toHaveBeenCalled()
+
+  await user.type(screen.getByRole('textbox', { name: /Question/ }), 'What is Dify?')
+  await user.click(run)
+  await waitFor(() =>
+    expect(handleRun).toHaveBeenCalledWith({ inputs: { query: 'What is Dify?' }, files: [] }),
+  )
+})
+
+it.each([
+  {
+    failure: 'invalid' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'status' as const,
+    bannerText: 'share.connections.apiKeys.warning',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'request-error' as const,
+    setupPreflight: () => preflight.mockRejectedValue(new Error('preflight unavailable')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'save-error' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: null,
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 0,
+  },
+])(
+  'keeps connection setup and does not run after $failure',
+  async ({ setupPreflight, syncResult, bannerRole, bannerText, preflightCalls }) => {
+    const user = userEvent.setup()
+    setupPreflight()
+    const sync = vi.fn(async () => syncResult)
+    const { handleRun } = renderConnectionPreview({ sync })
+
+    await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
+    const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
+    expect(await within(setup).findByRole(bannerRole)).toHaveTextContent(bannerText)
+    expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
+    expect(handleRun).not.toHaveBeenCalled()
+    expect(preflight).toHaveBeenCalledTimes(preflightCalls)
+  },
+)
+
+it('saves only the selected independent authentication root and leaves reuse and workspace nodes out of setup', async () => {
+  const user = userEvent.setup()
+  const sync = vi.fn(async () => ({ hash: 'saved', updatedAt: 1 }))
+  preflight.mockResolvedValue({
+    ready: false,
+    credentials: [
+      ...connectionReadiness().credentials,
+      {
+        node_id: 'tool-2',
+        node_ids: ['tool-2'],
+        credential_id: null,
+        status: 'disconnected',
+        check: null,
+      },
+    ],
+  })
+  renderConnectionPreview({
+    nodes: [
+      createConnectionTool('tool-1', { test_credential_id: undefined }),
+      createConnectionTool('tool-2', { test_credential_id: undefined }),
+      createConnectionTool('reuse', { credential_source: 'reuse_node', reuse_node_id: 'tool-1' }),
+      createConnectionTool('workspace', { credential_source: 'workspace' }),
+    ],
+    sync,
+  })
+  const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
+  const rows = within(setup).getAllByRole('listitem', { name: 'Test Provider' })
+  expect(rows).toHaveLength(2)
+  expect(within(setup).queryByText('Tool reuse')).not.toBeInTheDocument()
+  expect(within(setup).queryByText('Tool workspace')).not.toBeInTheDocument()
+  const selector = await within(rows[0]!).findByRole('button', {
+    name: /share.connections.setup.selectConnection/,
+  })
+  await user.click(selector)
+  const picker = await screen.findByRole('dialog', { name: 'plugin.auth.authorization' })
+  const option = await within(picker).findByRole('button', { name: /^Workspace key/ })
+  expect(option).toBeEnabled()
+  await user.click(option)
+  await waitFor(() =>
+    expect(readConnectionGraph().find((node) => node.id === 'tool-1')?.data).toHaveProperty(
+      'test_credential_id',
+      'key-1',
+    ),
+  )
+  await waitFor(() => expect(sync).toHaveBeenCalledOnce())
+  await waitFor(() => expect(preflight).toHaveBeenCalledOnce())
+  expect(readConnectionGraph().find((node) => node.id === 'tool-2')?.data).toMatchObject({
+    credential_source: 'end_user',
+  })
+  expect(readConnectionGraph().find((node) => node.id === 'tool-2')?.data).not.toHaveProperty(
+    'test_credential_id',
+  )
+})
+
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'prevents credential changes during an existing %s run',
+  async (status) => {
+    const user = userEvent.setup()
+    renderConnectionPreview({
+      initialStoreState: {
+        showInputsPanel: false,
+        workflowRunningData: createPreviewRunningData({ result: createWorkflowResult({ status }) }),
+      },
+    })
+    const configure = screen.getByRole('button', { name: 'share.connections.configure.title' })
+    await user.click(configure)
+    const dialog = await screen.findByRole('dialog', { name: 'share.connections.configure.title' })
+    expect(await within(dialog).findByRole('button', { name: /Workspace key/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(preflight).not.toHaveBeenCalled()
+  },
+)
 
 it.each([
   { isListening: true, status: WorkflowRunningStatus.Running, label: 'appLog.status.running' },
@@ -217,7 +526,6 @@ it('opens pending human input on pause and submits the token with the entered re
         form_version: undefined,
       },
       undefined,
-      { silent: true },
     ),
   )
 })
@@ -273,7 +581,9 @@ it('loads the approval URL for the live run after it pauses and details are open
   })
   await user.click(screen.getByText('runLog.detail'))
 
-  const approval = await screen.findByRole('link', { name: '/human-input/live-approval-token' })
+  const approval = await screen.findByRole('link', {
+    name: '/human-input/live-approval-token common.operation.opensInNewTab',
+  })
   expect(approval).toHaveAttribute('href', '/human-input/live-approval-token')
   expect(
     screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
@@ -371,9 +681,9 @@ it('opens the trace from the partial-success warning', async () => {
     },
   })
   await user.click(screen.getByText('runLog.detail'))
-  await user.click(screen.getByRole('link', { name: /TRACING/ }))
+  await user.click(screen.getByRole('button', { name: /TRACING/ }))
   expect(screen.getByText('Recoverable error')).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: /TRACING/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /TRACING/ })).not.toBeInTheDocument()
 })
 
 it('loads nested tool traces using the editor app identity and preview run ID', async () => {
@@ -402,7 +712,11 @@ it('loads nested tool traces using the editor app identity and preview run ID', 
     },
   })
 
-  await user.click(await screen.findByRole('button', { name: 'runLog.tracing' }))
+  await user.click(
+    await screen.findByRole('button', {
+      name: (name, element) => name === 'runLog.tracing' && !element.hasAttribute('aria-pressed'),
+    }),
+  )
   expect(await screen.findByText('common.noData')).toBeInTheDocument()
   expect(getChildExecutions).toHaveBeenCalledWith({
     params: {
@@ -438,8 +752,9 @@ it('shows the test run destination from its execution identity', async () => {
       }),
     },
   })
-  expect(await screen.findByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveAttribute(
-    'href',
-    'https://traces.example.com/preview-run',
-  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', 'https://traces.example.com/preview-run')
 })

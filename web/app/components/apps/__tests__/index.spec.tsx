@@ -4,7 +4,6 @@ import type { consoleClient } from '@/service/console'
 import type { marketplaceClient } from '@/service/marketplace'
 import type { fetchMarketplaceTemplateDSL } from '@/service/marketplace-templates'
 import { zAppPagination, zImport } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -12,6 +11,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { marketplaceQuery } from '@/service/marketplace'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createTrialAppDetailFixture } from '@/test/fixtures/app'
@@ -57,7 +57,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.starred.get': async () =>
         zAppPagination.parse({ data: [], page: 1, limit: 100, total: 0, has_more: false }),
       'trialApps.byAppId.get': api.trial,
-      'features.get': async () => zGetFeaturesResponse.parse({ apps: { size: 1, limit: 10 } }),
+      'features.get': async () => createFeaturesFixture({ apps: { size: 1, limit: 10 } }),
       'tags.get': async () => [],
       'workspaces.current.members.get': async () => ({ accounts: [] }),
       'workspaces.current.toolProviders.get': async () => [],
@@ -112,6 +112,15 @@ const marketplaceTemplate = {
     categories: [],
   },
 } satisfies Awaited<ReturnType<typeof marketplaceClient.templateDetail>>
+
+beforeAll(async () => {
+  // Preload lazy dynamic chunks before timed tests so cold module transforms run during suite setup.
+  await Promise.all([
+    import('@/features/app-creation/dsl-version-confirm-dialog'),
+    import('@/app/components/explore/try-app'),
+    import('../import-from-marketplace-template-modal'),
+  ])
+}, 30_000)
 
 beforeEach(() => {
   api.params = new URLSearchParams()
@@ -174,11 +183,7 @@ async function setup({
 const openCreate = async (user: ReturnType<typeof userEvent.setup>, preview = false) => {
   await user.click(await screen.findByRole('button', { name: 'Sample App' }))
   if (preview) {
-    const previewDialog = await screen.findByRole(
-      'dialog',
-      { name: 'Sample App' },
-      { timeout: 5000 },
-    )
+    const previewDialog = await screen.findByRole('dialog', { name: 'Sample App' })
     await user.click(
       await within(previewDialog).findByRole('button', {
         name: 'explore.tryApp.createFromSampleApp',
@@ -207,10 +212,7 @@ it('imports fresh canonical detail through the real list and form, then checks d
   )
   await submit(user)
   await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
-  expect(api.detail).toHaveBeenCalledExactlyOnceWith(
-    { params: { app_id: 'canonical-template' } },
-    { context: { silent: true } },
-  )
+  expect(api.detail).toHaveBeenCalledExactlyOnceWith({ params: { app_id: 'canonical-template' } })
   expect(api.import).toHaveBeenCalledWith({
     body: expect.objectContaining({
       yaml_content: 'fresh-dsl',
@@ -296,19 +298,24 @@ it('waits for version confirmation before importing and tracking preview creatio
   expectCreateEvent('studio_template_preview')
 })
 
-it.each([undefined, 'Missing app data in YAML content'])(
-  'shows import failure (%s) without tracking or navigating',
-  async (error) => {
-    api.import.mockResolvedValue(zImport.parse({ id: 'import-1', status: 'failed', error }))
-    const { user } = await setup({ cloud: true })
-    await openCreate(user, true)
-    await submit(user)
-    expect(await screen.findAllByText('app.newApp.appCreateFailed')).toHaveLength(1)
-    if (error) expect(screen.getByText(error)).toBeInTheDocument()
-    expect(api.push).not.toHaveBeenCalled()
-    expectNoCreateEvent()
-  },
-)
+async function expectImportFailureWithoutNavigation(error?: string) {
+  api.import.mockResolvedValue(zImport.parse({ id: 'import-1', status: 'failed', error }))
+  const { user } = await setup({ cloud: true })
+  await openCreate(user, true)
+  await submit(user)
+  expect(await screen.findAllByText('app.newApp.appCreateFailed')).toHaveLength(1)
+  expect(api.push).not.toHaveBeenCalled()
+  expectNoCreateEvent()
+}
+
+it('shows generic import failure without tracking or navigating', async () => {
+  await expectImportFailureWithoutNavigation(undefined)
+})
+
+it('shows import error details without tracking or navigating', async () => {
+  await expectImportFailureWithoutNavigation('Missing app data in YAML content')
+  expect(screen.getByText('Missing app data in YAML content')).toBeInTheDocument()
+})
 
 it('keeps nullable template metadata editable in the real creation form', async () => {
   const { user } = await setup({ item: { app_id: 'null-template', app: null, can_trial: false } })

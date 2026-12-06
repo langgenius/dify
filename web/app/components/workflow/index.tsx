@@ -3,7 +3,7 @@
 import type { FC } from 'react'
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
-import type { Shape as HooksStoreShape } from './hooks-store'
+import type { Shape as HooksStoreShape } from './hooks-store/store'
 import type { WorkflowHistoryState } from './store/workflow/history-slice'
 import type { ConversationVariable, Edge, EnvironmentVariable, Node } from './types'
 import type { EventEmitterValue } from '@/context/event-emitter'
@@ -31,7 +31,6 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -51,9 +50,11 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { IS_DEV } from '@/config'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { fetchAllInspectVars } from '@/service/workflow'
 import CandidateNode from './candidate-node'
 import UserCursors from './collaboration/components/user-cursors'
@@ -66,7 +67,8 @@ import CustomConnectionLine from './custom-connection-line'
 import CustomEdge from './custom-edge'
 import DatasetsDetailProvider from './datasets-detail-store/provider'
 import HelpLine from './help-line'
-import { HooksStoreContextProvider } from './hooks-store'
+import { HooksStoreContextProvider } from './hooks-store/provider'
+import { useCollaborativeWorkflow } from './hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from './hooks/use-edges-interactions'
 import { useLocateNode } from './hooks/use-locate-node'
 import { useNodeKeyboardInteractions } from './hooks/use-node-keyboard-interactions'
@@ -79,6 +81,7 @@ import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
+import { useWorkflowViewport } from './hooks/use-workflow-viewport'
 import CustomNode from './nodes'
 import useMatchSchemaType from './nodes/_base/components/variable/use-match-schema-type'
 import CustomDataSourceEmptyNode from './nodes/data-source-empty'
@@ -130,6 +133,7 @@ export type WorkflowProps = {
   edges: Edge[]
   viewport?: Viewport
   children?: React.ReactNode
+  sidePanel?: React.ReactNode
   onWorkflowDataUpdate?: (v: WorkflowDataUpdatePayload) => void
   isCollaborationEnabled?: boolean
   cursors?: Record<string, CursorPosition>
@@ -143,6 +147,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     edges: originalEdges,
     viewport,
     children,
+    sidePanel,
     onWorkflowDataUpdate,
     isCollaborationEnabled = false,
     cursors,
@@ -150,28 +155,24 @@ export const Workflow: FC<WorkflowProps> = memo(
     onlineUsers,
   }) => {
     const { t } = useTranslation(['common', 'workflow', 'workflowHistory', 'workflowComments'])
+    const describeRequestError = useRequestErrorDescriber()
     const workflowContainerRef = useRef<HTMLDivElement>(null)
     useWorkflowControlScale(workflowContainerRef)
     const workflowStore = useWorkflowStore()
     const reactflow = useReactFlow()
+    const { handleViewportUserInteraction } = useWorkflowViewport()
     const store = useStoreApi()
+    const collaborativeWorkflow = useCollaborativeWorkflow()
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
     const [nodes, setNodes] = useNodesState(originalNodes)
     const [edges, setEdges] = useEdgesState(originalEdges)
     const controlMode = useStore((s) => s.controlMode)
     const nodeAnimation = useStore((s) => s.nodeAnimation)
     const showConfirm = useStore((s) => s.showConfirm)
-    const workflowCanvasHeight = useStore((s) => s.workflowCanvasHeight)
-    const bottomPanelHeight = useStore((s) => s.bottomPanelHeight)
     const setWorkflowCanvasWidth = useStore((s) => s.setWorkflowCanvasWidth)
     const setWorkflowCanvasHeight = useStore((s) => s.setWorkflowCanvasHeight)
     const workflowCanvasSizeRef = useRef<{ width?: number; height?: number }>({})
     const workflowCanvasResizeFrameRef = useRef<number | undefined>(undefined)
-    const controlHeight = useMemo(() => {
-      if (!workflowCanvasHeight) return '100%'
-      return workflowCanvasHeight - bottomPanelHeight
-    }, [workflowCanvasHeight, bottomPanelHeight])
-
     // update workflow Canvas width and height
     useEffect(() => {
       if (workflowContainerRef.current) {
@@ -239,15 +240,15 @@ export const Workflow: FC<WorkflowProps> = memo(
         ({ nodes: importedNodes, edges: importedEdges }) => {
           if (!isEqual(nodes, importedNodes)) {
             setNodes(importedNodes)
-            store.getState().setNodes(importedNodes)
+            collaborativeWorkflow.setNodes(importedNodes, false)
           }
           if (!isEqual(edges, importedEdges)) {
             setEdges(importedEdges)
-            store.getState().setEdges(importedEdges)
+            collaborativeWorkflow.setEdges(importedEdges, false)
           }
         },
       )
-    }, [edges, nodes, setEdges, setNodes, store])
+    }, [collaborativeWorkflow, edges, nodes, setEdges, setNodes])
 
     useEffect(() => {
       return collaborationManager.onHistoryAction(() => {
@@ -281,7 +282,7 @@ export const Workflow: FC<WorkflowProps> = memo(
       if (typeof v === 'object' && v.type === WORKFLOW_DATA_UPDATE) {
         const payload = v.payload as WorkflowDataUpdatePayload
         setNodes(payload.nodes)
-        store.getState().setNodes(payload.nodes)
+        collaborativeWorkflow.setNodes(payload.nodes, false)
         setEdges(payload.edges)
         workflowStore.setState({ contextMenuTarget: undefined })
 
@@ -317,9 +318,12 @@ export const Workflow: FC<WorkflowProps> = memo(
       if (isCollaborationEnabled && !collaborationManager.canFlushGraphOnPageClose()) return
 
       handleSyncWorkflowDraft(true, true, {
-        onError: () => {
+        onError: (error) => {
           toast.error(
-            t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
+            describeRequestError(
+              error,
+              t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
+            ),
             {
               timeout: 0,
             },
@@ -507,9 +511,13 @@ export const Workflow: FC<WorkflowProps> = memo(
     useEffect(() => {
       ;(async () => {
         if (!getEditorResourceId(resource)) return
-        const data = await fetchAllInspectVars(resource)
-        setVars(data)
-        setIsLoadedVars(true)
+        try {
+          const data = await fetchAllInspectVars(resource)
+          setVars(data)
+          setIsLoadedVars(true)
+        } catch (error) {
+          reportRequestError(error)
+        }
       })()
     }, [resource])
     useEffect(() => {
@@ -550,51 +558,12 @@ export const Workflow: FC<WorkflowProps> = memo(
       <div
         id="workflow-container"
         className={cn(
-          'relative isolate h-full w-full min-w-240 overflow-hidden',
+          'relative isolate h-full w-full min-w-[var(--workflow-min-width,60rem)] overflow-hidden',
           workflowReadOnly && 'workflow-panel-animation',
           nodeAnimation && 'workflow-node-animation',
         )}
         ref={workflowContainerRef}
       >
-        <CandidateNode />
-        <CommentManager />
-        <div
-          className="pointer-events-none absolute inset-s-0 top-0 z-10 flex w-12 items-center justify-center p-1 ps-2"
-          style={{ height: controlHeight }}
-        >
-          <Control />
-        </div>
-        <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
-        <HelpLine />
-        <AlertDialog
-          open={!!showConfirm}
-          onOpenChange={(open) => {
-            if (!open) {
-              showConfirm?.onCancel?.()
-              setShowConfirm(undefined)
-            }
-          }}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{showConfirm?.title}</AlertDialogTitle>
-              {showConfirm?.desc && (
-                <AlertDialogDescription>{showConfirm.desc}</AlertDialogDescription>
-              )}
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancelButton>
-                {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </AlertDialogCancelButton>
-              <AlertDialogConfirmButton onClick={showConfirm?.onConfirm}>
-                {t(($) => $['operation.confirm'], { ns: 'common' })}
-              </AlertDialogConfirmButton>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-        {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
-        <WorkflowCommentLayer />
-        {children}
         <WorkflowContextmenu>
           <WorkflowCanvas
             nodeTypes={nodeTypes}
@@ -623,6 +592,9 @@ export const Workflow: FC<WorkflowProps> = memo(
             onPaneContextMenu={handlePaneContextMenu}
             onSelectionContextMenu={handleSelectionContextMenu}
             connectionLineComponent={CustomConnectionLine}
+            onMoveStart={(event) => {
+              if (event) handleViewportUserInteraction()
+            }}
             defaultViewport={viewport}
             fitView={!viewport}
             multiSelectionKeyCode={null}
@@ -654,6 +626,52 @@ export const Workflow: FC<WorkflowProps> = memo(
             )}
           </WorkflowCanvas>
         </WorkflowContextmenu>
+        <HelpLine />
+        <CandidateNode />
+        <CommentManager />
+        {/* Comments use canvas coordinates and only their visible controls receive clicks. */}
+        <div className="absolute inset-x-0 top-0 isolate h-0">
+          {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
+          <WorkflowCommentLayer />
+        </div>
+        <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
+          <div className="flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
+            <Control />
+          </div>
+          <div className="@container/variable-inspect min-w-100 [grid-area:bottom]">
+            <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
+          </div>
+          {sidePanel ? (
+            <div className="mt-14 mb-1 flex min-h-0 [grid-area:side-panel]">{sidePanel}</div>
+          ) : null}
+        </div>
+        {children}
+        <AlertDialog
+          open={!!showConfirm}
+          onOpenChange={(open) => {
+            if (!open) {
+              showConfirm?.onCancel?.()
+              setShowConfirm(undefined)
+            }
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{showConfirm?.title}</AlertDialogTitle>
+              {showConfirm?.desc && (
+                <AlertDialogDescription>{showConfirm.desc}</AlertDialogDescription>
+              )}
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton onClick={showConfirm?.onConfirm}>
+                {t(($) => $['operation.confirm'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <SyncingDataModal />
       </div>
     )

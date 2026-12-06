@@ -8,16 +8,8 @@ import { ThemeProvider } from '@/features/theme/provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createTestNavigation } from '@/test/next-navigation'
 import { GotoAnything } from '../index'
-
-const navigation = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), pathname: '/' }))
-// boundary: Next's app router is unavailable in the standalone Vitest browser page.
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: navigation.push, refresh: navigation.refresh }),
-  usePathname: () => navigation.pathname,
-  useParams: () => ({}),
-}))
 
 const emptyPage = { data: [], has_more: false, limit: 10, page: 1, total: 0 }
 const searchTitle = 'app.gotoAnything.searchTitle'
@@ -72,6 +64,7 @@ function renderPalette(trigger: ReactNode = <MainNavSearchButton />) {
         <GotoAnything />
       </ThemeProvider>
     </ConsoleWrapper>,
+    { wrapper: createTestNavigation().NavigationProvider },
   )
 }
 
@@ -129,7 +122,7 @@ describe('desktop dialog', () => {
       name: 'app.gotoAnything.actions.languageChangeDesc',
     })
     await expectActiveOption(searchField(), options.nth(0))
-    const languageIndex = options.elements().indexOf(language.element() as HTMLElement)
+    const languageIndex = options.elements().indexOf(language.element())
 
     for (let step = 1; step <= languageIndex; step++) {
       await userEvent.keyboard('{ArrowDown}')
@@ -274,13 +267,15 @@ describe('narrow bottom sheet', () => {
 
     await knowledge.click()
     await expect.element(knowledge).toHaveFocus()
-    expect(getComputedStyle(knowledge.element()).boxShadow).not.toContain('inset')
+    expect(getComputedStyle(knowledge.element()).outlineStyle).toBe('none')
 
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
     await expect.element(searchField(knowledgeName)).toHaveFocus()
     await userEvent.keyboard('{Tab}')
     await expect.element(knowledge).toHaveFocus()
-    expect(getComputedStyle(knowledge.element()).boxShadow).toContain('inset')
+    expect(getComputedStyle(knowledge.element()).outlineStyle).toBe('solid')
+    expect(getComputedStyle(knowledge.element()).outlineWidth).toBe('2px')
+    expect(getComputedStyle(knowledge.element()).outlineOffset).toBe('-2px')
 
     await userEvent.keyboard('{ArrowLeft}')
     const apps = page.getByRole('radio', { name: 'app.gotoAnything.groups.apps' })

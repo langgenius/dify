@@ -3,17 +3,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { RiStickyNoteAddLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
-
-export const AppCategories = {
-  RECOMMENDED: 'Recommended',
-} as const
-
-export type AppCategories = (typeof AppCategories)[keyof typeof AppCategories]
+import { AppCategories } from './constants'
 
 type SidebarProps = {
-  current: AppCategories | string
+  current: string
   categories: string[]
-  onClick?: (category: AppCategories | string) => void
+  onClick?: (category: string) => void
   onCreateFromBlank?: () => void
 }
 
@@ -46,7 +41,7 @@ export default function Sidebar({ current, categories, onClick, onCreateFromBlan
           <Separator className="my-2 h-[0.5px]" variant="gradient" />
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-1 border-none bg-transparent px-3 py-1 text-start text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex w-full items-center gap-1 border-none bg-transparent px-3 py-1 text-start text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={onCreateFromBlank}
           >
             <RiStickyNoteAddLine className="size-3.5" aria-hidden="true" />
@@ -62,8 +57,8 @@ export default function Sidebar({ current, categories, onClick, onCreateFromBlan
 
 type CategoryItemProps = {
   active: boolean
-  category: AppCategories | string
-  onClick?: (category: AppCategories | string) => void
+  category: string
+  onClick?: (category: string) => void
 }
 function CategoryItem({ category, active, onClick }: CategoryItemProps) {
   return (
@@ -72,7 +67,7 @@ function CategoryItem({ category, active, onClick }: CategoryItemProps) {
         type="button"
         aria-pressed={active}
         className={cn(
-          'group flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden [&.active]:bg-state-base-active',
+          'group flex h-8 w-full items-center gap-2 rounded-lg border-none bg-transparent p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid [&.active]:bg-state-base-active',
           active && 'active',
         )}
         onClick={() => {
@@ -92,7 +87,7 @@ function CategoryItem({ category, active, onClick }: CategoryItemProps) {
 }
 
 type AppCategoryLabelProps = {
-  category: AppCategories | string
+  category: string
   className?: string
 }
 export function AppCategoryLabel({ category, className }: AppCategoryLabelProps) {

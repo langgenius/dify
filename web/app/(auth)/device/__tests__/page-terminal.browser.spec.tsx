@@ -6,18 +6,7 @@ import {
 import { apiError, installFakeApi, route } from '@/test/fake-api'
 import { renderDevicePage } from './device-page-fixture'
 
-const api = vi.hoisted(() => ({
-  replace: vi.fn(),
-  push: vi.fn(),
-  search: new URLSearchParams(),
-}))
 const lookup = vi.fn<(userCode: string | null) => DeviceLookupReply | Promise<DeviceLookupReply>>()
-// boundary: Next routing is supplied by the running application.
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: () => api.search,
-  useRouter: () => ({ push: api.push, replace: api.replace }),
-  usePathname: () => '/device',
-}))
 beforeEach(() => {
   onTestFinished(
     installFakeApi({
@@ -39,11 +28,7 @@ beforeEach(() => {
       ],
     }),
   )
-  api.search = new URLSearchParams()
   lookup.mockReset().mockResolvedValue({ valid: true, expires_in_remaining: 600, client_id: 'cli' })
-  api.replace.mockReset().mockImplementation(() => {
-    api.search = new URLSearchParams()
-  })
   setPostLoginRedirect(null)
 })
 afterEach(() => setPostLoginRedirect(null))
@@ -105,14 +90,14 @@ it.each([
 ])(
   'recovers from the dedicated SSO error $error using the consumed code',
   async ({ error, copy }) => {
-    api.search = new URLSearchParams({ sso_error: error, user_code: 'ABCD-3456' })
-    const { screen } = await renderDevicePage()
+    const query = new URLSearchParams({ sso_error: error, user_code: 'ABCD-3456' })
+    const { screen, navigation } = await renderDevicePage({ url: `/device?${query}` })
     await expect
       .element(screen.getByRole('heading', { name: 'deviceFlow.errorSso.title' }))
       .toBeVisible()
     await expect.element(screen.getByText(copy)).toBeVisible()
     await expect.element(screen.getByRole('textbox')).not.toBeInTheDocument()
-    expect(api.replace).toHaveBeenCalledWith('/device')
+    expect(navigation.router.replace).toHaveBeenCalledWith('/device')
     await screen.getByRole('button', { name: 'deviceFlow.errorSso.backToLoginOptions' }).click()
     await expect
       .element(screen.getByRole('link', { name: 'deviceFlow.chooser.signInAccount' }))
@@ -121,32 +106,46 @@ it.each([
   },
 )
 
-it.each([false, true])(
-  'preserves the code for console login and gates external SSO (available: %s)',
-  async (sso) => {
-    const { screen } = await renderDevicePage({ sso })
-    const code = screen.getByRole('textbox')
-    await expect.element(code).toHaveFocus()
-    await expect.poll(() => document.title).toBe('deviceFlow.codeEntry.title - Dify')
-    await expect
-      .element(screen.getByRole('heading', { name: 'deviceFlow.errorSso.title' }))
-      .not.toBeInTheDocument()
-    await code.fill('ABCD-3456')
-    await screen.getByRole('button', { name: 'deviceFlow.codeEntry.continue' }).click()
-    const external = screen.getByRole('link', { name: 'deviceFlow.chooser.signInSSO' })
-    if (sso)
-      await expect
-        .element(external)
-        .toHaveAttribute('href', '/openapi/v1/oauth/device/sso-initiate?user_code=ABCD-3456')
-    else await expect.element(external).not.toBeInTheDocument()
-    const login = screen.getByRole('link', { name: 'deviceFlow.chooser.signInAccount' })
-    await expect.element(login).toHaveAttribute('href', '/signin')
-    // boundary: keep the native click inside this component test; the application owns navigation.
-    login.element().addEventListener('click', (event) => event.preventDefault(), { once: true })
-    await login.click()
-    expect(resolvePostLoginRedirect()).toEqual({
-      kind: 'internal',
-      href: '/device?user_code=ABCD-3456',
-    })
-  },
-)
+async function enterDeviceCodeForChooser(sso: boolean) {
+  const { screen } = await renderDevicePage({ sso })
+  const code = screen.getByRole('textbox')
+  await expect.element(code).toHaveFocus()
+  await expect.poll(() => document.title).toBe('deviceFlow.codeEntry.title - Dify')
+  await expect
+    .element(screen.getByRole('heading', { name: 'deviceFlow.errorSso.title' }))
+    .not.toBeInTheDocument()
+  await code.fill('ABCD-3456')
+  await screen.getByRole('button', { name: 'deviceFlow.codeEntry.continue' }).click()
+  return {
+    screen,
+    external: screen.getByRole('link', { name: 'deviceFlow.chooser.signInSSO' }),
+  }
+}
+
+async function expectConsoleLoginChooser(
+  screen: Awaited<ReturnType<typeof renderDevicePage>>['screen'],
+) {
+  const login = screen.getByRole('link', { name: 'deviceFlow.chooser.signInAccount' })
+  await expect.element(login).toHaveAttribute('href', '/signin')
+  // boundary: keep the native click inside this component test; the application owns navigation.
+  login.element().addEventListener('click', (event) => event.preventDefault(), { once: true })
+  await login.click()
+  expect(resolvePostLoginRedirect()).toEqual({
+    kind: 'internal',
+    href: '/device?user_code=ABCD-3456',
+  })
+}
+
+it('hides external SSO and preserves the code for console login when SSO is unavailable', async () => {
+  const { screen, external } = await enterDeviceCodeForChooser(false)
+  await expect.element(external).not.toBeInTheDocument()
+  await expectConsoleLoginChooser(screen)
+})
+
+it('links external SSO and preserves the code for console login when SSO is available', async () => {
+  const { screen, external } = await enterDeviceCodeForChooser(true)
+  await expect
+    .element(external)
+    .toHaveAttribute('href', '/openapi/v1/oauth/device/sso-initiate?user_code=ABCD-3456')
+  await expectConsoleLoginChooser(screen)
+})

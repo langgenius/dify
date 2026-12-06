@@ -261,129 +261,139 @@ it('keeps a checked workspace through search loading, retry, and an empty result
   await expect.element(selected).toBeChecked()
 })
 
-it.each(['Resources', 'Workspaces'] as const)(
-  'retries the failed next page of %s and focuses the newly loaded option',
-  async (scope) => {
-    const cursors: number[] = []
-    const next = deferred<
-      PersonalAccessTokenResourceCandidateResponse | PersonalAccessTokenWorkspaceCandidateResponse
-    >()
-    const candidates:
-      | PersonalAccessTokenResourceCandidateResponse
-      | PersonalAccessTokenWorkspaceCandidateResponse =
-      scope === 'Resources'
-        ? {
-            data: firstPage.data.map((item) => ({
-              resource_id: item.id,
+async function expectFailedNextPageRetry(
+  scope: 'Resources' | 'Workspaces',
+  onSelected?: () => Promise<void>,
+) {
+  const cursors: number[] = []
+  const next = deferred<
+    PersonalAccessTokenResourceCandidateResponse | PersonalAccessTokenWorkspaceCandidateResponse
+  >()
+  const candidates:
+    | PersonalAccessTokenResourceCandidateResponse
+    | PersonalAccessTokenWorkspaceCandidateResponse =
+    scope === 'Resources'
+      ? {
+          data: firstPage.data.map((item) => ({
+            resource_id: item.id,
+            resource_type: 'app_deployment',
+            display_name: item.name,
+            workspace_id: token.id,
+            workspace_name: 'Production',
+            available: true,
+            reason: null,
+          })),
+          next_cursor: 20,
+          has_more: true,
+        }
+      : {
+          data: firstPage.data.map((item) => ({
+            workspace_id: item.id,
+            display_name: item.name,
+            available: true,
+            role: 'owner',
+            reason: null,
+          })),
+          next_cursor: 20,
+          has_more: true,
+        }
+  const candidatePage = async (cursor = 0) => {
+    cursors.push(cursor)
+    if (cursors.length === 2)
+      throw apiError({
+        status: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Later page unavailable',
+      })
+    if (cursor === 20) return next.promise
+    return candidates
+  }
+  // `candidates` and `next` hold the response type of the scope under test.
+  installAccountApi({
+    personalAccessTokens: { get: () => noTokens },
+    ...(scope === 'Resources'
+      ? {
+          personalAccessTokenResources: {
+            get: (input) =>
+              input?.query?.resource_type === 'app'
+                ? (candidatePage(
+                    input.query.cursor,
+                  ) as Promise<PersonalAccessTokenResourceCandidateResponse>)
+                : { data: [], next_cursor: null, has_more: false },
+          },
+        }
+      : {
+          personalAccessTokenWorkspaces: {
+            get: (input) =>
+              candidatePage(
+                input?.query?.cursor,
+              ) as Promise<PersonalAccessTokenWorkspaceCandidateResponse>,
+          },
+        }),
+  })
+  const screen = await renderTokens()
+  await screen.getByRole('button', { name: 'Create token' }).click()
+  const dialog = screen.getByRole('dialog')
+  await dialog
+    .getByRole('radiogroup', { name: scope === 'Resources' ? scope : 'Manage workspaces' })
+    .getByRole('radio', { name: 'Selected' })
+    .click()
+  await onSelected?.()
+  const selected = dialog.getByRole('checkbox', { name: 'Token 1', exact: true })
+  await selected.click()
+  const loadMore = dialog.getByRole('button', {
+    name: scope === 'Resources' ? 'Load more resources' : 'Load more workspaces',
+  })
+  await loadMore.click()
+  const retry = dialog.getByRole('button', { name: "Couldn't load more. Retry" })
+  await expect.element(retry).toHaveFocus()
+  await expect.element(selected).toBeChecked()
+  await expect.element(loadMore).not.toBeInTheDocument()
+
+  await userEvent.keyboard('{Enter}')
+  const loading = dialog.getByRole('button', { name: 'Loading' })
+  await expect.element(loading).toBeDisabled()
+  await expect.element(loading).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(cursors).toEqual([0, 20, 20])
+
+  const candidate = {
+    display_name: 'New option',
+    workspace_id: token.id,
+    available: true,
+    reason: null,
+  }
+  const lastPage = { next_cursor: null, has_more: false }
+  next.resolve(
+    scope === 'Resources'
+      ? {
+          ...lastPage,
+          data: [
+            {
+              ...candidate,
+              resource_id: token.id,
               resource_type: 'app_deployment',
-              display_name: item.name,
-              workspace_id: token.id,
               workspace_name: 'Production',
-              available: true,
-              reason: null,
-            })),
-            next_cursor: 20,
-            has_more: true,
-          }
-        : {
-            data: firstPage.data.map((item) => ({
-              workspace_id: item.id,
-              display_name: item.name,
-              available: true,
-              role: 'owner',
-              reason: null,
-            })),
-            next_cursor: 20,
-            has_more: true,
-          }
-    const candidatePage = async (cursor = 0) => {
-      cursors.push(cursor)
-      if (cursors.length === 2)
-        throw apiError({
-          status: 503,
-          code: 'SERVICE_UNAVAILABLE',
-          message: 'Later page unavailable',
-        })
-      if (cursor === 20) return next.promise
-      return candidates
-    }
-    // `candidates` and `next` hold the response type of the scope under test.
-    installAccountApi({
-      personalAccessTokens: { get: () => noTokens },
-      ...(scope === 'Resources'
-        ? {
-            personalAccessTokenResources: {
-              get: (input) =>
-                input?.query?.resource_type === 'app'
-                  ? (candidatePage(
-                      input.query.cursor,
-                    ) as Promise<PersonalAccessTokenResourceCandidateResponse>)
-                  : { data: [], next_cursor: null, has_more: false },
             },
-          }
-        : {
-            personalAccessTokenWorkspaces: {
-              get: (input) =>
-                candidatePage(
-                  input?.query?.cursor,
-                ) as Promise<PersonalAccessTokenWorkspaceCandidateResponse>,
-            },
-          }),
-    })
-    const screen = await renderTokens()
-    await screen.getByRole('button', { name: 'Create token' }).click()
-    const dialog = screen.getByRole('dialog')
-    await dialog
-      .getByRole('radiogroup', { name: scope === 'Resources' ? scope : 'Manage workspaces' })
-      .getByRole('radio', { name: 'Selected' })
-      .click()
-    if (scope === 'Resources') await expect.element(dialog.getByRole('tab')).not.toBeInTheDocument()
-    const selected = dialog.getByRole('checkbox', { name: 'Token 1', exact: true })
-    await selected.click()
-    const loadMore = dialog.getByRole('button', {
-      name: scope === 'Resources' ? 'Load more resources' : 'Load more workspaces',
-    })
-    await loadMore.click()
-    const retry = dialog.getByRole('button', { name: "Couldn't load more. Retry" })
-    await expect.element(retry).toHaveFocus()
-    await expect.element(selected).toBeChecked()
-    await expect.element(loadMore).not.toBeInTheDocument()
+          ],
+        }
+      : { ...lastPage, data: [{ ...candidate, role: 'owner' }] },
+  )
+  await expect.element(dialog.getByRole('checkbox', { name: 'New option' })).toHaveFocus()
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('All results shown')
+  await expect.element(retry).not.toBeInTheDocument()
+  await expect.element(selected).toBeChecked()
+}
 
-    await userEvent.keyboard('{Enter}')
-    const loading = dialog.getByRole('button', { name: 'Loading' })
-    await expect.element(loading).toBeDisabled()
-    await expect.element(loading).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
-    expect(cursors).toEqual([0, 20, 20])
+it('retries the failed next page of Resources and focuses the newly loaded option', async () => {
+  await expectFailedNextPageRetry('Resources', async () => {
+    await expect.element(page.getByRole('dialog').getByRole('tab')).not.toBeInTheDocument()
+  })
+})
 
-    const candidate = {
-      display_name: 'New option',
-      workspace_id: token.id,
-      available: true,
-      reason: null,
-    }
-    const lastPage = { next_cursor: null, has_more: false }
-    next.resolve(
-      scope === 'Resources'
-        ? {
-            ...lastPage,
-            data: [
-              {
-                ...candidate,
-                resource_id: token.id,
-                resource_type: 'app_deployment',
-                workspace_name: 'Production',
-              },
-            ],
-          }
-        : { ...lastPage, data: [{ ...candidate, role: 'owner' }] },
-    )
-    await expect.element(dialog.getByRole('checkbox', { name: 'New option' })).toHaveFocus()
-    await expect.element(dialog.getByRole('status')).toHaveTextContent('All results shown')
-    await expect.element(retry).not.toBeInTheDocument()
-    await expect.element(selected).toBeChecked()
-  },
-)
+it('retries the failed next page of Workspaces and focuses the newly loaded option', async () => {
+  await expectFailedNextPageRetry('Workspaces')
+})
 
 it.each(['create', 'duplicate'] as const)(
   'shows the secret immediately after %s succeeds while the token list is still refreshing',
@@ -466,4 +476,20 @@ it('returns to the previous page after deleting the last token on a deep-linked 
   await expect
     .element(screen.getByRole('button', { name: 'Previous', exact: true }))
     .not.toBeInTheDocument()
+})
+
+it('reports that the token list could not load', async () => {
+  installAccountApi({
+    personalAccessTokens: {
+      get: () => {
+        throw apiError({
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Token list unavailable',
+        })
+      },
+    },
+  })
+  const screen = await renderTokens()
+  await expect.element(screen.getByRole('alert')).toMatchTextContent(/Could not load access tokens/)
 })

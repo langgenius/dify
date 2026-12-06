@@ -1,15 +1,11 @@
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { act } from '@testing-library/react'
 import { useState } from 'react'
-import { updateAnnotationStatus } from '@/service/annotation'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
 import useAnnotationConfig from '../use-annotation-config'
 
-const { queryAnnotationJobStatus } = vi.hoisted(() => ({
+const { queryAnnotationJobStatus, updateAnnotationStatus } = vi.hoisted(() => ({
   queryAnnotationJobStatus: vi.fn().mockResolvedValue({ job_status: 'completed' }),
-}))
-
-vi.mock('@/service/annotation', () => ({
   updateAnnotationStatus: vi.fn().mockResolvedValue({ job_id: 'test-job-id' }),
 }))
 
@@ -19,6 +15,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.annotationReply.byAction.post': updateAnnotationStatus,
       'apps.byAppId.annotationReply.byAction.status.byJobId.get': queryAnnotationJobStatus,
     }),
   }
@@ -70,14 +67,15 @@ describe('useAnnotationConfig', () => {
     act(() => result.current.setIsShowAnnotationConfigInit(true))
     expect(result.current.isShowAnnotationConfigInit).toBe(true)
     await act(async () => {
-      await result.current.handleEnableAnnotation(defaultConfig.embedding_model!)
+      await result.current.handleEnableAnnotation(defaultConfig.embedding_model)
     })
-    expect(updateAnnotationStatus).toHaveBeenCalledWith(
-      'test-app',
-      'enable',
-      defaultConfig.embedding_model,
-      undefined,
-    )
+    expect(updateAnnotationStatus).toHaveBeenCalledWith({
+      params: { app_id: 'test-app', action: 'enable' },
+      body: {
+        ...defaultConfig.embedding_model,
+        score_threshold: 0.9,
+      },
+    })
     expect(result.current.config).toEqual({ ...defaultConfig, enabled: true })
   })
 
@@ -98,7 +96,7 @@ describe('useAnnotationConfig', () => {
     expect(updatedConfig.enabled).toBe(true)
     expect(updatedConfig.embedding_model.embedding_model_name).toBe('text-embedding-3-small')
     expect(updatedConfig.score_threshold).toBe(0.95)
-    await act(async () => result.current.handleDisableAnnotation(updatedConfig.embedding_model!))
+    await act(async () => result.current.handleDisableAnnotation(updatedConfig.embedding_model))
     expect(result.current.config.enabled).toBe(false)
   })
 
@@ -156,15 +154,14 @@ describe('useAnnotationConfig', () => {
       )
     })
 
-    expect(updateAnnotationStatus).toHaveBeenCalledWith(
-      'test-app',
-      'enable',
-      {
+    expect(updateAnnotationStatus).toHaveBeenCalledWith({
+      params: { app_id: 'test-app', action: 'enable' },
+      body: {
         embedding_provider_name: 'openai',
         embedding_model_name: 'text-embedding-3-small',
+        score_threshold: 0,
       },
-      0,
-    )
+    })
     const updatedConfig = result.current.config
     expect(updatedConfig.score_threshold).toBe(0)
   })
@@ -226,12 +223,9 @@ describe('useAnnotationConfig', () => {
       pending = result.current.handleEnableAnnotation(defaultConfig.embedding_model, 0.95)
     })
     expect(result.current.config).toEqual(defaultConfig)
-    expect(queryAnnotationJobStatus).toHaveBeenCalledExactlyOnceWith(
-      {
-        params: { app_id: 'test-app', action: 'enable', job_id: 'test-job-id' },
-      },
-      { context: { silent: true } },
-    )
+    expect(queryAnnotationJobStatus).toHaveBeenCalledExactlyOnceWith({
+      params: { app_id: 'test-app', action: 'enable', job_id: 'test-job-id' },
+    })
     await act(async () => vi.advanceTimersByTimeAsync(1999))
     expect(queryAnnotationJobStatus).toHaveBeenCalledTimes(1)
     await act(async () => {

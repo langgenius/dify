@@ -28,11 +28,11 @@ beforeEach(async () => {
   png = await createImageFile()
   dataImage = await new Promise<string>((resolve) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
     reader.readAsDataURL(png)
   })
   copied = undefined
-  // boundary: the system clipboard is external; ClipboardItem, decoding and conversion stay real.
+  // boundary: the system clipboard is shared by spec files running in parallel; ClipboardItem, decoding and conversion stay real.
   clipboardWrite = vi.spyOn(navigator.clipboard, 'write').mockImplementation(async (items) => {
     copied = await items[0]!.getType('image/png')
   })
@@ -103,7 +103,7 @@ it.each(['data URL', 'raw base64'])(
   'opens an inline %s with its title treated as text',
   async (source) => {
     await page.viewport(640, 480)
-    await render(<iframe title="Image tab" />)
+    await render(<iframe title="Image tab" sandbox="allow-same-origin" />)
     const frame = page.getByTitle('Image tab')
     await expect.element(frame).toBeInTheDocument()
     const popup = (frame.element() as HTMLIFrameElement).contentWindow!

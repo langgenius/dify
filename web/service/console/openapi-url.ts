@@ -1,11 +1,17 @@
 // These Python endpoints expect repeated keys; oRPC v1 serializes arrays with indexed keys.
 export const repeatedQueryArrayRules = [
   { path: /\/agent$/, fields: ['tag_ids', 'creator_ids'] },
+  { path: /\/agent\/invite-options$/, fields: ['tag_ids'] },
+  { path: /\/external-agents$/, fields: ['tag_ids'] },
   { path: /\/agent\/[^/]+\/logs$/, fields: ['sources', 'statuses'] },
   { path: /\/agent\/[^/]+\/logs\/[^/]+\/messages$/, fields: ['sources', 'statuses'] },
   { path: /\/apps$/, fields: ['tag_ids', 'creator_ids'] },
   { path: /\/apps\/starred$/, fields: ['tag_ids', 'creator_ids'] },
   { path: /\/apps\/[^/]+\/annotations$/, fields: ['annotation_id'] },
+  {
+    path: /\/apps\/[^/]+\/(?:(?:chat|completion)-conversations|workflow-app-logs|(?:conversation|workflow)-log-exports\/preview)$/,
+    fields: ['end_user_ids', 'account_ids'],
+  },
   { path: /\/datasets$/, fields: ['ids', 'tag_ids', 'creator_ids'] },
   { path: /\/datasets\/[^/]+\/documents$/, fields: ['document_id'] },
   { path: /\/datasets\/[^/]+\/documents\/status\/[^/]+\/batch$/, fields: ['document_id'] },

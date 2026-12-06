@@ -18,7 +18,7 @@ import AddAnother from './common/add-another'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 
 type NewChildSegmentModalProps = {
   chunkId: string
@@ -136,7 +136,7 @@ const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
           <button
             type="button"
             aria-label={t(($) => $['operation.zoomIn'], { ns: 'common' })}
-            className="me-1 flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
             <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
@@ -144,7 +144,7 @@ const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={handleCancel.bind(null, 'esc')}
           >
             <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />

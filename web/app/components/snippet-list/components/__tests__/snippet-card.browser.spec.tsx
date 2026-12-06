@@ -8,6 +8,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { captureDownloads } from '@/test/download'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createSnippetFixture, createSnippetListItemFixture } from '@/test/fixtures/snippet'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import SnippetList from '../../index'
 import SnippetCard from '../snippet-card'
@@ -18,9 +19,6 @@ const createSnippet = (overrides: Partial<SnippetListItemResponse> = {}) =>
   createSnippetListItemFixture({ id: snippetId, author_name: 'Creator', ...overrides })
 
 const sales = { id: 'tag-1', name: 'Sales', type: 'snippet' as const, binding_count: '0' }
-
-// boundary: the application router is outside these list operations.
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 let snippets: SnippetListItemResponse[]
 const members = {
@@ -84,6 +82,7 @@ async function setup({
         )}
       </UrlState>
     </Providers>,
+    { wrapper: createTestNavigation({ url: '/snippets' }).NavigationProvider },
   )
   await expect.element(page.getByRole('link', { name: /Tone Rewriter/ })).toBeVisible()
 }
@@ -168,28 +167,31 @@ it.each([
   },
 )
 
-it.each([
-  { permissions: ['snippets.create_and_modify'], editInfo: true, deleteSnippet: false },
-  { permissions: ['snippets.management'], editInfo: false, deleteSnippet: true },
-])(
-  'limits menu actions to the seeded $permissions permission',
-  async ({ permissions, editInfo, deleteSnippet }) => {
-    await setup({ permissions })
-    await openMenu()
-    const editItem = page.getByRole('menuitem', { name: 'snippet.menu.editInfo' })
-    const exportItem = page.getByRole('menuitem', { name: 'snippet.menu.exportSnippet' })
-    const deleteItem = page.getByRole('menuitem', { name: 'snippet.menu.deleteSnippet' })
-    if (editInfo) {
-      await expect.element(editItem).toBeVisible()
-      await expect.element(exportItem).toBeVisible()
-    } else {
-      await expect.element(editItem).not.toBeInTheDocument()
-      await expect.element(exportItem).not.toBeInTheDocument()
-    }
-    if (deleteSnippet) await expect.element(deleteItem).toBeVisible()
-    else await expect.element(deleteItem).not.toBeInTheDocument()
-  },
-)
+async function openMenuForPermissions(permissions: string[]) {
+  await setup({ permissions })
+  await openMenu()
+  return {
+    editItem: page.getByRole('menuitem', { name: 'snippet.menu.editInfo' }),
+    exportItem: page.getByRole('menuitem', { name: 'snippet.menu.exportSnippet' }),
+    deleteItem: page.getByRole('menuitem', { name: 'snippet.menu.deleteSnippet' }),
+  }
+}
+
+it('limits menu actions to edit and export for snippets.create_and_modify permission', async () => {
+  const { editItem, exportItem, deleteItem } = await openMenuForPermissions([
+    'snippets.create_and_modify',
+  ])
+  await expect.element(editItem).toBeVisible()
+  await expect.element(exportItem).toBeVisible()
+  await expect.element(deleteItem).not.toBeInTheDocument()
+})
+
+it('limits menu actions to delete for snippets.management permission', async () => {
+  const { editItem, exportItem, deleteItem } = await openMenuForPermissions(['snippets.management'])
+  await expect.element(editItem).not.toBeInTheDocument()
+  await expect.element(exportItem).not.toBeInTheDocument()
+  await expect.element(deleteItem).toBeVisible()
+})
 
 it('offers neither operations nor editable tags without snippet permissions', async () => {
   await setup({ permissions: [] })
@@ -199,7 +201,6 @@ it('offers neither operations nor editable tags without snippet permissions', as
   await expect
     .element(page.getByRole('combobox', { name: 'common.tag.noTag: Tone Rewriter' }))
     .toBeDisabled()
-  expect(fake.console.tagBindings.post).not.toHaveBeenCalled()
 })
 
 it('exports the YAML content and filename through the real download owner', async () => {

@@ -1,5 +1,6 @@
 import type { MarketplaceCollection } from '@dify/contracts/marketplace'
 import type { ComponentProps } from 'react'
+import type { TestNavigation } from '@/test/next-navigation'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -7,26 +8,45 @@ import { marketplaceLinks } from '@/features/marketplace/links'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Marketplace from '../index'
 
-const requests = vi.hoisted(() => ({ push: vi.fn() }))
-// boundary: Next routing is unavailable in the standalone browser page.
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: requests.push }) }))
+let navigation: TestNavigation
 async function renderMarketplaceOwner(ui: React.ReactElement, canInstall = true) {
   const { wrapper: Providers } = createConsoleQueryWrapper({
     workspacePermissionKeys: canInstall ? ['plugin.install'] : [],
     systemFeatures: { rbac_enabled: true },
   })
   const { wrapper: UrlState } = createNuqsTestWrapper()
+  navigation = createTestNavigation({ url: '/tools' })
   return render(
     <Providers>
       <UrlState>{ui}</UrlState>
     </Providers>,
+    { wrapper: navigation.NavigationProvider },
   )
 }
 
 beforeEach(async () => {
+  onTestFinished(
+    installFakeApi({
+      console: {
+        workspaces: {
+          current: {
+            plugin: {
+              permission: {
+                fetch: {
+                  get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
+                },
+              },
+              list: { installations: { ids: { post: () => ({ plugins: [] }) } } },
+            },
+          },
+        },
+      },
+    }),
+  )
   await page.viewport(1280, 800)
 })
 
@@ -67,16 +87,21 @@ function renderMarketplace(props: Partial<Props> = {}, canInstall = true) {
     canInstall,
   )
 }
-it.each([true, false])(
-  'keeps the tool visible with installation permission %s',
-  async (canInstall) => {
-    const screen = await renderMarketplace({}, canInstall)
-    await expect.element(screen.getByText('Search Tool', { exact: true })).toBeVisible()
-    const install = screen.getByRole('button', { name: 'plugin.detailPanel.operation.install' })
-    if (canInstall) await expect.element(install).toBeEnabled()
-    else await expect.element(install).not.toBeInTheDocument()
-  },
-)
+it('keeps the tool visible and allows installation with plugin.install permission', async () => {
+  const screen = await renderMarketplace({}, true)
+  await expect.element(screen.getByText('Search Tool', { exact: true })).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'plugin.detailPanel.operation.install' }))
+    .toBeEnabled()
+})
+
+it('keeps the tool visible while hiding installation without plugin.install permission', async () => {
+  const screen = await renderMarketplace({}, false)
+  await expect.element(screen.getByText('Search Tool', { exact: true })).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'plugin.detailPanel.operation.install' }))
+    .not.toBeInTheDocument()
+})
 it('opens the caller panel and exposes a marketplace link with the current filters', async () => {
   function Caller() {
     const [open, setOpen] = useState(false)
@@ -97,7 +122,9 @@ it('opens the caller panel and exposes a marketplace link with the current filte
   const screen = await renderMarketplaceOwner(<Caller />)
   await userEvent.click(screen.getByRole('button', { name: 'plugin.marketplace.moreFrom' }))
   await expect.element(screen.getByRole('region', { name: 'Marketplace panel' })).toBeVisible()
-  const link = screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' })
+  const link = screen.getByRole('link', {
+    name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+  })
   const url = new URL(link.element().getAttribute('href')!, window.location.origin)
   expect(url.searchParams.get('q')).toBe('vector')
   expect(url.searchParams.get('tags')).toBe('tag-a,tag-b')
@@ -112,28 +139,7 @@ it('navigates to the collection search with its filters', async () => {
     }),
   })
   await userEvent.click(screen.getByRole('button', { name: 'plugin.marketplace.viewMore' }))
-  expect(requests.push).toHaveBeenCalledWith(
+  expect(navigation.router.push).toHaveBeenCalledWith(
     '/marketplace?category=tool&q=featured+tools&sort_by=install_count&sort_order=DESC',
-  )
-})
-
-beforeEach(() => {
-  onTestFinished(
-    installFakeApi({
-      console: {
-        workspaces: {
-          current: {
-            plugin: {
-              permission: {
-                fetch: {
-                  get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
-                },
-              },
-              list: { installations: { ids: { post: () => ({ plugins: [] }) } } },
-            },
-          },
-        },
-      },
-    }),
   )
 })

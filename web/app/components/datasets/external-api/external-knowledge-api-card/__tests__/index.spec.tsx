@@ -4,6 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { fetchExternalAPI } from '@/service/datasets'
+import { createHttpError } from '@/service/http-error'
 import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -146,13 +147,10 @@ it('saves edits through the modal and refreshes the displayed card', async () =>
   }
   await user.click(within(dialog).getByRole('button', { name: 'dataset.externalAPIForm.save' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(updateExternalAPI).toHaveBeenCalledWith(
-    {
-      params: { external_knowledge_api_id: api.id },
-      body: { name: updated.name, settings: updated.settings },
-    },
-    { context: { silent: true } },
-  )
+  expect(updateExternalAPI).toHaveBeenCalledWith({
+    params: { external_knowledge_api_id: api.id },
+    body: { name: updated.name, settings: updated.settings },
+  })
   expect(await screen.findByText(updated.name)).toBeVisible()
   expect(screen.getByText(updated.settings.endpoint)).toBeVisible()
   expect(screen.queryByText(api.name)).not.toBeInTheDocument()
@@ -165,6 +163,22 @@ it('shows the usage count before deleting a connected API', async () => {
   await user.click(remove())
   await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('3'))
   expect(deleteExternalAPI).not.toHaveBeenCalled()
+})
+
+it('shows the translated error code when the usage check fails', async () => {
+  const user = userEvent.setup()
+  checkUsageExternalAPI.mockRejectedValue(
+    createHttpError(new Response(null, { status: 503 }), {
+      code: 'invalid_input',
+      message: 'Server says why',
+    }),
+  )
+  setup()
+  await user.click(remove())
+  await waitFor(() =>
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('requestErrors.code.invalid_input'),
+  )
+  expect(screen.getByRole('button', { name: 'common.operation.retry' })).toBeInTheDocument()
 })
 
 it('opens the confirmation while checking usage and ignores a result after Escape', async () => {
@@ -267,67 +281,83 @@ it('cancels deletion without changing the list', async () => {
   expect(getApis).not.toHaveBeenCalled()
 })
 
-it.each(['fetch', 'usage', 'delete'] as const)(
-  'preserves the card when the %s request fails',
-  async (operation) => {
-    const user = userEvent.setup()
-    const failure = new Error('Request failed')
-    const service =
-      operation === 'fetch'
-        ? fetchExternalAPI
-        : operation === 'usage'
-          ? checkUsageExternalAPI
-          : deleteExternalAPI
-    const request = createDeferred<never>()
-    vi.mocked(service).mockReturnValueOnce(request.promise)
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const wasOnline = onlineManager.isOnline()
-    try {
-      setup()
-      if (operation === 'usage') onlineManager.setOnline(false)
-      await user.click(operation === 'fetch' ? edit() : remove())
-      if (operation === 'usage')
-        await waitFor(() => expect(checkUsageExternalAPI).toHaveBeenCalledTimes(1))
-      if (operation === 'delete') {
-        const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', {
-          name: 'common.operation.confirm',
-        })
-        await waitFor(() => expect(confirm).toBeEnabled())
-        onlineManager.setOnline(false)
-        await user.click(confirm)
-        expect(deleteExternalAPI).toHaveBeenCalledExactlyOnceWith({
-          params: { external_knowledge_api_id: api.id },
-        })
-      }
-      await act(async () => request.reject(failure))
-      onlineManager.setOnline(wasOnline)
-      expect(screen.getByText(api.name)).toBeVisible()
-      expect(getApis).not.toHaveBeenCalled()
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      if (operation === 'fetch') expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      else expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-      if (operation === 'usage') {
-        expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
-        await user.click(await screen.findByRole('button', { name: 'common.operation.retry' }))
-        await waitFor(() =>
-          expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled(),
-        )
-      }
-      if (operation === 'delete') {
-        expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
-        const confirm = screen.getByRole('button', { name: 'common.operation.confirm' })
-        expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
-        getApis.mockResolvedValue(listResponse([]))
-        await user.click(confirm)
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-        expect(deleteExternalAPI).toHaveBeenCalledTimes(2)
-      }
-    } finally {
-      onlineManager.setOnline(wasOnline)
-      consoleError.mockRestore()
-    }
-  },
-)
+function setupFailureEnvironment() {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const wasOnline = onlineManager.isOnline()
+  onTestFinished(() => {
+    onlineManager.setOnline(wasOnline)
+    consoleError.mockRestore()
+  })
+  return {
+    user: userEvent.setup(),
+    failure: new Error('Request failed'),
+    restoreOnline: () => onlineManager.setOnline(wasOnline),
+  }
+}
+
+function expectCardPreserved() {
+  expect(screen.getByText(api.name)).toBeVisible()
+  expect(getApis).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+}
+
+it('preserves the card when fetching edit details fails', async () => {
+  const { user, failure } = setupFailureEnvironment()
+  const request = createDeferred<never>()
+  vi.mocked(fetchExternalAPI).mockReturnValueOnce(request.promise)
+  setup()
+  await user.click(edit())
+  await act(async () => request.reject(failure))
+  expectCardPreserved()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+it('preserves the card and lets the user retry when checking usage fails', async () => {
+  const { user, failure, restoreOnline } = setupFailureEnvironment()
+  const request = createDeferred<never>()
+  vi.mocked(checkUsageExternalAPI).mockReturnValueOnce(request.promise)
+  setup()
+  onlineManager.setOnline(false)
+  await user.click(remove())
+  await waitFor(() => expect(checkUsageExternalAPI).toHaveBeenCalledTimes(1))
+  await act(async () => request.reject(failure))
+  restoreOnline()
+  expectCardPreserved()
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
+  await user.click(await screen.findByRole('button', { name: 'common.operation.retry' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled(),
+  )
+})
+
+it('preserves the card and lets the user retry when deleting fails', async () => {
+  const { user, failure, restoreOnline } = setupFailureEnvironment()
+  const request = createDeferred<never>()
+  vi.mocked(deleteExternalAPI).mockReturnValueOnce(request.promise)
+  setup()
+  await user.click(remove())
+  const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', {
+    name: 'common.operation.confirm',
+  })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  onlineManager.setOnline(false)
+  await user.click(confirm)
+  expect(deleteExternalAPI).toHaveBeenCalledExactlyOnceWith({
+    params: { external_knowledge_api_id: api.id },
+  })
+  await act(async () => request.reject(failure))
+  restoreOnline()
+  expectCardPreserved()
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
+  const retryConfirm = screen.getByRole('button', { name: 'common.operation.confirm' })
+  expect(retryConfirm).not.toHaveAttribute('aria-disabled', 'true')
+  getApis.mockResolvedValue(listResponse([]))
+  await user.click(retryConfirm)
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(deleteExternalAPI).toHaveBeenCalledTimes(2)
+})
 
 it('edits only the last selected card when detail requests resolve out of order', async () => {
   const user = userEvent.setup()

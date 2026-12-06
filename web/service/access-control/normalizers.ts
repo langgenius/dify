@@ -141,7 +141,7 @@ const normalizeResourceUserAccessSetting = (
 const normalizeResourceUserAccessPolicies = (
   response: GeneratedResourceUserAccessPoliciesResponse,
   fallbackResourceType: AccessPolicyResourceType,
-): ResourceUserAccessSettingsResponse | ResourceUserAccessSettingsResponse => ({
+): ResourceUserAccessSettingsResponse => ({
   data: (response.data ?? []).map((setting) =>
     normalizeResourceUserAccessSetting(setting, fallbackResourceType),
   ),
