@@ -14,13 +14,7 @@ import type {
   LogExportTaskStatus,
 } from './types'
 import type { ConsoleClientContext } from '@/service/console'
-import {
-  keepPreviousData,
-  useIsMutating,
-  useMutation,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
@@ -97,7 +91,6 @@ export const logExportPreviewQueryConfig = {
   staleTime: 0,
   retry: false,
   refetchOnWindowFocus: false,
-  placeholderData: keepPreviousData,
 } as const
 
 export function useLogExportOpen(createMutationKey: MutationKey) {
