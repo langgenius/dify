@@ -1,13 +1,18 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Returns the class names of `IconButton` for a variant, size, and tone, so a link can share the
+ * icon button's look without button semantics.
+ */
 const iconButtonVariants = cva(
   [focusRingClassName, 'inline-flex items-center justify-center data-disabled:cursor-not-allowed'],
   {
@@ -52,6 +57,10 @@ const iconButtonVariants = cva(
         default: '',
         destructive: '',
       },
+      /**
+       * The square size of the button.
+       * @default 'md'
+       */
       size: {
         xs: 'size-4 rounded-sm p-0',
         sm: 'size-5 rounded-md',
@@ -117,22 +126,50 @@ const iconButtonVariants = cva(
   },
 )
 
-type AccessibleName =
+type IconButtonVariantProps = NonNullableVariantProps<typeof iconButtonVariants>
+type AccentIconButtonVariant = 'secondary-accent' | 'ghost-accent'
+type DestructiveCapableIconButtonVariant = Exclude<
+  NonNullable<IconButtonVariantProps['variant']>,
+  AccentIconButtonVariant
+>
+
+type IconButtonAppearanceProps =
   | {
-      'aria-label': string
-      'aria-labelledby'?: never
+      /**
+       * The visual emphasis of the button.
+       * The accent variants cannot be combined with `tone="destructive"`.
+       * @default 'default'
+       */
+      variant?: DestructiveCapableIconButtonVariant | undefined
+      /**
+       * Whether the button represents a destructive action.
+       * @default 'default'
+       */
+      tone?: NonNullable<IconButtonVariantProps['tone']> | undefined
     }
   | {
-      'aria-label'?: never
-      'aria-labelledby': string
+      variant: AccentIconButtonVariant
+      tone?: 'default' | undefined
     }
 
 type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' | 'children'> &
   AccessibleName &
-  VariantProps<typeof iconButtonVariants> & {
+  Omit<IconButtonVariantProps, 'variant' | 'tone'> &
+  IconButtonAppearanceProps & {
+    /**
+     * A single decorative icon element. Hide it from assistive technology with `aria-hidden`.
+     */
     children: React.ReactElement
   }
 
+/**
+ * An icon-only command button that requires a single icon element and an accessible name.
+ * Renders a `<button>` element.
+ *
+ * Requires `aria-label` or `aria-labelledby`.
+ *
+ * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
+ */
 function IconButton({
   className,
   variant,

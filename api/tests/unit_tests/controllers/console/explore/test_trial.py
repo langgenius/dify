@@ -8,7 +8,7 @@ from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Literal, cast, override
-from unittest.mock import Mock
+from unittest.mock import create_autospec
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -16,6 +16,7 @@ import httpx
 import pytest
 from flask import Flask, Request, got_request_exception
 from pydantic import JsonValue
+from redis import Redis
 from sqlalchemy import Connection, Engine, delete, event, func, select, text, update
 from sqlalchemy.engine import ExecutionContext
 from sqlalchemy.orm import Mapper, Session, SessionTransaction, sessionmaker
@@ -33,13 +34,12 @@ import controllers.console.remote_files as remote_module
 import controllers.console.wraps as console_wraps
 import libs.login as login_module
 import services.app_service as app_module
-import services.file_service as file_module
+import services.file_adapters as file_adapters_module
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import UnauthorizedError
 from controllers.console import api as console_api
 from controllers.console import console_ns
 from controllers.console.app import agent_config_inspector as inspector
-from controllers.console.app import preview_admission
 from controllers.console.app import preview_admission as _trial_preview_admission_module
 from controllers.console.app import preview_admission as _trial_preview_details_admission_module
 from controllers.console.explore import trial
@@ -61,7 +61,9 @@ from core.tools.errors import ToolSSRFError
 from core.tools.tool_manager import ToolManager
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
+from extensions.ext_application_services import build_application_services
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
+from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import StorageType
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError, InvokeError
 from graphon.variables import SecretVariable, StringVariable
@@ -103,16 +105,16 @@ from models.tools import ToolFile, WorkflowToolProvider
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
-from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
+from services.agent.app_composer import redact_published_agent_composer
 from services.agent.errors import AgentVersionNotFoundError
-from services.agent_config_service import AgentConfigService
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
 from services.app_service import AppResponseView
 from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
+from services.end_user_connections.revision import ConnectionRevisions
 from services.entities.feature_entities import FeatureModel
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.audio import (
@@ -126,6 +128,7 @@ from services.errors.audio import (
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
+from services.file_adapters import build_file_service
 from services.file_service import FileService
 from services.recommended_app_query_service import (
     RecommendedAppCatalogPage,
@@ -212,8 +215,12 @@ class TestTrialAgentConfigCases:
         sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
-    ) -> Harness:
-        config_overrides(SECRET_KEY="trial-config-test", FILES_URL="http://localhost")
+    ) -> Iterator[Harness]:
+        config_overrides(
+            SECRET_KEY="trial-config-test",
+            FILES_URL="http://localhost",
+            HOSTED_FETCH_APP_TEMPLATES_MODE="db",
+        )
         tenant_id, agent_id, snapshot_id, account_id = (str(uuid4()) for _ in range(4))
         source = _trial_agent_config_App(
             id=str(uuid4()),
@@ -324,18 +331,7 @@ class TestTrialAgentConfigCases:
             reads.append(key)
             return payloads[key]
 
-        monkeypatch.setattr("services.agent_config_service.storage", SimpleNamespace(load_once=load_once))
-        catalog = DatabaseRecommendedAppCatalogRepository(sqlite_session_factory, redis=Mock())
-        services = SimpleNamespace(
-            app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=sqlite_session_factory),
-                is_previewable=catalog.contains,
-            )
-        )
-        monkeypatch.setattr(preview_admission, "application_services", lambda: services)
-        monkeypatch.setattr(inspector, "application_services", lambda: services)
-        monkeypatch.setattr(trial, "application_services", lambda: services)
-        monkeypatch.setattr(inspector, "_service", lambda: AgentConfigService(session_factory=sqlite_session_factory))
+        monkeypatch.setattr("services.agent.config_service.storage", SimpleNamespace(load_once=load_once))
         app = Flask(__name__)
         api = ExternalApi(app)
         api.add_resource(trial.TrialAgentComposerApi, "/console/api/trial-apps/<uuid:app_id>/agent-composer")
@@ -357,7 +353,17 @@ class TestTrialAgentConfigCases:
             prefix + "skills/<string:name>/files/content",
             endpoint="console.trial_agent_config_skill_file_content",
         )
-        return Harness(app, sqlite_session_factory, source, agent, snapshot, upload.id, skill_id, reads)
+
+        with Redis() as redis_client:
+            redis = RedisClientWrapper()
+            redis.initialize(redis_client)
+            app.extensions["application_services"] = build_application_services(
+                database_client=sqlite_session_factory,
+                deployment_edition=DeploymentEdition.COMMUNITY,
+                initialization_password="",
+                redis=redis,
+            )
+            yield Harness(app, sqlite_session_factory, source, agent, snapshot, upload.id, skill_id, reads)
 
     @staticmethod
     def test_published_template_configuration_is_readable_without_workspace_membership(harness: Harness) -> None:
@@ -1164,7 +1170,9 @@ class TestTrialFileUploadCases:
             sessions.append(session)
 
         io = _TrialFileUploadExternalio(sessions)
-        files = FileService(session_factory=sqlite_session_factory)
+        monkeypatch.setattr(file_adapters_module.storage, "save", io.save)
+        monkeypatch.setattr(file_adapters_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
+        files = build_file_service(session_factory=sqlite_session_factory)
         services = _TrialFileUploadApplicationservices(
             trial_apps=_TrialFileUploadTrialappservices(
                 access=TrialAppAccessService(apps=TrialAppRepository(session_factory=repository_factory))
@@ -1187,8 +1195,6 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(console_wraps, "_is_setup_completed", setup_completed)
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
-        monkeypatch.setattr(file_module.storage, "save", io.save)
-        monkeypatch.setattr(file_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
         monkeypatch.setattr(remote_fetcher, "make_request", io.request)
 
         app = Flask(__name__)
@@ -1281,7 +1287,13 @@ class TestTrialFileUploadCases:
         assert harness.io.saved == {file.key: _CONTENT}
         assert harness.io.requests == [
             ("HEAD", _REMOTE_URL, {}),
-            ("GET", _REMOTE_URL, {} if head_status == 200 else {"timeout": 3, "follow_redirects": True}),
+            (
+                "GET",
+                _REMOTE_URL,
+                {"follow_redirects": True, "stream_response": True}
+                if head_status == 200
+                else {"timeout": 3, "follow_redirects": True, "stream_response": True},
+            ),
         ]
         assert harness.usage() is None
 
@@ -2400,10 +2412,17 @@ class TestTrialPreviewCases:
         )
         services = _TrialPreviewApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_definitions=AppDefinitionQueryService(
-                definitions=AppDefinitionQueryRepository(session_factory=factory), builtin_icon_url_prefix="/tools/"
+                definitions=AppDefinitionQueryRepository(session_factory=factory),
+                plugin_verified=lambda *_args: False,
+                plugin_readme=lambda *_args: "",
+                plugin_asset=lambda *_args: b"",
+                builtin_icon_url_prefix="/tools/",
+                connection_revisions=create_autospec(ConnectionRevisions, instance=True, spec_set=True),
             ),
             recommended_app_queries=recommendations,
         )
@@ -2936,7 +2955,9 @@ class TestTrialPreviewDetailsCases:
         )
         services = _TrialPreviewDetailsApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_preview_details=AppPreviewDetailsRuntime(details=AppPreviewQueryRepository(session_factory=factory)),
             recommended_app_queries=recommendations,

@@ -6,7 +6,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 
 type Props = Readonly<{
@@ -69,13 +69,13 @@ const Timeout: FC<Props> = ({ readonly, payload, onChange }) => {
       <div className="mt-2 space-y-1">
         <div className="space-y-3">
           <InputField
-            title={t(($) => $['nodes.http.timeout.connectLabel'], { ns: 'workflowIntegrations' })!}
+            title={t(($) => $['nodes.http.timeout.connectLabel'], { ns: 'workflowIntegrations' })}
             description={t(($) => $['nodes.http.timeout.connectPlaceholder'], {
               ns: 'workflowIntegrations',
-            })!}
+            })}
             placeholder={t(($) => $['nodes.http.timeout.connectPlaceholder'], {
               ns: 'workflowIntegrations',
-            })!}
+            })}
             readOnly={readonly}
             value={connect}
             onChange={(v) => onChange?.({ ...payload, connect: v })}
@@ -83,13 +83,13 @@ const Timeout: FC<Props> = ({ readonly, payload, onChange }) => {
             max={max_connect_timeout || defaultTimeout.max_connect_timeout || 10}
           />
           <InputField
-            title={t(($) => $['nodes.http.timeout.readLabel'], { ns: 'workflowIntegrations' })!}
+            title={t(($) => $['nodes.http.timeout.readLabel'], { ns: 'workflowIntegrations' })}
             description={t(($) => $['nodes.http.timeout.readPlaceholder'], {
               ns: 'workflowIntegrations',
-            })!}
+            })}
             placeholder={t(($) => $['nodes.http.timeout.readPlaceholder'], {
               ns: 'workflowIntegrations',
-            })!}
+            })}
             readOnly={readonly}
             value={read}
             onChange={(v) => onChange?.({ ...payload, read: v })}
@@ -97,13 +97,13 @@ const Timeout: FC<Props> = ({ readonly, payload, onChange }) => {
             max={max_read_timeout || defaultTimeout.max_read_timeout || 600}
           />
           <InputField
-            title={t(($) => $['nodes.http.timeout.writeLabel'], { ns: 'workflowIntegrations' })!}
+            title={t(($) => $['nodes.http.timeout.writeLabel'], { ns: 'workflowIntegrations' })}
             description={t(($) => $['nodes.http.timeout.writePlaceholder'], {
               ns: 'workflowIntegrations',
-            })!}
+            })}
             placeholder={t(($) => $['nodes.http.timeout.writePlaceholder'], {
               ns: 'workflowIntegrations',
-            })!}
+            })}
             readOnly={readonly}
             value={write}
             onChange={(v) => onChange?.({ ...payload, write: v })}

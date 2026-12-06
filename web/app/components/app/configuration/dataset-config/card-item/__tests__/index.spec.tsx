@@ -1,6 +1,6 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type * as React from 'react'
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -34,7 +34,7 @@ const baseRetrievalConfig: RetrievalConfig = {
   score_threshold: 0,
 }
 
-const defaultIndexingTechnique: IndexingType = 'high_quality' as IndexingType
+const defaultIndexingTechnique: IndexingType = 'high_quality'
 
 const createDataset = (
   overrides: Partial<DatasetDetailWithPartialMembersResponse> = {},
@@ -147,13 +147,13 @@ describe('dataset-config/card-item', () => {
       hidden: true,
     })
 
-    expect(screen.getByText(dataset.name))!.toBeInTheDocument()
+    expect(screen.getByText(dataset.name)).toBeInTheDocument()
     expect(
       screen.getByText(
         'dataset.indexingTechnique.high_quality · dataset.indexingMethod.semantic_search',
       ),
-    )!.toBeInTheDocument()
-    expect(screen.getByText('dataset.externalTag'))!.toBeInTheDocument()
+    ).toBeInTheDocument()
+    expect(screen.getByText('dataset.externalTag')).toBeInTheDocument()
     expect(editButton).toBeInTheDocument()
     expect(removeButton).toBeInTheDocument()
   })
@@ -174,20 +174,17 @@ describe('dataset-config/card-item', () => {
     await user.keyboard('{ControlOrMeta>}a{/ControlOrMeta}6{Tab}')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
-    expect(updateDatasetSetting).toHaveBeenCalledWith(
-      {
-        datasetId: dataset.id,
-        body: expect.objectContaining({
-          name: dataset.name,
-          retrieval_model: expect.objectContaining({
-            search_method: RETRIEVE_METHOD.semantic,
-            top_k: 6,
-            score_threshold: 0,
-          }),
+    expect(updateDatasetSetting).toHaveBeenCalledWith({
+      datasetId: dataset.id,
+      body: expect.objectContaining({
+        name: dataset.name,
+        retrieval_model: expect.objectContaining({
+          search_method: RETRIEVE_METHOD.semantic,
+          top_k: 6,
+          score_threshold: 0,
         }),
-      },
-      { silent: true },
-    )
+      }),
+    })
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({

@@ -11,7 +11,8 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
-import { getFileIconType } from '@/features/agent-v2/file-icon'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import { getFileIconType } from '@/utils/file-icon'
 import useGetRequirements from './use-get-requirements'
 
 type Props = Readonly<{
@@ -26,37 +27,6 @@ type Props = Readonly<{
 }>
 
 const headerClassName = 'system-sm-semibold-uppercase text-text-secondary mb-3'
-const requirementIconSize = 20
-
-type RequirementIconProps = {
-  iconUrl: string
-}
-
-const RequirementIcon: FC<RequirementIconProps> = ({ iconUrl }) => {
-  const [failedSource, setFailedSource] = React.useState<string | null>(null)
-  const hasLoadError = !iconUrl || failedSource === iconUrl
-
-  if (hasLoadError) {
-    return (
-      <div className="flex size-5 items-center justify-center overflow-hidden rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge">
-        <div className="i-custom-public-other-default-tool-icon size-3 text-text-tertiary" />
-      </div>
-    )
-  }
-
-  return (
-    <img
-      className="size-5 rounded-md object-cover shadow-xs"
-      src={iconUrl}
-      alt=""
-      aria-hidden="true"
-      width={requirementIconSize}
-      height={requirementIconSize}
-      onError={() => setFailedSource(iconUrl)}
-    />
-  )
-}
-
 const AppInfo: FC<Props> = ({
   appId,
   canCreate = true,
@@ -181,8 +151,8 @@ const AppInfo: FC<Props> = ({
           </h2>
           <ul className="space-y-0.5">
             {requirements.map((item) => (
-              <li className="flex items-center space-x-2 py-1" key={item.name}>
-                <RequirementIcon iconUrl={item.iconUrl} />
+              <li className="flex items-center space-x-2 py-1" key={item.key}>
+                <PluginIdentityIcon size={20} src={item.iconUrl} category={item.category} />
                 <div className="w-0 grow truncate system-md-regular text-text-secondary">
                   {item.name}
                 </div>

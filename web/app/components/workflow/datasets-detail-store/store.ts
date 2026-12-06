@@ -1,8 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { produce } from 'immer'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { createStore, useStore } from 'zustand'
-import { DatasetsDetailContext } from './provider'
 
 type DatasetsDetailStore = {
   datasetsDetail: Record<string, DatasetDetailWithPartialMembersResponse>
@@ -30,6 +29,10 @@ export const createDatasetsDetailStore = () => {
     },
   }))
 }
+
+export const DatasetsDetailContext = createContext<
+  ReturnType<typeof createDatasetsDetailStore> | undefined
+>(undefined)
 
 export const useDatasetsDetailStore = <T>(selector: (state: DatasetsDetailStore) => T): T => {
   const store = use(DatasetsDetailContext)

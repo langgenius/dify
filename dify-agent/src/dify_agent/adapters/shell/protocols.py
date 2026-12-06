@@ -67,6 +67,7 @@ class ShellCommandProtocol(Protocol):
         env: dict[str, str] | None = None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult: ...
 
     async def wait(

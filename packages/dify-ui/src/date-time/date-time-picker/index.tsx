@@ -5,6 +5,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -25,6 +27,8 @@ import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -43,13 +47,33 @@ type DateTimePickerChangeEventDetails = PickerChangeEventDetails
 type DateTimePickerProps = PickerFieldProps &
   Pick<CalendarPanelProps, 'locale' | 'minDate' | 'maxDate' | 'isDateUnavailable'> &
   Pick<TimePanelProps, 'hourCycle'> & {
-    /** An instant displayed in timeZone; null represents an empty field. */
+    /**
+     * The controlled value, an instant displayed in `timeZone`; `null` represents an empty field.
+     *
+     * To render an uncontrolled date-time picker, use the `defaultValue` prop instead.
+     */
     value?: Date | null
+    /**
+     * The uncontrolled value when the picker is initially rendered.
+     *
+     * To render a controlled date-time picker, use the `value` prop instead.
+     * @default null
+     */
     defaultValue?: Date | null
     /** Called on OK, clearing or form reset; popup draft edits do not emit changes. */
     onValueChange?: (value: Date | null, details: DateTimePickerChangeEventDetails) => void
+    /**
+     * The IANA time zone used to display and edit the value, such as `'Asia/Shanghai'`.
+     */
     timeZone: string
+    /**
+     * Returns `true` for a wall-clock time in `timeZone` that cannot be selected.
+     */
     isTimeUnavailable?: (wall: Readonly<ZonedWallTime>) => boolean
+    /**
+     * Text for the built-in controls and messages, usually translated strings.
+     * Missing entries fall back to English.
+     */
     labels?: Partial<DateTimePickerLabels>
   }
 type ContextValue = Omit<
@@ -86,6 +110,13 @@ const defaultLabels: DateTimePickerLabels = {
   unavailable: 'This date or time is unavailable.',
 }
 
+/**
+ * Groups all parts of a date-and-time picker storing a `Date` instant formatted in `timeZone`.
+ * Doesn't render its own HTML element.
+ *
+ * Popup edits stay in a draft until confirmed with the apply button; also commits on clearing or
+ * form reset.
+ */
 function DateTimePicker({
   value: valueProp,
   defaultValue = null,
@@ -155,6 +186,16 @@ type DateTimePickerLabelProps = PickerLabelProps
 type DateTimePickerValueProps = PickerValueProps
 const DateTimePickerTrigger = PickerTrigger
 const DateTimePickerClear = PickerClear
+type DateTimePickerGroupProps = PickerGroupProps
+type DateTimePickerIconProps = PickerIconProps
+const DateTimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DateTimePickerIcon(props: DateTimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DateTimePickerLabel = PickerLabel
 const DateTimePickerValue = PickerValue
 function DateTimePickerContent(props: DateTimePickerContentProps) {
@@ -278,7 +319,7 @@ function Session() {
                 onClick={() => changeView('time')}
               >
                 <span
-                  className="i-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                   aria-hidden="true"
                 />
                 {timeText}
@@ -307,7 +348,7 @@ function Session() {
               >
                 <span
                   aria-hidden="true"
-                  className="i-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                 />
                 {labels.backToDate}
               </Button>
@@ -352,6 +393,8 @@ export {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
@@ -361,6 +404,8 @@ export type {
   DateTimePickerChangeEventReason,
   DateTimePickerClearProps,
   DateTimePickerContentProps,
+  DateTimePickerGroupProps,
+  DateTimePickerIconProps,
   DateTimePickerLabelProps,
   DateTimePickerProps,
   DateTimePickerTriggerProps,

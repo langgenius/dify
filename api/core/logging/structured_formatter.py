@@ -98,9 +98,11 @@ class StructuredJSONFormatter(logging.Formatter):
         if attributes:
             log_dict["attributes"] = attributes
 
-        # Stack trace for errors with exceptions
-        if record.exc_info and record.levelno >= logging.ERROR:
-            log_dict["stack_trace"] = self._format_exception(record.exc_info)
+        if record.levelno >= logging.ERROR:
+            if record.exc_info:
+                log_dict["stack_trace"] = self._format_exception(record.exc_info)
+            elif record.stack_info:
+                log_dict["stack_trace"] = record.stack_info
 
         return log_dict
 

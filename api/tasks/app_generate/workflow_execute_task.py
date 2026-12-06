@@ -1,18 +1,21 @@
 import contextlib
 import logging
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Iterable, Mapping, Sequence
+from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
 from typing import Annotated, Any
 
-from celery import shared_task
+from celery import Task, shared_task
 from flask import current_app, json
 from pydantic import BaseModel, Discriminator, Field, Tag
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
+from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.execution_coordinator import clear_app_task_cancellation_signals
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL
@@ -24,9 +27,11 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
-from core.repositories import DifyCoreRepositoryFactory
+from core.app.layers.trigger_post_layer import TriggerPostLayer
+from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.engine.filter import ResponseStreamFilter
+from graphon.engine.layer import Layer
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState
@@ -34,15 +39,27 @@ from libs.datetime_utils import naive_utc_now
 from libs.flask_utils import set_login_user
 from libs.helper import to_timestamp
 from models.account import Account
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
+from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.app_definition_query_service import (
+    ServiceApiEndUserAuthError,
+    require_service_api_end_user_workflow_access,
+)
 from services.app_task_service import AppTaskService
+from services.end_user_connection_execution_adapters import validate_connection_execution
+from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError
+from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
+from services.workflow_test_execution import require_workflow_test_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +113,7 @@ class AppExecutionParams(BaseModel):
     app_mode: AppMode = AppMode.ADVANCED_CHAT
     user: User
     args: Mapping[str, Any]
+    connection_context: ConnectionExecutionContext | None = None
 
     invoke_from: InvokeFrom
     streaming: bool = True
@@ -115,6 +133,7 @@ class AppExecutionParams(BaseModel):
         call_depth: int = 0,
         root_node_id: str | None = None,
         workflow_run_id: str | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
     ):
         user_params: _Account | _EndUser
         match user:
@@ -131,6 +150,7 @@ class AppExecutionParams(BaseModel):
             app_mode=AppMode.value_of(app_model.mode),
             user=user_params,
             args=args,
+            connection_context=connection_context,
             invoke_from=invoke_from,
             streaming=streaming,
             call_depth=call_depth,
@@ -140,11 +160,18 @@ class AppExecutionParams(BaseModel):
 
 
 class _AppRunner:
-    def __init__(self, session_factory: sessionmaker | Engine, exec_params: AppExecutionParams):
+    def __init__(
+        self,
+        session_factory: sessionmaker | Engine,
+        exec_params: AppExecutionParams,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
+    ):
         if isinstance(session_factory, Engine):
             session_factory = sessionmaker(bind=session_factory)
         self._session_factory = session_factory
         self._exec_params = exec_params
+        self._knowledge_retrieval = knowledge_retrieval
 
     @contextlib.contextmanager
     def _session(self):
@@ -219,13 +246,54 @@ class _AppRunner:
         pause_state_config: PauseStateLayerConfig,
         session: Session,
     ):
+        """Execute the reconstructed workflow only after validating its invocation policy.
+
+        Service API personal-auth graphs fail before generator dispatch. Existing
+        WebApp, Explore and Debugger credential checks remain authoritative for
+        their surfaces; no credentials or workflow state change on policy denial.
+        """
         exec_params = self._exec_params
+        if exec_params.invoke_from == InvokeFrom.SERVICE_API:
+            require_service_api_end_user_workflow_access(workflow.graph_dict)
+        if (
+            exec_params.invoke_from == InvokeFrom.EXPLORE
+            and requires_end_user_connections(workflow.graph_dict)
+            and exec_params.connection_context is None
+        ):
+            raise ConnectionRequiredError()
+        if (
+            exec_params.connection_context is not None
+            and exec_params.connection_context.workspace is not None
+            and exec_params.invoke_from != InvokeFrom.EXPLORE
+        ):
+            raise ConnectionIdentityError()
+        if exec_params.invoke_from == InvokeFrom.DEBUGGER:
+            if not isinstance(user, Account):
+                raise ValueError("Builder tests require an Account.")
+            require_workflow_test_credentials(
+                app=app,
+                user=user,
+                workflow=workflow,
+                node_id=None,
+            )
+        if exec_params.connection_context is not None:
+            validate_connection_execution(
+                exec_params.connection_context,
+                app=app,
+                user=user,
+                workflow=workflow,
+                conversation_id=exec_params.args.get("conversation_id"),
+                repository=EndUserConnectionRepository(session_factory=self._session_factory),
+            )
         if exec_params.app_mode == AppMode.ADVANCED_CHAT:
-            return AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run).generate(
+            return AdvancedChatAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+            ).generate(
                 app_model=app,
                 workflow=workflow,
                 user=user,
                 args=exec_params.args,
+                connection_context=exec_params.connection_context,
                 invoke_from=exec_params.invoke_from,
                 streaming=exec_params.streaming,
                 workflow_run_id=exec_params.workflow_run_id,
@@ -233,12 +301,15 @@ class _AppRunner:
                 session=session,
             )
         if exec_params.app_mode == AppMode.WORKFLOW:
-            return WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run).generate(
+            return WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+            ).generate(
                 app_model=app,
                 workflow=workflow,
                 user=user,
                 execution_identity=build_workflow_execution_identity(user),
                 args=exec_params.args,
+                connection_context=exec_params.connection_context,
                 invoke_from=exec_params.invoke_from,
                 streaming=exec_params.streaming,
                 call_depth=exec_params.call_depth,
@@ -363,7 +434,7 @@ def _get_error_message(event: str | Mapping[str, Any] | BaseModel) -> str | None
 
 
 def _publish_streaming_response(
-    response_stream: Generator[str | Mapping[str, Any] | BaseModel],
+    response_stream: Iterable[str | Mapping[str, Any] | BaseModel],
     workflow_run_id: str | uuid.UUID,
     app_mode: AppMode,
     workflow_id: str,
@@ -501,19 +572,61 @@ def _publish_streaming_response(
 def workflow_based_app_execution_task(
     payload: str,
 ) -> Mapping[str, Any] | None:
+    from extensions.ext_application_services import application_services
+
     exec_params = AppExecutionParams.model_validate_json(payload)
 
     logger.info("workflow_based_app_execution_task run with params: %s", exec_params)
 
-    runner = _AppRunner(db.engine, exec_params=exec_params)
+    runner = _AppRunner(
+        db.engine,
+        exec_params=exec_params,
+        knowledge_retrieval=application_services().knowledge.retrieval,
+    )
     return runner.run()
 
 
-def _resume_app_execution(payload: dict[str, Any]) -> None:
+class WorkflowTriggerPublicationError(RuntimeError):
+    """Retry only the persisted result projection, never workflow execution."""
+
+
+def _reconcile_trigger_result(
+    sessions: sessionmaker[Session],
+    workflow_run_id: str,
+    *,
+    include_paused: bool = False,
+    retry_on_error: bool = True,
+) -> bool:
+    try:
+        with sessions.begin() as session:
+            return SQLAlchemyWorkflowTriggerLogRepository(session).reconcile_published_run_result(
+                workflow_run_id,
+                include_paused=include_paused,
+            )
+    except Exception as error:
+        if not retry_on_error:
+            # A pre-resume read failure has not executed the accepted command.
+            # Do not turn its next delivery into projection-only work.
+            raise
+        raise WorkflowTriggerPublicationError(f"Cannot publish workflow result: {workflow_run_id}") from error
+
+
+def _resume_app_execution(
+    payload: dict[str, Any],
+    *,
+    knowledge_retrieval: KnowledgeRetriever,
+    reconcile_only: bool = False,
+) -> None:
     workflow_run_id = payload["workflow_run_id"]
 
     session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
-    workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker=session_factory)
+    if _reconcile_trigger_result(
+        session_factory, workflow_run_id, include_paused=reconcile_only, retry_on_error=reconcile_only
+    ):
+        return
+    if reconcile_only:
+        raise WorkflowTriggerPublicationError(f"Workflow result is not yet ready: {workflow_run_id}")
+    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker=session_factory)
 
     pause_entity = workflow_run_repo.get_workflow_pause(workflow_run_id)
     if pause_entity is None:
@@ -524,7 +637,7 @@ def _resume_app_execution(payload: dict[str, Any]) -> None:
         resumption_context = WorkflowResumptionContext.loads(pause_entity.get_state().decode())
     except Exception:
         logger.exception("Failed to load resumption context for workflow run %s", workflow_run_id)
-        return
+        raise
 
     generate_entity = resumption_context.get_generate_entity()
 
@@ -587,6 +700,67 @@ def _resume_app_execution(payload: dict[str, Any]) -> None:
         )
         return
 
+    if (
+        generate_entity.connection_context is not None
+        or workflow_run.connection_context is not None
+        or (generate_entity.invoke_from == InvokeFrom.EXPLORE and requires_end_user_connections(workflow.graph_dict))
+        or (
+            generate_entity.invoke_from == InvokeFrom.SERVICE_API and requires_end_user_connections(workflow.graph_dict)
+        )
+    ):
+        try:
+            if generate_entity.invoke_from == InvokeFrom.SERVICE_API:
+                require_service_api_end_user_workflow_access(workflow.graph_dict)
+            if workflow_run.connection_context is not None:
+                try:
+                    generate_entity.connection_context = ConnectionExecutionContext.model_validate_json(
+                        workflow_run.connection_context
+                    )
+                except ValueError:
+                    raise ConnectionIdentityError() from None
+            if generate_entity.connection_context is None:
+                raise ConnectionRequiredError()
+            if (
+                generate_entity.connection_context.workspace is not None
+                and generate_entity.invoke_from != InvokeFrom.EXPLORE
+            ):
+                raise ConnectionIdentityError()
+            validate_connection_execution(
+                generate_entity.connection_context,
+                app=app_model,
+                user=user,
+                workflow=workflow,
+                conversation_id=(
+                    generate_entity.conversation_id
+                    if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
+                    else None
+                ),
+                repository=EndUserConnectionRepository(session_factory=session_factory),
+            )
+        except (ConnectionError, ServiceApiEndUserAuthError) as exc:
+            failed_run = workflow_run_repo.fail_workflow_pause(
+                tenant_id=workflow_run.tenant_id,
+                app_id=workflow_run.app_id,
+                workflow_run_id=workflow_run_id,
+                pause_id=pause_entity.id,
+                error=str(exc),
+            )
+            if failed_run is not None:
+                response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
+                    task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
+                )
+                app_mode = (
+                    AppMode.ADVANCED_CHAT
+                    if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
+                    else AppMode.WORKFLOW
+                )
+                topic = MessageBasedAppGenerator.get_response_topic(app_mode, workflow_run_id)
+                topic.publish(response.model_dump_json().encode())
+                try:
+                    workflow_run_repo.delete_workflow_pause(pause_entity)
+                except Exception:
+                    logger.exception("Failed to clean rejected workflow pause %s", pause_entity.id)
+            return
     # TODO: Remove legacy task recovery 30 days after the last legacy writer is retired.
     task_id = workflow_run.task_id
     if task_id is None:
@@ -622,6 +796,7 @@ def _resume_app_execution(payload: dict[str, Any]) -> None:
         )
     except WorkflowRunNotPausedError:
         logger.info("Workflow run %s was stopped or resumed by another request", workflow_run_id)
+        _reconcile_trigger_result(session_factory, workflow_run_id)
         return
 
     pause_config = PauseStateLayerConfig(
@@ -635,6 +810,7 @@ def _resume_app_execution(payload: dict[str, Any]) -> None:
             assert message is not None
             with session_factory() as session:
                 _resume_advanced_chat(
+                    knowledge_retrieval=knowledge_retrieval,
                     app_model=app_model,
                     workflow=workflow,
                     user=user,
@@ -650,7 +826,9 @@ def _resume_app_execution(payload: dict[str, Any]) -> None:
                     session=session,
                 )
         case WorkflowAppGenerateEntity():
+            graph_engine_layers = _get_trigger_resume_layers(session_factory, workflow_run_id)
             _resume_workflow(
+                knowledge_retrieval=knowledge_retrieval,
                 app_model=app_model,
                 workflow=workflow,
                 user=user,
@@ -663,11 +841,22 @@ def _resume_app_execution(payload: dict[str, Any]) -> None:
                 workflow_run=workflow_run,
                 workflow_run_repo=workflow_run_repo,
                 pause_entity=pause_entity,
+                graph_engine_layers=graph_engine_layers,
             )
+
+
+def _get_trigger_resume_layers(session_factory: sessionmaker[Session], workflow_run_id: str) -> tuple[Layer, ...]:
+    with session_factory() as session:
+        trigger_log = SQLAlchemyWorkflowTriggerLogRepository(session).get_by_workflow_run_id(workflow_run_id)
+    if trigger_log is None:
+        return ()
+
+    return (TriggerPostLayer(datetime.now(UTC), trigger_log.id),)
 
 
 def _resume_advanced_chat(
     *,
+    knowledge_retrieval: KnowledgeRetriever,
     app_model: App,
     workflow: Workflow,
     user: Account | EndUser,
@@ -689,22 +878,23 @@ def _resume_advanced_chat(
     except ValueError:
         triggered_from = WorkflowRunTriggeredFrom.APP_RUN
 
-    workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
+    workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
         session_factory=session_factory,
         tenant_id=app_model.tenant_id,
         user=user,
         app_id=app_model.id,
         triggered_from=triggered_from,
     )
-    workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+    workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
         session_factory=session_factory,
         tenant_id=app_model.tenant_id,
         user=user,
         app_id=app_model.id,
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=build_file_service(session_factory=session_factory),
     )
 
-    generator = AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run)
+    generator = AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval)
 
     try:
         response = generator.resume(
@@ -743,6 +933,7 @@ def _resume_advanced_chat(
 
 def _resume_workflow(
     *,
+    knowledge_retrieval: KnowledgeRetriever,
     app_model: App,
     workflow: Workflow,
     user: Account | EndUser,
@@ -755,6 +946,7 @@ def _resume_workflow(
     workflow_run: WorkflowRun,
     workflow_run_repo,
     pause_entity,
+    graph_engine_layers: Sequence[Layer] = (),
 ) -> None:
     resumed_generate_entity = generate_entity.model_copy(update={"stream": True})
 
@@ -763,22 +955,23 @@ def _resume_workflow(
     except ValueError:
         triggered_from = WorkflowRunTriggeredFrom.APP_RUN
 
-    workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
+    workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
         session_factory=session_factory,
         tenant_id=app_model.tenant_id,
         user=user,
         app_id=app_model.id,
         triggered_from=triggered_from,
     )
-    workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+    workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
         session_factory=session_factory,
         tenant_id=app_model.tenant_id,
         user=user,
         app_id=app_model.id,
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=build_file_service(session_factory=session_factory),
     )
 
-    generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+    generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval)
 
     try:
         response = generator.resume(
@@ -789,6 +982,7 @@ def _resume_workflow(
             graph_runtime_state=graph_runtime_state,
             workflow_execution_repository=workflow_execution_repository,
             workflow_node_execution_repository=workflow_node_execution_repository,
+            graph_engine_layers=graph_engine_layers,
             pause_state_config=pause_state_config,
             response_stream_filter=response_stream_filter,
             restore_file_access=partial(
@@ -811,6 +1005,22 @@ def _resume_workflow(
         WorkflowStartReason.RESUMPTION,
     )
 
+    # Retry the in-memory receipt first, then reconstruct it from committed SQL.
+    for layer in graph_engine_layers:
+        if isinstance(layer, TriggerPostLayer):
+            for attempt in range(3):
+                try:
+                    layer.publish_pending_terminal()
+                    break
+                except Exception as error:
+                    if attempt == 2:
+                        if not _reconcile_trigger_result(session_factory, workflow_run_id, include_paused=True):
+                            raise WorkflowTriggerPublicationError(
+                                f"Workflow result is not ready: {workflow_run_id}"
+                            ) from error
+    if not _reconcile_trigger_result(session_factory, workflow_run_id, include_paused=True):
+        raise WorkflowTriggerPublicationError(f"Workflow result is not ready: {workflow_run_id}")
+
     try:
         workflow_run_repo.delete_workflow_pause(pause_entity)
     except Exception as exc:
@@ -822,6 +1032,19 @@ def _resume_workflow(
         )
 
 
-@shared_task(queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE, name="resume_app_execution")
-def resume_app_execution(payload: dict[str, Any]) -> None:
-    _resume_app_execution(payload)
+@shared_task(
+    bind=True,
+    queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE,
+    name="resume_app_execution",
+    autoretry_for=(WorkflowTriggerPublicationError,),
+    retry_backoff=True,
+    max_retries=None,
+)
+def resume_app_execution(self: Task, payload: dict[str, Any]) -> None:
+    from extensions.ext_application_services import application_services
+
+    _resume_app_execution(
+        payload,
+        knowledge_retrieval=application_services().knowledge.retrieval,
+        reconcile_only=self.request.retries > 0,
+    )

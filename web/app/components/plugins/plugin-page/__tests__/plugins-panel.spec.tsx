@@ -150,7 +150,6 @@ function Harness({
   return (
     <PluginPageContext.Provider
       value={{
-        containerRef: { current: null },
         filters,
         setFilters,
         selectedItem,
@@ -335,7 +334,7 @@ describe('Plugin list panel', () => {
         screen.queryByRole('region', { name: `${category} marketplace` }),
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
+        screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
       ).not.toBeInTheDocument()
     },
   )

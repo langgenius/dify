@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from enums import CloudPlan, DeploymentEdition
 
@@ -27,15 +28,15 @@ class EducationModel(FeatureResponseModel):
 
 
 class LimitationModel(FeatureResponseModel):
-    size: int = 0
-    limit: int = 0
+    size: int = Field(default=0, description="Number of resources already consumed")
+    limit: int = Field(default=0, description="Maximum number of resources allowed; 0 means unlimited")
 
 
 class VectorSpaceLimitationModel(LimitationModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=False, protected_namespaces=())
 
-    size: int
-    limit: int
+    size: int = Field(description="Vector storage already consumed, in MB")
+    limit: int = Field(description="Vector storage allowed, in MB; -1 means unlimited")
     usage_unknown: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
@@ -152,8 +153,16 @@ class FeatureModel(FeatureResponseModel):
     enable_skill: bool = True
     enable_knowledge_fs: bool = False
     enable_file_scan: bool = False
+    workflow_max_tree_depth: int | None = Field(
+        default=None,
+        gt=0,
+        description="Maximum nodes per workflow branch on Cloud; null uses the Web deployment limit.",
+    )
     workflow_collaboration_enabled: bool = False
     workflow_collaboration_upgrade_available: bool = False
+    # Evaluation (including Snippet evaluation) is usable now; the upgrade flag marks Cloud Sandbox.
+    evaluation_enabled: bool = False
+    evaluation_upgrade_available: bool = False
     members: LimitationModel = LimitationModel(size=0, limit=1)
     apps: LimitationModel = LimitationModel(size=0, limit=10)
     # Indexing tasks still consume this internally; Console queries vector usage separately.
@@ -163,15 +172,23 @@ class FeatureModel(FeatureResponseModel):
     can_replace_logo: bool = False
     model_load_balancing_enabled: bool = False
     webapp_copyright_enabled: bool = False
+    dify_builder_enabled: bool = False
     workspace_members: LicenseLimitationModel = LicenseLimitationModel(enabled=False, size=0, limit=0)
     is_allow_transfer_workspace: bool = True
     trigger_event: Quota = Quota(usage=0, limit=3000, reset_date=0)
     api_rate_limit: Quota = Quota(usage=0, limit=5000, reset_date=0)
+    app_runs: Quota | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None,
+        exclude_if=lambda value: value is None,
+        description="Monthly workspace App Runs quota. Omitted when Cloud Billing does not report it.",
+    )
     # Controls whether email delivery is allowed for HumanInput nodes.
     human_input_email_delivery_enabled: bool = False
     # Centrally managed IM channels and default bindings cannot be edited in Console.
     # Workspaces may override bindings without changing the shared channel credentials.
     im_centrally_managed: bool = False
+    # Agent App preview (draft) chat runs; Build chat is not gated by this flag.
+    agent_preview_enabled: bool = False
     knowledge_pipeline: KnowledgePipeline = KnowledgePipeline()
     # Workspace and model-provider credit responses own the public reset-date contract.
     next_credit_reset_date: int = Field(default=0, exclude=True)

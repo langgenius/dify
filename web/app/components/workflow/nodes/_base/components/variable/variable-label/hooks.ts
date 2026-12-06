@@ -3,10 +3,7 @@ import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
 import { VarInInspectType } from '@/types/workflow'
 import { isConversationVar, isENV, isGlobalVar, isRagVariableVar, isSystemVar } from '../utils'
 
-export const getVarIconClass = (
-  variables: string[],
-  variableCategory?: VarInInspectType | string,
-) => {
+export const getVarIconClass = (variables: string[], variableCategory?: string) => {
   if (variableCategory === 'loop') return 'i-custom-vender-workflow-loop'
 
   if (variableCategory === 'rag' || isRagVariableVar(variables))
@@ -35,7 +32,7 @@ export const getVarIconClass = (
 export const useVarColor = (
   variables: string[],
   isExceptionVariable?: boolean,
-  variableCategory?: VarInInspectType | string,
+  variableCategory?: string,
 ) => {
   return useMemo(() => {
     if (isExceptionVariable) return 'text-text-warning'

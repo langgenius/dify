@@ -40,7 +40,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
         isOrganization={isOrganization}
         size={100}
         className={cn(
-          'absolute -top-12 -left-2 z-10 !size-20 border-[1.5px] border-components-panel-bg bg-background-default-dodge shadow-xs md:-top-[68px] md:!size-[100px]',
+          'absolute -inset-s-2 -top-12 z-10 !size-20 border-[1.5px] border-components-panel-bg bg-background-default-dodge shadow-xs md:-top-[68px] md:!size-[100px]',
           isOrganization && 'rounded-[10px]',
         )}
       />
@@ -78,7 +78,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
       {profile.email && (
         <a
           href={`mailto:${profile.email}`}
-          className="flex min-w-0 items-center gap-1.5 py-1 system-sm-regular text-text-secondary outline-hidden hover:text-text-accent focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex min-w-0 items-center gap-1.5 py-1 system-sm-regular text-text-secondary outline-hidden hover:text-text-accent focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <span aria-hidden className="i-ri-mail-line size-4 shrink-0 text-text-tertiary" />
           <span className="truncate">{profile.email}</span>
@@ -100,7 +100,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex min-w-0 items-center gap-1.5 system-sm-regular text-text-secondary outline-hidden transition-colors hover:text-text-accent focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="flex min-w-0 items-center gap-1.5 system-sm-regular text-text-secondary outline-hidden transition-colors hover:text-text-accent focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <SocialIcon platform={link.platform} />
                 <span className="truncate">{link.label}</span>

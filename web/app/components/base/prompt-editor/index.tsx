@@ -32,19 +32,20 @@ import { useCallback, useEffect, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
 import { AgentOutputBlockNode } from './plugins/agent-output-block/node'
-import { ContextBlockNode } from './plugins/context-block'
-import { CurrentBlockNode } from './plugins/current-block'
+import { ContextBlockNode } from './plugins/context-block/node'
+import { CurrentBlockNode } from './plugins/current-block/node'
 import { CustomTextNode } from './plugins/custom-text/node'
-import { ErrorMessageBlockNode } from './plugins/error-message-block'
-import { HistoryBlockNode } from './plugins/history-block'
-import { HITLInputNode } from './plugins/hitl-input-block'
-import { LastRunBlockNode } from './plugins/last-run-block'
-import { QueryBlockNode } from './plugins/query-block'
-import { RequestURLBlockNode } from './plugins/request-url-block'
+import { ErrorMessageBlockNode } from './plugins/error-message-block/node'
+import { HistoryBlockNode } from './plugins/history-block/node'
+import { HITLInputNode } from './plugins/hitl-input-block/node'
+import { LastRunBlockNode } from './plugins/last-run-block/node'
+import { QueryBlockNode } from './plugins/query-block/node'
+import { RequestURLBlockNode } from './plugins/request-url-block/node'
 import { RosterReferenceBlockContext } from './plugins/roster-reference-block/context'
 import { RosterReferenceBlockNode } from './plugins/roster-reference-block/node'
 import { VariableValueBlockNode } from './plugins/variable-value-block/node'
-import { WorkflowVariableBlockNode } from './plugins/workflow-variable-block'
+import { WorkflowVariableWarningContext } from './plugins/workflow-variable-block/context'
+import { WorkflowVariableBlockNode } from './plugins/workflow-variable-block/node'
 import PromptEditorContent from './prompt-editor-content'
 import { textToEditorState } from './utils'
 
@@ -252,51 +253,53 @@ const PromptEditor: FC<PromptEditorProps> = ({
 
   return (
     <RosterReferenceBlockContext value={rosterReferenceBlock}>
-      <LexicalExtensionComposer extension={extension} contentEditable={null}>
-        <div className={cn('relative', wrapperClassName)} ref={onRef}>
-          <PromptEditorContent
-            id={id}
-            aria-controls={ariaControls}
-            aria-haspopup={ariaHasPopup}
-            aria-label={ariaLabel}
-            aria-labelledby={ariaLabelledBy}
-            aria-describedby={ariaDescribedBy}
-            aria-invalid={ariaInvalid}
-            aria-multiline={ariaMultiline}
-            aria-disabled={ariaDisabled}
-            compact={compact}
-            className={className}
-            placeholder={placeholder}
-            placeholderClassName={placeholderClassName}
-            style={style}
-            shortcutPopups={shortcutPopups}
-            contextBlock={contextBlock}
-            queryBlock={queryBlock}
-            requestURLBlock={requestURLBlock}
-            historyBlock={historyBlock}
-            variableBlock={variableBlock}
-            rosterReferenceBlock={rosterReferenceBlock}
-            externalToolBlock={externalToolBlock}
-            workflowVariableBlock={workflowVariableBlock}
-            agentOutputBlock={agentOutputBlock}
-            hitlInputBlock={hitlInputBlock}
-            currentBlock={currentBlock}
-            errorMessageBlock={errorMessageBlock}
-            lastRunBlock={lastRunBlock}
-            isSupportFileVar={isSupportFileVar}
-            disableSlashPicker={disableSlashPicker}
-            disableBracePicker={disableBracePicker}
-            onBlur={onBlur}
-            onFocus={onFocus}
-            instanceId={instanceId}
-            floatingAnchorElem={floatingAnchorElem}
-            onEditorChange={handleEditorChange}
-          />
-          <ValueSyncPlugin value={value} />
-          <EditableSyncPlugin editable={editable} />
-          {children}
-        </div>
-      </LexicalExtensionComposer>
+      <WorkflowVariableWarningContext value={workflowVariableBlock?.getWarning}>
+        <LexicalExtensionComposer extension={extension} contentEditable={null}>
+          <div className={cn('relative', wrapperClassName)} ref={onRef}>
+            <PromptEditorContent
+              id={id}
+              aria-controls={ariaControls}
+              aria-haspopup={ariaHasPopup}
+              aria-label={ariaLabel}
+              aria-labelledby={ariaLabelledBy}
+              aria-describedby={ariaDescribedBy}
+              aria-invalid={ariaInvalid}
+              aria-multiline={ariaMultiline}
+              aria-disabled={ariaDisabled}
+              compact={compact}
+              className={className}
+              placeholder={placeholder}
+              placeholderClassName={placeholderClassName}
+              style={style}
+              shortcutPopups={shortcutPopups}
+              contextBlock={contextBlock}
+              queryBlock={queryBlock}
+              requestURLBlock={requestURLBlock}
+              historyBlock={historyBlock}
+              variableBlock={variableBlock}
+              rosterReferenceBlock={rosterReferenceBlock}
+              externalToolBlock={externalToolBlock}
+              workflowVariableBlock={workflowVariableBlock}
+              agentOutputBlock={agentOutputBlock}
+              hitlInputBlock={hitlInputBlock}
+              currentBlock={currentBlock}
+              errorMessageBlock={errorMessageBlock}
+              lastRunBlock={lastRunBlock}
+              isSupportFileVar={isSupportFileVar}
+              disableSlashPicker={disableSlashPicker}
+              disableBracePicker={disableBracePicker}
+              onBlur={onBlur}
+              onFocus={onFocus}
+              instanceId={instanceId}
+              floatingAnchorElem={floatingAnchorElem}
+              onEditorChange={handleEditorChange}
+            />
+            <ValueSyncPlugin value={value} />
+            <EditableSyncPlugin editable={editable} />
+            {children}
+          </div>
+        </LexicalExtensionComposer>
+      </WorkflowVariableWarningContext>
     </RosterReferenceBlockContext>
   )
 }

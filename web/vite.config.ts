@@ -11,12 +11,33 @@ const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
 const rootClientInjectTarget = getRootClientInjectTarget(projectRoot)
 const browserTestPattern = '{app,features}/**/*.browser.spec.{ts,tsx}'
+// `--changed` follows source imports, so inputs outside the module graph rerun every test.
+// Keep coverage-counted sources out of `?raw` imports: those report zero lines.
+const forceRerunTriggers = [
+  ...configDefaults.forceRerunTriggers,
+  '**/pnpm-lock.yaml',
+  '**/pnpm-workspace.yaml',
+  '**/patches/**',
+  // `tsconfigPaths` resolves aliases from these files.
+  '**/web/tsconfig.json',
+  '**/packages/tsconfig/**',
+  // Specs read these from disk or copy them into a temporary project.
+  '**/web/public/embed{,.min}.js',
+  '**/web/i18n/locales/*/{skill,deployments}.json',
+  '**/web/i18n/lib.{client,server}.ts',
+  '**/web/app/route-metadata.ts',
+  '**/web/scripts/check-i18n{.js,-values.ts}',
+  // Tests and the Vite plugin load this workspace package from its built `dist`.
+  '**/packages/openapi-content-mapper/src/**',
+  // Browser setup loads global styles through CSS imports, which the module graph does not track.
+  '**/web/app/styles/**',
+  '**/web/themes/**',
+  '**/web/app/components/base/{badge,premium-badge}/index.css',
+  '**/packages/dify-ui/src/{styles,themes,plugins}/**',
+]
 
 export default defineConfig(({ command, mode, isPreview }) => {
   const isTest = mode === 'test'
-  const isStorybook =
-    process.env.STORYBOOK === 'true' ||
-    process.argv.some((arg) => arg.toLowerCase().includes('storybook'))
 
   return {
     build: {
@@ -27,8 +48,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
       const { default: react } = await import('@vitejs/plugin-react')
 
       if (isTest) return [openapi(), nextStaticImageTestPlugin({ projectRoot }), react()]
-
-      if (isStorybook) return [openapi(), react()]
 
       const [{ default: tailwindcss }, { default: vinext }, { default: Inspect }] =
         await Promise.all([
@@ -79,11 +98,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
     }),
     resolve: {
       tsconfigPaths: true,
-      // Storybook's Next.js preset merges aliases as an object.
       alias: { '~@': projectRoot },
     },
     // vinext related config
-    ...(!isTest && !isStorybook
+    ...(!isTest
       ? {
           optimizeDeps: {
             // Keep skipToken shared by the unbundled React Query and oRPC clients.
@@ -99,6 +117,17 @@ export default defineConfig(({ command, mode, isPreview }) => {
     test: {
       // Vitest 5 stores Browser Mode failure screenshots as attachments; CI uploads this directory on failure.
       attachmentsDir: './.vitest-browser/attachments',
+      forceRerunTriggers,
+      // boundary: Monaco's word highlighter schedules work on a 50 ms `Delayer` after cursor, focus
+      // and content changes and never handles the promise it returns, so disposing an editor inside
+      // that window rejects it with Monaco's `CancellationError`, which Monaco treats as expected.
+      // Browser specs unmount right after their last interaction, so ignore only that rejection.
+      onUnhandledError: (error) =>
+        !(
+          error.name === 'Canceled' &&
+          error.message === 'Canceled' &&
+          error.stack?.includes('/vs/editor/editor.main.js:')
+        ),
       coverage: {
         provider: 'v8',
         // Unit uploads establish the full source denominator; browser uploads add executed code.
@@ -110,7 +139,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
         exclude: [
           // Test infrastructure and examples do not belong in the source denominator.
           '**/{__tests__,__mocks__}/**',
-          '**/*.{spec,test,stories}.*',
+          '**/*.{spec,test}.*',
           'test/**',
           'vitest*.setup.ts',
           // Declarations, generated sources, tool configuration, and build output.
@@ -120,7 +149,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
           '*.config.*',
           '.*/**',
           '**/dist/**',
-          '{coverage,build,out,storybook-static}/**',
+          '{coverage,build,out}/**',
           // Keep public/embed.js, but omit its minified copy and vendored workers/editor.
           'public/**/*.min.{js,mjs}',
           'public/vs/**',
@@ -160,6 +189,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',
               'es-toolkit/function',
+              // Keep the router contexts shared with `next/navigation` for `test/next-navigation.tsx`.
+              'next/dist/shared/lib/app-router-context.shared-runtime',
+              'next/dist/shared/lib/hooks-client-context.shared-runtime',
+              'next/navigation',
               'next/script',
               'react-textarea-autosize',
             ],
@@ -171,8 +204,19 @@ export default defineConfig(({ command, mode, isPreview }) => {
             include: [browserTestPattern],
             browser: {
               enabled: true,
-              provider: playwright(),
+              // Pin what the host machine would otherwise decide, so local runs match CI.
+              provider: playwright({
+                // `TZ` instead of `timezoneId`: a context override would block the
+                // per-spec `Emulation.setTimezoneOverride` behind `emulateTimezone`.
+                launchOptions: { env: { ...process.env, TZ: 'UTC' } },
+                contextOptions: {
+                  locale: 'en-US',
+                  reducedMotion: 'reduce',
+                },
+              }),
               instances: [{ browser: 'chromium' }],
+              // Vitest's default, stated so specs and the setup file share one documented size.
+              viewport: { width: 414, height: 896 },
               headless: true,
               // Keep application maps and mapped error stacks without sending dependency maps.
               dependencySourcemaps: false,
