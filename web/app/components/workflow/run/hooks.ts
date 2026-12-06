@@ -8,6 +8,37 @@ import type {
 import { useBoolean } from 'ahooks'
 import { useCallback, useRef, useState } from 'react'
 
+/**
+ * Manage parallel-group collapse state in either controlled or uncontrolled mode.
+ */
+export const useCollapsedNodes = (
+  controlledCollapsedNodes?: ReadonlySet<string>,
+  onToggleCollapse?: (id: string) => void,
+) => {
+  const [localCollapsedNodes, setLocalCollapsedNodes] = useState<Set<string>>(() => new Set())
+  const isControlled = controlledCollapsedNodes !== undefined
+  const collapsedNodes: ReadonlySet<string> = isControlled
+    ? controlledCollapsedNodes
+    : localCollapsedNodes
+
+  const toggleCollapse = useCallback(
+    (id: string) => {
+      if (!isControlled) {
+        setLocalCollapsedNodes((prev) => {
+          const next = new Set(prev)
+          if (next.has(id)) next.delete(id)
+          else next.add(id)
+          return next
+        })
+      }
+      onToggleCollapse?.(id)
+    },
+    [isControlled, onToggleCollapse],
+  )
+
+  return { collapsedNodes, toggleCollapse }
+}
+
 export const useLogs = () => {
   const [showRetryDetail, { setTrue: setShowRetryDetailTrue, setFalse: setShowRetryDetailFalse }] =
     useBoolean(false)

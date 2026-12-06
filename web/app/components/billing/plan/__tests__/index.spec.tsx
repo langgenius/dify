@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import PlanComp from '../index'
@@ -25,17 +26,23 @@ vi.mock('@/app/components/billing/usage-info/vector-space-info', () => ({
   default: () => null,
 }))
 
-vi.mock('../assets', () => ({
-  Professional: () => null,
-  Sandbox: () => null,
-  Team: () => null,
+vi.mock('../assets/professional', () => ({
+  default: () => null,
+}))
+
+vi.mock('../assets/sandbox', () => ({
+  default: () => null,
+}))
+
+vi.mock('../assets/team', () => ({
+  default: () => null,
 }))
 
 const renderPlan = (
   educationStatus = { allow_refresh: false, is_student: false },
   role: 'normal' | 'owner' = 'normal',
 ) => {
-  const { wrapper } = createConsoleQueryWrapper({
+  const { queryClient, wrapper } = createConsoleQueryWrapper({
     educationStatus,
     currentWorkspace: { role },
     features: {
@@ -43,6 +50,11 @@ const renderPlan = (
       billing: { subscription: { plan: 'sandbox' } },
     },
     systemFeatures: { deployment_edition: 'CLOUD' },
+  })
+  queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
+    size: 0,
+    limit: 50,
+    usage_unknown: false,
   })
 
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -88,10 +100,9 @@ describe('PlanComp education actions', () => {
     const discountButton = screen.getByRole('button', { name: 'education.useEducationDiscount' })
     await user.click(discountButton)
 
-    expect(getSubscription).toHaveBeenCalledWith(
-      { query: { plan: 'professional', interval: 'year' } },
-      { context: { silent: true } },
-    )
+    expect(getSubscription).toHaveBeenCalledWith({
+      query: { plan: 'professional', interval: 'year' },
+    })
     expect(discountButton).toBeDisabled()
     await user.click(discountButton)
     expect(getSubscription).toHaveBeenCalledTimes(1)

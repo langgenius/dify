@@ -7,7 +7,7 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { documentMetadataNameError } from './editor-model'
 
@@ -32,6 +32,10 @@ export function DocumentMetadataCreateForm({
   const [nameTouched, setNameTouched] = useState(false)
   const [type, setType] = useState<DocumentMetadataType>('string')
   const nameInputRef = useRef<HTMLInputElement>(null)
+
+  useLayoutEffect(() => {
+    nameInputRef.current?.focus()
+  }, [])
   const nameErrorKind = useMemo(
     () => documentMetadataNameError(name, fields, allowedExistingName),
     [allowedExistingName, fields, name],
@@ -92,7 +96,7 @@ export function DocumentMetadataCreateForm({
               />
             }
           >
-            <FieldsetLegend className="system-sm-semibold">
+            <FieldsetLegend className="mb-1 py-1 system-sm-semibold">
               {t(($) => $['metadata.createMetadata.type'], { ns: 'dataset' })}
             </FieldsetLegend>
             <div className="grid grid-cols-3 gap-2">
@@ -100,7 +104,7 @@ export function DocumentMetadataCreateForm({
                 <RadioItem<DocumentMetadataType>
                   key={candidate}
                   value={candidate}
-                  className="flex h-8 cursor-pointer items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary outline-hidden hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium data-checked:shadow-xs data-disabled:cursor-not-allowed"
+                  className="flex h-8 items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary outline-hidden hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium data-checked:shadow-xs data-disabled:cursor-not-allowed"
                 >
                   {t(($) => $[`metadata.type.${candidate}`], { ns: 'dataset' })}
                 </RadioItem>
@@ -114,8 +118,6 @@ export function DocumentMetadataCreateForm({
           </FieldLabel>
           <Input
             ref={nameInputRef}
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- The form replaces the focused picker view or opens from an explicit create action.
-            autoFocus
             autoComplete="off"
             onBlur={() => setNameTouched(true)}
             onChange={(event) => {

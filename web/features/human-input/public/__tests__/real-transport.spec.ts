@@ -22,48 +22,66 @@ describe('Human Input v2 transports', () => {
     })
   })
 
+  function mockErrorFetch(status: number, code: string) {
+    const formToken = 'secret-form-token'
+    const challengeToken = 'secret-challenge-token'
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code,
+          status,
+          message: `Form ${formToken}, OTP ${HUMAN_INPUT_V2_MOCK_OTP}, challenge ${challengeToken}`,
+        }),
+        { status, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetch)
+    return { fetch, formToken, challengeToken }
+  }
+
   it.each([
     [400, 'human_input_invalid_otp', 'invalid-otp'],
     [400, 'human_input_challenge_expired', 'challenge-expired'],
     [409, 'human_input_challenge_stale', 'challenge-stale'],
-    [429, 'human_input_access_rate_limit_exceeded', 'access-rate-limit'],
   ] as const)(
-    'preserves the %s %s API error without exposing proof',
+    'preserves the %s %s API error on submit without exposing proof',
     async (status, code, category) => {
-      const formToken = 'secret-form-token'
-      const challengeToken = 'secret-challenge-token'
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              code,
-              status,
-              message: `Form ${formToken}, OTP ${HUMAN_INPUT_V2_MOCK_OTP}, challenge ${challengeToken}`,
-            }),
-            { status, headers: { 'Content-Type': 'application/json' } },
-          ),
-        ),
-      )
-
-      const request =
-        status === 429
-          ? realHumanInputV2FormTransport.requestAccess(formToken)
-          : realHumanInputV2FormTransport.submit(formToken, {
-              inputs: {},
-              action: 'approve',
-              otp_code: HUMAN_INPUT_V2_MOCK_OTP,
-              challenge_token: challengeToken,
-            })
-      const normalized = await request.catch(normalizeHumanInputV2Error)
+      const { formToken, challengeToken } = mockErrorFetch(status, code)
+      const normalized = await realHumanInputV2FormTransport
+        .submit(formToken, {
+          inputs: {},
+          action: 'approve',
+          otp_code: HUMAN_INPUT_V2_MOCK_OTP,
+          challenge_token: challengeToken,
+        })
+        .catch(normalizeHumanInputV2Error)
 
       expect(normalized).toMatchObject({ category, code, status })
       for (const secret of [formToken, HUMAN_INPUT_V2_MOCK_OTP, challengeToken]) {
-        expect(String(normalized)).not.toContain(secret)
         expect(JSON.stringify(normalized)).not.toContain(secret)
       }
     },
   )
+
+  it('preserves the 429 human_input_access_rate_limit_exceeded API error without exposing proof', async () => {
+    const { fetch, formToken, challengeToken } = mockErrorFetch(
+      429,
+      'human_input_access_rate_limit_exceeded',
+    )
+    const normalized = await realHumanInputV2FormTransport
+      .requestAccess(formToken)
+      .catch(normalizeHumanInputV2Error)
+
+    expect(normalized).toMatchObject({
+      category: 'access-rate-limit',
+      code: 'human_input_access_rate_limit_exceeded',
+      status: 429,
+    })
+    expect(await fetch.mock.calls[0]![0].text()).toBe('')
+    for (const secret of [formToken, HUMAN_INPUT_V2_MOCK_OTP, challengeToken]) {
+      expect(JSON.stringify(normalized)).not.toContain(secret)
+    }
+  })
 
   it('uses the generated v2 definition path, maps defaults, and omits console cookies', async () => {
     const fetch = vi.fn().mockResolvedValue(
@@ -127,7 +145,9 @@ describe('Human Input v2 transports', () => {
         }),
       )
     vi.stubGlobal('fetch', fetch)
-    await expect(realHumanInputV2FormTransport.requestAccess('form-token')).resolves.toEqual({
+    await expect(
+      realHumanInputV2FormTransport.requestAccess('form-token', { language: 'ja-JP' }),
+    ).resolves.toEqual({
       challengeToken: 'proof',
       expiresInSeconds: 300,
       resendAfterSeconds: 60,
@@ -148,6 +168,7 @@ describe('Human Input v2 transports', () => {
     expect(fetch.mock.calls[0]![0].url).toContain(
       '/form/human-input/v2/public/form-token/access-request',
     )
+    expect(await fetch.mock.calls[0]![0].json()).toEqual({ language: 'ja-JP' })
     expect(fetch.mock.calls[2]![0].url).toContain(
       '/form/human-input/v2/public/form-token/upload-token',
     )

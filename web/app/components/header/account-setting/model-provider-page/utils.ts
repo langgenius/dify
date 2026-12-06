@@ -32,8 +32,6 @@ import {
   ModelTypeEnum,
 } from './declarations'
 
-export { ModelProviderQuotaGetPaid } from '@/types/model-provider'
-
 export const MODEL_PROVIDER_QUOTA_GET_PAID = [
   ModelProviderQuotaGetPaid.OPENAI,
   ModelProviderQuotaGetPaid.ANTHROPIC,
@@ -238,7 +236,6 @@ export const modelParameterRulesQueryOptions = ({
 }) =>
   consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.queryOptions({
     input: provider && model && enabled ? { params: { provider }, query: { model } } : skipToken,
-    context: { silent: true },
     select: (response) => ({ data: response.data.map(normalizeModelParameterRule) }),
   })
 

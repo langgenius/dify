@@ -54,6 +54,8 @@ type Props = Readonly<{
   availableVars: NodeOutPutVar[]
 }>
 
+export type ConditionWrapProps = Props
+
 const ConditionWrap: FC<Props> = ({
   isSubVariable,
   conditionId,
@@ -118,16 +120,17 @@ const ConditionWrap: FC<Props> = ({
                 }
                 isSubVariable={isSubVariable}
                 availableVars={availableVars}
+                renderConditionWrap={renderConditionWrap}
               />
             </div>
           )}
 
           <div
             className={cn(
-              'flex items-center justify-between pr-7.5',
+              'flex items-center justify-between pe-7.5',
               !conditions.length && !isSubVariable && 'mt-1',
               !conditions.length && isSubVariable && 'mt-2',
-              conditions.length > 1 && !isSubVariable && 'ml-15',
+              conditions.length > 1 && !isSubVariable && 'ms-15',
             )}
           >
             {isSubVariable ? (
@@ -176,4 +179,10 @@ const ConditionWrap: FC<Props> = ({
   )
 }
 
-export default React.memo(ConditionWrap)
+const MemoConditionWrap = React.memo(ConditionWrap)
+
+function renderConditionWrap(props: ConditionWrapProps) {
+  return <MemoConditionWrap {...props} />
+}
+
+export default MemoConditionWrap

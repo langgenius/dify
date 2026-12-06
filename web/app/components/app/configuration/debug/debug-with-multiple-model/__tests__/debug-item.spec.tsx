@@ -92,7 +92,7 @@ function renderItems({
   return renderWithConsoleQuery(<Caller />, { queryClient })
 }
 const readModels = (): ModelAndParameter[] =>
-  JSON.parse(screen.getByLabelText('Model configurations').textContent!)
+  JSON.parse(screen.getByLabelText('Model configurations').textContent)
 
 it.each(['chat', 'agent-chat', 'completion'] as const)(
   'renders the active %s model runner',
@@ -168,7 +168,7 @@ it('selects the complete configuration for single-model debugging', async () => 
     }),
   )
   await user.click(screen.getByRole('menuitem', { name: 'appDebug.debugAsSingleModel' }))
-  expect(JSON.parse(screen.getByLabelText('Single model').textContent!)).toEqual(
+  expect(JSON.parse(screen.getByLabelText('Single model').textContent)).toEqual(
     model('second', 'gpt-3.5-turbo'),
   )
   expect(screen.queryByRole('region')).not.toBeInTheDocument()

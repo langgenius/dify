@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import Operations from '../operations'
 
 const mockPush = vi.fn()
@@ -92,6 +93,7 @@ describe('Operations', () => {
   }
 
   const defaultProps = {
+    onRename: vi.fn(),
     embeddingAvailable: true,
     datasetId: 'dataset-1',
     detail: defaultDetail,
@@ -173,32 +175,62 @@ describe('Operations', () => {
   })
 
   describe('switch toggle', () => {
-    it.each([
-      { enabled: true, archived: false, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: false, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: true, embeddingAvailable: true, canEdit: true },
-      { enabled: false, archived: false, embeddingAvailable: false, canEdit: true },
-      { enabled: true, archived: false, embeddingAvailable: true, canEdit: false },
-    ])(
-      'allows toggling only editable, unarchived documents with embeddings: %j',
-      ({ enabled, archived, embeddingAvailable, canEdit }) => {
+    it.each([true, false])(
+      'allows toggling editable unarchived documents with embeddings (enabled=%s)',
+      (enabled) => {
         render(
           <Operations
             {...defaultProps}
-            detail={{ ...defaultDetail, enabled, archived }}
-            embeddingAvailable={embeddingAvailable}
-            canEdit={canEdit}
+            detail={{ ...defaultDetail, enabled, archived: false }}
+            embeddingAvailable
+            canEdit
           />,
         )
         const toggle = screen.getByRole('switch', {
           name: 'datasetDocuments.list.status.enabled: Test Document',
         })
         expect(toggle).toHaveAttribute('aria-checked', String(enabled))
-        if (archived || !embeddingAvailable || !canEdit)
-          expect(toggle).toHaveAttribute('aria-disabled', 'true')
-        else expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
+        expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
       },
     )
+
+    it.each([
+      {
+        reason: 'archived',
+        enabled: false,
+        archived: true,
+        embeddingAvailable: true,
+        canEdit: true,
+      },
+      {
+        reason: 'embeddings are unavailable',
+        enabled: false,
+        archived: false,
+        embeddingAvailable: false,
+        canEdit: true,
+      },
+      {
+        reason: 'edit permission is absent',
+        enabled: true,
+        archived: false,
+        embeddingAvailable: true,
+        canEdit: false,
+      },
+    ])('disables toggling when $reason', ({ enabled, archived, embeddingAvailable, canEdit }) => {
+      render(
+        <Operations
+          {...defaultProps}
+          detail={{ ...defaultDetail, enabled, archived }}
+          embeddingAvailable={embeddingAvailable}
+          canEdit={canEdit}
+        />,
+      )
+      const toggle = screen.getByRole('switch', {
+        name: 'datasetDocuments.list.status.enabled: Test Document',
+      })
+      expect(toggle).toHaveAttribute('aria-checked', String(enabled))
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    })
 
     it('should call enable when switch is toggled on', async () => {
       const user = userEvent.setup()
@@ -232,6 +264,30 @@ describe('Operations', () => {
           query: { document_id: ['doc-1'] },
         }),
       )
+    })
+
+    it('optimistically updates switch state before request resolves and rolls back on failure', async () => {
+      const user = userEvent.setup()
+      const pendingEnable = createDeferred<{ result: 'success' }>()
+      mockEnable.mockReturnValueOnce(pendingEnable.promise)
+      render(
+        <Operations {...defaultProps} scene="list" detail={{ ...defaultDetail, enabled: false }} />,
+      )
+      const switchElement = screen.getByRole('switch', {
+        name: 'datasetDocuments.list.status.enabled: Test Document',
+      })
+      expect(switchElement).toHaveAttribute('aria-checked', 'false')
+
+      await user.click(switchElement)
+      await waitFor(() => expect(switchElement).toHaveAttribute('aria-checked', 'true'))
+
+      await act(async () => {
+        pendingEnable.reject(new Error('Switch failed'))
+      })
+
+      expect(await screen.findByText('Switch failed')).toBeInTheDocument()
+      await waitFor(() => expect(switchElement).toHaveAttribute('aria-checked', 'false'))
+      expect(mockOnUpdate).not.toHaveBeenCalled()
     })
   })
 
@@ -302,6 +358,39 @@ describe('Operations', () => {
           params: { dataset_id: 'dataset-1', action: 'un_archive' },
           query: { document_id: ['doc-1'] },
         })
+      })
+    })
+
+    it('optimistically disables switch and switches action to unarchive before archive settles, rolling back on error', async () => {
+      const user = userEvent.setup()
+      const pendingArchive = createDeferred<{ result: 'success' }>()
+      mockArchive.mockReturnValueOnce(pendingArchive.promise)
+      render(<Operations {...defaultProps} scene="list" />)
+
+      await openPopover(user)
+      await user.click(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.archive' }),
+      )
+
+      const getSwitch = () =>
+        screen.getByRole('switch', {
+          name: 'datasetDocuments.list.status.enabled: Test Document',
+        })
+      await waitFor(() => expect(getSwitch()).toHaveAttribute('aria-disabled', 'true'))
+
+      await openPopover(user)
+      expect(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.unarchive' }),
+      ).toBeInTheDocument()
+
+      await act(async () => {
+        pendingArchive.reject(new Error('Archive failed'))
+      })
+
+      expect(await screen.findByText('Archive failed')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(getSwitch()).not.toHaveAttribute('aria-disabled', 'true')
+        expect(getSwitch()).toHaveAttribute('aria-checked', 'true')
       })
     })
 

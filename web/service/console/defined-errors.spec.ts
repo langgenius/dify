@@ -11,7 +11,7 @@ const contract = {
   },
 }
 
-const failWith = (error: unknown, path: readonly string[] = ['drafts', 'sync']) =>
+const failWith = (error: Error, path: readonly string[] = ['drafts', 'sync']) =>
   validateDefinedErrors(contract)({
     context: {},
     input: undefined,

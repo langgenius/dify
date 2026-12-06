@@ -1,7 +1,7 @@
 import type { OpenApiDocument } from './types.js'
 import { assertDocument, record, resolveRef } from './document.js'
 
-export type Parameter = {
+type Parameter = {
   name: string
   in: string
   required: boolean
@@ -43,9 +43,15 @@ export function describeOperations(spec: OpenApiDocument): Map<string, Operation
         for (const raw of Array.isArray(owner.parameters) ? owner.parameters : []) {
           const parameter = resolveRef(raw, spec)
           const location = String(parameter.in)
-          const style = String(
-            parameter.style ?? (['query', 'cookie'].includes(location) ? 'form' : 'simple'),
-          )
+          const rawStyle = parameter.style
+          const style =
+            rawStyle === undefined
+              ? ['query', 'cookie'].includes(location)
+                ? 'form'
+                : 'simple'
+              : typeof rawStyle === 'string'
+                ? rawStyle
+                : JSON.stringify(rawStyle)
           if (parameter.allowReserved || parameter.content)
             throw new Error('allowReserved and content-based parameters are not supported')
           if (!['path', 'query', 'header', 'cookie'].includes(location))
