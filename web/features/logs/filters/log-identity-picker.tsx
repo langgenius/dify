@@ -1,9 +1,13 @@
 import type { ProcedureUtils } from '@orpc/tanstack-query'
 import type { LogIdentity } from './log-identity'
 import type { ConsoleClientContext } from '@/service/console'
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Combobox,
+  ComboboxChip,
+  ComboboxChipRemove,
+  ComboboxChips,
   ComboboxClear,
   ComboboxEmpty,
   ComboboxIcon,
@@ -19,10 +23,11 @@ import {
   ComboboxPositioner,
   ComboboxStatus,
   ComboboxTrigger,
+  ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityKey, MAX_LOG_IDENTITIES_PER_SOURCE } from './log-identity'
 
@@ -67,6 +72,8 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   disabled?: boolean
 }) {
   const { t } = useTranslation(['appLog', 'common'])
+  const fieldAnchorRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const [search, setSearch] = useState('')
   const searchTerm = search.trim()
   const keyword = useDebounce(searchTerm, { wait: 300 })
@@ -106,6 +113,18 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   const label = t(($) => $['table.header.endUser'], { ns: 'appLog' })
   const allLabel = t(($) => $[isField ? 'export.identitiesAll' : 'status.all'], { ns: 'appLog' })
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
+  const selectedCountLabel = t(($) => $['dynamicSelect.selected'], {
+    ns: 'common',
+    count: value.length,
+  })
+  const visibleSelectedCount = isField
+    ? filteredItems.filter((item) => selectedKeys.has(identityKey(item))).length
+    : 0
+  const allVisibleSelected =
+    filteredItems.length > 0 && visibleSelectedCount === filteredItems.length
+  const selectionWithVisibleMatches = isField
+    ? clampIdentitiesPerSource(deduplicateIdentities([...value, ...filteredItems]))
+    : value
 
   const summary =
     value.length === 0
@@ -114,7 +133,39 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         : label
       : value.length === 1
         ? value[0]!.label
-        : t(($) => $['dynamicSelect.selected'], { ns: 'common', count: value.length })
+        : selectedCountLabel
+
+  function toggleVisibleIdentities() {
+    if (allVisibleSelected) {
+      const visibleKeys = new Set(filteredItems.map(identityKey))
+      onChange(value.filter((item) => !visibleKeys.has(identityKey(item))))
+    } else {
+      onChange(selectionWithVisibleMatches)
+    }
+  }
+
+  const searchBox = (
+    <ComboboxInputGroup
+      className={
+        isField ? 'in-data-dify-combobox-popup:mx-3 in-data-dify-combobox-popup:mt-3' : undefined
+      }
+    >
+      <span className="i-ri-search-line size-4 shrink-0 text-text-tertiary" aria-hidden />
+      <ComboboxInput
+        aria-label={searchLabel}
+        aria-description={
+          isField && hasSelection
+            ? t(($) => $['export.identitySelectionHint'], {
+                ns: 'appLog',
+                selected: selectedCountLabel,
+              })
+            : undefined
+        }
+        placeholder={isField ? t(($) => $['export.identitySearchPlaceholder']) : searchLabel}
+        enterKeyHint="search"
+      />
+    </ComboboxInputGroup>
+  )
 
   let statusMessage: string | undefined
   if (searching) {
@@ -162,23 +213,25 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
     >
       <div
         className={cn(
-          isField ? 'flex flex-col gap-1.5' : 'w-fit max-w-full',
+          isField ? 'flex flex-col gap-1' : 'w-fit max-w-full',
           !isField && hasSelection && 'max-w-58',
         )}
       >
         {isField && <ComboboxLabel>{label}</ComboboxLabel>}
         <div
+          ref={isField ? fieldAnchorRef : undefined}
           className={cn(
             'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg',
             isField
               ? 'bg-components-input-bg-normal text-components-input-text-filled hover:bg-state-base-hover-alt has-data-popup-open:bg-state-base-hover-alt'
               : 'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg text-text-secondary shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover has-data-popup-open:border-components-button-secondary-border-hover has-data-popup-open:bg-components-button-secondary-bg-hover',
-            hasSelection && (isField ? 'pe-2' : 'pe-1.5'),
+            hasSelection && 'pe-1.5',
             disabled &&
               'cursor-not-allowed bg-components-input-bg-disabled text-components-input-text-disabled hover:bg-components-input-bg-disabled',
           )}
         >
           <ComboboxTrigger
+            ref={isField ? triggerRef : undefined}
             aria-label={isField ? undefined : label}
             className={cn(
               'flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg text-start system-sm-regular disabled:cursor-not-allowed',
@@ -207,22 +260,72 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
           </ComboboxTrigger>
           {hasSelection && (
             <ComboboxClear
-              aria-label={t(($) => $['export.clearIdentities'], { ns: 'appLog', label })}
-            />
+              tabIndex={isField ? 0 : -1}
+              aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
+              onClick={isField ? () => triggerRef.current?.focus() : undefined}
+            >
+              {isField ? (
+                <span
+                  className="i-ri-close-circle-fill size-3.5 text-text-quaternary"
+                  aria-hidden
+                />
+              ) : undefined}
+            </ComboboxClear>
           )}
         </div>
       </div>
       <ComboboxPortal>
-        <ComboboxPositioner>
+        <ComboboxPositioner anchor={isField ? fieldAnchorRef : undefined}>
           <ComboboxPopup aria-label={label}>
-            <ComboboxInputGroup>
-              <span className="i-ri-search-line size-4 shrink-0 text-text-tertiary" aria-hidden />
-              <ComboboxInput
-                aria-label={searchLabel}
-                placeholder={searchLabel}
-                enterKeyHint="search"
-              />
-            </ComboboxInputGroup>
+            {isField ? (
+              <>
+                <ComboboxValue<LogIdentity, true>>
+                  {(selected) => (
+                    <ComboboxChips
+                      className="block shrink-0"
+                      aria-label={selected?.length ? selectedCountLabel : undefined}
+                    >
+                      {searchBox}
+                      {!!selected?.length && (
+                        <div className="flex max-h-20 flex-wrap items-start gap-1 overflow-y-auto px-3 py-2">
+                          {selected.map((item) => (
+                            <ComboboxChip
+                              key={identityKey(item)}
+                              className="gap-0.5 rounded-lg pe-1"
+                              aria-description={t(($) => $['export.identityRemoveHint'])}
+                            >
+                              <span className="min-w-0 truncate">{item.label}</span>
+                              <ComboboxChipRemove
+                                aria-label={t(($) => $['export.removeIdentity'], {
+                                  name: item.label,
+                                })}
+                              />
+                            </ComboboxChip>
+                          ))}
+                        </div>
+                      )}
+                    </ComboboxChips>
+                  )}
+                </ComboboxValue>
+                {filteredItems.length > 0 && (
+                  <label className="mx-1 mt-1 flex min-h-8 shrink-0 items-center gap-2 border-y border-divider-subtle px-2 py-1.5 system-sm-medium text-text-secondary">
+                    <Checkbox
+                      checked={allVisibleSelected}
+                      indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
+                      disabled={
+                        disabled ||
+                        searching ||
+                        (!allVisibleSelected && selectionWithVisibleMatches.length === value.length)
+                      }
+                      onCheckedChange={toggleVisibleIdentities}
+                    />
+                    {t(($) => $['operation.selectAll'], { ns: 'common' })}
+                  </label>
+                )}
+              </>
+            ) : (
+              searchBox
+            )}
             {statusMessage ? <ComboboxStatus>{statusMessage}</ComboboxStatus> : null}
             {!searching && !searchQuery.isError && (
               <ComboboxEmpty>{t(($) => $['export.noIdentities'], { ns: 'appLog' })}</ComboboxEmpty>
@@ -234,9 +337,44 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                   !selectedKeys.has(key) &&
                   selectedBySource[item.source] >= MAX_LOG_IDENTITIES_PER_SOURCE
                 return (
-                  <ComboboxItem<LogIdentity> key={key} value={item} disabled={itemDisabled}>
-                    <ComboboxItemText>{item.label}</ComboboxItemText>
-                    <ComboboxItemIndicator />
+                  <ComboboxItem<LogIdentity>
+                    key={key}
+                    value={item}
+                    disabled={itemDisabled}
+                    className={isField ? 'grid-cols-[auto_minmax(0,1fr)]' : undefined}
+                  >
+                    {isField && (
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'flex size-4 shrink-0 items-center justify-center rounded-sm border shadow-xs shadow-shadow-shadow-3',
+                          selectedKeys.has(key)
+                            ? 'border-transparent bg-components-checkbox-bg text-components-checkbox-icon'
+                            : 'border-components-checkbox-border bg-components-checkbox-bg-unchecked',
+                        )}
+                      >
+                        <ComboboxItemIndicator className="ms-0 text-current">
+                          <span className="i-ri-check-line size-3" />
+                        </ComboboxItemIndicator>
+                      </span>
+                    )}
+                    <ComboboxItemText>
+                      {item.label}
+                      {isField && (
+                        <span className="text-text-tertiary">
+                          {' · '}
+                          {t(
+                            ($) =>
+                              $[
+                                item.source === 'account'
+                                  ? 'export.identityAccount'
+                                  : 'export.identityEndUser'
+                              ],
+                          )}
+                        </span>
+                      )}
+                    </ComboboxItemText>
+                    {!isField && <ComboboxItemIndicator />}
                   </ComboboxItem>
                 )
               }}

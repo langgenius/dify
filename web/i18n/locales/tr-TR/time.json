@@ -8,6 +8,7 @@
   "operation.pickDate": "Tarih Seç",
   "picker.chooseMonthAndYear": "Ay ve yıl seçin",
   "picker.endDate": "Bitiş tarihi",
+  "picker.from": "Başlangıç",
   "picker.hour": "Saat",
   "picker.minute": "Dakika",
   "picker.month": "Ay",
@@ -17,6 +18,7 @@
   "picker.required": "Bir değer seçin.",
   "picker.requiredLabel": "Zorunlu",
   "picker.startDate": "Başlangıç tarihi",
+  "picker.to": "Bitiş",
   "picker.unavailable": "Bu tarih veya saat kullanılamıyor.",
   "picker.year": "Yıl",
   "title.pickTime": "Zamanı Seç"
