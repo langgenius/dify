@@ -83,6 +83,7 @@ class _Query(_CallId):
 
 class _Supplement(_CallId):
     input: JsonValue
+    material_ids: list[str] = Field(default_factory=list, max_length=100)
 
 
 _TOOLS: tuple[tuple[str, AgentCallAction, type[BaseModel], str], ...] = (
@@ -104,7 +105,7 @@ _TOOLS: tuple[tuple[str, AgentCallAction, type[BaseModel], str], ...] = (
         "supplement_agent_call",
         AgentCallAction.SUPPLEMENT,
         _Supplement,
-        "Append input to the original active Call. Never start a replacement automatically.",
+        "Append input and authorized material references to the original active Call. Never start a replacement automatically.",
     ),
     (
         "stop_agent_call",

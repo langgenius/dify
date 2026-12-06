@@ -25,6 +25,7 @@ from .contracts import (
     ParentSurface,
     PolicyDecision,
     PrincipalKind,
+    QueuedCall,
     ResultOffer,
     TargetKind,
     TerminalResult,
@@ -205,11 +206,31 @@ class AgentCallService:
             _validate_id(after_call_id)
         return self._repository.pending_result_offers(scope, limit, self._now(), after_call_id=after_call_id)
 
-    def append_supplement(self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue) -> CallMessage:
+    def append_supplement(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        message_key: str,
+        payload: JsonValue,
+        *,
+        material_ids: tuple[str, ...] = (),
+    ) -> CallMessage:
         """Append or replay supplement input while the owning Parent and Call can accept it."""
         _validate_id(call_id)
         _validate_text(message_key)
-        return self._repository.append_supplement(scope, call_id, message_key, payload, self._now())
+        if not material_ids:
+            return self._repository.append_supplement(scope, call_id, message_key, payload, self._now())
+        if len(material_ids) > 100:
+            raise InvalidAgentCallError("invalid_material_reference")
+        view = self.get_call(scope, call_id)
+        if view.target.kind == TargetKind.EXTERNAL:
+            raise AdmissionDeniedError("external_material_policy_unavailable")
+        decision = self._policy.check_dispatch(scope, QueuedCall(call_id, view.target, material_ids, view.snapshot_id))
+        if not decision.allowed:
+            raise AdmissionDeniedError(decision.reason or "material_scope_unavailable")
+        return self._repository.append_supplement(
+            scope, call_id, message_key, payload, self._now(), material_ids=material_ids
+        )
 
     def append_child_message(
         self,

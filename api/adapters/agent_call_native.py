@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
+from adapters.agent_call_material_access import material_files, material_grants
 from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
 from core.agent.workspace import AgentWorkspaceError, WorkspaceOwnerScope
@@ -32,8 +33,7 @@ from core.app.apps.agent_app.runtime_request_builder import (
 )
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope
-from core.workflow.file_reference import build_file_reference
-from graphon.file import File, FileTransferMethod, FileType
+from graphon.file import File, FileTransferMethod
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
     Agent,
@@ -46,8 +46,8 @@ from models.agent import (
 )
 from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import AppStatus, ConversationFromSource, CreatorUserRole, MessageStatus
-from models.model import App, AppMode, Conversation, Message, UploadFile
+from models.enums import AppStatus, ConversationFromSource, MessageStatus
+from models.model import App, AppMode, Conversation, Message
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
@@ -169,7 +169,7 @@ class NativeAgentCallAdapter:
         self._authorize(attempt)
         self._ensure_runtime_app(attempt)
         child = self._prepare_session(attempt)
-        grants = frozenset(str(UUID(identifier)) for identifier in attempt.material_ids)
+        grants = material_grants(child.files, FileTransferMethod.LOCAL_FILE)
 
         def prepare_child_delegation(capture: TemporaryCallConfiguration | None) -> AgentCallLaunch | None:
             try:
@@ -216,6 +216,7 @@ class NativeAgentCallAdapter:
             user_from=context.dify_context.user_from,
             invoke_from=context.dify_context.invoke_from,
             granted_upload_file_ids=grants,
+            granted_tool_file_ids=material_grants(child.files, FileTransferMethod.TOOL_FILE),
         )
         try:
             with bind_file_access_scope(file_scope):
@@ -442,7 +443,7 @@ class NativeAgentCallAdapter:
                     agent_config_version_id=snapshot.id,
                     agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
                 )
-                files = self._material_files(session, attempt)
+                files = material_files(session, attempt)
                 history = (
                     SessionSnapshot.model_validate_json(binding.session_snapshot) if binding.session_snapshot else None
                 )
@@ -460,54 +461,6 @@ class NativeAgentCallAdapter:
                 )
         except AgentWorkspaceError as exc:
             raise NativeChildUnavailableError("native_workspace_unavailable") from exc
-
-    @staticmethod
-    def _material_files(session: Session, attempt: DispatchInput) -> tuple[File, ...]:
-        """Use only original-owned persistent uploads; new grants, remote URLs and tool handoff belong to BE-10."""
-        try:
-            ids = tuple(dict.fromkeys(str(UUID(identifier)) for identifier in attempt.material_ids))
-        except ValueError as exc:
-            raise NativeChildUnavailableError("material_handoff_unavailable") from exc
-        role = (
-            CreatorUserRole.ACCOUNT
-            if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
-            else CreatorUserRole.END_USER
-        )
-        rows = (
-            {
-                row.id: row
-                for row in session.scalars(
-                    select(UploadFile).where(
-                        UploadFile.id.in_(ids),
-                        UploadFile.tenant_id == attempt.scope.tenant_id,
-                        UploadFile.created_by == attempt.scope.principal_id,
-                        UploadFile.created_by_role == role,
-                    )
-                )
-            }
-            if ids
-            else {}
-        )
-        if len(rows) != len(ids):
-            raise NativeChildUnavailableError("material_handoff_unavailable")
-        return tuple(
-            File(
-                file_type=FileType.IMAGE
-                if (rows[identifier].mime_type or "").startswith("image/")
-                else FileType.AUDIO
-                if (rows[identifier].mime_type or "").startswith("audio/")
-                else FileType.VIDEO
-                if (rows[identifier].mime_type or "").startswith("video/")
-                else FileType.DOCUMENT,
-                transfer_method=FileTransferMethod.LOCAL_FILE,
-                reference=build_file_reference(record_id=identifier),
-                filename=rows[identifier].name,
-                extension=rows[identifier].extension,
-                mime_type=rows[identifier].mime_type,
-                size=rows[identifier].size,
-            )
-            for identifier in ids
-        )
 
     def record_terminal(self, attempt: DispatchInput, event: NativeTerminal) -> None:
         """Persist this owner's session and target Message atomically before the worker finishes the Call.

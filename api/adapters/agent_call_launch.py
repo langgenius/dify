@@ -125,7 +125,7 @@ class AgentCallLaunchGateway:
         """Use the actual server-owned conversation turn as the stable launch namespace."""
         if not self._secret or not (context.agent_soul.call_agents or context.agent_soul.allow_temporary_agents):
             return None
-        launch_id = _launch_id("app", context.dify_context.app_id, context.idempotency_key)
+        launch_id = agent_app_call_root_id(context.dify_context.app_id, context.idempotency_key)
         register = partial(
             self._parents.register_agent_app,
             context,
@@ -344,6 +344,11 @@ class AgentCallLaunchGateway:
         """Scope signatures exclusively to the internal Agent Call runtime."""
         signature = hmac.digest(self._secret, f"agent-call-launch-v1:{launch_id}".encode(), "sha256").hex()
         return f"{launch_id}.{signature}"
+
+
+def agent_app_call_root_id(app_id: str, message_id: str) -> str:
+    """Resolve the durable Agent Call root for an Agent App message."""
+    return _launch_id("app", app_id, message_id)
 
 
 def _launch_id(*parts: str) -> str:

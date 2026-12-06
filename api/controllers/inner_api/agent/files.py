@@ -8,10 +8,12 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
+from adapters.agent_call_files import FileAuthority
 from configs import dify_config
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
 from controllers.console.wraps import setup_required
+from controllers.files.agent_call_files import file_http_error
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.plugin.wraps import get_user
 from controllers.inner_api.wraps import plugin_inner_api_only
@@ -20,6 +22,7 @@ from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
+from services.agent_calls.files import CallFileError
 from services.file_request_service import FileRequestService
 
 
@@ -35,11 +38,24 @@ class AgentFileRequestHttpError(BaseHTTPException):
         super().__init__(description)
 
 
+class AgentCallFileAuthorityPayload(BaseModel):
+    run_id: str = Field(min_length=32, max_length=36)
+    capability: str | None = Field(default=None, max_length=101, repr=False)
+    call_id: str | None = Field(default=None, max_length=36)
+    dispatch_token: str | None = Field(default=None, max_length=36, repr=False)
+
+    model_config = ConfigDict(extra="forbid")
+
+    def claims(self) -> FileAuthority:
+        return FileAuthority(self.run_id, self.capability, self.call_id, self.dispatch_token)
+
+
 class AgentFileUploadRequestPayload(RequestRequestUploadFile):
     tenant_id: str
     user_id: str
     user_from: Literal["account", "end-user"] | None = None
     max_size: int = Field(ge=0, description="Maximum upload size in bytes")
+    agent_call_authority: AgentCallFileAuthorityPayload | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -60,6 +76,7 @@ class AgentFileDownloadRequestPayload(BaseModel):
     ]
     file: RequestDownloadFileMapping
     for_frontend: bool = True
+    agent_call_authority: AgentCallFileAuthorityPayload | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -107,6 +124,14 @@ class AgentFileUploadRequestApi(Resource):
                 status_code=400,
             ) from exc
 
+        if payload.agent_call_authority is not None:
+            try:
+                files = application_services().agent_call_files
+                owner = files.open(payload.agent_call_authority.claims())
+                upload_uri = files.upload_uri(owner, payload.filename, payload.mimetype, payload.max_size)
+            except CallFileError as exc:
+                raise file_http_error(exc) from exc
+            return AgentFileUploadRequestResponse(upload_uri=upload_uri).model_dump(mode="json")
         tenant = application_services().workspaces.management.get(payload.tenant_id)
         if tenant is None:
             raise AgentFileRequestHttpError(
@@ -163,6 +188,23 @@ class AgentFileDownloadRequestApi(Resource):
                 description=str(exc),
                 status_code=400,
             ) from exc
+
+        if payload.agent_call_authority is not None:
+            mapping = payload.file
+            if mapping.transfer_method in ("local_file", "tool_file") and mapping.reference:
+                try:
+                    files = application_services().agent_call_files
+                    owner = files.open(payload.agent_call_authority.claims())
+                    local_file = mapping.transfer_method == "local_file"
+                    if files.uses_scoped_download(owner, mapping.reference, local_file=local_file):
+                        file, download_uri = files.download_uri(owner, mapping.reference, local_file=local_file)
+                        if payload.for_frontend:
+                            download_uri = bind_file_uri(download_uri, dify_config.FILES_URL)
+                        return AgentFileDownloadRequestResponse(
+                            filename=file.name, mime_type=file.mime_type, size=file.size, download_uri=download_uri
+                        ).model_dump(mode="json")
+                except CallFileError as exc:
+                    raise file_http_error(exc) from exc
 
         if application_services().workspaces.management.get(payload.tenant_id) is None:
             raise AgentFileRequestHttpError(

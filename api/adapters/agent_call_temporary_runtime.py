@@ -1,13 +1,13 @@
 """Build temporary native requests from scoped, secret-free Parent capability references."""
 
 import json
-from uuid import UUID
 
 from dify_agent.layers.config import DifyConfigLayerConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.protocol import CreateRunRequest, RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
 
+from adapters.agent_call_material_access import material_grants
 from adapters.agent_call_temporary_plan import open_temporary_configuration
 from clients.agent_backend import AgentBackendAgentAppRunInput, AgentBackendRunRequestBuilder
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequestBuilder
@@ -18,7 +18,7 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolsBuilder,
     WorkflowAgentDifyToolsBuildError,
 )
-from graphon.file import File
+from graphon.file import File, FileTransferMethod
 from models.agent_config_entities import AgentSoulToolsConfig
 from services.agent_calls.contracts import DispatchInput, PrincipalKind, TargetKind
 from services.agent_calls.native_execution import NativeChildUnavailableError
@@ -98,7 +98,8 @@ def prepare_temporary_run(
             user_id=runtime.user_id,
             user_from=user_from,
             invoke_from=runtime.invoke_from,
-            granted_upload_file_ids=frozenset(str(UUID(material)) for material in attempt.material_ids),
+            granted_upload_file_ids=material_grants(files, FileTransferMethod.LOCAL_FILE),
+            granted_tool_file_ids=material_grants(files, FileTransferMethod.TOOL_FILE),
         )
         with bind_file_access_scope(file_scope):
             user_files = AgentAppRuntimeRequestBuilder.build_user_files(

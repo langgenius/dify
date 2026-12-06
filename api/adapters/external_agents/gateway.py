@@ -202,6 +202,12 @@ class A2AGateway:
                 raise GatewayError("invalid_credential", "A nonempty safe Bearer token is required.")
         return token
 
+    def verify_file_content(self, connection: ConnectionSpec, content: bytes) -> None:
+        """Reject binary output reflecting this invocation's exact pinned credential."""
+        secret = self._secret(connection)
+        if secret and (secret.encode() in content or quote(secret, safe="").encode() in content):
+            raise GatewayError("credential_reflection", "Returned file content reflected a private credential.")
+
     def _request(
         self,
         connection: ConnectionSpec,

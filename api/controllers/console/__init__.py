@@ -142,6 +142,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     # Ensure resource modules are imported so route decorators are evaluated.
     # Import other controllers
     from . import (
+        agent_call_files,
         apikey,
         dify_builder,
         dify_builder_policy,
@@ -300,6 +301,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         system,
         workflow_run_archive,
         agent_api_access,
+        agent_call_files,
         agent_composer,
         external_agents,
         external_observability,
@@ -417,6 +419,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     system,
     workflow_run_archive,
     agent_api_access,
+    agent_call_files,
     agent_composer,
     external_agents,
     external_observability,
@@ -523,6 +526,7 @@ __all__ = [
     "agent_app_access",
     "agent_app_feature",
     "agent_app_sandbox",
+    "agent_call_files",
     "agent_composer",
     "agent_config_inspector",
     "agent_log_export",

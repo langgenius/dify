@@ -16,6 +16,7 @@ from flask import Flask, current_app, has_app_context
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_files import AgentCallFiles
 from adapters.agent_call_launch import AgentCallLaunchGateway
 from adapters.agent_call_material_access import RuntimeCallMaterialAccess
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
@@ -89,6 +90,7 @@ from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.files import AgentCallFileRepository
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
@@ -439,6 +441,7 @@ class ApplicationServices:
     agent_calls: AgentCallService
     agent_call_parents: AgentCallParentRuntime
     agent_call_launch: AgentCallLaunchGateway
+    agent_call_files: AgentCallFiles
     native_agent_calls: NativeAgentCallWorker | None
     external_agent_calls: ExternalAgentCallWorker | None
     native_call_work: AgentCallRuntimeRegistration
@@ -819,6 +822,14 @@ def build_application_services(
         app_timeout=60 * 60,
         workflow_timeout=dify_config.WORKFLOW_MAX_EXECUTION_TIME,
     )
+    call_files = AgentCallFiles(
+        repository=AgentCallFileRepository(database_client),
+        registrations=call_registrations,
+        launch=call_launch,
+        access=call_access,
+        secret=dify_config.SECRET_KEY,
+        link_seconds=dify_config.FILES_ACCESS_TIMEOUT,
+    )
     native_agent_calls = (
         build_native_agent_calls(
             database_client=database_client,
@@ -986,7 +997,12 @@ def build_application_services(
     )
 
     external_agents = build_external_agent_services(
-        sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
+        sessions=database_client,
+        workspaces=workspace_repository,
+        rbac=rbac,
+        tracing=tracing,
+        files=file_service,
+        call_files=call_files,
     )
     external_agent_calls = (
         ExternalAgentCallWorker(
@@ -1097,6 +1113,7 @@ def build_application_services(
         agent_calls=agent_calls,
         agent_call_parents=call_parents,
         agent_call_launch=call_launch,
+        agent_call_files=call_files,
         native_agent_calls=native_agent_calls,
         external_agent_calls=external_agent_calls,
         native_call_work=call_registrations,

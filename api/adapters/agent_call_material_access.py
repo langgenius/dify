@@ -2,14 +2,17 @@
 
 import re
 from dataclasses import dataclass
-from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.workflow.file_reference import build_file_reference
+from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
 from models.model import UploadFile
-from services.agent_calls.contracts import ParentScope, Target, TargetKind
+from repositories.agent_calls.files import record_id, selected_materials
+from services.agent_calls.contracts import CallNotFoundError, DispatchInput, ParentScope, Target, TargetKind
+from services.agent_calls.files import CallFileError
+from services.agent_calls.native_execution import NativeChildUnavailableError
 from services.errors.file import BlockedFileExtensionError, FileTooLargeError
 from services.external_agents.file_profile import normalize_media_type
 from services.file_upload_policy import configured_file_upload_policy
@@ -25,27 +28,15 @@ class _UploadMaterial:
     mime_type: str | None
 
 
-def _upload_id(value: str) -> str | None:
-    """Accept a file-record UUID only, never a URL, path or an inferred ToolFile identity."""
-    try:
-        return str(UUID(value))
-    except (ValueError, AttributeError, TypeError):
-        return None
-
-
 class RuntimeCallMaterialAccess:
-    """Check existing uploads without granting, copying, signing URLs or sending bytes.
+    """Validate file metadata against the selected target and exact Parent run grant.
 
-    The trusted Parent config provider must derive ``granted_upload_ids`` from
-    already-authorized inputs for this actual execution and refresh them at each
-    policy gate. User ownership or a selected ID alone is not a run grant.
-    Explicit grants retain existing shared/default-file authorization semantics;
-    a different file creator does not invalidate a current trusted grant.
-    ToolFile, workspace paths and External recipient approvals are not inferred.
+    A selected reference is an address. Read grants and External egress policy
+    are separate authorization gates.
     """
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
-        """Use bounded, read-only database sessions for current UploadFile metadata."""
+        """Use bounded, read-only database sessions for stored file metadata."""
         self._sessions = session_factory
 
     def check_materials(
@@ -74,37 +65,28 @@ class RuntimeCallMaterialAccess:
             return "external_material_policy_unavailable"
         if target.kind not in {TargetKind.DIFY, TargetKind.TEMPORARY}:
             return "material_target_unsupported"
-        selected = tuple(dict.fromkeys(_upload_id(value) for value in material_ids))
-        if None in selected:
-            return "invalid_material_reference"
-        identifiers = tuple(value for value in selected if value is not None)
-        grants = {_upload_id(value) for value in granted_upload_ids}
-        if not set(identifiers).issubset(grants):
-            return "material_scope_unavailable"
         inherited_modes = target.kind == TargetKind.TEMPORARY and input_modes is None
         if not inherited_modes and (not input_modes or any(not isinstance(mode, str) for mode in input_modes)):
             return "material_media_unavailable"
         modes = frozenset(normalize_media_type(mode) for mode in input_modes) if input_modes is not None else None
         try:
             with self._sessions() as session:
-                rows = session.execute(
-                    select(
-                        UploadFile.id, UploadFile.name, UploadFile.extension, UploadFile.size, UploadFile.mime_type
-                    ).where(UploadFile.tenant_id == scope.tenant_id, UploadFile.id.in_(identifiers))
-                ).all()
-                materials = {row.id: _UploadMaterial(row.name, row.extension, row.size, row.mime_type) for row in rows}
+                resources = selected_materials(session, scope, material_ids, grants=granted_upload_ids)
+                materials = [
+                    _UploadMaterial(row.name, row.extension, row.size, row.mime_type)
+                    if isinstance(row, UploadFile)
+                    else _UploadMaterial(
+                        row.name, row.name.rsplit(".", 1)[-1] if "." in row.name else "", row.size, row.mimetype
+                    )
+                    for row in resources
+                ]
+        except CallFileError as error:
+            return str(error)
+        except CallNotFoundError:
+            return "material_scope_unavailable"
         except SQLAlchemyError:
             return "material_check_unavailable"
-        if len(materials) != len(identifiers):
-            return "material_not_available"
-        return next(
-            (
-                reason
-                for identifier in identifiers
-                if (reason := self._check_metadata(materials[identifier], modes, target.kind))
-            ),
-            None,
-        )
+        return next((reason for item in materials if (reason := self._check_metadata(item, modes, target.kind))), None)
 
     @staticmethod
     def _check_metadata(material: _UploadMaterial, modes: frozenset[str] | None, target_kind: TargetKind) -> str | None:
@@ -157,3 +139,40 @@ class RuntimeCallMaterialAccess:
         except ValueError:
             return "material_metadata_unavailable"
         return None
+
+
+def material_files(session: Session, attempt: DispatchInput) -> tuple[File, ...]:
+    """Convert reauthorized original references to ordinary Dify file inputs."""
+    try:
+        selected = selected_materials(session, attempt.scope, attempt.material_ids)
+    except (CallFileError, CallNotFoundError) as exc:
+        raise NativeChildUnavailableError("material_handoff_unavailable") from exc
+    return tuple(
+        File(
+            file_type=get_file_type_by_mime_type(file.mime_type or "application/octet-stream"),
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference=build_file_reference(record_id=file.id),
+            filename=file.name,
+            extension=file.extension,
+            mime_type=file.mime_type,
+            size=file.size,
+        )
+        if isinstance(file, UploadFile)
+        else File(
+            file_type=get_file_type_by_mime_type(file.mimetype),
+            transfer_method=FileTransferMethod.TOOL_FILE,
+            reference=build_file_reference(record_id=file.id),
+            filename=file.name,
+            extension=file.name.rsplit(".", 1)[-1] if "." in file.name else "",
+            mime_type=file.mimetype,
+            size=file.size,
+        )
+        for file in selected
+    )
+
+
+def material_grants(files: tuple[File, ...], method: FileTransferMethod) -> frozenset[str]:
+    """Expose exactly the already-resolved files under the selected file kind."""
+    return frozenset(
+        record_id(file.reference) for file in files if file.transfer_method == method and file.reference is not None
+    )

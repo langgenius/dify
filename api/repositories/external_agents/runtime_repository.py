@@ -67,6 +67,7 @@ from services.external_agents.runtime_contracts import (
 _INVOCATION = TypeAdapter(Invocation)
 _CALL_OBSERVATION = TypeAdapter(ExternalCallSnapshot)
 _CALL_FINAL = frozenset((ExternalCallState.SUCCEEDED, ExternalCallState.FAILED, ExternalCallState.CANCELLED))
+CALL_FILES_PENDING = "external_file_handoff_pending"
 _TERMINAL = frozenset({"completed", "canceled", "failed", "rejected"})
 
 
@@ -1428,6 +1429,43 @@ class ExternalRuntimeRepository:
             row.response_payload = _CALL_OBSERVATION.dump_python(observation, mode="json")
             self._write(row, value)
             return observation
+
+    def complete_agent_call_file_delivery(
+        self,
+        attempt: DispatchInput,
+        receipt: ExternalCallSnapshot,
+        *,
+        original_reason: str | None,
+        delivery_error: str | None,
+    ) -> ExternalCallSnapshot:
+        """Resolve the exact pending file delivery without changing the peer's terminal facts."""
+        scope, permit = attempt.scope, attempt.permit
+        with self._sessions.begin() as session:
+            call = self._agent_call_owner(session, scope, permit.call_id, lock=True)
+            row = self._agent_call_row(session, scope, call, lock=True)
+            if (
+                row is None
+                or call.dispatch_token != permit.dispatch_token
+                or row.connection_revision_id != permit.snapshot_id
+                or row.remote_state != "completed"
+            ):
+                raise RuntimeError("call_unavailable", "The external file observation is no longer owned.")
+            current = self._agent_call_record(row)
+            if current.observation != receipt or current.observation.reason != CALL_FILES_PENDING:
+                return current.observation
+            state = receipt.state
+            if delivery_error is not None and state == ExternalCallState.SUCCEEDED:
+                state = ExternalCallState.FAILED
+            resolved = replace(receipt, state=state, reason=delivery_error or original_reason)
+            updated = replace(
+                current.invocation,
+                version=current.invocation.version + 1,
+                error_code=resolved.reason,
+                local_state=LocalState.FAILED if state == ExternalCallState.FAILED else current.invocation.local_state,
+            )
+            row.response_payload = _CALL_OBSERVATION.dump_python(resolved, mode="json")
+            self._write(row, updated)
+            return resolved
 
     @staticmethod
     def _task_already_owned(session: Session, owner: ExternalAgentInvocation, task_id: str | None) -> bool:

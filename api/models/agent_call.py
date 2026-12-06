@@ -157,4 +157,25 @@ class AgentCallMessage(TypeBase, kw_only=True):
     fingerprint: Mapped[str] = mapped_column(sa.String(64))
     kind: Mapped[str] = mapped_column(sa.String(32))
     payload: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
+    material_ids: Mapped[list[str] | None] = mapped_column(AdjustedJSON(), default=None, repr=False)
+    created_at: Mapped[datetime] = mapped_column(_CALL_DATETIME, default_factory=naive_utc_now)
+
+
+class AgentCallFile(TypeBase, kw_only=True):
+    """Associate a durable ToolFile with the Call that delivered it."""
+
+    __tablename__ = "agent_call_files"
+    __table_args__ = (
+        sa.UniqueConstraint("tenant_id", "call_id", "file_id", name="agent_call_file_owner_uq"),
+        sa.Index("agent_call_file_lookup_idx", "tenant_id", "file_id"),
+    )
+
+    id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(StringUUID)
+    call_id: Mapped[str] = mapped_column(StringUUID)
+    file_id: Mapped[str] = mapped_column(StringUUID)
+    name: Mapped[str] = mapped_column(sa.String(255))
+    mime_type: Mapped[str] = mapped_column(sa.String(255))
+    size: Mapped[int] = mapped_column(sa.Integer)
+    source_url: Mapped[str | None] = mapped_column(sa.String(2048), default=None)
     created_at: Mapped[datetime] = mapped_column(_CALL_DATETIME, default_factory=naive_utc_now)

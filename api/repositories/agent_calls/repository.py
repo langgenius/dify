@@ -742,7 +742,14 @@ def _queued(call: AgentCall) -> QueuedCall:
 
 
 def _message(row: AgentCallMessage) -> CallMessage:
-    return CallMessage(row.sequence, row.message_key, MessageKind(row.kind), deepcopy(row.payload), row.created_at)
+    return CallMessage(
+        row.sequence,
+        row.message_key,
+        MessageKind(row.kind),
+        deepcopy(row.payload),
+        row.created_at,
+        tuple(row.material_ids or ()),
+    )
 
 
 def _parent_is_active(parent: AgentCallParentRun, now: datetime) -> bool:
@@ -920,8 +927,20 @@ def _matches_output_format(value: JsonValue, expected: str | None) -> bool:
             return False
 
 
+def _message_fingerprint(kind: MessageKind, payload: JsonValue, material_ids: tuple[str, ...]) -> str:
+    return _fingerprint(
+        {"kind": kind.value, "payload": payload, **({"material_ids": list(material_ids)} if material_ids else {})}
+    )
+
+
 def _message_replay(
-    session: Session, call: AgentCall, message_key: str, kind: MessageKind, payload: JsonValue
+    session: Session,
+    call: AgentCall,
+    message_key: str,
+    kind: MessageKind,
+    payload: JsonValue,
+    *,
+    material_ids: tuple[str, ...] = (),
 ) -> CallMessage | None:
     previous = session.scalar(
         select(AgentCallMessage).where(
@@ -931,7 +950,7 @@ def _message_replay(
         )
     )
     if previous is not None:
-        fingerprint = _fingerprint({"kind": kind.value, "payload": payload})
+        fingerprint = _message_fingerprint(kind, payload, material_ids)
         if previous.message_key != message_key or previous.fingerprint != fingerprint:
             raise IdempotencyConflictError("message_changed")
         return _message(previous)
@@ -939,12 +958,19 @@ def _message_replay(
 
 
 def _append_message(
-    session: Session, call: AgentCall, message_key: str, kind: MessageKind, payload: JsonValue, now: datetime
+    session: Session,
+    call: AgentCall,
+    message_key: str,
+    kind: MessageKind,
+    payload: JsonValue,
+    now: datetime,
+    *,
+    material_ids: tuple[str, ...] = (),
 ) -> CallMessage:
     """Append once under the owning Parent/Call locks; keys are opaque even on MySQL."""
     digest = _digest(message_key)
-    fingerprint = _fingerprint({"kind": kind.value, "payload": payload})
-    replay = _message_replay(session, call, message_key, kind, payload)
+    fingerprint = _message_fingerprint(kind, payload, material_ids)
+    replay = _message_replay(session, call, message_key, kind, payload, material_ids=material_ids)
     if replay is not None:
         return replay
     last_sequence = session.scalar(
@@ -962,6 +988,7 @@ def _append_message(
         fingerprint=fingerprint,
         kind=kind.value,
         payload=deepcopy(payload),
+        material_ids=list(material_ids) if material_ids else None,
         created_at=_time(now),
     )
     session.add(row)
@@ -1696,7 +1723,14 @@ class SqlAlchemyAgentCallRepository:
             return _attach_partial_events(session, scope.tenant_id, offers)
 
     def append_supplement(
-        self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue, now: datetime
+        self,
+        scope: ParentScope,
+        call_id: str,
+        message_key: str,
+        payload: JsonValue,
+        now: datetime,
+        *,
+        material_ids: tuple[str, ...] = (),
     ) -> CallMessage:
         """Append to the original active Call without changing immutable Input or claiming a new Call.
 
@@ -1705,7 +1739,9 @@ class SqlAlchemyAgentCallRepository:
         """
         with self._sessions.begin() as session:
             parent, call, context = _call(session, scope, call_id, lock=True)
-            replay = _message_replay(session, call, message_key, MessageKind.SUPPLEMENT, payload)
+            replay = _message_replay(
+                session, call, message_key, MessageKind.SUPPLEMENT, payload, material_ids=material_ids
+            )
             if replay is not None:
                 return replay
             now = self._now(now)
@@ -1713,7 +1749,9 @@ class SqlAlchemyAgentCallRepository:
             if now >= _effective_call_deadline(parent, call) or not _is_feedable(call, context):
                 raise InvalidCallStateError("call_no_longer_active")
             _require_claim(call, context)
-            return _append_message(session, call, message_key, MessageKind.SUPPLEMENT, payload, now)
+            return _append_message(
+                session, call, message_key, MessageKind.SUPPLEMENT, payload, now, material_ids=material_ids
+            )
 
     def append_child_message(
         self,

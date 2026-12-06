@@ -8,6 +8,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from werkzeug.exceptions import BadRequest, NotFound
 
+from adapters.agent_call_files import AgentCallFiles
 from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
@@ -81,7 +82,7 @@ class AgentCallRuntimeApi(Resource):
         except CallNotFoundError as exc:
             raise NotFound() from exc
         try:
-            return _operate(services.agent_calls, scope, args)
+            return _operate(services.agent_calls, scope, args, files=services.agent_call_files)
         except CallNotFoundError:
             return {"kind": "error", "reason": "call_unavailable"}
         except AdmissionDeniedError as exc:
@@ -90,7 +91,9 @@ class AgentCallRuntimeApi(Resource):
             return {"kind": "error", "reason": str(exc) or "operation_rejected"}
 
 
-def _operate(service: AgentCallService, scope: ParentScope, args: AgentCallRuntimeRequest) -> dict[str, object]:
+def _operate(
+    service: AgentCallService, scope: ParentScope, args: AgentCallRuntimeRequest, *, files: AgentCallFiles | None = None
+) -> dict[str, object]:
     """Run a single scoped operation, keeping delivery tokens out of visible query history."""
     match args.action:
         case _Operation.START | _Operation.CONTINUE:
@@ -122,7 +125,7 @@ def _operate(service: AgentCallService, scope: ParentScope, args: AgentCallRunti
         case _Operation.PENDING:
             limit = 100
             offers = service.pending_result_offers(scope, limit, after_call_id=args.after_call_id)
-            result: dict[str, object] = {"results": [_offer(offer) for offer in offers]}
+            result: dict[str, object] = {"results": [_offer(offer, files=files, scope=scope) for offer in offers]}
             if len(offers) == limit:
                 result["next_call_id"] = offers[-1].call_id
             return result
@@ -130,10 +133,12 @@ def _operate(service: AgentCallService, scope: ParentScope, args: AgentCallRunti
             service.close_parent(scope)
             return {"kind": "closed"}
         case _:
-            return _operate_on_call(service, scope, args)
+            return _operate_on_call(service, scope, args, files=files)
 
 
-def _operate_on_call(service: AgentCallService, scope: ParentScope, args: AgentCallRuntimeRequest) -> dict[str, object]:
+def _operate_on_call(
+    service: AgentCallService, scope: ParentScope, args: AgentCallRuntimeRequest, *, files: AgentCallFiles | None = None
+) -> dict[str, object]:
     """Query, wait, supplement and stop only the Call owned by this Parent."""
     call_id = args.call_id
     if call_id is None:
@@ -157,13 +162,15 @@ def _operate_on_call(service: AgentCallService, scope: ParentScope, args: AgentC
                 "next_sequence": page.next_sequence,
                 "has_more": page.has_more,
             }
+            if files is not None and (delivered := files.list_delivered(scope, call_id)):
+                result["files"] = [item.visible_metadata() for item in delivered]
             if details := _status_details(view):
                 result["status_details"] = details
             return result
         case _Operation.WAIT:
             delivery = service.peek_delivery(scope, call_id, after_sequence=args.after_sequence)
             if delivery.offer is not None:
-                return _offer(delivery.offer)
+                return _offer(delivery.offer, files=files, scope=scope)
             if delivery.consumed:
                 return {"kind": "already_in_context", "call_id": call_id}
             result: dict[str, object] = {"kind": delivery.kind.value, "call_id": call_id}
@@ -179,9 +186,11 @@ def _operate_on_call(service: AgentCallService, scope: ParentScope, args: AgentC
                 result["sequence"] = delivery.sequence
             return result
         case _Operation.SUPPLEMENT:
-            if args.idempotency_key is None or args.material_ids:
+            if args.idempotency_key is None:
                 raise InvalidAgentCallError("invalid_supplement")
-            event = service.append_supplement(scope, call_id, args.idempotency_key, args.input)
+            event = service.append_supplement(
+                scope, call_id, args.idempotency_key, args.input, material_ids=args.material_ids
+            )
             return {"kind": "accepted", "call_id": call_id, "sequence": event.sequence}
         case _Operation.STOP:
             return {"kind": "stop_requested", "call_ids": service.request_stop(scope, call_id)}
@@ -223,16 +232,25 @@ def _partial_progress(service: AgentCallService, scope: ParentScope, call_id: st
 
 
 def _message(message: CallMessage) -> dict[str, object]:
-    return {"sequence": message.sequence, "kind": message.kind.value, "payload": message.payload}
+    return {
+        "sequence": message.sequence,
+        "kind": message.kind.value,
+        "payload": message.payload,
+        **({"material_ids": list(message.material_ids)} if message.material_ids else {}),
+    }
 
 
-def _offer(offer: ResultOffer) -> dict[str, object]:
+def _offer(
+    offer: ResultOffer, *, files: AgentCallFiles | None = None, scope: ParentScope | None = None
+) -> dict[str, object]:
     result: dict[str, object] = {
         "key": offer.result.key,
         "status": offer.result.status.value,
         "output_data": offer.result.output_data,
         "reason": offer.result.reason,
     }
+    if files is not None and scope is not None and (delivered := files.list_delivered(scope, offer.call_id)):
+        result["files"] = [item.visible_metadata() for item in delivered]
     if offer.partial_events:
         result["partial_events"] = [_message(message) for message in offer.partial_events]
     return {

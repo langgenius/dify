@@ -21,6 +21,8 @@ from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from dify_agent.layers.agent_call.client import CallArtifact
+from dify_agent.layers.agent_files import upload_call_artifact
 from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps
 
@@ -65,6 +67,7 @@ class ChildMailboxError(RuntimeError):
 class _Message(BaseModel):
     sequence: int = Field(gt=0, strict=True)
     payload: JsonValue
+    material_ids: list[str] = Field(default_factory=list, max_length=100, exclude_if=lambda value: not value)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -93,6 +96,17 @@ class _Question(BaseModel):
         return value
 
 
+class _ArtifactPath(BaseModel):
+    """Only a sandbox-relative path, never a file UUID or delivery credential."""
+
+    path: str = Field(min_length=1, max_length=1024)
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+
+type _ChildAction = Literal["read", "request_input", "publish_artifact"]
+
+
 class Capability(AbstractCapability[Deps]):
     """Drain mail only before natural requests; question tools wait for supplements after their own event."""
 
@@ -112,6 +126,20 @@ class Capability(AbstractCapability[Deps]):
                     "supplement. A timeout does not cancel this Call or imply a Parent answer."
                 ),
                 json_schema=_Question.model_json_schema(),
+                takes_ctx=True,
+                sequential=True,
+            )
+        )
+        self._toolset.add_tool(
+            Tool.from_schema(
+                self.deliver_file,
+                name="deliver_agent_call_file",
+                description=(
+                    "Deliver a regular file from this workspace to the calling Parent. "
+                    "Provide a relative path. When an output directory is assigned, use that directory. "
+                    "A local path by itself is not a delivered file."
+                ),
+                json_schema=_ArtifactPath.model_json_schema(),
                 takes_ctx=True,
                 sequential=True,
             )
@@ -137,7 +165,7 @@ class Capability(AbstractCapability[Deps]):
         return self._toolset
 
     async def _post(
-        self, deps: Deps, action: Literal["read", "request_input"], arguments: dict[str, JsonValue], *, timeout: float
+        self, deps: Deps, action: _ChildAction, arguments: dict[str, JsonValue], *, timeout: float
     ) -> dict[str, JsonValue]:
         self._bind(deps)
         config = Config.model_validate(deps.layers[self.name]["config"])
@@ -171,7 +199,7 @@ class Capability(AbstractCapability[Deps]):
         return cast(dict[str, JsonValue], payload)
 
     async def _assigned(
-        self, deps: Deps, action: Literal["read", "request_input"], arguments: dict[str, JsonValue], *, budget: float
+        self, deps: Deps, action: _ChildAction, arguments: dict[str, JsonValue], *, budget: float
     ) -> dict[str, JsonValue]:
         """Retry only an explicit unassigned reply, bounded before any unconfirmed model/child effect."""
         deadline = asyncio.get_running_loop().time() + budget
@@ -231,6 +259,33 @@ class Capability(AbstractCapability[Deps]):
             ctx.enqueue(UserPromptPart(content=_PREFIX + json.dumps(messages, ensure_ascii=False)))
         self._advance(ctx.deps, cursor)
         return request_context
+
+    async def deliver_file(self, ctx: RunContext[Deps], **kwargs: object) -> dict[str, JsonValue]:
+        """Persist the workspace file under this exact native run before offering its locator."""
+        try:
+            artifact = _ArtifactPath.model_validate(kwargs)
+            shell_session = ctx.deps.resources.shells.get("shell")
+            if shell_session is None:
+                return {"kind": "unavailable", "reason": "agent_call_artifact_workspace_unavailable"}
+            mapping = await upload_call_artifact(
+                shell_session,
+                artifact.path,
+                max_size=ctx.deps.services.agent_file_upload_max_bytes,
+            )
+            reference = mapping.reference
+            if reference is None:
+                raise ChildMailboxError("agent_call_artifact_reference_unavailable")
+            response = await self._assigned(
+                ctx.deps, "publish_artifact", {"reference": reference}, budget=_MAIL_SECONDS
+            )
+            if response.get("kind") != "published":
+                raise ChildMailboxError("agent_call_artifact_receipt_unavailable")
+            file = CallArtifact.model_validate(response.get("file"))
+            return {"kind": "published", "file": file.model_dump(mode="json", exclude_none=True)}
+        except ChildMailboxError as exc:
+            return {"kind": "unavailable", "reason": str(exc)}
+        except (ValueError, RuntimeError, httpx.HTTPError):
+            return {"kind": "unavailable", "reason": "agent_call_artifact_upload_unavailable"}
 
     async def request_parent_input(self, ctx: RunContext[Deps], **kwargs: object) -> dict[str, JsonValue]:
         """Persist one actual-tool question then wait for later supplements; preserve earlier unread mail too."""

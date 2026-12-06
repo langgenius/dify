@@ -242,6 +242,7 @@ class CallMessage:
     kind: MessageKind
     payload: JsonValue
     created_at: datetime
+    material_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

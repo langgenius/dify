@@ -27,6 +27,7 @@ from dify_agent.adapters.shell.protocols import (
 )
 from dify_agent.agent_stub.protocol import AGENT_STUB_AUTH_JWE_ENV_VAR
 from dify_agent.agent_stub.shell_env import build_shell_agent_stub_env
+from dify_agent.layers.agent_files import file_execution_context
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.runtime.layer import Capability as RuntimeCapability
 from dify_agent.layers.shell.configs import DifyShellLayerConfig
@@ -377,7 +378,7 @@ class ShellSession:
         context_name = self.config.execution_context
         if not context_name:
             return None
-        context = DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
+        context = file_execution_context(self.deps, context_name)
         if context.temporary_call is not None:
             context = context.model_copy(
                 update={"temporary_call": context.temporary_call.model_copy(update={"run_id": UUID(self.deps.run_id)})}

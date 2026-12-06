@@ -303,6 +303,11 @@ def init_app(app: DifyApp) -> Celery:
         and not dify_config.AGENT_BACKEND_USE_FAKE
     ):
         call_interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+        beat_schedule["cleanup-retired-agent-call-files"] = {
+            "task": "tasks.native_agent_call_task.cleanup_retired_agent_call_files",
+            "schedule": timedelta(minutes=1),
+            "options": {"queue": "conversation", "expires": 55},
+        }
         beat_schedule["native-agent-call-recovery"] = {
             "task": "tasks.native_agent_call_task.recover_native_agent_calls",
             "schedule": timedelta(seconds=call_interval),

@@ -14,11 +14,13 @@ from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
 from extensions.ext_application_services import application_services
 from services.agent_calls.contracts import AgentCallError, CallStatus, MessageKind
+from services.agent_calls.files import CallFileError, RunFileOwner
 
 
 class _Action(StrEnum):
     READ = "read"
     REQUEST_INPUT = "request_input"
+    PUBLISH_ARTIFACT = "publish_artifact"
 
 
 class NativeChildRuntimeRequest(BaseModel):
@@ -34,6 +36,7 @@ class NativeChildRuntimeRequest(BaseModel):
     message_key: str | None = Field(default=None, max_length=255)
     question: str | None = Field(default=None, max_length=2048)
     artifacts: list[JsonValue] = Field(default_factory=list, max_length=100)
+    reference: str | None = Field(default=None, max_length=512)
 
 
 register_schema_models(inner_api_ns, NativeChildRuntimeRequest)
@@ -71,6 +74,13 @@ class NativeChildRuntimeApi(Resource):
             )
             if page.closed:
                 return {"kind": "closed"}
+            if args.action == _Action.PUBLISH_ARTIFACT:
+                if args.reference is None:
+                    raise BadRequest("A child file requires its stored reference.")
+                file = services.agent_call_files.publish_child(
+                    RunFileOwner(work.scope, str(args.run_id), call_id), args.reference
+                )
+                return {"kind": "published", "file": file.visible_metadata()}
             if args.action == _Action.REQUEST_INPUT:
                 if not args.message_key or not args.question or not args.question.strip():
                     raise BadRequest("A Native child question requires a stable key and nonempty text.")
@@ -83,11 +93,20 @@ class NativeChildRuntimeApi(Resource):
                     {"question": args.question, "artifacts": args.artifacts},
                 )
                 return {"kind": "accepted", "sequence": message.sequence}
+        except CallFileError as exc:
+            return {"kind": "error", "reason": str(exc)}
         except AgentCallError:
             return {"kind": "closed"}
         return {
             "kind": "ready",
-            "messages": [{"sequence": message.sequence, "payload": message.payload} for message in page.items],
+            "messages": [
+                {
+                    "sequence": message.sequence,
+                    "payload": message.payload,
+                    **({"material_ids": list(message.material_ids)} if message.material_ids else {}),
+                }
+                for message in page.items
+            ],
             "next_sequence": page.next_sequence,
             "has_more": page.has_more,
         }

@@ -30,11 +30,24 @@ class AgentCallClientError(RuntimeError):
         super().__init__(reason)
 
 
+class CallArtifact(BaseModel):
+    """A durable authorized file locator, with no embedded download credential."""
+
+    reference: str = Field(min_length=1, max_length=1024)
+    name: str
+    mime_type: str
+    size: int = Field(ge=0)
+    source_url: str | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class TerminalPayload(BaseModel):
     key: str
     status: str
     output_data: JsonValue = None
     reason: str | None = None
+    files: list[CallArtifact] | None = None
 
     model_config = ConfigDict(extra="allow")
 

@@ -21,17 +21,16 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_material_access import material_files
 from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
 from core.agent.workspace import AgentWorkspaceError, AgentWorkspaceNotFoundError, WorkspaceOwnerScope
-from core.workflow.file_reference import build_file_reference
 from graphon.enums import WorkflowExecutionStatus
-from graphon.file import File, FileTransferMethod, FileType
+from graphon.file import File
 from libs.datetime_utils import naive_utc_now
 from models.agent import AgentConfigVersionKind, AgentWorkspaceOwnerType
 from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
-from models.enums import CreatorUserRole
-from models.model import App, Conversation, UploadFile
+from models.model import App, Conversation
 from models.workflow import WorkflowRun
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from services.agent.workspace_service import AgentWorkspaceService
@@ -40,7 +39,6 @@ from services.agent_calls.contracts import (
     DispatchInput,
     ParentNotActiveError,
     ParentSurface,
-    PrincipalKind,
     QueuedCall,
     TargetKind,
     native_call_idempotency_key,
@@ -169,7 +167,7 @@ class TemporaryAgentCallAdapter:
         self._authorize(attempt)
         workspace = self._workspace(attempt)
         with self._sessions() as session:
-            files = self._material_files(session, attempt)
+            files = material_files(session, attempt)
         try:
             request = self._prepare(
                 attempt,
@@ -346,54 +344,6 @@ class TemporaryAgentCallAdapter:
         ):
             return None
         return parent, context
-
-    @staticmethod
-    def _material_files(session: Session, attempt: DispatchInput) -> tuple[File, ...]:
-        """Resolve only explicit original-owned uploads; credential/grant transfers belong to BE-10."""
-        try:
-            ids = tuple(dict.fromkeys(str(UUID(identifier)) for identifier in attempt.material_ids))
-        except ValueError as exc:
-            raise NativeChildUnavailableError("material_handoff_unavailable") from exc
-        role = (
-            CreatorUserRole.ACCOUNT
-            if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
-            else CreatorUserRole.END_USER
-        )
-        rows = (
-            {
-                row.id: row
-                for row in session.scalars(
-                    select(UploadFile).where(
-                        UploadFile.id.in_(ids),
-                        UploadFile.tenant_id == attempt.scope.tenant_id,
-                        UploadFile.created_by == attempt.scope.principal_id,
-                        UploadFile.created_by_role == role,
-                    )
-                )
-            }
-            if ids
-            else {}
-        )
-        if len(rows) != len(ids):
-            raise NativeChildUnavailableError("material_handoff_unavailable")
-        return tuple(
-            File(
-                file_type=FileType.IMAGE
-                if (rows[identifier].mime_type or "").startswith("image/")
-                else FileType.AUDIO
-                if (rows[identifier].mime_type or "").startswith("audio/")
-                else FileType.VIDEO
-                if (rows[identifier].mime_type or "").startswith("video/")
-                else FileType.DOCUMENT,
-                transfer_method=FileTransferMethod.LOCAL_FILE,
-                reference=build_file_reference(record_id=identifier),
-                filename=rows[identifier].name,
-                extension=rows[identifier].extension,
-                mime_type=rows[identifier].mime_type,
-                size=rows[identifier].size,
-            )
-            for identifier in ids
-        )
 
     def record_terminal(self, attempt: DispatchInput, event: NativeTerminal) -> None:
         """Save the matching native session before Call finish, without creating asset logs.

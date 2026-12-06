@@ -37,6 +37,12 @@ def recover_native_agent_calls() -> None:
             _wake(call_id)
 
 
+@shared_task(ignore_result=True)
+def cleanup_retired_agent_call_files() -> None:
+    """Retire unclaimed child uploads after their Call has an authoritative terminal."""
+    application_services().agent_call_files.cleanup_retired_children()
+
+
 @shared_task(
     bind=True,
     acks_late=True,

@@ -121,7 +121,14 @@ class AgentCallRepository(Protocol):
         self, scope: ParentScope, limit: int, now: datetime, *, after_call_id: str | None = None
     ) -> tuple[ResultOffer, ...]: ...
     def append_supplement(
-        self, scope: ParentScope, call_id: str, message_key: str, payload: JsonValue, now: datetime
+        self,
+        scope: ParentScope,
+        call_id: str,
+        message_key: str,
+        payload: JsonValue,
+        now: datetime,
+        *,
+        material_ids: tuple[str, ...] = (),
     ) -> CallMessage: ...
     def append_child_message(
         self,

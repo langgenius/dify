@@ -157,7 +157,9 @@ class ToolFileManager:
         :return: the binary of the file, mime type
         """
         with session_factory.create_session() as session:
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None
@@ -189,7 +191,9 @@ class ToolFileManager:
             else:
                 tool_file_id = None
 
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None
@@ -207,7 +211,9 @@ class ToolFileManager:
         :return: the binary of the file, mime type
         """
         with session_factory.create_session() as session:
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None, None
