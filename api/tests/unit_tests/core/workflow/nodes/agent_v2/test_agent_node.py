@@ -2140,10 +2140,16 @@ def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
             return "/files/agent-call/download?ticket=scoped"
 
         monkeypatch.setattr(storage, "load", load_bytes)
-        monkeypatch.setattr(
-            "extensions.ext_application_services.application_services",
-            lambda: SimpleNamespace(agent_call_files=SimpleNamespace(workflow_output_download_uri=download_uri)),
-        )
+
+        class FileDownloads:
+            def workflow_output_download_uri(self, owner: RunFileOwner, file_id: str) -> str:
+                return download_uri(owner, file_id)
+
+        class FileApplicationServices:
+            agent_call_files = FileDownloads()
+
+        monkeypatch.setattr("extensions.ext_application_services.application_services", FileApplicationServices)
+
         runtime = create_dify_workflow_file_runtime()
         forwarded = result.outputs["deliveries"].value[0]
         with execution.enter_context():
