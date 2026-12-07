@@ -1235,6 +1235,73 @@ def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _
         ToolManager.user_get_api_provider(provider.name, "00000000-0000-0000-0000-000000000001", session=session)
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
+@pytest.mark.parametrize("auth_type", ["api_key_header", "api_key"])
+def test_get_api_provider_controller_maps_api_key_header_auth(tool_database: _ToolDatabase, auth_type: str):
+    """Persisted header auth, including its legacy spelling, must expose the header credential field."""
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
+    provider.credentials_str = json.dumps({"auth_type": auth_type, "api_key_value": "secret"})
+    tool_database.session.add(provider)
+    tool_database.session.commit()
+
+    with Session(tool_database.engine) as session:
+        built_controller, _ = ToolManager.get_api_provider_controller(tenant_id, provider.id, session=session)
+
+    schema_names = {config.name for config in built_controller.entity.credentials_schema}
+    assert "api_key_header" in schema_names
+
+
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_user_get_api_provider_tolerates_invalid_credentials_json_unmasked(tool_database: _ToolDatabase):
+    """An invalid persisted credential document must yield empty credentials when masking is disabled."""
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
+    provider.credentials_str = "not-json"
+    tool_database.session.add(provider)
+    tool_database.session.commit()
+    cache = NoOpProviderCredentialCache()
+    encrypter = ProviderConfigEncrypter(
+        tenant_id=tenant_id,
+        config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
+        provider_config_cache=cache,
+    )
+    with (
+        patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
+        patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=[]),
+        Session(tool_database.engine) as session,
+    ):
+        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id, mask=False, session=session)
+
+    assert user_payload["credentials"] == {}
+
+
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_user_get_api_provider_tolerates_invalid_icon_json_and_header_auth(tool_database: _ToolDatabase):
+    """An invalid persisted icon must use the default icon while header credentials remain masked."""
+    tenant_id = "00000000-0000-0000-0000-000000000001"
+    provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
+    provider.icon = "not-json"
+    provider.credentials_str = '{"auth_type":"api_key_header","api_key_value":"secret"}'
+    tool_database.session.add(provider)
+    tool_database.session.commit()
+    cache = NoOpProviderCredentialCache()
+    encrypter = ProviderConfigEncrypter(
+        tenant_id=tenant_id,
+        config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
+        provider_config_cache=cache,
+    )
+    with (
+        patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
+        patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=[]),
+        Session(tool_database.engine) as session,
+    ):
+        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id, session=session)
+
+    assert user_payload["icon"] == {"background": "#252525", "content": "\ud83d\ude01"}
+    assert user_payload["credentials"]["api_key_value"] == "******"
+
+
 def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
     provider_entity = SimpleNamespace(provider_icon={"background": "#111", "content": "M"})
     controller = Mock()
