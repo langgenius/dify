@@ -1,6 +1,7 @@
 import logging
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
+from threading import Lock
 from typing import Any, TypedDict
 
 from configs import dify_config
@@ -28,6 +29,7 @@ from extensions.otel.runtime import is_instrument_flag_enabled
 from factories import file_factory
 from graphon.entities import GraphInitParams
 from graphon.entities.graph_config import NodeConfigDictAdapter
+from graphon.enums import NodeExecutionType, NodeState
 from graphon.errors import WorkflowNodeRunFailedError
 from graphon.file import File
 from graphon.filters import GraphEventFilterContext, ResponseStreamFilter, filter_graph_events
@@ -35,15 +37,165 @@ from graphon.graph import Graph
 from graphon.graph_engine import GraphEngine, GraphEngineConfig
 from graphon.graph_engine.command_channels import CommandChannel, InMemoryChannel
 from graphon.graph_engine.layers import DebugLoggingLayer, ExecutionLimitsLayer
-from graphon.graph_events import GraphEngineEvent, GraphNodeEventBase, GraphRunFailedEvent
+from graphon.graph_events import (
+    GraphEngineEvent,
+    GraphNodeEventBase,
+    GraphRunFailedEvent,
+    NodeRunStreamChunkEvent,
+)
 from graphon.nodes import BuiltinNodeTypes
+from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.base.node import Node
+from graphon.nodes.base.template import VariableSegment
+from graphon.nodes.end.end_node import EndNode
+from graphon.nodes.iteration.iteration_node import IterationNode
+from graphon.nodes.loop.loop_node import LoopNode
 from graphon.runtime import ChildGraphNotFoundError, GraphRuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
 from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
+
+
+class _ContainerReplyChunk(NodeRunStreamChunkEvent):
+    """A reply already rendered against the variable pool of one container run."""
+
+
+class _ContainerReplyFilter:
+    """Keep rendered child replies out of the parent's raw variable streams."""
+
+    def __init__(self, response_filter: ResponseStreamFilter, *, render_child_reply: bool = False) -> None:
+        self._response_filter = response_filter
+        self._render_child_reply = render_child_reply
+
+    @property
+    def filter_id(self) -> str:
+        return self._response_filter.filter_id
+
+    def initialize(self, context: GraphEventFilterContext) -> None:
+        self._response_filter.initialize(context)
+
+    def on_event(self, event: GraphEngineEvent) -> Iterable[GraphEngineEvent]:
+        if isinstance(event, _ContainerReplyChunk):
+            return (event,)
+        return self._mark_rendered_chunks(self._response_filter.on_event(event))
+
+    def flush(self) -> Iterable[GraphEngineEvent]:
+        return self._mark_rendered_chunks(self._response_filter.flush())
+
+    def _mark_rendered_chunks(self, events: Iterable[GraphEngineEvent]) -> Iterable[GraphEngineEvent]:
+        if not self._render_child_reply:
+            return events
+        return (
+            _ContainerReplyChunk.model_validate(event, from_attributes=True)
+            if isinstance(event, NodeRunStreamChunkEvent)
+            else event
+            for event in events
+        )
+
+
+class _StreamingChildEngine:
+    """Expose the 0.6 child engine interface with one response filter per round."""
+
+    def __init__(self, engine: GraphEngine) -> None:
+        self._engine = engine
+
+    @property
+    def graph_runtime_state(self) -> GraphRuntimeState:
+        return self._engine.graph_runtime_state
+
+    def request_abort(self, reason: str | None = None) -> None:
+        self._engine.request_abort(reason)
+
+    def run(self) -> Generator[GraphEngineEvent, None, None]:
+        yield from filter_graph_events(
+            self._engine.run(),
+            context=GraphEventFilterContext.from_engine(self._engine),
+            filters=[_ContainerReplyFilter(ResponseStreamFilter(), render_child_reply=True)],
+        )
+
+
+def _reachable_nodes(
+    graph: Graph, start: str, *, upstream: bool = False, excluded_edges: Collection[str] = ()
+) -> set[str]:
+    visited: set[str] = set()
+    pending = [start]
+    while pending:
+        node_id = pending.pop()
+        if node_id not in visited:
+            visited.add(node_id)
+            if upstream:
+                pending.extend(e.tail for e in graph.get_incoming_edges(node_id) if e.id not in excluded_edges)
+            else:
+                pending.extend(e.head for e in graph.get_outgoing_edges(node_id) if e.id not in excluded_edges)
+    return visited
+
+
+def _can_stream_child_replies(parent: Graph, body: Graph) -> bool:
+    """Render a sequenced container body locally when its raw streams have no parent consumers."""
+    body_root = body.root_node.id
+    body_ids = _reachable_nodes(body, body_root)
+    if not any(body.nodes[node_id].node_type == BuiltinNodeTypes.ANSWER for node_id in body_ids):
+        return False
+    # An imported graph can have a parent Answer subscribed to a producer inside
+    # a nested container. Keep those raw chunks visible to the parent filter.
+    if any(isinstance(body.nodes[node_id], LoopNode | IterationNode) for node_id in body_ids):
+        return False
+
+    parent_root = parent.root_node.id
+    parent_ids = _reachable_nodes(parent, parent_root)
+    container = next(
+        (
+            node
+            for node_id in parent_ids
+            if isinstance(node := parent.nodes[node_id], LoopNode | IterationNode)
+            and node.node_data.start_node_id == body_root
+        ),
+        None,
+    )
+    if container is None or (isinstance(container, IterationNode) and container.node_data.is_parallel):
+        return False
+
+    predecessors = _reachable_nodes(parent, container.id, upstream=True)
+    successors = _reachable_nodes(parent, container.id)
+    # Dispatch waits for every incoming edge. Prune only choices that must
+    # already be settled when the container starts, regardless of sibling timing.
+    settled_skips = {
+        edge.id
+        for node_id in predecessors - {container.id}
+        for edge in parent.get_outgoing_edges(node_id)
+        if edge.state == NodeState.SKIPPED
+    }
+    # An Answer can start streaming on any one path before its own node runs.
+    # The 0.6 filter waits for these outgoing edges to be taken. Even with a
+    # bypass into a joined IF, its exit stays blocked until the container finishes.
+    blocking_types = {NodeExecutionType.BRANCH, NodeExecutionType.CONTAINER, NodeExecutionType.RESPONSE}
+    pending_barriers = {
+        edge.id
+        for node_id in successors
+        if parent.nodes[node_id].execution_type in blocking_types
+        for edge in parent.get_outgoing_edges(node_id)
+    }
+    early_replies = (
+        _reachable_nodes(parent, parent_root, excluded_edges=settled_skips | pending_barriers) - predecessors
+    )
+    for node_id in _reachable_nodes(parent, parent_root, excluded_edges=settled_skips):
+        node = parent.nodes[node_id]
+        if isinstance(node, AnswerNode | EndNode):
+            if node_id in early_replies or any(
+                isinstance(segment, VariableSegment) and segment.selector[0] in body_ids
+                for segment in node.get_streaming_template().segments
+            ):
+                return False
+        elif node_id not in predecessors and node_id not in successors and isinstance(node, LoopNode | IterationNode):
+            sibling_start = node.node_data.start_node_id
+            if sibling_start and any(
+                parent.nodes[inner_id].node_type == BuiltinNodeTypes.ANSWER
+                for inner_id in _reachable_nodes(parent, sibling_start)
+            ):
+                return False
+    return True
 
 
 def iter_dify_graph_engine_events(
@@ -65,15 +217,18 @@ def iter_dify_graph_engine_events(
     yield from filter_graph_events(
         engine.run(),
         context=GraphEventFilterContext.from_engine(engine),
-        filters=[response_stream_filter or ResponseStreamFilter()],
+        filters=[_ContainerReplyFilter(response_stream_filter or ResponseStreamFilter())],
     )
 
 
 class _WorkflowChildEngineBuilder:
     tenant_id: str
 
-    def __init__(self, *, tenant_id: str) -> None:
+    def __init__(self, *, tenant_id: str, root_graph: Graph) -> None:
         self.tenant_id = tenant_id
+        self._root_graph = root_graph
+        self._stream_child_replies: dict[str, bool] = {}
+        self._reply_scope_lock = Lock()
 
     @staticmethod
     def _has_node_id(graph_config: Mapping[str, Any], node_id: str) -> bool | None:
@@ -103,7 +258,7 @@ class _WorkflowChildEngineBuilder:
         parent_graph_runtime_state: GraphRuntimeState,
         root_node_id: str,
         variable_pool: VariablePool | None = None,
-    ) -> GraphEngine:
+    ) -> GraphEngine | _StreamingChildEngine:
         """Build a child engine with a fresh runtime state and only child-safe layers."""
         child_graph_runtime_state = GraphRuntimeState(
             variable_pool=variable_pool if variable_pool is not None else parent_graph_runtime_state.variable_pool,
@@ -137,6 +292,16 @@ class _WorkflowChildEngineBuilder:
             child_engine_builder=self,
         )
         child_engine.layer(LLMQuotaLayer(tenant_id=self.tenant_id))
+        # Graphon 0.6 gives each round an engine and variable pool view, but its
+        # root response filter keys buffers by selector alone across all rounds.
+        # Reuse the topology analysis for later rounds. Parallel iterations
+        # can ask the same builder for their first body concurrently.
+        with self._reply_scope_lock:
+            if root_node_id not in self._stream_child_replies:
+                self._stream_child_replies[root_node_id] = _can_stream_child_replies(self._root_graph, child_graph)
+            render_child_reply = self._stream_child_replies[root_node_id]
+        if render_child_reply:
+            return _StreamingChildEngine(child_engine)
         return child_engine
 
 
@@ -209,7 +374,7 @@ class WorkflowEntry:
         self._response_stream_filter = response_stream_filter or ResponseStreamFilter()
         execution_context = capture_current_context()
         graph_runtime_state.execution_context = execution_context
-        self._child_engine_builder = _WorkflowChildEngineBuilder(tenant_id=tenant_id)
+        self._child_engine_builder = _WorkflowChildEngineBuilder(tenant_id=tenant_id, root_graph=graph)
         self.graph_engine = GraphEngine(
             workflow_id=workflow_id,
             graph=graph,
