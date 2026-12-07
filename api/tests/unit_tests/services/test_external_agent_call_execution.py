@@ -79,6 +79,7 @@ class ProviderScript:
     lost_reply: bool = False
     pre_send_failure: bool = False
     unusable_receipt: bool = False
+    cancel_result: ExternalCallState | None = None
     input_progress: JsonValue = None
     submitted: list[str] = field(default_factory=list)
     supplements: list[tuple[str, str | None, int, JsonValue]] = field(default_factory=list)
@@ -166,7 +167,8 @@ class ProviderScript:
     def cancel(self, attempt: DispatchInput) -> ExternalCancelReceipt:
         current = self.snapshots[attempt.permit.call_id]
         self.cancels.append((attempt.permit.call_id, current.task_id))
-        return ExternalCancelReceipt(accepted=True)
+        observation = self._save(attempt, self.cancel_result) if self.cancel_result is not None else None
+        return ExternalCancelReceipt(accepted=True, observation=observation)
 
 
 @dataclass(frozen=True)
@@ -289,6 +291,57 @@ def test_auth_block_survives_cancel_acceptance_and_authoritative_terminal(execut
     assert settled.stop_confirmed_source == "a2a_task_state"
     assert calls.peek_delivery(scope, call_id).kind == DeliveryKind.ACTIONABLE
     assert calls.peek_delivery(scope, call_id, after_sequence=action.sequence).kind == DeliveryKind.TERMINAL
+
+
+@pytest.mark.parametrize("parent_closed", [False, True])
+@pytest.mark.parametrize("winner", [ExternalCallState.SUCCEEDED, ExternalCallState.CANCELLED])
+def test_cancel_observes_authoritative_terminal_without_replaying_committed_question(
+    execution: Execution, parent_closed: bool, winner: ExternalCallState
+) -> None:
+    """The first Task terminal governs output; a previously closed Parent only retains history."""
+    execution.provider.initial.append(ExternalCallState.INPUT_REQUIRED)
+    execution.provider.input_progress = {"text": "retained partial"}
+    execution.provider.cancel_result = winner
+    calls, scope = execution.calls, execution.scope
+    call_id = calls.admit(scope, AdmissionRequest("race", execution.target, "original request")).call_id
+    assert execution.tick(call_id)
+    recorded_question = calls.list_messages(scope, call_id)[-1]
+    assert recorded_question.payload == {"question": "Which warehouse?", "kind": "input_required"}
+    first_task = execution.provider.snapshots[call_id].task_id
+
+    if parent_closed:
+        calls.close_parent(scope)
+    else:
+        assert calls.request_stop(scope, call_id) == (call_id,)
+    assert not execution.tick(call_id)
+
+    latest = calls.get_call(scope, call_id)
+    assert latest.execution_ref == call_id
+    assert latest.cancel_dispatched_at is not None
+    assert latest.last_execution_state == winner.value
+    if winner == ExternalCallState.SUCCEEDED:
+        assert latest.status == CallStatus.SUCCEEDED
+        assert latest.output_data == "finished"
+        assert latest.stop_confirmed_at is None
+    else:
+        assert latest.status == CallStatus.STOPPED
+        assert latest.stop_confirmed_source == "a2a_task_state"
+        assert latest.stop_confirmed_at is not None
+    assert calls.list_messages(scope, call_id)[-1] == recorded_question
+    delivery = calls.peek_delivery(scope, call_id)
+    assert delivery.message is None
+    if parent_closed:
+        assert delivery.kind == DeliveryKind.CLOSED
+        assert delivery.offer is None
+        assert calls.pending_result_offers(scope) == ()
+    else:
+        assert delivery.kind == DeliveryKind.TERMINAL
+        assert delivery.offer is not None
+        assert delivery.offer.result.output_data == latest.output_data
+    assert not execution.tick(call_id)
+    assert execution.provider.submitted == [call_id]
+    assert execution.provider.cancels == [(call_id, first_task)]
+    assert execution.provider.supplements == []
 
 
 def test_lost_receipt_uses_original_invocation_and_never_submits_again(execution: Execution) -> None:
