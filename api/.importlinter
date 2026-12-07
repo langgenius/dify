@@ -2591,3 +2591,57 @@ forbidden_modules =
 # The composition root (extensions.ext_application_services) wires the adapters,
 # so only direct imports are checked here.
 allow_indirect_imports = True
+
+[importlinter:contract:knowledge-fs-document-detail-application-boundary]
+name = KnowledgeFS Document detail use cases and contracts are framework, persistence and wire-format neutral
+type = forbidden
+source_modules =
+    services.knowledge_fs.document_detail.application
+    services.knowledge_fs.document_detail.contracts
+    services.knowledge_fs.document_detail.errors
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    pydantic
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+    services.knowledge_fs.download_service
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.operation_specs
+    services.knowledge_fs.product_dto
+    services.knowledge_fs.product_operations
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.document_detail.adapters
+
+[importlinter:contract:console-knowledge-fs-document-detail-controller-boundary]
+name = Console Document detail handlers reach KnowledgeFS only through the Document detail contracts and the composition root
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.document_detail
+forbidden_modules =
+    core.db
+    domain
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.download_service
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.runtime
+    services.knowledge_fs.space_access
+    services.knowledge_fs.document_detail.adapters
+    services.knowledge_fs.document_detail.application
+# The composition root (extensions.ext_application_services) wires the adapters,
+# so only direct imports are checked here.
+allow_indirect_imports = True

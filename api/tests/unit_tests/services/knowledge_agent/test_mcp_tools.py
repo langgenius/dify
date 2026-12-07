@@ -24,6 +24,7 @@ from services.knowledge_agent.mcp_server import (
     _Args,
     input_schema_for,
 )
+from services.knowledge_fs.document_detail.contracts import DocumentChunkPage, DocumentOutline
 from services.knowledge_fs.errors import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,
@@ -33,8 +34,6 @@ from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFou
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCatQuery,
     KnowledgeFSCatResponse,
-    KnowledgeFSDocumentChunkListResponse,
-    KnowledgeFSDocumentOutlineResponse,
     KnowledgeFSGrepMatchResponse,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
@@ -56,11 +55,14 @@ from services.knowledge_fs.tidy.contracts import (
     TidySummary,
 )
 from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
     FakeKnowledgeFacade,
     FakeKnowledgeTidy,
     SpaceListing,
     SpaceRow,
     SpaceSummary,
+    document_chunk_page,
+    document_outline,
     json_rows,
 )
 
@@ -139,6 +141,7 @@ class Harness:
         self.events: list[dict[str, object]] = []
         self.server = KnowledgeAgentMcpServer(
             facade=self.facade,
+            document_detail=FakeKnowledgeDocumentDetail(self.facade),
             tidy=FakeKnowledgeTidy(self.facade),
             spaces=self.spaces,
             names=self.names,
@@ -748,9 +751,7 @@ def test_get_document_adds_creation_time_and_user_metadata(harness: Harness) -> 
     assert harness.read("get_document", {"documentId": "doc-1"})["metadata"] == {}
 
 
-def _section(
-    title: str, level: int = 1, children: list[dict[str, object]] | None = None, **fields: object
-) -> dict[str, object]:
+def _section(title: str, level: int = 1, children: list[JsonValue] | None = None, **fields: JsonValue) -> JsonValue:
     return {
         "id": f"node-{title}",
         "level": level,
@@ -762,8 +763,8 @@ def _section(
     }
 
 
-def _outline(nodes: list[dict[str, object]]) -> KnowledgeFSDocumentOutlineResponse:
-    return KnowledgeFSDocumentOutlineResponse.model_validate(
+def _outline(nodes: list[JsonValue]) -> DocumentOutline:
+    return document_outline(
         {
             "artifactHash": "hash",
             "createdAt": "2026-11-01T08:00:00Z",
@@ -840,7 +841,7 @@ def test_a_document_that_is_still_processing_has_nothing_to_read_yet(harness: Ha
     assert harness.events[-1]["knowledge_base_id"] == KB
 
 
-def _chunk(chunk_id: str, text: str, **fields: object) -> dict[str, object]:
+def _chunk(chunk_id: str, text: str, **fields: JsonValue) -> JsonValue:
     return {
         "createdAt": "2026-11-01T08:00:00Z",
         "documentId": "doc-1",
@@ -858,8 +859,8 @@ def _chunk(chunk_id: str, text: str, **fields: object) -> dict[str, object]:
     }
 
 
-def _chunks(chunks: list[dict[str, object]], next_cursor: str | None = None) -> KnowledgeFSDocumentChunkListResponse:
-    return KnowledgeFSDocumentChunkListResponse.model_validate({"data": chunks, "nextCursor": next_cursor})
+def _chunks(chunks: list[JsonValue], next_cursor: str | None = None) -> DocumentChunkPage:
+    return document_chunk_page({"data": chunks, "nextCursor": next_cursor})
 
 
 def test_read_document_reads_the_current_revision_top_level_enabled_passages_only(harness: Harness) -> None:

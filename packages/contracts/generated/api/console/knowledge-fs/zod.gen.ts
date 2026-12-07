@@ -153,36 +153,6 @@ export const zBinaryFileResponse = z.custom<Blob | File>(
 )
 
 /**
- * KnowledgeFSDocumentChunkResponse
- */
-export const zKnowledgeFsDocumentChunkResponse = z.object({
-  created_at: z.iso.datetime(),
-  document_id: z.string(),
-  document_revision: z.int().gte(1),
-  enabled: z.boolean(),
-  end_offset: z.int().gte(0).nullish(),
-  id: z.string(),
-  kind: z.enum(['chunk', 'image', 'section', 'summary', 'table']).optional().default('chunk'),
-  knowledge_space_id: z.string(),
-  ordinal: z.int().gte(0),
-  parent_chunk_id: z.string().nullish(),
-  parse_element_ids: z.array(z.string()),
-  section_path: z.array(z.string()).optional(),
-  start_offset: z.int().gte(0).nullish(),
-  text: z.string(),
-  token_count: z.int().gte(0),
-  user_metadata: z.record(z.string(), z.unknown()),
-})
-
-/**
- * KnowledgeFSDocumentChunkListResponse
- */
-export const zKnowledgeFsDocumentChunkListResponse = z.object({
-  data: z.array(zKnowledgeFsDocumentChunkResponse),
-  next_cursor: z.string().nullish(),
-})
-
-/**
  * KnowledgeFSExternalAccessResponse
  */
 export const zKnowledgeFsExternalAccessResponse = z.object({
@@ -1706,39 +1676,6 @@ export const zKnowledgeFsLogicalDocumentListResponse = z.object({
 })
 
 /**
- * KnowledgeFSDocumentMultimodalItemResponse
- */
-export const zKnowledgeFsDocumentMultimodalItemResponse = z.object({
-  asset_url: z.string().nullish(),
-  caption: z.string().nullish(),
-  end_offset: z.int().gte(0).nullish(),
-  id: z.string(),
-  modality: z.enum(['code', 'image', 'page', 'table']),
-  ocr_text: z.string().nullish(),
-  page_number: z.int().gte(1).nullish(),
-  parse_element_id: z.string().min(1).max(512),
-  section_path: z.array(z.string()).optional(),
-  start_offset: z.int().gte(0).nullish(),
-  text_preview: z.string().nullish(),
-  thumbnail_url: z.string().nullish(),
-  title: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSDocumentMultimodalManifestResponse
- */
-export const zKnowledgeFsDocumentMultimodalManifestResponse = z.object({
-  artifact_hash: z.string(),
-  created_at: z.iso.datetime(),
-  document_asset_id: z.string(),
-  id: z.string(),
-  items: z.array(zKnowledgeFsDocumentMultimodalItemResponse),
-  manifest_version: z.string(),
-  updated_at: z.iso.datetime().nullish(),
-  version: z.int().gte(1),
-})
-
-/**
  * KnowledgeFSDocumentOutlineNodeResponse
  */
 export const zKnowledgeFsDocumentOutlineNodeResponse = z.object({
@@ -1775,6 +1712,49 @@ export const zKnowledgeFsDocumentOutlineResponse = z.object({
   parse_artifact_id: z.string(),
   updated_at: z.iso.datetime().nullish(),
   version: z.int().gte(1),
+})
+
+/**
+ * KnowledgeFSDocumentChunkKind
+ *
+ * What a chunk holds.
+ */
+export const zKnowledgeFsDocumentChunkKind = z.enum([
+  'chunk',
+  'image',
+  'section',
+  'summary',
+  'table',
+])
+
+/**
+ * KnowledgeFSDocumentChunkResponse
+ */
+export const zKnowledgeFsDocumentChunkResponse = z.object({
+  created_at: z.iso.datetime(),
+  document_id: z.string(),
+  document_revision: z.int().gte(1),
+  enabled: z.boolean(),
+  end_offset: z.int().gte(0).nullish(),
+  id: z.string(),
+  kind: zKnowledgeFsDocumentChunkKind.optional().default('chunk'),
+  knowledge_space_id: z.string(),
+  ordinal: z.int().gte(0),
+  parent_chunk_id: z.string().nullish(),
+  parse_element_ids: z.array(z.string()),
+  section_path: z.array(z.string()).optional(),
+  start_offset: z.int().gte(0).nullish(),
+  text: z.string(),
+  token_count: z.int().gte(0),
+  user_metadata: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * KnowledgeFSDocumentChunkListResponse
+ */
+export const zKnowledgeFsDocumentChunkListResponse = z.object({
+  data: z.array(zKnowledgeFsDocumentChunkResponse),
+  next_cursor: z.string().nullish(),
 })
 
 /**
@@ -3242,6 +3222,46 @@ export const zKnowledgeFsBulkDeletionAcceptedResponse = z.object({
   results: z.array(zKnowledgeFsBulkDeletionResultResponse).optional(),
   status_url: z.string().nullish(),
   total: z.int().gte(1),
+})
+
+/**
+ * KnowledgeFSMultimodalModality
+ *
+ * What kind of non-text content a manifest item is.
+ */
+export const zKnowledgeFsMultimodalModality = z.enum(['code', 'image', 'page', 'table'])
+
+/**
+ * KnowledgeFSDocumentMultimodalItemResponse
+ */
+export const zKnowledgeFsDocumentMultimodalItemResponse = z.object({
+  asset_url: z.string().nullish(),
+  caption: z.string().nullish(),
+  end_offset: z.int().gte(0).nullish(),
+  id: z.string(),
+  modality: zKnowledgeFsMultimodalModality,
+  ocr_text: z.string().nullish(),
+  page_number: z.int().gte(1).nullish(),
+  parse_element_id: z.string().min(1).max(512),
+  section_path: z.array(z.string()).optional(),
+  start_offset: z.int().gte(0).nullish(),
+  text_preview: z.string().nullish(),
+  thumbnail_url: z.string().nullish(),
+  title: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSDocumentMultimodalManifestResponse
+ */
+export const zKnowledgeFsDocumentMultimodalManifestResponse = z.object({
+  artifact_hash: z.string(),
+  created_at: z.iso.datetime(),
+  document_asset_id: z.string(),
+  id: z.string(),
+  items: z.array(zKnowledgeFsDocumentMultimodalItemResponse),
+  manifest_version: z.string(),
+  updated_at: z.iso.datetime().nullish(),
+  version: z.int().gte(1),
 })
 
 /**

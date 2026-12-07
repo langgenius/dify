@@ -7,7 +7,7 @@ remote call is the code under test.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -109,6 +109,59 @@ class RecordingRemote:
         return self.replies[index] if index < len(self.replies) else self.reply
 
 
+@dataclass
+class RecordingStorage:
+    """Dify's file storage held in memory: the backend KnowledgeFS objects are read from.
+
+    Reads fail with ``error`` when it is set, and every read is recorded.
+    """
+
+    files: dict[str, bytes] = field(default_factory=dict)
+    error: Exception | None = None
+    reads: list[list[str]] = field(default_factory=list)
+
+    def save(self, filename: str, data: bytes) -> None:
+        self.files[filename] = data
+
+    def load_once(self, filename: str) -> bytes:
+        self._read("load_once", filename)
+        if filename not in self.files:
+            raise FileNotFoundError(filename)
+        return self.files[filename]
+
+    def load_stream(self, filename: str) -> Generator[bytes]:
+        self._read("load_stream", filename)
+        data = self.files[filename]
+        yield data[: len(data) // 2]
+        yield data[len(data) // 2 :]
+
+    def exists(self, filename: str) -> bool:
+        self._read("exists", filename)
+        return filename in self.files
+
+    def delete(self, filename: str) -> None:
+        self.files.pop(filename, None)
+
+    def scan(self, path: str, files: bool = True, directories: bool = False) -> list[str]:
+        return sorted(name for name in self.files if name.startswith(path))
+
+    def _read(self, operation: str, filename: str) -> None:
+        self.reads.append([operation, filename])
+        if self.error is not None:
+            raise self.error
+
+
+# The response headers a file download is judged by.
+DOWNLOAD_HEADERS = (
+    "Cache-Control",
+    "Content-Disposition",
+    "Content-Length",
+    "Content-Security-Policy",
+    "Content-Type",
+    "ETag",
+    "X-Content-Type-Options",
+)
+
 FAILURE: dict[str, JsonValue] = {
     "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
     "category": "configuration",
@@ -168,6 +221,9 @@ class ConsoleCase:
     # Send the body with this content type instead of JSON.
     content_type: str | None = None
     headers: tuple[tuple[str, str], ...] = ()
+    # What Dify's file storage holds before the request, and how its reads fail.
+    stored_files: tuple[tuple[str, bytes], ...] = ()
+    storage_error: Callable[[], Exception] | None = None
 
 
 def run_console_case(
@@ -177,14 +233,21 @@ def run_console_case(
     case: ConsoleCase,
     *,
     preview_requests: list[dict[str, object]] | None = None,
+    storage: RecordingStorage | None = None,
 ) -> dict[str, object]:
     """Send the case and return everything observable about how the route behaved.
 
     ``preview_requests`` is the log of a query-image preview stand-in; routes that show query
-    images pass it so that what they asked previews for is part of the result.
+    images pass it so that what they asked previews for is part of the result. Routes that serve
+    stored files pass ``storage``, so the storage reads, the download headers and the bytes of a
+    response that is not JSON are part of the result.
     """
     if preview_requests is not None:
         preview_requests.clear()
+    if storage is not None:
+        storage.files = dict(case.stored_files)
+        storage.error = case.storage_error() if case.storage_error else None
+        storage.reads.clear()
     issuer.calls.clear()
     remote.requests.clear()
     issuer.error = case.issuer_error() if case.issuer_error else None
@@ -207,4 +270,8 @@ def run_console_case(
     }
     if preview_requests is not None:
         result["preview_requests"] = list(preview_requests)
+    if storage is not None:
+        result["storage_reads"] = list(storage.reads)
+        result["headers"] = {name: response.headers.get(name) for name in DOWNLOAD_HEADERS}
+        result["content_hex"] = None if response.is_json else response.get_data().hex()
     return result

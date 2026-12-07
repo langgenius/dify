@@ -107,6 +107,30 @@ class KnowledgeFSRateLimitHTTPError(_KnowledgeFSFailureHTTPError):
     code = 429
 
 
+class KnowledgeFSMultimodalManifestNotFoundHTTPError(BaseHTTPException):
+    error_code = "not_found"
+    description = "Agent Knowledge Base document multimodal manifest not found"
+    code = 404
+
+
+class KnowledgeFSMultimodalAssetNotFoundHTTPError(BaseHTTPException):
+    error_code = "not_found"
+    description = "Agent Knowledge Base document multimodal asset not found"
+    code = 404
+
+
+class KnowledgeFSMultimodalAssetTooLargeHTTPError(BaseHTTPException):
+    error_code = "request_entity_too_large"
+    description = "Agent Knowledge Base document multimodal asset is too large"
+    code = 413
+
+
+class KnowledgeFSObjectStorageUnavailableHTTPError(BaseHTTPException):
+    error_code = "service_unavailable"
+    description = "Agent Knowledge Base object storage is unavailable"
+    code = 503
+
+
 # How a request KnowledgeFS itself refused is reported, by the status it refused with.
 _REJECTION_ERRORS: Mapping[int, type[_KnowledgeFSFailureHTTPError]] = {
     HTTPStatus.BAD_REQUEST: KnowledgeFSInvalidRequestHTTPError,
@@ -163,6 +187,10 @@ __all__ = [
     "KnowledgeFSConflictHTTPError",
     "KnowledgeFSDisabledHTTPError",
     "KnowledgeFSInvalidRequestHTTPError",
+    "KnowledgeFSMultimodalAssetNotFoundHTTPError",
+    "KnowledgeFSMultimodalAssetTooLargeHTTPError",
+    "KnowledgeFSMultimodalManifestNotFoundHTTPError",
+    "KnowledgeFSObjectStorageUnavailableHTTPError",
     "KnowledgeFSOperationUnavailableHTTPError",
     "KnowledgeFSRateLimitHTTPError",
     "KnowledgeFSRequestRejectedHTTPError",

@@ -35,16 +35,12 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSDiffQuery,
     KnowledgeFSDiffResponse,
     KnowledgeFSDocumentAvailabilityPayload,
-    KnowledgeFSDocumentChunkListResponse,
-    KnowledgeFSDocumentChunkResponse,
     KnowledgeFSDocumentCompilationJobResponse,
     KnowledgeFSDocumentDeletePayload,
     KnowledgeFSDocumentDisplayStatus,
     KnowledgeFSDocumentDownloadDescriptor,
     KnowledgeFSDocumentListResponse,
     KnowledgeFSDocumentMetadataPayload,
-    KnowledgeFSDocumentMultimodalManifest,
-    KnowledgeFSDocumentOutlineResponse,
     KnowledgeFSDocumentReindexPayload,
     KnowledgeFSDocumentReindexResponse,
     KnowledgeFSDocumentResponse,
@@ -1038,32 +1034,6 @@ class KnowledgeFSDataFacade:
         )
         return KnowledgeFSDocumentResponse.model_validate(raw)
 
-    def get_document_outline(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, document_id: str
-    ) -> KnowledgeFSDocumentOutlineResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getDocumentOutline",
-            resource_id=document_id,
-            path_parameters=(("documentId", document_id),),
-        )
-        return KnowledgeFSDocumentOutlineResponse.model_validate(raw)
-
-    def get_document_multimodal_manifest(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, document_id: str
-    ) -> KnowledgeFSDocumentMultimodalManifest:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getDocumentMultimodalManifest",
-            resource_id=document_id,
-            path_parameters=(("documentId", document_id),),
-        )
-        return KnowledgeFSDocumentMultimodalManifest.model_validate(raw)
-
     def list_document_revisions(
         self,
         *,
@@ -1198,53 +1168,6 @@ class KnowledgeFSDataFacade:
             query=(("expectedRowVersion", str(expected_row_version)),),
         )
         return KnowledgeFSMetadataFieldDeleteResponse.model_validate(raw)
-
-    def list_document_chunks(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        document_id: str,
-        revision: int,
-        cursor: str | None = None,
-        query_text: str | None = None,
-    ) -> KnowledgeFSDocumentChunkListResponse:
-        query = tuple((name, value) for name, value in (("cursor", cursor), ("query", query_text)) if value)
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listDocumentChunks",
-            resource_id=document_id,
-            path_parameters=(("documentId", document_id), ("revision", str(revision))),
-            query=query,
-        )
-        return KnowledgeFSDocumentChunkListResponse.model_validate(raw)
-
-    def get_document_chunk(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        document_id: str,
-        revision: int,
-        chunk_id: str,
-    ) -> KnowledgeFSDocumentChunkResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getDocumentChunk",
-            resource_id=document_id,
-            path_parameters=(
-                ("documentId", document_id),
-                ("revision", str(revision)),
-                ("chunkId", chunk_id),
-            ),
-        )
-        return KnowledgeFSDocumentChunkResponse.model_validate(raw)
 
     def delete_document(
         self,

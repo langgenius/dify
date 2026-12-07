@@ -163,6 +163,7 @@ class KnowledgeAgentMcpApi(Resource):
         runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
         server = KnowledgeAgentMcpServer(
             facade=runtime.facade,
+            document_detail=application_services().knowledge_fs.document_detail,
             tidy=application_services().knowledge_fs.tidy,
             spaces=service,
             names=runtime.application,

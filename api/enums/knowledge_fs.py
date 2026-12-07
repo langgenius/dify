@@ -9,3 +9,12 @@ class KnowledgeFSRetrievalMode(StrEnum):
     DEEP = "deep"
     FAST = "fast"
     RESEARCH = "research"
+
+
+class KnowledgeFSDocumentRevisionState(StrEnum):
+    """Where one uploaded version of a document stands: only the ``active`` one is searched."""
+
+    ACTIVE = "active"
+    CANDIDATE = "candidate"
+    FAILED = "failed"
+    SUPERSEDED = "superseded"

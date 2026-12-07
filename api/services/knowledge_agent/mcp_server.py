@@ -24,6 +24,8 @@ from machinery.context import RequestContext
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.document_detail.application import DocumentDetailService
+from services.knowledge_fs.document_detail.contracts import OutlineNode
 from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSGrepQuery, KnowledgeFSListQuery
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload
 from services.knowledge_fs.tidy.application import TidyService
@@ -380,6 +382,7 @@ class KnowledgeAgentMcpServer:
         self,
         *,
         facade: KnowledgeFSDataFacade,
+        document_detail: DocumentDetailService,
         tidy: TidyService,
         spaces: KnowledgeAgentSpaces,
         names: KnowledgeAgentSpaceNames,
@@ -387,6 +390,7 @@ class KnowledgeAgentMcpServer:
         on_tool_call: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._facade = facade
+        self._document_detail = document_detail
         self._tidy = tidy
         self._spaces = spaces
         self._names = names
@@ -696,12 +700,16 @@ class KnowledgeAgentMcpServer:
 
     def _tool_get_document_outline(self, scope: _Scope, args: _DocumentArgs) -> dict[str, Any]:
         active = self._active(scope, args)
-        outline = self._facade.get_document_outline(**scope, document_id=active.document_asset_id)
+        outline = self._document_detail.get_outline(
+            context=_request_context(scope),
+            control_space_id=scope["control_space_id"],
+            document_id=active.document_asset_id,
+        )
         budget = _Budget(MAX_RESULT_TEXT)
         sections: list[dict[str, Any]] = []
 
-        def visit(nodes: Any) -> None:
-            for node in nodes or []:
+        def visit(nodes: tuple[OutlineNode, ...]) -> None:
+            for node in nodes:
                 if len(sections) >= 400:
                     return
                 sections.append(
@@ -724,18 +732,20 @@ class KnowledgeAgentMcpServer:
 
     def _tool_read_document(self, scope: _Scope, args: _ReadDocumentArgs) -> dict[str, Any]:
         revision = args.revision or self._active(scope, args).revision
-        response = self._facade.list_document_chunks(
-            **scope,
+        response = self._document_detail.list_chunks(
+            context=_request_context(scope),
+            control_space_id=scope["control_space_id"],
             document_id=args.document_id,
             revision=revision,
             cursor=args.cursor,
+            query_text=None,
         )
         budget = _Budget(MAX_RESULT_TEXT)
         # Parent-child chunking repeats child text inside parents: read the top level only.
         passages = [
-            {"nodeId": chunk.id, "sectionPath": list(chunk.section_path or []), "text": budget.take(chunk.text, 6_000)}
+            {"nodeId": chunk.id, "sectionPath": list(chunk.section_path), "text": budget.take(chunk.text, 6_000)}
             for chunk in response.data
-            if not chunk.parent_chunk_id and chunk.enabled is not False
+            if not chunk.parent_chunk_id and chunk.enabled
         ]
         return {
             "documentId": args.document_id,
@@ -761,12 +771,7 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_list_tidy_findings(self, scope: _Scope, args: _TidyArgs) -> dict[str, Any]:
-        context = RequestContext(
-            request_id="",
-            trace_id=None,
-            account_id=scope["account_id"],
-            active_workspace_id=scope["tenant_id"],
-        )
+        context = _request_context(scope)
         control_space_id = scope["control_space_id"]
         summary = self._tidy.get_summary(context=context, control_space_id=control_space_id)
         page = self._tidy.list_findings(
@@ -836,6 +841,16 @@ def _error(request_id: Any, code: int, message: str) -> dict[str, Any]:
 
 def _tool_error(message: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": message}], "isError": True}
+
+
+def _request_context(scope: _Scope) -> RequestContext:
+    """Who a tool call acts as, for the use cases that take a request context."""
+    return RequestContext(
+        request_id="",
+        trace_id=None,
+        account_id=scope["account_id"],
+        active_workspace_id=scope["tenant_id"],
+    )
 
 
 def _upstream_message(exc: Exception) -> str:

@@ -20,6 +20,7 @@ from services.knowledge_agent.oauth import (
 from services.knowledge_fs.product_dto import KnowledgeFSLogicalDocumentListResponse
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
     FakeKnowledgeFacade,
     FakeKnowledgeTidy,
     SpaceListing,
@@ -189,6 +190,7 @@ def _wired(
     names = StubNames()
     server = KnowledgeAgentMcpServer(
         facade=facade,
+        document_detail=FakeKnowledgeDocumentDetail(facade),
         tidy=FakeKnowledgeTidy(facade),
         spaces=spaces,
         names=names,

@@ -2073,20 +2073,6 @@ def test_logical_document_delete_preserves_initial_row_version() -> None:
             "document-1",
         ),
         (
-            KnowledgeFSDataFacade.get_document_outline,
-            data_facade_module.KnowledgeFSDocumentOutlineResponse,
-            "getDocumentOutline",
-            {"document_id": "document-1"},
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.get_document_multimodal_manifest,
-            data_facade_module.KnowledgeFSDocumentMultimodalManifest,
-            "getDocumentMultimodalManifest",
-            {"document_id": "document-1"},
-            "document-1",
-        ),
-        (
             KnowledgeFSDataFacade.list_document_revisions,
             data_facade_module.KnowledgeFSDocumentRevisionListResponse,
             "listDocumentRevisions",
@@ -2098,20 +2084,6 @@ def test_logical_document_delete_preserves_initial_row_version() -> None:
             data_facade_module.KnowledgeFSLogicalDocumentResponse,
             "updateDocumentMetadata",
             {"document_id": "document-1", "payload": PassThroughPayload()},
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.list_document_chunks,
-            data_facade_module.KnowledgeFSDocumentChunkListResponse,
-            "listDocumentChunks",
-            {"document_id": "document-1", "revision": 2, "cursor": "cursor-1", "query_text": "risk"},
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.get_document_chunk,
-            data_facade_module.KnowledgeFSDocumentChunkResponse,
-            "getDocumentChunk",
-            {"document_id": "document-1", "revision": 2, "chunk_id": "chunk-1"},
             "document-1",
         ),
         (

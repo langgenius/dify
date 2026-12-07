@@ -20,7 +20,13 @@ from services.knowledge_agent.mcp_server import (
 )
 from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSListQuery
 from services.knowledge_fs.tidy.contracts import TIDY_FINDING_CURSOR_PATTERN, TidyFindingKind, TidyFindingStatus
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, FakeKnowledgeTidy, SpaceListing, json_rows
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    json_rows,
+)
 
 PRINCIPAL = KnowledgeAgentPrincipal(
     account_id="acct",
@@ -79,6 +85,7 @@ def _server() -> tuple[KnowledgeAgentMcpServer, FakeKnowledgeFacade, list[dict[s
     events: list[dict[str, object]] = []
     server = KnowledgeAgentMcpServer(
         facade=facade,
+        document_detail=FakeKnowledgeDocumentDetail(facade),
         tidy=FakeKnowledgeTidy(facade),
         spaces=GrantedSpaces(),
         names=NoNames(),

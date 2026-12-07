@@ -487,7 +487,7 @@ export type KnowledgeFsDocumentChunkResponse = {
   enabled: boolean
   end_offset?: number | null
   id: string
-  kind?: 'chunk' | 'image' | 'section' | 'summary' | 'table'
+  kind?: KnowledgeFsDocumentChunkKind
   knowledge_space_id: string
   ordinal: number
   parent_chunk_id?: string | null
@@ -1990,7 +1990,7 @@ export type KnowledgeFsDocumentMultimodalItemResponse = {
   caption?: string | null
   end_offset?: number | null
   id: string
-  modality: 'code' | 'image' | 'page' | 'table'
+  modality: KnowledgeFsMultimodalModality
   ocr_text?: string | null
   page_number?: number | null
   parse_element_id: string
@@ -2023,6 +2023,8 @@ export type KnowledgeFsDocumentOutlineNodeResponse = {
   } | null
   toc_source: string
 }
+
+export type KnowledgeFsDocumentChunkKind = 'chunk' | 'image' | 'section' | 'summary' | 'table'
 
 export type FileScanFallbackAction = 'allow' | 'block'
 
@@ -2780,6 +2782,8 @@ export type KnowledgeFsDurableDeletionProgressResponse = {
   current_item_kind?: string | null
   total_items?: number | null
 }
+
+export type KnowledgeFsMultimodalModality = 'code' | 'image' | 'page' | 'table'
 
 export type KnowledgeFsGoldenQuestionImportStatus = 'active' | 'draft'
 

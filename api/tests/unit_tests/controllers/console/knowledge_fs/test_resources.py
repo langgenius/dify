@@ -69,12 +69,10 @@ from services.knowledge_fs import source_edit_service
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceIntentConflictError
 from services.knowledge_fs.download_service import KnowledgeFSDownloadUnavailableError
-from services.knowledge_fs.object_storage import KnowledgeFSObjectMetadata
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSAtomicSourceUpdatePayload,
     KnowledgeFSDocumentDownloadDescriptor,
-    KnowledgeFSDocumentMultimodalManifest,
     KnowledgeFSDocumentStagedUploadAcceptedResponse,
     KnowledgeFSDocumentStagedUploadPayload,
     KnowledgeFSDocumentUploadAcceptedResponse,
@@ -271,52 +269,6 @@ def _rbac_wrapper(view: FunctionType) -> FunctionType:
     assert isinstance(current, FunctionType)
     assert "rbac_permission_required" in current.__code__.co_qualname, "RBAC permission wrapper is missing"
     return current
-
-
-def _document_multimodal_manifest(*, object_key: str | None = None) -> KnowledgeFSDocumentMultimodalManifest:
-    asset_ref = (
-        {
-            "contentType": "image/png",
-            "objectKey": object_key,
-            "sha256": "a" * 64,
-            "variants": {
-                "thumbnail": {
-                    "contentType": "image/webp",
-                    "objectKey": object_key.replace("full.png", "thumbnail.webp"),
-                    "sha256": "b" * 64,
-                }
-            },
-        }
-        if object_key is not None
-        else None
-    )
-    return KnowledgeFSDocumentMultimodalManifest.model_validate(
-        {
-            "artifactHash": "c" * 64,
-            "createdAt": "2026-08-14T12:00:00.000Z",
-            "documentAssetId": "018f0d60-7a49-7cc2-9c1b-5b36f18f2c44",
-            "id": "018f0d60-7a49-7cc2-9c1b-5b36f18f2c45",
-            "items": [
-                {
-                    "assetRef": asset_ref,
-                    "caption": "Architecture",
-                    "endOffset": 42,
-                    "id": "figure:1",
-                    "modality": "image",
-                    "ocrText": "Service A to Service B",
-                    "pageNumber": 2,
-                    "parseElementId": "parse-element-1",
-                    "sectionPath": ["Architecture"],
-                    "startOffset": 42,
-                    "title": "System diagram",
-                }
-            ],
-            "knowledgeSpaceId": "018f0d60-7a49-7cc2-9c1b-5b36f18f2c43",
-            "manifestVersion": "document-multimodal@1",
-            "updatedAt": "2026-08-14T12:01:00.000Z",
-            "version": 3,
-        }
-    )
 
 
 class TestKnowledgeFsProductControllersCases:
@@ -866,8 +818,6 @@ class TestKnowledgeFsProductControllersCases:
             "KnowledgeFSSpaceDetailResponse",
             "KnowledgeFSDocumentStagedUploadPayload",
             "KnowledgeFSDocumentStagedUploadAcceptedResponse",
-            "KnowledgeFSDocumentMultimodalAssetQuery",
-            "KnowledgeFSDocumentMultimodalManifestResponse",
             "KnowledgeFSStreamCapabilityResponse",
             "KnowledgeFSJWKSResponse",
             "KnowledgeFSSmallFileUploadResponse",
@@ -911,123 +861,6 @@ class TestKnowledgeFsProductControllersCases:
         query_capability_schema = console_ns.models["KnowledgeFSQueryStreamCapabilityResponse"].__schema__
         assert set(query_capability_schema["required"]) == {"expires_at", "operation_id", "token", "url"}
         assert query_capability_schema["properties"]["operation_id"]["const"] == "createQuery"
-
-    @staticmethod
-    def test_document_multimodal_manifest_console_bff_exposes_only_authorized_asset_urls(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        document_id = "018f0d60-7a49-7cc2-9c1b-5b36f18f2c44"
-        manifest = _document_multimodal_manifest(
-            object_key=(
-                f"tenant-1/spaces/018f0d60-7a49-7cc2-9c1b-5b36f18f2c43/documents/{document_id}/assets/figure-1-full.png"
-            )
-        )
-        facade = FakeComponent(get_document_multimodal_manifest=Recorder(manifest))
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: FakeRuntime(facade=facade))
-        apply_config_overrides(monkeypatch, CONSOLE_API_URL="")
-        app = Flask(__name__)
-
-        with app.test_request_context():
-            get = inspect.unwrap(console_resources.KnowledgeFSSpaceDocumentMultimodalManifestApi.get)
-            response = get(
-                console_resources.KnowledgeFSSpaceDocumentMultimodalManifestApi(),
-                control_space_id="control-1",
-                document_id=document_id,
-            )
-
-        item = response["items"][0]
-        assert item["asset_url"] == (
-            f"/console/api/knowledge-fs/spaces/control-1/documents/{document_id}/multimodal/figure%3A1/asset"
-        )
-        assert item["thumbnail_url"] == f"{item['asset_url']}?variant=thumbnail"
-        assert item["parse_element_id"] == "parse-element-1"
-        assert "objectKey" not in str(response)
-        assert "sha256" not in str(response)
-        assert facade.get_document_multimodal_manifest.calls == [
-            invocation(
-                tenant_id="tenant-1",
-                account_id="account-1",
-                control_space_id="control-1",
-                document_id=document_id,
-            )
-        ]
-
-    @staticmethod
-    def test_document_multimodal_asset_console_bff_reauthorizes_and_streams_scoped_images(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        document_id = "018f0d60-7a49-7cc2-9c1b-5b36f18f2c44"
-        object_key = (
-            f"tenant-1/spaces/018f0d60-7a49-7cc2-9c1b-5b36f18f2c43/documents/{document_id}/assets/figure-1-full.png"
-        )
-        manifest = _document_multimodal_manifest(object_key=object_key)
-        facade = FakeComponent(get_document_multimodal_manifest=Recorder(manifest))
-        object_storage = FakeComponent(
-            head_object=Recorder(
-                KnowledgeFSObjectMetadata(
-                    checksum_sha256_base64="checksum",
-                    content_type="image/png",
-                    key=object_key,
-                    metadata={},
-                    size_bytes=4,
-                )
-            )
-        )
-        download_service = FakeComponent(load_stream=Recorder(iter((b"im", b"age"))))
-        download_service_factory = Recorder(download_service)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: FakeRuntime(facade=facade))
-        monkeypatch.setattr(console_resources, "KnowledgeFSObjectStorageService", lambda: object_storage)
-        monkeypatch.setattr(console_resources, "KnowledgeFSDownloadService", download_service_factory)
-        app = Flask(__name__)
-
-        with app.test_request_context():
-            get = inspect.unwrap(console_resources.KnowledgeFSSpaceDocumentMultimodalAssetApi.get)
-            response = get(
-                console_resources.KnowledgeFSSpaceDocumentMultimodalAssetApi(),
-                control_space_id="control-1",
-                document_id=document_id,
-                item_id="figure:1",
-            )
-
-        assert b"".join(response.response) == b"image"
-        assert response.content_type == "image/png"
-        assert response.headers["Content-Disposition"] == "inline"
-        assert response.headers["Content-Security-Policy"] == "default-src 'none'; sandbox"
-        assert response.headers["X-Content-Type-Options"] == "nosniff"
-        assert object_storage.head_object.calls == [invocation(key=object_key)]
-        assert download_service_factory.calls == [invocation(object_storage=object_storage)]
-        assert len(download_service.load_stream.calls) == 1
-
-    @staticmethod
-    def test_document_multimodal_asset_console_bff_rejects_cross_document_object_keys(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        document_id = "018f0d60-7a49-7cc2-9c1b-5b36f18f2c44"
-        manifest = _document_multimodal_manifest(
-            object_key=(
-                "tenant-1/spaces/018f0d60-7a49-7cc2-9c1b-5b36f18f2c43/"
-                "documents/018f0d60-7a49-7cc2-9c1b-5b36f18f2cff/assets/foreign.png"
-            )
-        )
-        facade = FakeComponent(get_document_multimodal_manifest=Recorder(manifest))
-        object_storage_factory = Recorder()
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: FakeRuntime(facade=facade))
-        monkeypatch.setattr(console_resources, "KnowledgeFSObjectStorageService", object_storage_factory)
-        app = Flask(__name__)
-        get = inspect.unwrap(console_resources.KnowledgeFSSpaceDocumentMultimodalAssetApi.get)
-
-        with app.test_request_context(), pytest.raises(NotFound):
-            get(
-                console_resources.KnowledgeFSSpaceDocumentMultimodalAssetApi(),
-                control_space_id="control-1",
-                document_id=document_id,
-                item_id="figure:1",
-            )
-
-        assert object_storage_factory.calls == []
 
     @staticmethod
     def test_source_workflow_import_contract_is_discriminated_idempotent_and_accepted() -> None:
@@ -2343,43 +2176,6 @@ _CONSOLE_DELEGATION_CASES = (
         "facade",
         "delete_logical_document",
         {"control_space_id": "space-1", "document_id": "document-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentOutlineApi,
-        console_resources.KnowledgeFSSpaceDocumentOutlineApi.get,
-        ("space-1", "document-1"),
-        "facade",
-        "get_document_outline",
-        {"control_space_id": "space-1", "document_id": "document-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentRevisionsApi,
-        console_resources.KnowledgeFSSpaceDocumentRevisionsApi.get,
-        ("space-1", "document-1"),
-        "facade",
-        "list_document_revisions",
-        {"control_space_id": "space-1", "document_id": "document-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentChunksApi,
-        console_resources.KnowledgeFSSpaceDocumentChunksApi.get,
-        ("space-1", "document-1", 3),
-        "facade",
-        "list_document_chunks",
-        {"control_space_id": "space-1", "document_id": "document-1", "revision": 3},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentChunkApi,
-        console_resources.KnowledgeFSSpaceDocumentChunkApi.get,
-        ("space-1", "document-1", 3, "chunk-1"),
-        "facade",
-        "get_document_chunk",
-        {
-            "control_space_id": "space-1",
-            "document_id": "document-1",
-            "revision": 3,
-            "chunk_id": "chunk-1",
-        },
     ),
     (
         console_resources.KnowledgeFSSpaceCompilationJobApi,

@@ -33991,6 +33991,14 @@ JSON serialization preserves its public economy or high_quality value.
 | ---- | ---- | ----------- | -------- |
 | document_ids | [ string ] |  | Yes |
 
+#### KnowledgeFSDocumentChunkKind
+
+What a chunk holds.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentChunkKind | string | What a chunk holds. |  |
+
 #### KnowledgeFSDocumentChunkListQuery
 
 | Name | Type | Description | Required |
@@ -34016,7 +34024,7 @@ JSON serialization preserves its public economy or high_quality value.
 | enabled | boolean |  | Yes |
 | end_offset | integer |  | No |
 | id | string |  | Yes |
-| kind | string, <br>**Available values:** "chunk", "image", "section", "summary", "table", <br>**Default:** chunk | *Enum:* `"chunk"`, `"image"`, `"section"`, `"summary"`, `"table"` | No |
+| kind | [KnowledgeFSDocumentChunkKind](#knowledgefsdocumentchunkkind) |  | No |
 | knowledge_space_id | string |  | Yes |
 | ordinal | integer |  | Yes |
 | parent_chunk_id | string |  | No |
@@ -34090,7 +34098,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | caption | string |  | No |
 | end_offset | integer |  | No |
 | id | string |  | Yes |
-| modality | string, <br>**Available values:** "code", "image", "page", "table" | *Enum:* `"code"`, `"image"`, `"page"`, `"table"` | Yes |
+| modality | [KnowledgeFSMultimodalModality](#knowledgefsmultimodalmodality) |  | Yes |
 | ocr_text | string |  | No |
 | page_number | integer |  | No |
 | parse_element_id | string |  | Yes |
@@ -34749,6 +34757,14 @@ Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
 | model | string |  | Yes |
 | plugin_id | string |  | Yes |
 | provider | string |  | Yes |
+
+#### KnowledgeFSMultimodalModality
+
+What kind of non-text content a manifest item is.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSMultimodalModality | string | What kind of non-text content a manifest item is. |  |
 
 #### KnowledgeFSOnlineDocumentWorkflowImportItemPayload
 

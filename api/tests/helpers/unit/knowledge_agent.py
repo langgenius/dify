@@ -28,13 +28,15 @@ from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.contracts import KnowledgeAgentUrls, utcnow
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
+from services.knowledge_fs.document_detail.application import DocumentDetailService
+from services.knowledge_fs.document_detail.contracts import DocumentChunkPage, DocumentOutline
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
+from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCatQuery,
     KnowledgeFSCatResponse,
-    KnowledgeFSDocumentChunkListResponse,
     KnowledgeFSDocumentDisplayStatus,
-    KnowledgeFSDocumentOutlineResponse,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
@@ -43,10 +45,13 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSLogicalDocumentResponse,
 )
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
+from tests.helpers.unit.knowledge_fs_console import RecordingRemote
+from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
 URLS = KnowledgeAgentUrls(
     issuer="https://dify.test",
@@ -204,13 +209,6 @@ class _LogicalDocumentArgs(_ActorFields, closed=True):
     status: NotRequired[KnowledgeFSDocumentDisplayStatus | None]
 
 
-class _ChunkArgs(_ActorFields, closed=True):
-    document_id: str
-    revision: int
-    cursor: NotRequired[str | None]
-    query_text: NotRequired[str | None]
-
-
 class _RecordedArgs(_ActorFields, total=False, closed=True):
     """The call log retains exactly the keywords supplied to each facade operation."""
 
@@ -233,8 +231,8 @@ class _FacadeAnswers(TypedDict, total=False):
     cat_knowledge_fs: KnowledgeFSCatResponse
     list_logical_documents: KnowledgeFSLogicalDocumentListResponse
     get_logical_document: KnowledgeFSLogicalDocumentResponse
-    get_document_outline: KnowledgeFSDocumentOutlineResponse
-    list_document_chunks: KnowledgeFSDocumentChunkListResponse
+    get_document_outline: DocumentOutline
+    list_document_chunks: DocumentChunkPage
     open_knowledge_fs_node: JsonValue
     get_tidy_summary: TidySummary
     list_tidy_findings: TidyFindingPage
@@ -302,21 +300,70 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
         return self.answers["get_logical_document"]
 
     @override
-    def get_document_outline(
-        self, *, document_id: str, **actor: Unpack[_ActorArgs]
-    ) -> KnowledgeFSDocumentOutlineResponse:
-        self._record("get_document_outline", **actor, document_id=document_id)
-        return self.answers["get_document_outline"]
-
-    @override
-    def list_document_chunks(self, **kwargs: Unpack[_ChunkArgs]) -> KnowledgeFSDocumentChunkListResponse:
-        self._record("list_document_chunks", **kwargs)
-        return self.answers["list_document_chunks"]
-
-    @override
     def open_knowledge_fs_node(self, *, node_id: str, **actor: Unpack[_ActorArgs]) -> JsonValue:
         self._record("open_knowledge_fs_node", **actor, node_id=node_id)
         return self.answers["open_knowledge_fs_node"]
+
+
+def _document_detail_gateway(reply: JsonValue) -> RemoteDocumentDetailGateway:
+    return RemoteDocumentDetailGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: RecordingRemote(reply=reply)))
+
+
+def document_outline(reply: JsonValue) -> DocumentOutline:
+    """The outline record the Document detail gateway reads from a KnowledgeFS reply."""
+    grant = space_grant(KnowledgeFSOperation.GET_DOCUMENT_OUTLINE)
+    return _document_detail_gateway(reply).get_outline(grant=grant, document_id="document")
+
+
+def document_chunk_page(reply: JsonValue) -> DocumentChunkPage:
+    """The chunk page record the Document detail gateway reads from a KnowledgeFS reply."""
+    grant = space_grant(KnowledgeFSOperation.LIST_DOCUMENT_CHUNKS)
+    return _document_detail_gateway(reply).list_chunks(
+        grant=grant, document_id="document", revision=1, cursor=None, query_text=None
+    )
+
+
+class FakeKnowledgeDocumentDetail(DocumentDetailService):
+    """Document detail as the MCP tools call it, recorded and answered through the fake facade's call log."""
+
+    def __init__(self, facade: FakeKnowledgeFacade) -> None:
+        self._facade = facade
+
+    @override
+    def get_outline(self, *, context: RequestContext, control_space_id: str, document_id: str) -> DocumentOutline:
+        self._facade._record(
+            "get_document_outline",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            document_id=document_id,
+        )
+        return self._facade.answers["get_document_outline"]
+
+    @override
+    def list_chunks(
+        self,
+        *,
+        context: RequestContext,
+        control_space_id: str,
+        document_id: str,
+        revision: int,
+        cursor: str | None,
+        query_text: str | None,
+    ) -> DocumentChunkPage:
+        # The MCP tools never search inside a document, so the call log keeps only what they vary.
+        if query_text is not None:
+            raise AssertionError("MCP tools do not search the chunks of a document")
+        self._facade._record(
+            "list_document_chunks",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            document_id=document_id,
+            revision=revision,
+            cursor=cursor,
+        )
+        return self._facade.answers["list_document_chunks"]
 
 
 class FakeKnowledgeTidy(TidyService):
@@ -359,8 +406,9 @@ class FakeKnowledgeRuntime:
 
 @dataclass(frozen=True)
 class FakeKnowledgeFSServices:
-    """The one KnowledgeFS use-case group the Agent Knowledge Base transports reach."""
+    """The KnowledgeFS use-case groups the Agent Knowledge Base transports reach."""
 
+    document_detail: FakeKnowledgeDocumentDetail
     tidy: FakeKnowledgeTidy
 
 
@@ -372,8 +420,12 @@ class FakeKnowledgeApplicationServices:
 
 
 def knowledge_application_services(facade: FakeKnowledgeFacade) -> FakeKnowledgeApplicationServices:
-    """Application services whose Tidy use cases answer from the fake facade's prepared answers."""
-    return FakeKnowledgeApplicationServices(knowledge_fs=FakeKnowledgeFSServices(tidy=FakeKnowledgeTidy(facade)))
+    """Application services whose Document detail and Tidy use cases answer from the fake facade's prepared answers."""
+    return FakeKnowledgeApplicationServices(
+        knowledge_fs=FakeKnowledgeFSServices(
+            document_detail=FakeKnowledgeDocumentDetail(facade), tidy=FakeKnowledgeTidy(facade)
+        )
+    )
 
 
 def knowledge_fs_features(*, enabled: bool) -> KnowledgeFSFeatures:
