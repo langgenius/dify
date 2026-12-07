@@ -365,6 +365,91 @@ class TestRetrievalServiceInternals:
         ]
         assert all("_retrieval_allowed_document_ids" not in document.metadata for document in results)
 
+    @pytest.mark.parametrize(
+        ("provider", "model"),
+        [("other-provider", "other-embedding"), ("", "")],
+        ids=["stale-model", "empty-model"],
+    )
+    def test_retrieve_scores_weights_with_dataset_embedding_model(
+        self, monkeypatch: pytest.MonkeyPatch, internal_dataset: Dataset, provider: str, model: str
+    ) -> None:
+        internal_dataset.embedding_model_provider = "ollama"
+        internal_dataset.embedding_model = "embeddinggemma"
+        observed_weights: list[object] = []
+        monkeypatch.setattr(
+            RetrievalService,
+            "_get_dataset",
+            classmethod(lambda cls, dataset_id: internal_dataset),
+        )
+
+        def record_weights(self, *, weights=None, **_kwargs) -> None:
+            observed_weights.append(weights)
+
+        monkeypatch.setattr(RetrievalService, "_retrieve", record_weights)
+
+        app = Flask(__name__)
+        with app.app_context():
+            RetrievalService.retrieve(
+                retrieval_method=RetrievalMethod.HYBRID_SEARCH,
+                dataset_id=internal_dataset.id,
+                query="query",
+                reranking_mode=RerankMode.WEIGHTED_SCORE,
+                weights={
+                    "vector_setting": {
+                        "vector_weight": 0.7,
+                        "embedding_provider_name": provider,
+                        "embedding_model_name": model,
+                    },
+                    "keyword_setting": {"keyword_weight": 0.3},
+                },
+            )
+
+        assert observed_weights == [
+            {
+                "vector_setting": {
+                    "vector_weight": 0.7,
+                    "embedding_provider_name": "ollama",
+                    "embedding_model_name": "embeddinggemma",
+                },
+                "keyword_setting": {"keyword_weight": 0.3},
+            }
+        ]
+
+    def test_retrieve_keeps_weights_when_dataset_has_no_embedding_model(
+        self, monkeypatch: pytest.MonkeyPatch, internal_dataset: Dataset
+    ) -> None:
+        weights = {
+            "vector_setting": {
+                "vector_weight": 0.7,
+                "embedding_provider_name": "openai",
+                "embedding_model_name": "text-embedding-3-small",
+            },
+            "keyword_setting": {"keyword_weight": 0.3},
+        }
+        observed_weights: list[object] = []
+        monkeypatch.setattr(
+            RetrievalService,
+            "_get_dataset",
+            classmethod(lambda cls, dataset_id: internal_dataset),
+        )
+
+        def record_weights(self, *, weights=None, **_kwargs) -> None:
+            observed_weights.append(weights)
+
+        monkeypatch.setattr(RetrievalService, "_retrieve", record_weights)
+
+        app = Flask(__name__)
+        with app.app_context():
+            RetrievalService.retrieve(
+                retrieval_method=RetrievalMethod.HYBRID_SEARCH,
+                dataset_id=internal_dataset.id,
+                query="query",
+                reranking_mode=RerankMode.WEIGHTED_SCORE,
+                weights=weights,
+            )
+
+        assert observed_weights == [weights]
+
     def test_retrieve_does_not_add_an_unfiltered_pool_for_legacy_attachment_metadata(
         self, monkeypatch: pytest.MonkeyPatch, internal_dataset: Dataset
     ) -> None:

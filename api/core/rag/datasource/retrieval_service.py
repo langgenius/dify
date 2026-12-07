@@ -118,6 +118,19 @@ class RetrievalService:
         if not dataset:
             return []
 
+        if weights is not None and dataset.embedding_model_provider and dataset.embedding_model:
+            # Weighted scoring embeds the query to score keyword hits, so it must use the model the
+            # dataset was indexed with. Callers such as Retrieval Test pass weights as configured in the
+            # UI, where the embedding model can be empty or left over from another model.
+            weights = WeightsDict(
+                vector_setting={
+                    **weights["vector_setting"],
+                    "embedding_provider_name": dataset.embedding_model_provider,
+                    "embedding_model_name": dataset.embedding_model,
+                },
+                keyword_setting=weights["keyword_setting"],
+            )
+
         target = None
         if dataset.provider != "external" and dataset.indexing_technique == "high_quality":
             target = get_dataset_retrieval_target(dataset)
