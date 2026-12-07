@@ -16,11 +16,11 @@ import {
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
 import { useMutation } from '@tanstack/react-query'
-import { useCountDown } from 'ahooks'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getEndUserSignInUrl } from '@/app/(auth)/signin/utils/end-user-login'
 import { validPassword } from '@/config'
+import { useCountdown } from '@/hooks/use-countdown'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
@@ -71,7 +71,7 @@ const ChangePasswordForm = () => {
 
   const AUTO_REDIRECT_TIME = 5000
   const [leftTime, setLeftTime] = useState<number | undefined>(undefined)
-  const [countdown] = useCountDown({
+  const countdown = useCountdown({
     leftTime,
     onEnd: () => {
       router.replace(getSignInUrl())

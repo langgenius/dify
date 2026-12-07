@@ -1,8 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { Node } from '@/app/components/workflow/types'
-import { useEventListener } from 'ahooks'
 import { produce } from 'immer'
-import { memo } from 'react'
+import { memo, useEffect, useEffectEvent } from 'react'
 import { useReactFlow, useViewport } from 'reactflow'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { CUSTOM_NODE } from './constants'
@@ -35,7 +34,7 @@ const CandidateNodeMain = ({ candidateNode }: Props) => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
 
-  useEventListener('click', (e) => {
+  const handleClick = useEffectEvent((e: MouseEvent) => {
     e.preventDefault()
     const { screenToFlowPosition } = reactflow
     const { nodes, setNodes } = collaborativeWorkflow.getState()
@@ -115,10 +114,21 @@ const CandidateNodeMain = ({ candidateNode }: Props) => {
       handleSyncWorkflowDraft(true, true)
   })
 
-  useEventListener('contextmenu', (e) => {
+  const handleContextMenu = useEffectEvent((e: MouseEvent) => {
     e.preventDefault()
     workflowStore.setState({ candidateNode: undefined })
   })
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => handleClick(e)
+    const onContextMenu = (e: MouseEvent) => handleContextMenu(e)
+    window.addEventListener('click', onClick)
+    window.addEventListener('contextmenu', onContextMenu)
+    return () => {
+      window.removeEventListener('click', onClick)
+      window.removeEventListener('contextmenu', onContextMenu)
+    }
+  }, [])
 
   return (
     <div

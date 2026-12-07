@@ -1,8 +1,8 @@
 'use client'
-import { useCountDown } from 'ahooks'
 import { Suspense, use, useEffect, useState } from 'react'
 import { browser } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { useCountdown } from '@/hooks/use-countdown'
 import { COUNT_DOWN_TIME_MS, useCountdownLeftTimeValue, useSetCountdownLeftTime } from './storage'
 
 type CountdownProps = {
@@ -44,7 +44,7 @@ function CountdownContent({ onResend, resendDisabled, restartOnResend }: Countdo
   const storedLeftTime = useCountdownLeftTimeValue()
   const setStoredLeftTime = useSetCountdownLeftTime()
   const [leftTime, setLeftTime] = useState(() => Number(storedLeftTime || COUNT_DOWN_TIME_MS))
-  const [time] = useCountDown({
+  const time = useCountdown({
     leftTime,
     onEnd: () => {
       setLeftTime(0)
