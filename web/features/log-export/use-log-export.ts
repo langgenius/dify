@@ -194,6 +194,7 @@ export function useLogExportCreation<TParams, TBody, TTask extends LogExportTask
     } = progress
     return {
       pending: createMutation.isPending || Boolean(retryStatusCheck?.pending),
+      creating: createMutation.isPending,
       requiresStatusCheck: retryStatusCheck !== null,
       error: retryStatusCheck ? retryStatusCheck.error : createMutation.error,
       onRetry: () => {

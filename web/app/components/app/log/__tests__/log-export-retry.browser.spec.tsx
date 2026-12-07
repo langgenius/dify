@@ -170,6 +170,7 @@ it('checks latest without creating another export when the retry response is los
   await retryStatus.click()
   await statusCheck.arrived
   await expect.element(retryStatus).toBeDisabled()
+  await expect.element(progressClose).toBeEnabled()
   statusCheck.reject(networkError())
   await expect.element(retryStatus).toBeEnabled()
   expect(post).toHaveBeenCalledTimes(2)

@@ -32,6 +32,7 @@ import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from './utils'
 
 type LogExportRetry = {
   pending: boolean
+  creating: boolean
   requiresStatusCheck: boolean
   error: unknown
   onRetry: () => void
@@ -210,7 +211,7 @@ function LogExportProgressContent({
           {title}
         </DialogTitle>
         <DialogDescription className="sr-only">{appName}</DialogDescription>
-        <DialogHeaderCloseButton aria-label={closeLabel} disabled={failedExportRetry?.pending} />
+        <DialogHeaderCloseButton aria-label={closeLabel} disabled={failedExportRetry?.creating} />
       </DialogHeader>
       <DialogBody className="space-y-3">
         {active || ready ? (
@@ -298,7 +299,7 @@ function LogExportProgressContent({
             <Button
               type="button"
               variant={active ? 'primary' : 'secondary'}
-              disabled={failedExportRetry?.pending}
+              disabled={failedExportRetry?.creating}
               className="min-w-18"
             />
           }
