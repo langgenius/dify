@@ -25,8 +25,10 @@ from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import App, AppMode
 from models.tools import ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.agent.agent_package_resources import read_package_upload_files
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
+from services.agent.package_export_store import package_icon_ids
 from services.agent.package_resource_exporter import AgentPackageResourceExporter
 from services.agent.package_resource_importer import AgentPackageResourceImporter
 from services.agent.roster_package_entities import (
@@ -408,9 +410,13 @@ class AppPackageService(RosterAgentPackageReader):
                 resource_exporter=resources,
                 preserve_agent_bindings=preserve_agent_bindings,
             )
-            resources.collect_icon(session=session, tenant_id=app_model.tenant_id, metadata=prepared.data["app"])
+            metadata = [prepared.data["app"]]
             if isinstance(prepared.data.get("site"), dict):
-                resources.collect_icon(session=session, tenant_id=app_model.tenant_id, metadata=prepared.data["site"])
+                metadata.append(prepared.data["site"])
+            icon_ids = [file_id for file_id in package_icon_ids(metadata) if file_id not in resources.icon_sources]
+            icon_files = read_package_upload_files(session, tenant_id=app_model.tenant_id, file_ids=icon_ids)
+            for item in metadata:
+                resources.collect_icon(metadata=item, upload_files=icon_files)
         resources.collect_workspace_skills()
         if resources.packages:
             prepared.data["agent_packages"] = {

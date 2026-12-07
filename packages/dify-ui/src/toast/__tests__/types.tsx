@@ -77,9 +77,7 @@ export function toastTypeContracts() {
   )
   expectTypeOf(promiseResult).toEqualTypeOf<Promise<ExportResult>>()
 
-  const toaster = (
-    <Toaster toastManager={manager} timeout={3000} limit={5} offset={{ top: 16, right: 24 }} />
-  )
+  const toaster = <Toaster toastManager={manager} timeout={3000} limit={5} offset={{ top: 16 }} />
   expectTypeOf<ToasterProps['toastManager']>().toEqualTypeOf<ToastManager>()
 
   // @ts-expect-error Main toast call requires an options object with type.
@@ -96,13 +94,16 @@ export function toastTypeContracts() {
   toast.update(mainId, { type: 'loading' })
   // @ts-expect-error Toaster requires a toastManager instance.
   const missingManagerToaster = <Toaster timeout={3000} />
-  // @ts-expect-error Toaster offset only supports top and right viewport insets.
-  const invalidOffsetToaster = <Toaster toastManager={manager} offset={{ left: 16 }} />
+  // @ts-expect-error Toaster offset only supports the top viewport inset.
+  const invalidRightOffsetToaster = <Toaster toastManager={manager} offset={{ right: 24 }} />
+  // @ts-expect-error Toaster offset only supports the top viewport inset.
+  const invalidLeftOffsetToaster = <Toaster toastManager={manager} offset={{ left: 16 }} />
 
   return {
     shortcutIds,
     toaster,
     missingManagerToaster,
-    invalidOffsetToaster,
+    invalidRightOffsetToaster,
+    invalidLeftOffsetToaster,
   }
 }

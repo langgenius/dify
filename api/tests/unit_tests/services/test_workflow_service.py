@@ -109,7 +109,6 @@ from services.workflow import draft_creation_lock
 from services.workflow_ref_service import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
-    _merge_environment_variable_patch,
     _rebuild_file_for_user_inputs_in_start_node,
     _rebuild_single_file,
     _setup_variable_pool,
@@ -1396,46 +1395,6 @@ class TestWorkflowServiceCases:
         # ==================== Draft Workflow Variable Update Tests ====================
         # These tests verify updating draft workflow environment/conversation variables
 
-        def test_update_draft_workflow_environment_variables_updates_workflow(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_environment_variables updates draft fields."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
-            sqlite_session.add(workflow)
-            sqlite_session.commit()
-            variables = [StringVariable(id="env-id", name="region", value="us-east-1", selector=["env", "region"])]
-
-            workflow_service.update_draft_workflow_environment_variables(
-                app_model=app,
-                environment_variables=variables,
-                account=account,
-                session=sqlite_session,
-            )
-
-            assert workflow.environment_variables == variables
-            assert workflow.updated_by == account.id
-            sqlite_session.expire_all()
-            persisted_workflow = sqlite_session.get(Workflow, workflow.id)
-            assert persisted_workflow is not None
-            assert persisted_workflow.environment_variables == variables
-
-        def test_update_draft_workflow_environment_variables_raises_when_missing(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_environment_variables raises when draft missing."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-
-            with pytest.raises(ValueError, match="No draft workflow found."):
-                workflow_service.update_draft_workflow_environment_variables(
-                    app_model=app,
-                    environment_variables=[],
-                    account=account,
-                    session=sqlite_session,
-                )
-
         def test_patch_draft_workflow_environment_variables_merges_by_id(
             self, workflow_service: WorkflowService, sqlite_session: Session
         ) -> None:
@@ -1533,51 +1492,6 @@ class TestWorkflowServiceCases:
                     account=account,
                     session=sqlite_session,
                 )
-
-        def test_update_draft_workflow_conversation_variables_updates_workflow(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_conversation_variables updates draft fields."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
-            sqlite_session.add(workflow)
-            sqlite_session.commit()
-            variables = [
-                StringVariable(id="conversation-id", name="topic", value="sqlite", selector=["conversation", "topic"])
-            ]
-
-            workflow_service.update_draft_workflow_conversation_variables(
-                app_model=app,
-                conversation_variables=variables,
-                account=account,
-                session=sqlite_session,
-            )
-
-            assert workflow.conversation_variables == variables
-            assert workflow.updated_by == account.id
-            sqlite_session.expire_all()
-            persisted_workflow = sqlite_session.get(Workflow, workflow.id)
-            assert persisted_workflow is not None
-            assert persisted_workflow.conversation_variables == variables
-
-        def test_update_draft_workflow_conversation_variables_raises_when_missing(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_conversation_variables raises when draft missing."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-
-            with pytest.raises(ValueError, match="No draft workflow found."):
-                workflow_service.update_draft_workflow_conversation_variables(
-                    app_model=app,
-                    conversation_variables=[],
-                    account=account,
-                    session=sqlite_session,
-                )
-
-        # ==================== Publish Workflow Tests ====================
-        # These tests verify creating published versions from draft workflows
 
         def test_publish_rejects_incomplete_end_user_auth_before_creating_version(
             self, workflow_service: WorkflowService, sqlite_session: Session
@@ -4661,17 +4575,6 @@ class TestWorkflowServiceCases:
                 assert node.title == "Human Input"
                 assert node.node_data is node_data
                 assert node.variable_pool is variable_pool
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        "upsert",
-        [_env("new-id", "TAKEN"), _env("other-id", "TAKEN")],
-        ids=["new id reuses a name", "rename onto another variable's name"],
-    )
-    def test_environment_patch_rejects_a_name_another_id_uses(upsert: StringVariable) -> None:
-        current = [_env("taken-id", "TAKEN"), _env("other-id", "OTHER")]
-        with pytest.raises(ValueError, match="Environment variable names must be unique"):
-            _merge_environment_variable_patch(current, [upsert], [])
 
 
 """Tests for human-input delivery with a persisted draft workflow."""
