@@ -318,11 +318,11 @@ class WorkflowRunRestore:
                 ", ".join(sorted(unknown_fields)),
             )
 
-        # Use dialect-specific idempotent insert (ON CONFLICT DO NOTHING / INSERT IGNORE)
-        if session.get_bind().dialect.name == "postgresql":
-            stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
-        else:
+        # Use dialect-specific idempotent insert (INSERT IGNORE on MySQL, ON CONFLICT DO NOTHING otherwise)
+        if session.get_bind().dialect.name == "mysql":
             stmt = mysql_insert(model).values(converted_records).prefix_with("IGNORE")
+        else:
+            stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
 
         result = session.execute(stmt)
         return cast(CursorResult, result).rowcount or 0
