@@ -18,6 +18,12 @@ from services.knowledge_fs.operation_specs import (
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteJSONRequest
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
+# Resources KnowledgeFS addresses outside a knowledge base path; their requests name the knowledge base in the query.
+_SPACE_IN_QUERY_KINDS = frozenset(
+    {KnowledgeFSResourceKind.JOB, KnowledgeFSResourceKind.QUERY, KnowledgeFSResourceKind.RESEARCH_TASK}
+)
+_SPACE_PATH_PREFIX = "/knowledge-spaces/"
+
 
 class KnowledgeFSJSONRemote(Protocol):
     def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> JsonValue: ...
@@ -35,8 +41,13 @@ class KnowledgeFSRemoteCalls:
         payload: JsonValue | None = None,
         query: tuple[tuple[str, str], ...] = (),
         path_parameters: tuple[tuple[str, str], ...] = (),
+        headers: tuple[tuple[str, str], ...] = (),
     ) -> JsonValue:
-        """Run the granted operation as one buffered JSON request and return the decoded reply."""
+        """Run the granted operation as one buffered JSON request and return the decoded reply.
+
+        An operation on a job, a query or a research task whose path does not name the knowledge
+        base carries the knowledge base as the last ``knowledgeSpaceId`` query parameter.
+        """
         operation = grant.operation
         spec = KNOWLEDGE_FS_OPERATION_SPECS[operation]
         if spec.transport is not KnowledgeFSTransport.JSON:
@@ -45,23 +56,27 @@ class KnowledgeFSRemoteCalls:
             )
         if spec.kfs_path is None:
             raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation}")
+        path = resolve_product_path(
+            template=spec.kfs_path,
+            knowledge_space_id=grant.knowledge_space_id,
+            resource_id=None,
+            resource_resolver=spec.resource_resolver,
+            path_parameters=path_parameters,
+        )
+        if spec.resource_resolver in _SPACE_IN_QUERY_KINDS and not path.startswith(_SPACE_PATH_PREFIX):
+            query = (*query, ("knowledgeSpaceId", grant.knowledge_space_id))
         return self._load_remote().execute_json(
             KnowledgeFSRemoteJSONRequest(
                 operation_id=operation,
                 method=spec.method,
-                path=resolve_product_path(
-                    template=spec.kfs_path,
-                    knowledge_space_id=grant.knowledge_space_id,
-                    resource_id=None,
-                    resource_resolver=spec.resource_resolver,
-                    path_parameters=path_parameters,
-                ),
+                path=path,
                 namespace_id=grant.workspace_id,
                 knowledge_space_id=grant.knowledge_space_id,
                 capability_token=grant.capability_token,
                 trace_id=grant.trace_id,
                 payload=payload,
                 query=query,
+                headers=headers,
             )
         )
 

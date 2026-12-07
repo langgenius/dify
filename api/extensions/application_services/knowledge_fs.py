@@ -4,6 +4,9 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from services.knowledge_fs.quality.adapters import RemoteQualityGateway
+from services.knowledge_fs.quality.application import QualityService
+from services.knowledge_fs.query_image_previews.adapters import UploadedQueryImagePreviews
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
@@ -15,6 +18,7 @@ from services.knowledge_fs.tidy.application import TidyService
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
+    quality: QualityService
     space_settings: SpaceSettingsService
     tidy: TidyService
 
@@ -28,6 +32,11 @@ def build_knowledge_fs_services(*, database_client: sessionmaker[Session]) -> Kn
     space_access = CapabilitySpaceAccess(load_issuer=lambda: get_knowledge_fs_runtime(database_client).broker)
     remote = KnowledgeFSRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote)
     return KnowledgeFSServices(
+        quality=QualityService(
+            space_access=space_access,
+            gateway=RemoteQualityGateway(remote=remote),
+            query_image_previews=UploadedQueryImagePreviews(),
+        ),
         space_settings=SpaceSettingsService(
             space_access=space_access, gateway=RemoteSpaceSettingsGateway(remote=remote)
         ),

@@ -11,6 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
+from enums.knowledge_fs import KnowledgeFSRetrievalMode
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 
@@ -20,12 +21,6 @@ class KnowledgeFSConfigurationState(StrEnum):
     PENDING_VALIDATION = "pending-validation"
     SETUP_REQUIRED = "setup-required"
     VALIDATION_FAILED = "validation-failed"
-
-
-class KnowledgeFSRetrievalMode(StrEnum):
-    DEEP = "deep"
-    FAST = "fast"
-    RESEARCH = "research"
 
 
 class KnowledgeFSScoreThresholdStage(StrEnum):

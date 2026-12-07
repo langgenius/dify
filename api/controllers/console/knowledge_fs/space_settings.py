@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.knowledge_fs.error import (
     KNOWLEDGE_FS_SPACE_CALL_ERRORS,
     KnowledgeFSConflictHTTPError,
@@ -18,7 +19,8 @@ from controllers.console.knowledge_fs.error import (
     KnowledgeFSResourceNotFoundHTTPError,
     knowledge_fs_space_call_errors,
 )
-from controllers.console.knowledge_fs.knowledge_fs_admission import knowledge_fs_admission, knowledge_fs_validate
+from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled, knowledge_fs_validate
+from enums.knowledge_fs import KnowledgeFSRetrievalMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -32,7 +34,6 @@ from services.knowledge_fs.space_settings.contracts import (
     KnowledgeFSProfileMigrationRunState,
     KnowledgeFSReadinessIssueCode,
     KnowledgeFSReadinessIssueField,
-    KnowledgeFSRetrievalMode,
     KnowledgeFSScoreThresholdStage,
     ModelSelection,
     RerankProfile,
@@ -238,7 +239,8 @@ class KnowledgeFSSpaceSettingsApi(Resource):
         "Agent Knowledge Base settings",
         console_ns.models[KnowledgeFSSettingsResponse.__name__],
     )
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     def get(self, request_context: RequestContext, control_space_id: str):
         with knowledge_fs_space_call_errors():
             settings = application_services().knowledge_fs.space_settings.get_settings(
@@ -258,7 +260,8 @@ class KnowledgeFSSpaceSettingsApi(Resource):
         "Agent Knowledge Base settings updated",
         console_ns.models[KnowledgeFSSettingsUpdateResponse.__name__],
     )
-    @knowledge_fs_admission(billing_rate_limit=True)
+    @console_account_admission(billing_rate_limit="knowledge")
+    @knowledge_fs_enabled
     @knowledge_fs_validate(KnowledgeFSSettingsPayload)
     def patch(self, payload: KnowledgeFSSettingsPayload, request_context: RequestContext, control_space_id: str):
         with knowledge_fs_space_call_errors(), _settings_change_errors():
@@ -276,7 +279,8 @@ class KnowledgeFSSpaceSettingsMigrationApi(Resource):
         "Agent Knowledge Base settings migration",
         console_ns.models[KnowledgeFSProfileMigrationResponse.__name__],
     )
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     def get(self, request_context: RequestContext, control_space_id: str, migration_id: str):
         with knowledge_fs_space_call_errors():
             migration = application_services().knowledge_fs.space_settings.get_profile_migration(

@@ -541,7 +541,7 @@ export type KnowledgeFsGoldenQuestionPayload = {
   annotation?: string
   evidence_text?: string
   expected_evidence_ids?: Array<string>
-  match_policy?: 'all' | 'any'
+  match_policy?: KnowledgeFsGoldenQuestionMatchPolicy
   question: string
   source_bad_case_id?: string | null
   tags?: Array<string>
@@ -553,16 +553,16 @@ export type KnowledgeFsGoldenQuestionResponse = {
   evidence_text?: string
   expected_evidence_ids?: Array<string>
   id: string
-  match_policy?: 'all' | 'any'
+  match_policy?: KnowledgeFsGoldenQuestionMatchPolicy
   question: string
-  status: 'active' | 'draft' | 'paused' | 'stale'
-  status_reason?: 'source-deleted' | 'source-disabled' | null
+  status: KnowledgeFsGoldenQuestionStatus
+  status_reason?: KnowledgeFsGoldenQuestionStatusReason | null
   tags: Array<string>
   updated_at: string
 }
 
 export type KnowledgeFsGoldenQuestionBulkImportPayload = {
-  match_policy?: 'all' | 'any'
+  match_policy?: KnowledgeFsGoldenQuestionMatchPolicy
   minimum_similarity?: number
   rows: Array<KnowledgeFsGoldenQuestionBulkImportRowPayload>
 }
@@ -754,7 +754,7 @@ export type KnowledgeFsBadCaseResponse = {
   reason: string
   replay_run_id?: string | null
   revision: number
-  status: 'dismissed' | 'fixed' | 'open' | 'replaying'
+  status: KnowledgeFsBadCaseStatus
   tags: Array<string>
   updated_at: string
 }
@@ -763,7 +763,7 @@ export type KnowledgeFsBadCaseUpdatePayload = {
   expected_revision: number
   reason?: string | null
   replay_run_id?: string | null
-  status: 'dismissed' | 'fixed' | 'open' | 'replaying'
+  status: KnowledgeFsBadCaseStatus
   tags?: Array<string> | null
 }
 
@@ -778,7 +778,7 @@ export type KnowledgeFsQualityReplayListResponse = {
 
 export type KnowledgeFsQualityReplayPayload = {
   golden_question_ids?: Array<string> | null
-  mode?: 'deep' | 'fast' | 'research' | null
+  mode?: KnowledgeFsRetrievalMode | null
   selection?: 'all-active' | null
 }
 
@@ -789,10 +789,10 @@ export type KnowledgeFsQualityReplayResponse = {
   id: string
   items: Array<KnowledgeFsQualityReplayItem>
   knowledge_space_id: string
-  mode: 'deep' | 'fast' | 'research'
+  mode: KnowledgeFsRetrievalMode
   provenance: KnowledgeFsQualityReplayProvenance
   revision: number
-  state: 'canceled' | 'failed' | 'passed' | 'queued' | 'running'
+  state: KnowledgeFsQualityReplayState
   summary: KnowledgeFsQualityReplaySummary
   updated_at: string
 }
@@ -1463,7 +1463,7 @@ export type KnowledgeFsAnswerTraceResponse = {
   evidence_bundle_id?: string | null
   id: string
   knowledge_space_id: string
-  mode: 'auto' | 'deep' | 'fast' | 'research'
+  mode: KnowledgeFsTraceMode
   query: string
   query_images?: Array<KnowledgeFsQueryImageResponse>
   source?: KnowledgeFsTraceSource
@@ -2026,6 +2026,12 @@ export type KnowledgeFsDocumentOutlineNodeResponse = {
 
 export type FileScanFallbackAction = 'allow' | 'block'
 
+export type KnowledgeFsGoldenQuestionMatchPolicy = 'all' | 'any'
+
+export type KnowledgeFsGoldenQuestionStatus = 'active' | 'draft' | 'paused' | 'stale'
+
+export type KnowledgeFsGoldenQuestionStatusReason = 'source-deleted' | 'source-disabled'
+
 export type KnowledgeFsGoldenQuestionBulkImportRowPayload = {
   evidence: string
   question: string
@@ -2037,7 +2043,7 @@ export type KnowledgeFsGoldenQuestionBulkImportItemResponse = {
   question_id: string
   row_index: number
   similarity?: number | null
-  status: 'active' | 'draft'
+  status: KnowledgeFsGoldenQuestionImportStatus
 }
 
 export type KnowledgeFsGoldenQuestionEvidenceCandidateResponse = {
@@ -2176,14 +2182,18 @@ export type KnowledgeFsOverviewCountComparisonResponse = {
   value: number
 }
 
+export type KnowledgeFsBadCaseStatus = 'dismissed' | 'fixed' | 'open' | 'replaying'
+
+export type KnowledgeFsRetrievalMode = 'deep' | 'fast' | 'research'
+
 export type KnowledgeFsQualityReplayItem = {
   golden_question_id: string
   id: string
-  match_policy: 'all' | 'any'
+  match_policy: KnowledgeFsGoldenQuestionMatchPolicy
   ordinal: number
   question: string
   result?: KnowledgeFsQualityReplayItemResult | null
-  state: 'canceled' | 'failed' | 'passed' | 'queued' | 'running'
+  state: KnowledgeFsQualityReplayState
 }
 
 export type KnowledgeFsQualityReplayProvenance = {
@@ -2191,6 +2201,8 @@ export type KnowledgeFsQualityReplayProvenance = {
   projection: KnowledgeFsQualityReplayProjectionProvenance
   retrieval: KnowledgeFsQualityReplayRetrievalProvenance
 }
+
+export type KnowledgeFsQualityReplayState = 'canceled' | 'failed' | 'passed' | 'queued' | 'running'
 
 export type KnowledgeFsQualityReplaySummary = {
   completed: number
@@ -2639,7 +2651,7 @@ export type KnowledgeFsTraceResponse = {
   evidence_state?: string | null
   final_score?: number | null
   id: string
-  mode: 'auto' | 'deep' | 'fast' | 'research'
+  mode: KnowledgeFsTraceMode
   open_bad_case_id?: string | null
   profile: KnowledgeFsTraceProfileResponse
   query: string
@@ -2650,6 +2662,8 @@ export type KnowledgeFsTraceResponse = {
   stages: Array<KnowledgeFsTraceStageResponse>
 }
 
+export type KnowledgeFsTraceMode = 'auto' | 'deep' | 'fast' | 'research'
+
 export type KnowledgeFsTraceSource = 'agent' | 'mcp' | 'retrieval_test' | 'service_api' | 'workflow'
 
 export type KnowledgeFsAnswerTraceStepResponse = {
@@ -2659,11 +2673,11 @@ export type KnowledgeFsAnswerTraceStepResponse = {
   }
   name: string
   started_at: string
-  status: 'error' | 'ok' | 'skipped'
+  status: KnowledgeFsTraceStepStatus
 }
 
 export type KnowledgeFsTraceEntryResponse = {
-  kind: 'directory' | 'resource'
+  kind: KnowledgeFsTraceEntryKind
   metadata: {
     [key: string]: unknown
   }
@@ -2767,6 +2781,8 @@ export type KnowledgeFsDurableDeletionProgressResponse = {
   total_items?: number | null
 }
 
+export type KnowledgeFsGoldenQuestionImportStatus = 'active' | 'draft'
+
 export type KnowledgeFsControlSpacePermissionRole = 'editor' | 'owner' | 'viewer'
 
 export type KnowledgeFsOverviewActivityActorResponse = {
@@ -2840,8 +2856,6 @@ export type KnowledgeFsReadinessIssueCode =
 
 export type KnowledgeFsReadinessIssueField = 'embedding' | 'publication' | 'reasoning' | 'rerank'
 
-export type KnowledgeFsRetrievalMode = 'deep' | 'fast' | 'research'
-
 export type KnowledgeFsProductRerankProfile = {
   enabled: boolean
   model?: KnowledgeFsProfileModelSelection | null
@@ -2907,8 +2921,12 @@ export type KnowledgeFsTraceScoresResponse = {
 export type KnowledgeFsTraceStageResponse = {
   candidate_count?: number | null
   name: string
-  status: 'error' | 'ok' | 'skipped'
+  status: KnowledgeFsTraceStepStatus
 }
+
+export type KnowledgeFsTraceStepStatus = 'error' | 'ok' | 'skipped'
+
+export type KnowledgeFsTraceEntryKind = 'directory' | 'resource'
 
 export type KnowledgeFsQualityReplayEvidenceDiff = {
   evidence_items?: Array<KnowledgeFsQualityReplayEvidenceItem> | null

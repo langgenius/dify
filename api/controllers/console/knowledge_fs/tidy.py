@@ -6,13 +6,14 @@ from pydantic.alias_generators import to_snake
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.knowledge_fs.error import (
     KNOWLEDGE_FS_SPACE_CALL_ERRORS,
     KnowledgeFSConflictHTTPError,
     KnowledgeFSResourceNotFoundHTTPError,
     knowledge_fs_space_call_errors,
 )
-from controllers.console.knowledge_fs.knowledge_fs_admission import knowledge_fs_admission, knowledge_fs_validate
+from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled, knowledge_fs_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -279,7 +280,8 @@ register_response_schema_models(
 class KnowledgeFSTidySettingsApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
     @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidySettingsResponse.__name__])
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     def get(self, request_context: RequestContext, control_space_id: str):
         """Read whether Tidy and its conflict detection are on for the knowledge base, with the settings revision."""
         with knowledge_fs_space_call_errors():
@@ -291,7 +293,8 @@ class KnowledgeFSTidySettingsApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
     @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidySettingsResponse.__name__])
     @console_ns.expect(console_ns.models[KnowledgeFSTidySettingsPayload.__name__])
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     @knowledge_fs_validate(KnowledgeFSTidySettingsPayload)
     def patch(self, payload: KnowledgeFSTidySettingsPayload, request_context: RequestContext, control_space_id: str):
         """Turn Tidy or its conflict detection on or off; needs edit permission and the current revision."""
@@ -306,7 +309,8 @@ class KnowledgeFSTidySettingsApi(Resource):
 class KnowledgeFSTidySummaryApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
     @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidySummaryResponse.__name__])
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     def get(self, request_context: RequestContext, control_space_id: str):
         """Count findings by status and kind, and report scan progress and model calls so far."""
         with knowledge_fs_space_call_errors():
@@ -321,7 +325,8 @@ class KnowledgeFSTidyFindingsApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
     @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyFindingListResponse.__name__])
     @console_ns.doc(params=query_params_from_model(KnowledgeFSTidyFindingQuery))
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     @knowledge_fs_validate(KnowledgeFSTidyFindingQuery)
     def get(self, query: KnowledgeFSTidyFindingQuery, request_context: RequestContext, control_space_id: str):
         """List a page of findings (duplicate, similar, conflict), optionally by status and kind.
@@ -340,7 +345,8 @@ class KnowledgeFSTidyScansApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
     @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyScanListResponse.__name__])
     @console_ns.doc(params=query_params_from_model(KnowledgeFSTidyScanQuery))
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     @knowledge_fs_validate(KnowledgeFSTidyScanQuery)
     def get(self, query: KnowledgeFSTidyScanQuery, request_context: RequestContext, control_space_id: str):
         """List a page of per-document scan records, optionally by state.
@@ -362,7 +368,8 @@ class KnowledgeFSTidyActionApi(Resource):
     )
     @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyFindingResponse.__name__])
     @console_ns.expect(console_ns.models[KnowledgeFSTidyActionPayload.__name__])
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     @knowledge_fs_validate(KnowledgeFSTidyActionPayload)
     def post(
         self,
@@ -389,7 +396,8 @@ class KnowledgeFSTidyActionApi(Resource):
 class KnowledgeFSTidyRetryApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
     @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyRetryResponse.__name__])
-    @knowledge_fs_admission()
+    @console_account_admission()
+    @knowledge_fs_enabled
     def post(self, request_context: RequestContext, control_space_id: str):
         """Retry the knowledge base's Tidy scans and report how many were resumed."""
         with knowledge_fs_space_call_errors():

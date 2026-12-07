@@ -108,3 +108,29 @@ def test_a_child_resource_path_needs_its_resource_id() -> None:
             resource_resolver=KnowledgeFSResourceKind.DOCUMENT,
             path_parameters=(),
         )
+
+
+def test_a_call_on_a_query_names_the_space_last_in_the_query_and_carries_its_headers() -> None:
+    remote = RecordingRemote(reply={})
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+
+    calls.json(
+        grant=_grant(KnowledgeFSOperation.LIST_TRACE_EVIDENCE),
+        query=(("limit", "25"),),
+        path_parameters=(("traceId", "trace-9"),),
+        headers=(("Idempotency-Key", "key-00001"),),
+    )
+
+    assert remote.requests[0]["path"] == "/queries/trace-9/evidence"
+    assert remote.requests[0]["query"] == [["limit", "25"], ["knowledgeSpaceId", "ks-1"]]
+    assert remote.requests[0]["headers"] == [["Idempotency-Key", "key-00001"]]
+
+
+def test_a_call_addressed_under_the_space_does_not_repeat_it_in_the_query() -> None:
+    remote = RecordingRemote(reply={})
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+
+    calls.json(grant=_grant(KnowledgeFSOperation.LIST_TRACES), query=(("cursor", "c"),))
+
+    assert remote.requests[0]["path"] == "/knowledge-spaces/ks-1/quality/traces"
+    assert remote.requests[0]["query"] == [["cursor", "c"]]

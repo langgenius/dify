@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
+from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
 from services.knowledge_fs.buffered_upload_admission import (
     DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION,
     KnowledgeFSBufferedUploadAdmissionPort,
@@ -18,14 +19,8 @@ from services.knowledge_fs.capability_broker import (
 )
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
-    KnowledgeFSAnswerTraceResponse,
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSBadCaseCreatePayload,
-    KnowledgeFSBadCaseListResponse,
-    KnowledgeFSBadCaseResponse,
-    KnowledgeFSBadCaseTraceReferenceResponse,
-    KnowledgeFSBadCaseUpdatePayload,
     KnowledgeFSBulkDeletionAcceptedResponse,
     KnowledgeFSBulkDocumentAvailabilityPayload,
     KnowledgeFSBulkDocumentAvailabilityResponse,
@@ -59,18 +54,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSDurableDeletionJobResponse,
     KnowledgeFSEmbeddingSettingsResponse,
     KnowledgeFSFindQuery,
-    KnowledgeFSGoldenQuestionBulkImportPayload,
-    KnowledgeFSGoldenQuestionBulkImportRemotePayload,
-    KnowledgeFSGoldenQuestionBulkImportRemoteRowPayload,
-    KnowledgeFSGoldenQuestionBulkImportResponse,
-    KnowledgeFSGoldenQuestionEvidenceMatchPayload,
-    KnowledgeFSGoldenQuestionEvidenceMatchRemotePayload,
-    KnowledgeFSGoldenQuestionEvidenceMatchResponse,
-    KnowledgeFSGoldenQuestionListResponse,
-    KnowledgeFSGoldenQuestionPayload,
-    KnowledgeFSGoldenQuestionRemotePayload,
-    KnowledgeFSGoldenQuestionResponse,
-    KnowledgeFSGoldenQuestionUpdateRemotePayload,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
@@ -95,11 +78,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOverviewQueryOutcomesResponse,
     KnowledgeFSPresignedUploadResponse,
     KnowledgeFSProfileMigrationResponse,
-    KnowledgeFSQualityReplayListResponse,
-    KnowledgeFSQualityReplayPayload,
-    KnowledgeFSQualityReplayResponse,
     KnowledgeFSQueryCreatePayload,
-    KnowledgeFSQueryImageResponse,
     KnowledgeFSQueryResponse,
     KnowledgeFSResearchTaskCreatePayload,
     KnowledgeFSResearchTaskListResponse,
@@ -139,9 +118,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSpaceUpdatePayload,
     KnowledgeFSStatQuery,
     KnowledgeFSStatResponse,
-    KnowledgeFSTraceEntryListResponse,
-    KnowledgeFSTraceListResponse,
-    KnowledgeFSTraceResponse,
     KnowledgeFSTreeQuery,
     KnowledgeFSTreeResponse,
     KnowledgeFSUploadPartPresignPayload,
@@ -219,7 +195,7 @@ class KnowledgeFSDataFacade:
 
     @staticmethod
     def _query_images_of(
-        *responses: KnowledgeFSResearchTaskResponse | KnowledgeFSAnswerTraceResponse | KnowledgeFSTraceResponse,
+        *responses: KnowledgeFSResearchTaskResponse,
     ) -> list[KnowledgeFSQueryImageResponse]:
         return [image for response in responses for image in response.query_images]
 
@@ -2104,406 +2080,6 @@ class KnowledgeFSDataFacade:
         )
         return tasks
 
-    def list_traces(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        cursor: str | None = None,
-        source: str | None = None,
-    ) -> KnowledgeFSTraceListResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listTraces",
-            query=_trace_list_query(cursor=cursor, source=source),
-        )
-        traces = KnowledgeFSTraceListResponse.model_validate(raw)
-        self._attach_query_image_previews(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            images=self._query_images_of(*traces.data),
-        )
-        return traces
-
-    def list_golden_questions(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        cursor: str | None = None,
-        limit: int = 50,
-    ) -> KnowledgeFSGoldenQuestionListResponse:
-        query = (("limit", str(limit)),) + ((("cursor", cursor),) if cursor else ())
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listGoldenQuestions",
-            query=query,
-        )
-        return KnowledgeFSGoldenQuestionListResponse.model_validate(raw)
-
-    def create_golden_question(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSGoldenQuestionPayload,
-    ) -> KnowledgeFSGoldenQuestionResponse:
-        metadata: dict[str, object] = {
-            "annotation": payload.annotation,
-            "evidenceText": payload.evidence_text,
-            "matchPolicy": payload.match_policy,
-        }
-        if payload.source_bad_case_id is not None:
-            metadata["sourceBadCaseId"] = payload.source_bad_case_id
-        remote_payload = KnowledgeFSGoldenQuestionRemotePayload(
-            expected_evidence_ids=payload.expected_evidence_ids,
-            metadata=metadata,
-            question=payload.question,
-            tags=payload.tags,
-        )
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="createGoldenQuestion",
-            payload=remote_payload,
-        )
-        return KnowledgeFSGoldenQuestionResponse.model_validate(raw)
-
-    def update_golden_question(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        question_id: str,
-        payload: KnowledgeFSGoldenQuestionPayload,
-    ) -> KnowledgeFSGoldenQuestionResponse:
-        metadata: dict[str, object] = {"annotation": payload.annotation}
-        if "evidence_text" in payload.model_fields_set:
-            metadata["evidenceText"] = payload.evidence_text
-        if "match_policy" in payload.model_fields_set:
-            metadata["matchPolicy"] = payload.match_policy
-        if payload.source_bad_case_id is not None:
-            metadata["sourceBadCaseId"] = payload.source_bad_case_id
-        remote_payload = KnowledgeFSGoldenQuestionUpdateRemotePayload(
-            expected_evidence_ids=(
-                payload.expected_evidence_ids if "expected_evidence_ids" in payload.model_fields_set else None
-            ),
-            metadata=metadata,
-            question=payload.question,
-            tags=payload.tags,
-        )
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="updateGoldenQuestion",
-            resource_id=question_id,
-            path_parameters=(("questionId", question_id),),
-            payload=remote_payload,
-        )
-        return KnowledgeFSGoldenQuestionResponse.model_validate(raw)
-
-    def match_golden_question_evidence(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSGoldenQuestionEvidenceMatchPayload,
-    ) -> KnowledgeFSGoldenQuestionEvidenceMatchResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="matchGoldenQuestionEvidence",
-            payload=KnowledgeFSGoldenQuestionEvidenceMatchRemotePayload(
-                evidence_texts=[payload.evidence] if payload.evidence else None,
-                minimum_similarity=payload.minimum_similarity,
-                node_ids=payload.node_ids or None,
-                top_k=payload.top_k,
-            ),
-        )
-        if not isinstance(raw, dict):
-            raise KnowledgeFSProductRemoteError("KnowledgeFS returned an invalid evidence match response")
-        if payload.node_ids:
-            return KnowledgeFSGoldenQuestionEvidenceMatchResponse.model_validate(
-                {
-                    "candidates": raw.get("resolvedEvidence", []),
-                    "evidence": "",
-                    "matched": False,
-                }
-            )
-        items = raw.get("items")
-        if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
-            raise KnowledgeFSProductRemoteError("KnowledgeFS returned an invalid evidence match response")
-        item = items[0]
-        return KnowledgeFSGoldenQuestionEvidenceMatchResponse.model_validate(
-            {
-                "candidates": item.get("candidates", []),
-                "evidence": item.get("evidenceText", payload.evidence or ""),
-                "matched": item.get("matched", False),
-            }
-        )
-
-    def bulk_import_golden_questions(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSGoldenQuestionBulkImportPayload,
-    ) -> KnowledgeFSGoldenQuestionBulkImportResponse:
-        remote_payload = KnowledgeFSGoldenQuestionBulkImportRemotePayload(
-            match_policy=payload.match_policy,
-            minimum_similarity=payload.minimum_similarity,
-            rows=[
-                KnowledgeFSGoldenQuestionBulkImportRemoteRowPayload(
-                    evidence=row.evidence,
-                    metadata={"evidenceText": row.evidence, "importSource": "csv"},
-                    question=row.question,
-                    tags=row.tags,
-                )
-                for row in payload.rows
-            ],
-        )
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="bulkImportGoldenQuestions",
-            payload=remote_payload,
-        )
-        return KnowledgeFSGoldenQuestionBulkImportResponse.model_validate(raw)
-
-    def delete_golden_question(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        question_id: str,
-    ) -> None:
-        self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="deleteGoldenQuestion",
-            resource_id=question_id,
-            path_parameters=(("questionId", question_id),),
-        )
-
-    def list_bad_cases(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        cursor: str | None = None,
-        limit: int = 50,
-    ) -> KnowledgeFSBadCaseListResponse:
-        query = (("limit", str(limit)),) + ((("cursor", cursor),) if cursor else ())
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listQualityBadCases",
-            query=query,
-        )
-        return KnowledgeFSBadCaseListResponse.model_validate(raw)
-
-    def create_bad_case(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSBadCaseCreatePayload,
-    ) -> KnowledgeFSBadCaseResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="createQualityBadCase",
-            payload=payload,
-        )
-        return KnowledgeFSBadCaseResponse.model_validate(raw)
-
-    def get_bad_case(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        bad_case_id: str,
-    ) -> KnowledgeFSBadCaseResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getQualityBadCase",
-            resource_id=bad_case_id,
-            path_parameters=(("badCaseId", bad_case_id),),
-        )
-        return KnowledgeFSBadCaseResponse.model_validate(raw)
-
-    def update_bad_case(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        bad_case_id: str,
-        payload: KnowledgeFSBadCaseUpdatePayload,
-    ) -> KnowledgeFSBadCaseResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="updateQualityBadCase",
-            resource_id=bad_case_id,
-            path_parameters=(("badCaseId", bad_case_id),),
-            payload=payload,
-        )
-        return KnowledgeFSBadCaseResponse.model_validate(raw)
-
-    def get_bad_case_trace_reference(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        bad_case_id: str,
-    ) -> KnowledgeFSBadCaseTraceReferenceResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getQualityBadCaseTraceReference",
-            resource_id=bad_case_id,
-            path_parameters=(("badCaseId", bad_case_id),),
-        )
-        return KnowledgeFSBadCaseTraceReferenceResponse.model_validate(raw)
-
-    def create_quality_replay(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSQualityReplayPayload,
-        idempotency_key: str,
-    ) -> KnowledgeFSQualityReplayResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="createQualityReplay",
-            payload=payload,
-            headers=(("Idempotency-Key", idempotency_key),),
-        )
-        return KnowledgeFSQualityReplayResponse.model_validate(raw)
-
-    def list_quality_replays(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        cursor: str | None = None,
-        limit: int = 20,
-        mode: Literal["deep", "fast", "research"] | None = None,
-        state: Literal["queued", "running", "passed", "failed", "canceled"] | None = None,
-    ) -> KnowledgeFSQualityReplayListResponse:
-        query: tuple[tuple[str, str], ...] = (("limit", str(limit)),)
-        if cursor:
-            query += (("cursor", cursor),)
-        if mode:
-            query += (("mode", mode),)
-        if state:
-            query += (("state", state),)
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listQualityReplays",
-            query=query,
-        )
-        return KnowledgeFSQualityReplayListResponse.model_validate(raw)
-
-    def get_quality_replay(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        run_id: str,
-        evidence_item_id: str | None = None,
-    ) -> KnowledgeFSQualityReplayResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getQualityReplay",
-            resource_id=run_id,
-            path_parameters=(("runId", run_id),),
-            query=(("evidenceItemId", evidence_item_id),) if evidence_item_id else (),
-        )
-        return KnowledgeFSQualityReplayResponse.model_validate(raw)
-
-    def get_trace(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, trace_id: str
-    ) -> KnowledgeFSAnswerTraceResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getTrace",
-            resource_id=trace_id,
-            path_parameters=(("traceId", trace_id),),
-        )
-        trace = KnowledgeFSAnswerTraceResponse.model_validate(raw)
-        self._attach_query_image_previews(
-            tenant_id=tenant_id, account_id=account_id, images=self._query_images_of(trace)
-        )
-        return trace
-
-    def list_trace_entries(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        trace_id: str,
-        kind: Literal["conflicts", "evidence", "missing"],
-        cursor: str | None = None,
-        limit: int = 100,
-    ) -> KnowledgeFSTraceEntryListResponse:
-        operation_id = {
-            "conflicts": "listTraceConflicts",
-            "evidence": "listTraceEvidence",
-            "missing": "listTraceMissing",
-        }[kind]
-        query = (("limit", str(limit)),) + ((("cursor", cursor),) if cursor else ())
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id=operation_id,
-            resource_id=trace_id,
-            path_parameters=(("traceId", trace_id),),
-            query=query,
-        )
-        return KnowledgeFSTraceEntryListResponse.model_validate(raw)
-
     def execute_service(
         self,
         *,
@@ -2744,15 +2320,6 @@ def _assert_sse_bff_ready(operation_id: str) -> None:
 
 
 __all__ = ["KnowledgeFSDataFacade"]
-
-
-def _trace_list_query(*, cursor: str | None, source: str | None) -> tuple[tuple[str, str], ...]:
-    query: list[tuple[str, str]] = []
-    if cursor:
-        query.append(("cursor", cursor))
-    if source:
-        query.append(("source", source))
-    return tuple(query)
 
 
 def _update_managed_settings(

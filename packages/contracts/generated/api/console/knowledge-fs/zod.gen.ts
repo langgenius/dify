@@ -216,44 +216,6 @@ export const zFileScanPolicyResponse = z.object({
 })
 
 /**
- * KnowledgeFSGoldenQuestionPayload
- */
-export const zKnowledgeFsGoldenQuestionPayload = z.object({
-  annotation: z.string().max(2000).optional().default(''),
-  evidence_text: z.string().max(8000).optional().default(''),
-  expected_evidence_ids: z.array(z.string()).max(50).optional(),
-  match_policy: z.enum(['all', 'any']).optional().default('all'),
-  question: z.string().min(1).max(4000),
-  source_bad_case_id: z.string().max(255).nullish(),
-  tags: z.array(z.string()).max(50).optional(),
-})
-
-/**
- * KnowledgeFSGoldenQuestionResponse
- */
-export const zKnowledgeFsGoldenQuestionResponse = z.object({
-  annotation: z.string(),
-  created_at: z.iso.datetime(),
-  evidence_text: z.string().optional().default(''),
-  expected_evidence_ids: z.array(z.string()).optional(),
-  id: z.string(),
-  match_policy: z.enum(['all', 'any']).optional().default('all'),
-  question: z.string(),
-  status: z.enum(['active', 'draft', 'paused', 'stale']),
-  status_reason: z.enum(['source-deleted', 'source-disabled']).nullish(),
-  tags: z.array(z.string()),
-  updated_at: z.iso.datetime(),
-})
-
-/**
- * KnowledgeFSGoldenQuestionListResponse
- */
-export const zKnowledgeFsGoldenQuestionListResponse = z.object({
-  data: z.array(zKnowledgeFsGoldenQuestionResponse),
-  next_cursor: z.string().nullish(),
-})
-
-/**
  * KnowledgeFSGoldenQuestionEvidenceMatchPayload
  */
 export const zKnowledgeFsGoldenQuestionEvidenceMatchPayload = z.object({
@@ -339,53 +301,10 @@ export const zKnowledgeFsBadCaseCreatePayload = z.object({
 })
 
 /**
- * KnowledgeFSBadCaseResponse
- */
-export const zKnowledgeFsBadCaseResponse = z.object({
-  created_at: z.iso.datetime(),
-  id: z.string(),
-  question: z.string().optional().default(''),
-  reason: z.string(),
-  replay_run_id: z.string().nullish(),
-  revision: z.int().gte(1),
-  status: z.enum(['dismissed', 'fixed', 'open', 'replaying']),
-  tags: z.array(z.string()),
-  updated_at: z.iso.datetime(),
-})
-
-/**
- * KnowledgeFSBadCaseListResponse
- */
-export const zKnowledgeFsBadCaseListResponse = z.object({
-  data: z.array(zKnowledgeFsBadCaseResponse),
-  next_cursor: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSBadCaseUpdatePayload
- */
-export const zKnowledgeFsBadCaseUpdatePayload = z.object({
-  expected_revision: z.int().gte(1),
-  reason: z.string().min(1).max(4000).nullish(),
-  replay_run_id: z.string().nullish(),
-  status: z.enum(['dismissed', 'fixed', 'open', 'replaying']),
-  tags: z.array(z.string()).max(50).nullish(),
-})
-
-/**
  * KnowledgeFSBadCaseTraceReferenceResponse
  */
 export const zKnowledgeFsBadCaseTraceReferenceResponse = z.object({
   trace_id: z.string(),
-})
-
-/**
- * KnowledgeFSQualityReplayPayload
- */
-export const zKnowledgeFsQualityReplayPayload = z.object({
-  golden_question_ids: z.array(z.string()).min(1).max(1000).nullish(),
-  mode: z.enum(['deep', 'fast', 'research']).nullish(),
-  selection: z.literal('all-active').nullish(),
 })
 
 /**
@@ -1874,6 +1793,61 @@ export const zFileScanPolicyPayload = z.object({
 })
 
 /**
+ * KnowledgeFSGoldenQuestionMatchPolicy
+ *
+ * Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
+ */
+export const zKnowledgeFsGoldenQuestionMatchPolicy = z.enum(['all', 'any'])
+
+/**
+ * KnowledgeFSGoldenQuestionPayload
+ */
+export const zKnowledgeFsGoldenQuestionPayload = z.object({
+  annotation: z.string().max(2000).optional().default(''),
+  evidence_text: z.string().max(8000).optional().default(''),
+  expected_evidence_ids: z.array(z.string()).max(50).optional(),
+  match_policy: zKnowledgeFsGoldenQuestionMatchPolicy.optional().default('all'),
+  question: z.string().min(1).max(4000),
+  source_bad_case_id: z.string().max(255).nullish(),
+  tags: z.array(z.string()).max(50).optional(),
+})
+
+/**
+ * KnowledgeFSGoldenQuestionStatus
+ */
+export const zKnowledgeFsGoldenQuestionStatus = z.enum(['active', 'draft', 'paused', 'stale'])
+
+/**
+ * KnowledgeFSGoldenQuestionStatusReason
+ */
+export const zKnowledgeFsGoldenQuestionStatusReason = z.enum(['source-deleted', 'source-disabled'])
+
+/**
+ * KnowledgeFSGoldenQuestionResponse
+ */
+export const zKnowledgeFsGoldenQuestionResponse = z.object({
+  annotation: z.string(),
+  created_at: z.iso.datetime(),
+  evidence_text: z.string().optional().default(''),
+  expected_evidence_ids: z.array(z.string()).optional(),
+  id: z.string(),
+  match_policy: zKnowledgeFsGoldenQuestionMatchPolicy.optional().default('all'),
+  question: z.string(),
+  status: zKnowledgeFsGoldenQuestionStatus,
+  status_reason: zKnowledgeFsGoldenQuestionStatusReason.nullish(),
+  tags: z.array(z.string()),
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * KnowledgeFSGoldenQuestionListResponse
+ */
+export const zKnowledgeFsGoldenQuestionListResponse = z.object({
+  data: z.array(zKnowledgeFsGoldenQuestionResponse),
+  next_cursor: z.string().nullish(),
+})
+
+/**
  * KnowledgeFSGoldenQuestionBulkImportRowPayload
  */
 export const zKnowledgeFsGoldenQuestionBulkImportRowPayload = z.object({
@@ -1886,29 +1860,9 @@ export const zKnowledgeFsGoldenQuestionBulkImportRowPayload = z.object({
  * KnowledgeFSGoldenQuestionBulkImportPayload
  */
 export const zKnowledgeFsGoldenQuestionBulkImportPayload = z.object({
-  match_policy: z.enum(['all', 'any']).optional().default('all'),
+  match_policy: zKnowledgeFsGoldenQuestionMatchPolicy.optional().default('all'),
   minimum_similarity: z.number().gte(0).lte(1).optional().default(0.7),
   rows: z.array(zKnowledgeFsGoldenQuestionBulkImportRowPayload).min(1).max(500),
-})
-
-/**
- * KnowledgeFSGoldenQuestionBulkImportItemResponse
- */
-export const zKnowledgeFsGoldenQuestionBulkImportItemResponse = z.object({
-  expected_evidence_id: z.string().nullish(),
-  question_id: z.string(),
-  row_index: z.int().gte(0),
-  similarity: z.number().gte(0).lte(1).nullish(),
-  status: z.enum(['active', 'draft']),
-})
-
-/**
- * KnowledgeFSGoldenQuestionBulkImportResponse
- */
-export const zKnowledgeFsGoldenQuestionBulkImportResponse = z.object({
-  active_count: z.int().gte(0),
-  draft_count: z.int().gte(0),
-  items: z.array(zKnowledgeFsGoldenQuestionBulkImportItemResponse),
 })
 
 /**
@@ -2096,6 +2050,72 @@ export const zKnowledgeFsOverviewStatsResponse = z.object({
   stale_source_count: z.int().gte(0),
   window: z.enum(['24h', '30d', '7d']),
 })
+
+/**
+ * KnowledgeFSBadCaseStatus
+ */
+export const zKnowledgeFsBadCaseStatus = z.enum(['dismissed', 'fixed', 'open', 'replaying'])
+
+/**
+ * KnowledgeFSBadCaseResponse
+ */
+export const zKnowledgeFsBadCaseResponse = z.object({
+  created_at: z.iso.datetime(),
+  id: z.string(),
+  question: z.string().optional().default(''),
+  reason: z.string(),
+  replay_run_id: z.string().nullish(),
+  revision: z.int().gte(1),
+  status: zKnowledgeFsBadCaseStatus,
+  tags: z.array(z.string()),
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * KnowledgeFSBadCaseListResponse
+ */
+export const zKnowledgeFsBadCaseListResponse = z.object({
+  data: z.array(zKnowledgeFsBadCaseResponse),
+  next_cursor: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSBadCaseUpdatePayload
+ */
+export const zKnowledgeFsBadCaseUpdatePayload = z.object({
+  expected_revision: z.int().gte(1),
+  reason: z.string().min(1).max(4000).nullish(),
+  replay_run_id: z.string().nullish(),
+  status: zKnowledgeFsBadCaseStatus,
+  tags: z.array(z.string()).max(50).nullish(),
+})
+
+/**
+ * KnowledgeFSRetrievalMode
+ *
+ * How deep a retrieval run searches a knowledge base.
+ */
+export const zKnowledgeFsRetrievalMode = z.enum(['deep', 'fast', 'research'])
+
+/**
+ * KnowledgeFSQualityReplayPayload
+ */
+export const zKnowledgeFsQualityReplayPayload = z.object({
+  golden_question_ids: z.array(z.string()).min(1).max(1000).nullish(),
+  mode: zKnowledgeFsRetrievalMode.nullish(),
+  selection: z.literal('all-active').nullish(),
+})
+
+/**
+ * KnowledgeFSQualityReplayState
+ */
+export const zKnowledgeFsQualityReplayState = z.enum([
+  'canceled',
+  'failed',
+  'passed',
+  'queued',
+  'running',
+])
 
 /**
  * KnowledgeFSQualityReplaySummary
@@ -2760,6 +2780,18 @@ export const zKnowledgeFsTidySummaryResponse = z.object({
   modelCalls: z.int(),
 })
 
+/**
+ * KnowledgeFSTraceMode
+ *
+ * The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS.
+ */
+export const zKnowledgeFsTraceMode = z.enum(['auto', 'deep', 'fast', 'research'])
+
+/**
+ * KnowledgeFSTraceSource
+ *
+ * Where a recorded retrieval run was asked from.
+ */
 export const zKnowledgeFsTraceSource = z.enum([
   'agent',
   'mcp',
@@ -2767,57 +2799,6 @@ export const zKnowledgeFsTraceSource = z.enum([
   'service_api',
   'workflow',
 ])
-
-/**
- * KnowledgeFSAnswerTraceStepResponse
- */
-export const zKnowledgeFsAnswerTraceStepResponse = z.object({
-  ended_at: z.iso.datetime().nullish(),
-  metadata: z.record(z.string(), z.unknown()),
-  name: z.string(),
-  started_at: z.iso.datetime(),
-  status: z.enum(['error', 'ok', 'skipped']),
-})
-
-/**
- * KnowledgeFSAnswerTraceResponse
- */
-export const zKnowledgeFsAnswerTraceResponse = z.object({
-  created_at: z.iso.datetime(),
-  evidence_bundle_id: z.string().nullish(),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']),
-  query: z.string(),
-  query_images: z.array(zKnowledgeFsQueryImageResponse).optional(),
-  source: zKnowledgeFsTraceSource.optional().default('retrieval_test'),
-  steps: z.array(zKnowledgeFsAnswerTraceStepResponse),
-})
-
-/**
- * KnowledgeFSTraceEntryResponse
- */
-export const zKnowledgeFsTraceEntryResponse = z.object({
-  kind: z.enum(['directory', 'resource']),
-  metadata: z.record(z.string(), z.unknown()),
-  name: z.string(),
-  path: z.string(),
-  resource_type: z.string().nullish(),
-  target_id: z.string().nullish(),
-  version: z.int().gte(1).nullish(),
-})
-
-/**
- * KnowledgeFSTraceEntryListResponse
- */
-export const zKnowledgeFsTraceEntryListResponse = z.object({
-  consistency_class: z.string().nullish(),
-  data: z.array(zKnowledgeFsTraceEntryResponse),
-  next_cursor: z.string().nullish(),
-  path: z.string(),
-  preview: z.boolean().nullish(),
-  truncated: z.boolean(),
-})
 
 /**
  * KnowledgeFSUploadSessionResponse
@@ -3264,6 +3245,31 @@ export const zKnowledgeFsBulkDeletionAcceptedResponse = z.object({
 })
 
 /**
+ * KnowledgeFSGoldenQuestionImportStatus
+ */
+export const zKnowledgeFsGoldenQuestionImportStatus = z.enum(['active', 'draft'])
+
+/**
+ * KnowledgeFSGoldenQuestionBulkImportItemResponse
+ */
+export const zKnowledgeFsGoldenQuestionBulkImportItemResponse = z.object({
+  expected_evidence_id: z.string().nullish(),
+  question_id: z.string(),
+  row_index: z.int().gte(0),
+  similarity: z.number().gte(0).lte(1).nullish(),
+  status: zKnowledgeFsGoldenQuestionImportStatus,
+})
+
+/**
+ * KnowledgeFSGoldenQuestionBulkImportResponse
+ */
+export const zKnowledgeFsGoldenQuestionBulkImportResponse = z.object({
+  active_count: z.int().gte(0),
+  draft_count: z.int().gte(0),
+  items: z.array(zKnowledgeFsGoldenQuestionBulkImportItemResponse),
+})
+
+/**
  * KnowledgeFSControlSpacePermissionRole
  */
 export const zKnowledgeFsControlSpacePermissionRole = z.enum(['editor', 'owner', 'viewer'])
@@ -3510,11 +3516,6 @@ export const zKnowledgeFsReadinessIssue = z.object({
 })
 
 /**
- * KnowledgeFSRetrievalMode
- */
-export const zKnowledgeFsRetrievalMode = z.enum(['deep', 'fast', 'research'])
-
-/**
  * KnowledgeFSProductRerankProfile
  */
 export const zKnowledgeFsProductRerankProfile = z.object({
@@ -3743,12 +3744,43 @@ export const zKnowledgeFsTraceScoresResponse = z.object({
 })
 
 /**
+ * KnowledgeFSTraceStepStatus
+ */
+export const zKnowledgeFsTraceStepStatus = z.enum(['error', 'ok', 'skipped'])
+
+/**
+ * KnowledgeFSAnswerTraceStepResponse
+ */
+export const zKnowledgeFsAnswerTraceStepResponse = z.object({
+  ended_at: z.iso.datetime().nullish(),
+  metadata: z.record(z.string(), z.unknown()),
+  name: z.string(),
+  started_at: z.iso.datetime(),
+  status: zKnowledgeFsTraceStepStatus,
+})
+
+/**
+ * KnowledgeFSAnswerTraceResponse
+ */
+export const zKnowledgeFsAnswerTraceResponse = z.object({
+  created_at: z.iso.datetime(),
+  evidence_bundle_id: z.string().nullish(),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  mode: zKnowledgeFsTraceMode,
+  query: z.string(),
+  query_images: z.array(zKnowledgeFsQueryImageResponse).optional(),
+  source: zKnowledgeFsTraceSource.optional().default('retrieval_test'),
+  steps: z.array(zKnowledgeFsAnswerTraceStepResponse),
+})
+
+/**
  * KnowledgeFSTraceStageResponse
  */
 export const zKnowledgeFsTraceStageResponse = z.object({
   candidate_count: z.int().gte(0).nullish(),
   name: z.string(),
-  status: z.enum(['error', 'ok', 'skipped']),
+  status: zKnowledgeFsTraceStepStatus,
 })
 
 /**
@@ -3762,7 +3794,7 @@ export const zKnowledgeFsTraceResponse = z.object({
   evidence_state: z.string().nullish(),
   final_score: z.number().gte(0).lte(1).nullish(),
   id: z.string(),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']),
+  mode: zKnowledgeFsTraceMode,
   open_bad_case_id: z.string().nullish(),
   profile: zKnowledgeFsTraceProfileResponse,
   query: z.string(),
@@ -3779,6 +3811,36 @@ export const zKnowledgeFsTraceResponse = z.object({
 export const zKnowledgeFsTraceListResponse = z.object({
   data: z.array(zKnowledgeFsTraceResponse),
   next_cursor: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSTraceEntryKind
+ */
+export const zKnowledgeFsTraceEntryKind = z.enum(['directory', 'resource'])
+
+/**
+ * KnowledgeFSTraceEntryResponse
+ */
+export const zKnowledgeFsTraceEntryResponse = z.object({
+  kind: zKnowledgeFsTraceEntryKind,
+  metadata: z.record(z.string(), z.unknown()),
+  name: z.string(),
+  path: z.string(),
+  resource_type: z.string().nullish(),
+  target_id: z.string().nullish(),
+  version: z.int().gte(1).nullish(),
+})
+
+/**
+ * KnowledgeFSTraceEntryListResponse
+ */
+export const zKnowledgeFsTraceEntryListResponse = z.object({
+  consistency_class: z.string().nullish(),
+  data: z.array(zKnowledgeFsTraceEntryResponse),
+  next_cursor: z.string().nullish(),
+  path: z.string(),
+  preview: z.boolean().nullish(),
+  truncated: z.boolean(),
 })
 
 /**
@@ -3904,11 +3966,11 @@ export const zKnowledgeFsQualityReplayItemResult = z.object({
 export const zKnowledgeFsQualityReplayItem = z.object({
   golden_question_id: z.string(),
   id: z.string(),
-  match_policy: z.enum(['all', 'any']),
+  match_policy: zKnowledgeFsGoldenQuestionMatchPolicy,
   ordinal: z.int().gte(1),
   question: z.string(),
   result: zKnowledgeFsQualityReplayItemResult.nullish(),
-  state: z.enum(['canceled', 'failed', 'passed', 'queued', 'running']),
+  state: zKnowledgeFsQualityReplayState,
 })
 
 /**
@@ -3921,10 +3983,10 @@ export const zKnowledgeFsQualityReplayResponse = z.object({
   id: z.string(),
   items: z.array(zKnowledgeFsQualityReplayItem),
   knowledge_space_id: z.string(),
-  mode: z.enum(['deep', 'fast', 'research']),
+  mode: zKnowledgeFsRetrievalMode,
   provenance: zKnowledgeFsQualityReplayProvenance,
   revision: z.int().gte(1),
-  state: z.enum(['canceled', 'failed', 'passed', 'queued', 'running']),
+  state: zKnowledgeFsQualityReplayState,
   summary: zKnowledgeFsQualityReplaySummary,
   updated_at: z.iso.datetime(),
 })

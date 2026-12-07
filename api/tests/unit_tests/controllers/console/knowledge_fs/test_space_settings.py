@@ -17,8 +17,9 @@ from flask.testing import FlaskClient
 from pydantic import ValidationError
 
 from controllers.console import flask_admission, wraps
-from controllers.console.knowledge_fs import knowledge_fs_admission, space_settings
+from controllers.console.knowledge_fs import request_checks, space_settings
 from enums import DeploymentEdition
+from enums.knowledge_fs import KnowledgeFSRetrievalMode
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
@@ -28,7 +29,6 @@ from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from services.knowledge_fs.space_settings.adapters import RemoteSpaceSettingsGateway
 from services.knowledge_fs.space_settings.application import SpaceSettingsService
 from services.knowledge_fs.space_settings.contracts import (
-    KnowledgeFSRetrievalMode,
     KnowledgeFSScoreThresholdStage,
     ModelSelection,
     RerankProfile,
@@ -99,7 +99,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
     monkeypatch.setattr(space_settings, "application_services", lambda: services)
     state = {"enabled": True, "rate_limited": False}
     monkeypatch.setattr(
-        knowledge_fs_admission,
+        request_checks,
         "get_knowledge_fs_features",
         lambda: KnowledgeFSFeatures(enabled=state["enabled"], upload_enabled=state["enabled"], agent_enabled=False),
     )

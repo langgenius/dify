@@ -2471,7 +2471,7 @@ forbidden_modules =
 name = Console Tidy handlers reach KnowledgeFS only through the Tidy contracts and the composition root
 type = forbidden
 source_modules =
-    controllers.console.knowledge_fs.knowledge_fs_admission
+    controllers.console.knowledge_fs.request_checks
     controllers.console.knowledge_fs.tidy
 forbidden_modules =
     core.db
@@ -2538,6 +2538,56 @@ forbidden_modules =
     services.knowledge_fs.space_settings.adapters
     services.knowledge_fs.space_settings.application
     services.knowledge_fs.space_settings.change_rule
+# The composition root (extensions.ext_application_services) wires the adapters,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-fs-quality-application-boundary]
+name = KnowledgeFS Quality use cases and contracts are framework, persistence and wire-format neutral
+type = forbidden
+source_modules =
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.quality.contracts
+    services.knowledge_fs.query_image_previews.contracts
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    pydantic
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+    services.knowledge_fs.operation_specs
+    services.knowledge_fs.product_operations
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.query_image_previews.adapters
+
+[importlinter:contract:console-knowledge-fs-quality-controller-boundary]
+name = Console Quality handlers reach KnowledgeFS only through the Quality contracts and the composition root
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.quality
+forbidden_modules =
+    core.db
+    domain
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.runtime
+    services.knowledge_fs.space_access
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.query_image_previews.adapters
 # The composition root (extensions.ext_application_services) wires the adapters,
 # so only direct imports are checked here.
 allow_indirect_imports = True

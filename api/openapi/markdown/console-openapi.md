@@ -12222,7 +12222,7 @@ Set the malware scan policy of an Agent Knowledge Base
 | ---- | ---------- | ----------- | -------- | ------ |
 | cursor | query |  | No | string |
 | limit | query |  | No | integer, <br>**Default:** 20 |
-| mode | query |  | No | string, <br>**Available values:** "deep", "fast", "research" |
+| mode | query | How deep a retrieval run searches a knowledge base. | No | string, <br>**Available values:** "deep", "fast", "research" |
 | state | query |  | No | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" |
 | control_space_id | path |  | Yes | string |
 
@@ -13365,7 +13365,7 @@ Unknown query parameters and malformed cursors are answered 400.
 | ---- | ---------- | ----------- | -------- | ------ |
 | cursor | query |  | No | string |
 | limit | query |  | No | integer, <br>**Default:** 50 |
-| source | query |  | No | string, <br>**Available values:** "agent", "mcp", "retrieval_test", "service_api", "workflow" |
+| source | query | Where a recorded retrieval run was asked from. | No | string, <br>**Available values:** "agent", "mcp", "retrieval_test", "service_api", "workflow" |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -33574,7 +33574,7 @@ JSON serialization preserves its public economy or high_quality value.
 | evidence_bundle_id | string |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| mode | string, <br>**Available values:** "auto", "deep", "fast", "research" | *Enum:* `"auto"`, `"deep"`, `"fast"`, `"research"` | Yes |
+| mode | [KnowledgeFSTraceMode](#knowledgefstracemode) |  | Yes |
 | query | string |  | Yes |
 | query_images | [ [KnowledgeFSQueryImageResponse](#knowledgefsqueryimageresponse) ] |  | No |
 | source | [KnowledgeFSTraceSource](#knowledgefstracesource) |  | No |
@@ -33588,7 +33588,7 @@ JSON serialization preserves its public economy or high_quality value.
 | metadata | object |  | Yes |
 | name | string |  | Yes |
 | started_at | dateTime |  | Yes |
-| status | string, <br>**Available values:** "error", "ok", "skipped" | *Enum:* `"error"`, `"ok"`, `"skipped"` | Yes |
+| status | [KnowledgeFSTraceStepStatus](#knowledgefstracestepstatus) |  | Yes |
 
 #### KnowledgeFSAppBindingListResponse
 
@@ -33744,9 +33744,15 @@ JSON serialization preserves its public economy or high_quality value.
 | reason | string |  | Yes |
 | replay_run_id | string |  | No |
 | revision | integer |  | Yes |
-| status | string, <br>**Available values:** "dismissed", "fixed", "open", "replaying" | *Enum:* `"dismissed"`, `"fixed"`, `"open"`, `"replaying"` | Yes |
+| status | [KnowledgeFSBadCaseStatus](#knowledgefsbadcasestatus) |  | Yes |
 | tags | [ string ] |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSBadCaseStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBadCaseStatus | string |  |  |
 
 #### KnowledgeFSBadCaseTraceReferenceResponse
 
@@ -33761,7 +33767,7 @@ JSON serialization preserves its public economy or high_quality value.
 | expected_revision | integer |  | Yes |
 | reason | string |  | No |
 | replay_run_id | string |  | No |
-| status | string, <br>**Available values:** "dismissed", "fixed", "open", "replaying" | *Enum:* `"dismissed"`, `"fixed"`, `"open"`, `"replaying"` | Yes |
+| status | [KnowledgeFSBadCaseStatus](#knowledgefsbadcasestatus) |  | Yes |
 | tags | [ string ] |  | No |
 
 #### KnowledgeFSBulkDeletionAcceptedItemResponse
@@ -34350,13 +34356,13 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | question_id | string |  | Yes |
 | row_index | integer |  | Yes |
 | similarity | number |  | No |
-| status | string, <br>**Available values:** "active", "draft" | *Enum:* `"active"`, `"draft"` | Yes |
+| status | [KnowledgeFSGoldenQuestionImportStatus](#knowledgefsgoldenquestionimportstatus) |  | Yes |
 
 #### KnowledgeFSGoldenQuestionBulkImportPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| match_policy | string, <br>**Available values:** "all", "any", <br>**Default:** all | *Enum:* `"all"`, `"any"` | No |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | No |
 | minimum_similarity | number, <br>**Default:** 0.7 |  | No |
 | rows | [ [KnowledgeFSGoldenQuestionBulkImportRowPayload](#knowledgefsgoldenquestionbulkimportrowpayload) ] |  | Yes |
 
@@ -34405,12 +34411,26 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | evidence | string |  | Yes |
 | matched | boolean |  | Yes |
 
+#### KnowledgeFSGoldenQuestionImportStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionImportStatus | string |  |  |
+
 #### KnowledgeFSGoldenQuestionListResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [KnowledgeFSGoldenQuestionResponse](#knowledgefsgoldenquestionresponse) ] |  | Yes |
 | next_cursor | string |  | No |
+
+#### KnowledgeFSGoldenQuestionMatchPolicy
+
+Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionMatchPolicy | string | Whether a replay passes on ``all`` expected evidence or on ``any`` of it. |  |
 
 #### KnowledgeFSGoldenQuestionPayload
 
@@ -34419,7 +34439,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | annotation | string |  | No |
 | evidence_text | string |  | No |
 | expected_evidence_ids | [ string ] |  | No |
-| match_policy | string, <br>**Available values:** "all", "any", <br>**Default:** all | *Enum:* `"all"`, `"any"` | No |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | No |
 | question | string |  | Yes |
 | source_bad_case_id | string |  | No |
 | tags | [ string ] |  | No |
@@ -34433,12 +34453,24 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | evidence_text | string |  | No |
 | expected_evidence_ids | [ string ] |  | No |
 | id | string |  | Yes |
-| match_policy | string, <br>**Available values:** "all", "any", <br>**Default:** all | *Enum:* `"all"`, `"any"` | No |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | No |
 | question | string |  | Yes |
-| status | string, <br>**Available values:** "active", "draft", "paused", "stale" | *Enum:* `"active"`, `"draft"`, `"paused"`, `"stale"` | Yes |
-| status_reason | string, <br>**Available values:** "source-deleted", "source-disabled" |  | No |
+| status | [KnowledgeFSGoldenQuestionStatus](#knowledgefsgoldenquestionstatus) |  | Yes |
+| status_reason | [KnowledgeFSGoldenQuestionStatusReason](#knowledgefsgoldenquestionstatusreason) |  | No |
 | tags | [ string ] |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSGoldenQuestionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionStatus | string |  |  |
+
+#### KnowledgeFSGoldenQuestionStatusReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionStatusReason | string |  |  |
 
 #### KnowledgeFSInitialOnlineDocumentSourcePayload
 
@@ -35098,19 +35130,6 @@ granted when the caller holds the dataset permission it maps to (see
 | stage | string |  | No |
 | traceId | string |  | No |
 
-#### KnowledgeFSQualityListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| cursor | string |  | No |
-| limit | integer, <br>**Default:** 50 |  | No |
-
-#### KnowledgeFSQualityReplayDetailQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| evidence_item_id | string |  | No |
-
 #### KnowledgeFSQualityReplayEmbeddingProvenance
 
 | Name | Type | Description | Required |
@@ -35147,11 +35166,11 @@ granted when the caller holds the dataset permission it maps to (see
 | ---- | ---- | ----------- | -------- |
 | golden_question_id | string |  | Yes |
 | id | string |  | Yes |
-| match_policy | string, <br>**Available values:** "all", "any" | *Enum:* `"all"`, `"any"` | Yes |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | Yes |
 | ordinal | integer |  | Yes |
 | question | string |  | Yes |
 | result | [KnowledgeFSQualityReplayItemResult](#knowledgefsqualityreplayitemresult) |  | No |
-| state | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" | *Enum:* `"canceled"`, `"failed"`, `"passed"`, `"queued"`, `"running"` | Yes |
+| state | [KnowledgeFSQualityReplayState](#knowledgefsqualityreplaystate) |  | Yes |
 
 #### KnowledgeFSQualityReplayItemResult
 
@@ -35160,15 +35179,6 @@ granted when the caller holds the dataset permission it maps to (see
 | evidence_diff | [KnowledgeFSQualityReplayEvidenceDiff](#knowledgefsqualityreplayevidencediff) |  | Yes |
 | metrics | [KnowledgeFSQualityReplayMetrics](#knowledgefsqualityreplaymetrics) |  | Yes |
 | passed | boolean |  | Yes |
-
-#### KnowledgeFSQualityReplayListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| cursor | string |  | No |
-| limit | integer, <br>**Default:** 20 |  | No |
-| mode | string, <br>**Available values:** "deep", "fast", "research" |  | No |
-| state | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" |  | No |
 
 #### KnowledgeFSQualityReplayListResponse
 
@@ -35197,7 +35207,7 @@ granted when the caller holds the dataset permission it maps to (see
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | golden_question_ids | [ string ] |  | No |
-| mode | string, <br>**Available values:** "deep", "fast", "research" |  | No |
+| mode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | No |
 | selection | string |  | No |
 
 #### KnowledgeFSQualityReplayProjectionProvenance
@@ -35224,10 +35234,10 @@ granted when the caller holds the dataset permission it maps to (see
 | id | string |  | Yes |
 | items | [ [KnowledgeFSQualityReplayItem](#knowledgefsqualityreplayitem) ] |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| mode | string, <br>**Available values:** "deep", "fast", "research" | *Enum:* `"deep"`, `"fast"`, `"research"` | Yes |
+| mode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | Yes |
 | provenance | [KnowledgeFSQualityReplayProvenance](#knowledgefsqualityreplayprovenance) |  | Yes |
 | revision | integer |  | Yes |
-| state | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" | *Enum:* `"canceled"`, `"failed"`, `"passed"`, `"queued"`, `"running"` | Yes |
+| state | [KnowledgeFSQualityReplayState](#knowledgefsqualityreplaystate) |  | Yes |
 | summary | [KnowledgeFSQualityReplaySummary](#knowledgefsqualityreplaysummary) |  | Yes |
 | updated_at | dateTime |  | Yes |
 
@@ -35238,6 +35248,12 @@ granted when the caller holds the dataset permission it maps to (see
 | profile_revision | integer |  | Yes |
 | reasoning_model | string |  | Yes |
 | rerank_model | string |  | No |
+
+#### KnowledgeFSQualityReplayState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSQualityReplayState | string |  |  |
 
 #### KnowledgeFSQualityReplaySummary
 
@@ -35483,9 +35499,11 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 #### KnowledgeFSRetrievalMode
 
+How deep a retrieval run searches a knowledge base.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSRetrievalMode | string |  |  |
+| KnowledgeFSRetrievalMode | string | How deep a retrieval run searches a knowledge base. |  |
 
 #### KnowledgeFSRetrievalProfileIntent
 
@@ -36286,12 +36304,11 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | findings | [ [KnowledgeFSTidyFindingCountResponse](#knowledgefstidyfindingcountresponse) ] |  | Yes |
 | modelCalls | integer |  | Yes |
 
-#### KnowledgeFSTraceEntriesQuery
+#### KnowledgeFSTraceEntryKind
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| cursor | string |  | No |
-| limit | integer, <br>**Default:** 100 |  | No |
+| KnowledgeFSTraceEntryKind | string |  |  |
 
 #### KnowledgeFSTraceEntryListResponse
 
@@ -36308,7 +36325,7 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| kind | string, <br>**Available values:** "directory", "resource" | *Enum:* `"directory"`, `"resource"` | Yes |
+| kind | [KnowledgeFSTraceEntryKind](#knowledgefstraceentrykind) |  | Yes |
 | metadata | object |  | Yes |
 | name | string |  | Yes |
 | path | string |  | Yes |
@@ -36322,6 +36339,14 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | ---- | ---- | ----------- | -------- |
 | data | [ [KnowledgeFSTraceResponse](#knowledgefstraceresponse) ] |  | Yes |
 | next_cursor | string |  | No |
+
+#### KnowledgeFSTraceMode
+
+The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSTraceMode | string | The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS. |  |
 
 #### KnowledgeFSTraceProfileResponse
 
@@ -36346,7 +36371,7 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | evidence_state | string |  | No |
 | final_score | number |  | No |
 | id | string |  | Yes |
-| mode | string, <br>**Available values:** "auto", "deep", "fast", "research" | *Enum:* `"auto"`, `"deep"`, `"fast"`, `"research"` | Yes |
+| mode | [KnowledgeFSTraceMode](#knowledgefstracemode) |  | Yes |
 | open_bad_case_id | string |  | No |
 | profile | [KnowledgeFSTraceProfileResponse](#knowledgefstraceprofileresponse) |  | Yes |
 | query | string |  | Yes |
@@ -36366,9 +36391,11 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 
 #### KnowledgeFSTraceSource
 
+Where a recorded retrieval run was asked from.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSTraceSource | string |  |  |
+| KnowledgeFSTraceSource | string | Where a recorded retrieval run was asked from. |  |
 
 #### KnowledgeFSTraceStageResponse
 
@@ -36376,7 +36403,13 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | ---- | ---- | ----------- | -------- |
 | candidate_count | integer |  | No |
 | name | string |  | Yes |
-| status | string, <br>**Available values:** "error", "ok", "skipped" | *Enum:* `"error"`, `"ok"`, `"skipped"` | Yes |
+| status | [KnowledgeFSTraceStepStatus](#knowledgefstracestepstatus) |  | Yes |
+
+#### KnowledgeFSTraceStepStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSTraceStepStatus | string |  |  |
 
 #### KnowledgeFSUpgradeBlockReason
 

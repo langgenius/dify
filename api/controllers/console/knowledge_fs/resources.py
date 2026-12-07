@@ -94,7 +94,6 @@ from services.knowledge_fs.product_authorization import (
 )
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
-    KnowledgeFSAnswerTraceResponse,
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingPayload,
     KnowledgeFSAppBindingResponse,
@@ -102,11 +101,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSBadCaseCreatePayload,
-    KnowledgeFSBadCaseListResponse,
-    KnowledgeFSBadCaseResponse,
-    KnowledgeFSBadCaseTraceReferenceResponse,
-    KnowledgeFSBadCaseUpdatePayload,
     KnowledgeFSBulkDeletionAcceptedResponse,
     KnowledgeFSBulkDocumentAvailabilityPayload,
     KnowledgeFSBulkDocumentAvailabilityResponse,
@@ -147,13 +141,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSExternalAccessResponse,
-    KnowledgeFSGoldenQuestionBulkImportPayload,
-    KnowledgeFSGoldenQuestionBulkImportResponse,
-    KnowledgeFSGoldenQuestionEvidenceMatchPayload,
-    KnowledgeFSGoldenQuestionEvidenceMatchResponse,
-    KnowledgeFSGoldenQuestionListResponse,
-    KnowledgeFSGoldenQuestionPayload,
-    KnowledgeFSGoldenQuestionResponse,
     KnowledgeFSIdempotencyHeader,
     KnowledgeFSInitialSourcePreviewJobCreateResponse,
     KnowledgeFSInitialSourcePreviewJobResponse,
@@ -189,12 +176,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOverviewWindowQuery,
     KnowledgeFSPermissionListResponse,
     KnowledgeFSPresignedUploadResponse,
-    KnowledgeFSQualityListQuery,
-    KnowledgeFSQualityReplayDetailQuery,
-    KnowledgeFSQualityReplayListQuery,
-    KnowledgeFSQualityReplayListResponse,
-    KnowledgeFSQualityReplayPayload,
-    KnowledgeFSQualityReplayResponse,
     KnowledgeFSQueryAdmissionResponse,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSQueryResponse,
@@ -247,10 +228,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSStagedUploadResponse,
     KnowledgeFSStreamCapabilityPayload,
     KnowledgeFSStreamCapabilityResponse,
-    KnowledgeFSTraceEntriesQuery,
-    KnowledgeFSTraceEntryListResponse,
-    KnowledgeFSTraceListQuery,
-    KnowledgeFSTraceListResponse,
     KnowledgeFSUploadPartPresignPayload,
     KnowledgeFSUploadSessionAbortPayload,
     KnowledgeFSUploadSessionCompletePayload,
@@ -293,8 +270,6 @@ register_schema_models(
     KnowledgeFSAppBindingPayload,
     KnowledgeFSAsyncSourceImportPayload,
     KnowledgeFSBackgroundTaskListQuery,
-    KnowledgeFSBadCaseCreatePayload,
-    KnowledgeFSBadCaseUpdatePayload,
     KnowledgeFSOverviewWindowQuery,
     KnowledgeFSCursorQuery,
     KnowledgeFSDocumentReferenceQuery,
@@ -314,18 +289,11 @@ register_schema_models(
     KnowledgeFSMetadataFieldListQuery,
     KnowledgeFSMetadataFieldUpdatePayload,
     KnowledgeFSDocumentReindexPayload,
-    KnowledgeFSGoldenQuestionBulkImportPayload,
-    KnowledgeFSGoldenQuestionEvidenceMatchPayload,
-    KnowledgeFSGoldenQuestionPayload,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSCrawlPreviewPageListQuery,
     KnowledgeFSMembersReplacePayload,
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSQueryCreatePayload,
-    KnowledgeFSQualityListQuery,
-    KnowledgeFSQualityReplayDetailQuery,
-    KnowledgeFSQualityReplayListQuery,
-    KnowledgeFSQualityReplayPayload,
     KnowledgeFSResearchTaskPartialsQuery,
     KnowledgeFSResearchTaskStreamQuery,
     KnowledgeFSResearchTaskPlanPayload,
@@ -353,7 +321,6 @@ register_schema_models(
     KnowledgeFSSpaceTagsReplacePayload,
     KnowledgeFSSpaceUpdatePayload,
     KnowledgeFSStreamCapabilityPayload,
-    KnowledgeFSTraceEntriesQuery,
     KnowledgeFSUploadPartPresignPayload,
     KnowledgeFSUploadSessionAbortPayload,
     KnowledgeFSUploadSessionCompletePayload,
@@ -362,14 +329,10 @@ register_schema_models(
 register_response_schema_models(
     console_ns,
     BinaryFileResponse,
-    KnowledgeFSAnswerTraceResponse,
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingResponse,
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSBadCaseListResponse,
-    KnowledgeFSBadCaseResponse,
-    KnowledgeFSBadCaseTraceReferenceResponse,
     KnowledgeFSBulkDeletionAcceptedResponse,
     KnowledgeFSBulkDocumentAvailabilityResponse,
     KnowledgeFSBulkJobResponse,
@@ -387,10 +350,6 @@ register_response_schema_models(
     KnowledgeFSDocumentStagedUploadAcceptedResponse,
     KnowledgeFSDocumentCreateAcceptedResponse,
     KnowledgeFSDurableDeletionAcceptedResponse,
-    KnowledgeFSGoldenQuestionBulkImportResponse,
-    KnowledgeFSGoldenQuestionEvidenceMatchResponse,
-    KnowledgeFSGoldenQuestionListResponse,
-    KnowledgeFSGoldenQuestionResponse,
     KnowledgeFSExternalAccessResponse,
     KnowledgeFSJWKSResponse,
     KnowledgeFSLogicalDocumentListResponse,
@@ -399,8 +358,6 @@ register_response_schema_models(
     KnowledgeFSMetadataFieldResponse,
     KnowledgeFSPermissionListResponse,
     KnowledgeFSQueryResponse,
-    KnowledgeFSQualityReplayListResponse,
-    KnowledgeFSQualityReplayResponse,
     KnowledgeFSQueryAdmissionResponse,
     KnowledgeFSQueryStreamCapabilityResponse,
     KnowledgeFSResearchTaskResponse,
@@ -427,8 +384,6 @@ register_response_schema_models(
     KnowledgeFSSpaceTagListResponse,
     KnowledgeFSStreamCapabilityResponse,
     KnowledgeFSStagedUploadResponse,
-    KnowledgeFSTraceListResponse,
-    KnowledgeFSTraceEntryListResponse,
     KnowledgeFSLogicalDocumentResponse,
     KnowledgeFSOverviewActivityListResponse,
     KnowledgeFSOverviewAttentionListResponse,
@@ -3445,454 +3400,6 @@ class KnowledgeFSSpaceResearchTaskPartialsApi(Resource):
             limit=query.limit,
         )
         return dump_response(KnowledgeFSResearchTaskPartialListResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/traces")
-class KnowledgeFSSpaceTracesApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSTraceListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base traces",
-        console_ns.models[KnowledgeFSTraceListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSTraceListQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.list_traces(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            source=query.source,
-        )
-        return dump_response(KnowledgeFSTraceListResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/golden-questions")
-class KnowledgeFSSpaceGoldenQuestionsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSQualityListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base golden questions",
-        console_ns.models[KnowledgeFSGoldenQuestionListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSQualityListQuery.model_validate(request.args.to_dict(flat=True))
-        result = _console_services().facade.list_golden_questions(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-        )
-        return dump_response(KnowledgeFSGoldenQuestionListResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSRateLimitHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSGoldenQuestionPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base golden question created",
-        console_ns.models[KnowledgeFSGoldenQuestionResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.create_golden_question(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSGoldenQuestionPayload),
-        )
-        return dump_response(KnowledgeFSGoldenQuestionResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/golden-questions/evidence-matches")
-class KnowledgeFSSpaceGoldenQuestionEvidenceMatchesApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSGoldenQuestionEvidenceMatchPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base golden question evidence matches",
-        console_ns.models[KnowledgeFSGoldenQuestionEvidenceMatchResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.match_golden_question_evidence(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSGoldenQuestionEvidenceMatchPayload),
-        )
-        return dump_response(KnowledgeFSGoldenQuestionEvidenceMatchResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/golden-questions/bulk-import")
-class KnowledgeFSSpaceGoldenQuestionBulkImportApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSRateLimitHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSGoldenQuestionBulkImportPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base golden questions imported",
-        console_ns.models[KnowledgeFSGoldenQuestionBulkImportResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.bulk_import_golden_questions(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSGoldenQuestionBulkImportPayload),
-        )
-        return dump_response(KnowledgeFSGoldenQuestionBulkImportResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/golden-questions/<string:question_id>")
-class KnowledgeFSSpaceGoldenQuestionApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSGoldenQuestionPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base golden question updated",
-        console_ns.models[KnowledgeFSGoldenQuestionResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str, question_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.update_golden_question(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            question_id=question_id,
-            payload=_payload(KnowledgeFSGoldenQuestionPayload),
-        )
-        return dump_response(KnowledgeFSGoldenQuestionResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(HTTPStatus.NO_CONTENT, "Agent Knowledge Base golden question deleted")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str, question_id: str):
-        actor_id, tenant_id = _actor()
-        _console_services().facade.delete_golden_question(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            question_id=question_id,
-        )
-        return Response(status=HTTPStatus.NO_CONTENT)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/quality/bad-cases")
-class KnowledgeFSSpaceBadCasesApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSQualityListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base bad cases",
-        console_ns.models[KnowledgeFSBadCaseListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSQualityListQuery.model_validate(request.args.to_dict(flat=True))
-        result = _console_services().facade.list_bad_cases(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-        )
-        return dump_response(KnowledgeFSBadCaseListResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSBadCaseCreatePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base bad case created",
-        console_ns.models[KnowledgeFSBadCaseResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.create_bad_case(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSBadCaseCreatePayload),
-        )
-        return dump_response(KnowledgeFSBadCaseResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/quality/replay-runs")
-class KnowledgeFSSpaceQualityReplayApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSQualityReplayListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base quality replay history",
-        console_ns.models[KnowledgeFSQualityReplayListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSQualityReplayListQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.list_quality_replays(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-            mode=query.mode,
-            state=query.state,
-        )
-        return dump_response(KnowledgeFSQualityReplayListResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSQualityReplayPayload.__name__])
-    @console_ns.doc(params=_IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base quality replay queued",
-        console_ns.models[KnowledgeFSQualityReplayResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.create_quality_replay(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSQualityReplayPayload),
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSQualityReplayResponse, result), HTTPStatus.ACCEPTED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/quality/replay-runs/<string:run_id>")
-class KnowledgeFSSpaceQualityReplayDetailApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSQualityReplayDetailQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base quality replay run",
-        console_ns.models[KnowledgeFSQualityReplayResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, run_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSQualityReplayDetailQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.get_quality_replay(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            run_id=run_id,
-            evidence_item_id=str(query.evidence_item_id) if query.evidence_item_id else None,
-        )
-        return dump_response(KnowledgeFSQualityReplayResponse, result)
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/quality/bad-cases/<string:bad_case_id>/trace-reference"
-)
-class KnowledgeFSSpaceBadCaseTraceReferenceApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base bad case trace reference",
-        console_ns.models[KnowledgeFSBadCaseTraceReferenceResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, bad_case_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_bad_case_trace_reference(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            bad_case_id=bad_case_id,
-        )
-        return dump_response(KnowledgeFSBadCaseTraceReferenceResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/quality/bad-cases/<string:bad_case_id>")
-class KnowledgeFSSpaceBadCaseApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base bad case",
-        console_ns.models[KnowledgeFSBadCaseResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, bad_case_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_bad_case(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            bad_case_id=bad_case_id,
-        )
-        return dump_response(KnowledgeFSBadCaseResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSBadCaseUpdatePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base bad case updated",
-        console_ns.models[KnowledgeFSBadCaseResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str, bad_case_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.update_bad_case(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            bad_case_id=bad_case_id,
-            payload=_payload(KnowledgeFSBadCaseUpdatePayload),
-        )
-        return dump_response(KnowledgeFSBadCaseResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/traces/<string:trace_id>")
-class KnowledgeFSSpaceTraceApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK, "Agent Knowledge Base answer trace", console_ns.models[KnowledgeFSAnswerTraceResponse.__name__]
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, trace_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_trace(
-            tenant_id=tenant_id, account_id=actor_id, control_space_id=control_space_id, trace_id=trace_id
-        )
-        return dump_response(KnowledgeFSAnswerTraceResponse, result)
-
-
-def _trace_entries(*, control_space_id: str, trace_id: str, kind: Literal["conflicts", "evidence", "missing"]):
-    actor_id, tenant_id = _actor()
-    query = KnowledgeFSTraceEntriesQuery.model_validate(request.args.to_dict())
-    result = _console_services().facade.list_trace_entries(
-        tenant_id=tenant_id,
-        account_id=actor_id,
-        control_space_id=control_space_id,
-        trace_id=trace_id,
-        kind=kind,
-        cursor=query.cursor,
-        limit=query.limit,
-    )
-    return dump_response(KnowledgeFSTraceEntryListResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/traces/<string:trace_id>/evidence")
-class KnowledgeFSSpaceTraceEvidenceApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSTraceEntriesQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base trace evidence view",
-        console_ns.models[KnowledgeFSTraceEntryListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, trace_id: str):
-        return _trace_entries(control_space_id=control_space_id, trace_id=trace_id, kind="evidence")
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/traces/<string:trace_id>/conflicts")
-class KnowledgeFSSpaceTraceConflictsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSTraceEntriesQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base trace conflicts",
-        console_ns.models[KnowledgeFSTraceEntryListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, trace_id: str):
-        return _trace_entries(control_space_id=control_space_id, trace_id=trace_id, kind="conflicts")
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/traces/<string:trace_id>/missing")
-class KnowledgeFSSpaceTraceMissingApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSTraceEntriesQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base trace missing evidence",
-        console_ns.models[KnowledgeFSTraceEntryListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, trace_id: str):
-        return _trace_entries(control_space_id=control_space_id, trace_id=trace_id, kind="missing")
 
 
 @console_ns.route(

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -24,10 +23,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSDocumentRevisionListResponse,
     KnowledgeFSDocumentRevisionResponse,
     KnowledgeFSFindQuery,
-    KnowledgeFSGoldenQuestionBulkImportPayload,
-    KnowledgeFSGoldenQuestionBulkImportRowPayload,
-    KnowledgeFSGoldenQuestionEvidenceMatchPayload,
-    KnowledgeFSGoldenQuestionPayload,
     KnowledgeFSGrepQuery,
     KnowledgeFSListQuery,
     KnowledgeFSLogicalDocumentDeletePayload,
@@ -55,7 +50,6 @@ from services.knowledge_fs.product_dto import (
 )
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
-    KnowledgeFSProductRemoteError,
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
     KnowledgeFSRemoteBinaryRequest,
@@ -384,7 +378,7 @@ class RecordingRemote:
                 ],
                 "nextCursor": None,
             }
-        if request.operation_id in {"listResearchTasks", "listTraces"}:
+        if request.operation_id == "listResearchTasks":
             return {"items": [], "nextCursor": None}
         if request.operation_id == "createSource":
             return {
@@ -429,17 +423,6 @@ class RecordingRemote:
                 "updatedAt": 1.0,
                 "version": 1,
             }
-        if request.operation_id == "getTrace":
-            return {
-                "createdAt": "2030-01-01T00:00:00Z",
-                "id": "trace-1",
-                "knowledgeSpaceId": "space-1",
-                "mode": "fast",
-                "query": "What changed?",
-                "steps": [],
-            }
-        if request.operation_id == "listTraceEvidence":
-            return {"items": [], "path": "/queries/trace-1/evidence", "truncated": False}
         if request.operation_id in {"deleteDocument", "deleteLogicalDocument", "deleteSource"}:
             return {
                 "job": {
@@ -662,52 +645,6 @@ class QueryImageRemote(RecordingRemote):
 
     @override
     def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> dict[str, JsonValue]:
-        gateway_image: dict[str, JsonValue] = {
-            "byteSize": 2048,
-            "mimeType": "image/png",
-            "sha256": "a" * 64,
-            "uploadFileId": self.UPLOAD_FILE_ID,
-        }
-        if request.operation_id == "listTraces":
-            self.requests.append(request)
-            return {
-                "items": [
-                    {
-                        "completed": True,
-                        "createdAt": "2026-08-06T08:00:00.000Z",
-                        "id": "trace-1",
-                        "mode": "fast",
-                        "profile": {},
-                        "query": "What does this diagram show?",
-                        "queryImages": [gateway_image],
-                        "resultCount": 4,
-                        "scores": {},
-                        "stages": [],
-                    },
-                    {
-                        "completed": True,
-                        "createdAt": "2026-08-06T07:00:00.000Z",
-                        "id": "trace-2",
-                        "mode": "fast",
-                        "profile": {},
-                        "query": "text only",
-                        "resultCount": 1,
-                        "scores": {},
-                        "stages": [],
-                    },
-                ]
-            }
-        if request.operation_id == "getTrace":
-            self.requests.append(request)
-            return {
-                "createdAt": "2026-08-06T08:00:00.000Z",
-                "id": "trace-1",
-                "knowledgeSpaceId": "space-1",
-                "mode": "fast",
-                "query": "What does this diagram show?",
-                "queryImages": [gateway_image],
-                "steps": [],
-            }
         if request.operation_id == "getResearchTask":
             self.requests.append(request)
             return {
@@ -724,7 +661,7 @@ class QueryImageRemote(RecordingRemote):
         return super().execute_json(request)
 
 
-def test_trace_and_research_history_carry_signed_query_image_previews() -> None:
+def test_research_history_carries_signed_query_image_previews() -> None:
     remote = QueryImageRemote()
     broker = RecordingBroker()
     preview_requests: list[tuple[str, str, list[str]]] = []
@@ -746,11 +683,9 @@ def test_trace_and_research_history_carry_signed_query_image_previews() -> None:
     facade = KnowledgeFSDataFacade(broker=broker, remote=remote, query_image_previews=previews)  # type: ignore[arg-type]
     common: _FacadeScope = {"tenant_id": "tenant-1", "account_id": "account-1", "control_space_id": "control-1"}
 
-    traces = facade.list_traces(**common)
-    trace = facade.get_trace(**common, trace_id="trace-1")
     task = facade.get_research_task(**common, task_id="task-1")
 
-    assert [image.model_dump(mode="json") for image in traces.data[0].query_images] == [
+    assert [image.model_dump(mode="json") for image in task.query_images] == [
         {
             "byte_size": 2048,
             "mime_type": "image/png",
@@ -759,16 +694,8 @@ def test_trace_and_research_history_carry_signed_query_image_previews() -> None:
             "upload_file_id": QueryImageRemote.UPLOAD_FILE_ID,
         }
     ]
-    assert traces.data[1].query_images == []
-    assert trace.query_images[0].preview_url == "https://files.example.test/preview"
-    assert task.query_images[0].name == "diagram.png"
-    assert task.query_images[0].byte_size == 2048
     # One batched lookup per response, scoped to the acting account.
-    assert preview_requests == [
-        ("tenant-1", "account-1", [QueryImageRemote.UPLOAD_FILE_ID]),
-        ("tenant-1", "account-1", [QueryImageRemote.UPLOAD_FILE_ID]),
-        ("tenant-1", "account-1", [QueryImageRemote.UPLOAD_FILE_ID]),
-    ]
+    assert preview_requests == [("tenant-1", "account-1", [QueryImageRemote.UPLOAD_FILE_ID])]
 
 
 def test_knowledge_fs_commands_use_independent_manifest_operations_and_query_contracts() -> None:
@@ -1429,12 +1356,6 @@ def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes(
         control_space_id="control-1",
         cursor="task-cursor",
     )
-    traces = facade.list_traces(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        cursor="trace-cursor",
-    )
 
     assert len(sources.data) == 1
     assert sources.data[0].sync_workflow is not None
@@ -1445,18 +1366,15 @@ def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes(
     assert sources.data[0].sync_policy.mode == "interval"
     assert source.knowledge_space_id == "space-1"
     assert tasks.data == []
-    assert traces.data == []
     assert [request.operation_id for request in remote.requests] == [
         "listSources",
         "createSource",
         "listResearchTasks",
-        "listTraces",
     ]
     assert [request.path for request in remote.requests] == [
         "/knowledge-spaces/space-1/sources",
         "/knowledge-spaces/space-1/sources",
         "/knowledge-spaces/space-1/research-tasks",
-        "/knowledge-spaces/space-1/quality/traces",
     ]
     assert remote.requests[0].query == (("cursor", "source-cursor"), ("limit", "25"))
     assert remote.requests[1].payload == {
@@ -1467,7 +1385,6 @@ def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes(
         "uri": "https://example.test/docs",
     }
     assert remote.requests[2].query == (("cursor", "task-cursor"),)
-    assert remote.requests[3].query == (("cursor", "trace-cursor"),)
     assert {call["control_space_id"] for call in broker.calls} == {"control-1"}
 
 
@@ -1914,240 +1831,6 @@ def test_active_settings_reject_concurrent_profile_migrations() -> None:
     assert [request.operation_id for request in remote.requests] == ["getSettings"]
 
 
-def test_golden_question_facade_binds_direct_evidence_metadata() -> None:
-    facade = _offline_facade()
-    raw = {
-        "createdAt": "2026-08-02T12:00:00Z",
-        "expectedEvidenceIds": ["node-1"],
-        "id": "golden-1",
-        "metadata": {
-            "annotation": "Reviewer note",
-            "evidenceText": "Refunds are available for 30 days.",
-            "matchPolicy": "all",
-        },
-        "question": "How long is the refund window?",
-        "tags": ["billing"],
-        "updatedAt": "2026-08-02T12:00:00Z",
-    }
-    interactive = CallRecorder(result=raw)
-
-    with patch.object(facade, "_interactive", interactive):
-        result = facade.create_golden_question(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            payload=KnowledgeFSGoldenQuestionPayload(
-                annotation=" Reviewer note ",
-                evidence_text=" Refunds are available for 30 days. ",
-                expected_evidence_ids=[" node-1 ", "node-1"],
-                question=" How long is the refund window? ",
-                tags=[" billing ", "billing"],
-            ),
-        )
-
-    assert result.status == "active"
-    assert result.expected_evidence_ids == ["node-1"]
-    assert interactive.last.kwargs["operation_id"] == "createGoldenQuestion"
-    assert _payload_dump(interactive.last) == {
-        "expectedEvidenceIds": ["node-1"],
-        "metadata": {
-            "annotation": "Reviewer note",
-            "evidenceText": "Refunds are available for 30 days.",
-            "matchPolicy": "all",
-        },
-        "question": "How long is the refund window?",
-        "tags": ["billing"],
-    }
-
-
-def test_golden_question_update_preserves_evidence_when_new_fields_are_omitted() -> None:
-    facade = _offline_facade()
-    interactive_child = CallRecorder(
-        result={
-            "createdAt": "2026-08-02T12:00:00Z",
-            "expectedEvidenceIds": ["node-1"],
-            "id": "golden-1",
-            "metadata": {
-                "annotation": "Updated note",
-                "evidenceText": "Existing evidence",
-                "lifecycleStatus": "active",
-                "matchPolicy": "any",
-            },
-            "question": "Updated question?",
-            "tags": [],
-            "updatedAt": "2026-08-02T12:01:00Z",
-        }
-    )
-
-    with patch.object(facade, "_interactive_child", interactive_child):
-        result = facade.update_golden_question(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            question_id="golden-1",
-            payload=KnowledgeFSGoldenQuestionPayload(
-                annotation="Updated note",
-                question="Updated question?",
-            ),
-        )
-
-    assert result.expected_evidence_ids == ["node-1"]
-    assert result.match_policy == "any"
-    assert _payload_dump(interactive_child.last, exclude_none=True) == {
-        "metadata": {"annotation": "Updated note"},
-        "question": "Updated question?",
-        "tags": [],
-    }
-
-
-def test_golden_question_facade_matches_evidence_and_forwards_csv_as_one_batch() -> None:
-    facade = _offline_facade()
-    interactive = CallRecorder(
-        outcomes=deque(
-            [
-                {
-                    "items": [
-                        {
-                            "candidates": [
-                                {
-                                    "documentAssetId": "document-1",
-                                    "nodeId": "node-1",
-                                    "projectionId": "projection-1",
-                                    "score": 0.91,
-                                    "sectionPath": ["Refunds"],
-                                    "text": "Refunds are available for 30 days.",
-                                }
-                            ],
-                            "evidenceText": "Refund policy",
-                            "matched": True,
-                        }
-                    ]
-                },
-                {
-                    "activeCount": 1,
-                    "draftCount": 0,
-                    "items": [
-                        {
-                            "expectedEvidenceId": "node-1",
-                            "questionId": "golden-1",
-                            "rowIndex": 0,
-                            "similarity": 0.91,
-                            "status": "active",
-                        }
-                    ],
-                },
-            ]
-        )
-    )
-
-    with patch.object(facade, "_interactive", interactive):
-        match = facade.match_golden_question_evidence(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            payload=KnowledgeFSGoldenQuestionEvidenceMatchPayload(evidence=" Refund policy "),
-        )
-        imported = facade.bulk_import_golden_questions(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            payload=KnowledgeFSGoldenQuestionBulkImportPayload(
-                rows=[
-                    KnowledgeFSGoldenQuestionBulkImportRowPayload(
-                        evidence=" Refunds are available for 30 days. ",
-                        question=" How long is the refund window? ",
-                        tags=[" billing ", "billing"],
-                    )
-                ]
-            ),
-        )
-
-    assert match.matched is True
-    assert match.candidates[0].node_id == "node-1"
-    assert imported.active_count == 1
-    assert imported.items[0].question_id == "golden-1"
-    assert [call.kwargs["operation_id"] for call in interactive.calls] == [
-        "matchGoldenQuestionEvidence",
-        "bulkImportGoldenQuestions",
-    ]
-    assert _payload_dump(interactive.calls[0], exclude_none=True) == {
-        "evidenceTexts": ["Refund policy"],
-        "minimumSimilarity": 0.7,
-        "topK": 5,
-    }
-    assert _payload_dump(interactive.calls[1]) == {
-        "matchPolicy": "all",
-        "minimumSimilarity": 0.7,
-        "rows": [
-            {
-                "evidence": "Refunds are available for 30 days.",
-                "metadata": {
-                    "evidenceText": "Refunds are available for 30 days.",
-                    "importSource": "csv",
-                },
-                "question": "How long is the refund window?",
-                "tags": ["billing"],
-            }
-        ],
-    }
-
-
-def test_golden_question_facade_resolves_saved_evidence_ids_without_a_search_term() -> None:
-    facade = _offline_facade()
-    interactive = CallRecorder(
-        result={
-            "items": [],
-            "resolvedEvidence": [
-                {
-                    "documentAssetId": "document-1",
-                    "nodeId": "node-1",
-                    "pageNumber": 2,
-                    "sectionPath": ["Permissions", "Roles"],
-                    "text": "Only workspace owners can change permissions.",
-                }
-            ],
-        }
-    )
-
-    with patch.object(facade, "_interactive", interactive):
-        result = facade.match_golden_question_evidence(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            payload=KnowledgeFSGoldenQuestionEvidenceMatchPayload(node_ids=[" node-1 ", "node-1"]),
-        )
-
-    assert result.evidence == ""
-    assert result.matched is False
-    assert result.candidates[0].node_id == "node-1"
-    assert result.candidates[0].projection_id is None
-    assert result.candidates[0].score is None
-    assert _payload_dump(interactive.last, exclude_none=True) == {
-        "minimumSimilarity": 0.7,
-        "nodeIds": ["node-1"],
-        "topK": 5,
-    }
-
-
-@pytest.mark.parametrize(
-    "remote_response",
-    [None, True, 1, 1.5, [], "invalid", {}, {"items": []}, {"items": [None]}],
-)
-def test_golden_question_evidence_match_rejects_malformed_remote_response(remote_response: object) -> None:
-    facade = _offline_facade()
-
-    with (
-        patch.object(facade, "_interactive", return_value=remote_response),
-        pytest.raises(KnowledgeFSProductRemoteError, match="invalid evidence match response"),
-    ):
-        facade.match_golden_question_evidence(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            payload=KnowledgeFSGoldenQuestionEvidenceMatchPayload(evidence="Refund policy"),
-        )
-
-
 def test_settings_dto_rejects_fast_threshold_without_rerank() -> None:
     with pytest.raises(ValueError, match="requires rerank"):
         KnowledgeFSProductRetrievalProfile(
@@ -2195,20 +1878,6 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
         control_space_id="control-1",
         job_id="job-1",
     )
-    trace = facade.get_trace(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        trace_id="trace-1",
-    )
-    evidence = facade.list_trace_entries(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        trace_id="trace-1",
-        kind="evidence",
-        limit=25,
-    )
     deletion = facade.delete_document(
         tenant_id="tenant-1",
         account_id="account-1",
@@ -2219,34 +1888,26 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
     )
 
     assert source.version == 2
-    assert remote.requests[-6].payload == {
+    assert remote.requests[-4].payload == {
         "name": "Docs",
         "providerParameters": {"limit": 50, "url": "https://docs.example.com"},
         "uri": "https://docs.example.com",
     }
     assert credential_test.valid is True
     assert job.id == "job-1"
-    assert trace.id == "trace-1"
-    assert evidence.data == []
     assert deletion.job.target_type == "document"
-    assert [request.path for request in remote.requests[-6:]] == [
+    assert [request.path for request in remote.requests[-4:]] == [
         "/knowledge-spaces/space-1/sources/source-1",
         "/knowledge-spaces/space-1/sources/source-1/test",
         "/jobs/job-1",
-        "/queries/trace-1",
-        "/queries/trace-1/evidence",
         "/knowledge-spaces/space-1/documents/document-1",
     ]
-    assert remote.requests[-4].query == (("knowledgeSpaceId", "space-1"),)
-    assert remote.requests[-3].query == (("knowledgeSpaceId", "space-1"),)
-    assert remote.requests[-2].query == (("limit", "25"), ("knowledgeSpaceId", "space-1"))
+    assert remote.requests[-2].query == (("knowledgeSpaceId", "space-1"),)
     assert remote.requests[-1].headers == (("Idempotency-Key", "delete-document-once"),)
-    assert [call["resource_id"] for call in broker.calls[-6:]] == [
+    assert [call["resource_id"] for call in broker.calls[-4:]] == [
         "source-1",
         "source-1",
         "job-1",
-        "trace-1",
-        "trace-1",
         "document-1",
     ]
 
@@ -2503,48 +2164,6 @@ def test_logical_document_delete_preserves_initial_row_version() -> None:
             None,
         ),
         (
-            KnowledgeFSDataFacade.list_golden_questions,
-            data_facade_module.KnowledgeFSGoldenQuestionListResponse,
-            "listGoldenQuestions",
-            {"cursor": "cursor-1", "limit": 25},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.list_bad_cases,
-            data_facade_module.KnowledgeFSBadCaseListResponse,
-            "listQualityBadCases",
-            {"cursor": "cursor-1", "limit": 25},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.get_bad_case,
-            data_facade_module.KnowledgeFSBadCaseResponse,
-            "getQualityBadCase",
-            {"bad_case_id": "bad-case-1"},
-            "bad-case-1",
-        ),
-        (
-            KnowledgeFSDataFacade.create_quality_replay,
-            data_facade_module.KnowledgeFSQualityReplayResponse,
-            "createQualityReplay",
-            {"payload": PassThroughPayload(), "idempotency_key": "quality-replay-once"},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.list_quality_replays,
-            data_facade_module.KnowledgeFSQualityReplayListResponse,
-            "listQualityReplays",
-            {"cursor": "cursor-1", "limit": 25, "mode": "deep", "state": "passed"},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.get_quality_replay,
-            data_facade_module.KnowledgeFSQualityReplayResponse,
-            "getQualityReplay",
-            {"run_id": "replay-run-1", "evidence_item_id": "replay-item-1"},
-            "replay-run-1",
-        ),
-        (
             KnowledgeFSDataFacade.cancel_background_task,
             data_facade_module.KnowledgeFSBackgroundTaskResponse,
             "cancelBackgroundTask",
@@ -2798,20 +2417,6 @@ def test_facade_public_methods_preserve_the_registered_operation_and_child_bindi
         )
     if operation_id == "listDocumentRevisions":
         assert delegated_kwargs["query"] == (("cursor", "cursor-1"), ("limit", "1"))
-    if operation_id in {"listGoldenQuestions", "listQualityBadCases"}:
-        assert delegated_kwargs["query"] == (("limit", "25"), ("cursor", "cursor-1"))
-    if operation_id == "createQualityReplay":
-        assert delegated_kwargs["headers"] == (("Idempotency-Key", "quality-replay-once"),)
-    if operation_id == "listQualityReplays":
-        assert delegated_kwargs["query"] == (
-            ("limit", "25"),
-            ("cursor", "cursor-1"),
-            ("mode", "deep"),
-            ("state", "passed"),
-        )
-    if operation_id == "getQualityReplay":
-        assert delegated_kwargs["path_parameters"] == (("runId", "replay-run-1"),)
-        assert delegated_kwargs["query"] == (("evidenceItemId", "replay-item-1"),)
     if operation_id == "getOverviewQueryOutcomes":
         assert delegated_kwargs["query"] == (("window", "7d"),)
     if operation_id == "cancelBackgroundTask":

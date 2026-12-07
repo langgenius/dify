@@ -167,12 +167,24 @@ class ConsoleCase:
     rate_limited: bool = False
     # Send the body with this content type instead of JSON.
     content_type: str | None = None
+    headers: tuple[tuple[str, str], ...] = ()
 
 
 def run_console_case(
-    client: FlaskClient, issuer: RecordingCapabilityIssuer, remote: RecordingRemote, case: ConsoleCase
+    client: FlaskClient,
+    issuer: RecordingCapabilityIssuer,
+    remote: RecordingRemote,
+    case: ConsoleCase,
+    *,
+    preview_requests: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
-    """Send the case and return everything observable about how the route behaved."""
+    """Send the case and return everything observable about how the route behaved.
+
+    ``preview_requests`` is the log of a query-image preview stand-in; routes that show query
+    images pass it so that what they asked previews for is part of the result.
+    """
+    if preview_requests is not None:
+        preview_requests.clear()
     issuer.calls.clear()
     remote.requests.clear()
     issuer.error = case.issuer_error() if case.issuer_error else None
@@ -182,12 +194,17 @@ def run_console_case(
     remote.reply = None
     remote.replies = list(case.replies)
     if case.content_type is not None:
-        response = client.open(case.path, method=case.method, data="{}", content_type=case.content_type)
+        response = client.open(
+            case.path, method=case.method, data="{}", content_type=case.content_type, headers=dict(case.headers)
+        )
     else:
-        response = client.open(case.path, method=case.method, json=case.body)
-    return {
+        response = client.open(case.path, method=case.method, json=case.body, headers=dict(case.headers))
+    result: dict[str, object] = {
         "status": response.status_code,
         "body": response.get_json(silent=True),
         "issued": list(issuer.calls),
         "forwarded": list(remote.requests),
     }
+    if preview_requests is not None:
+        result["preview_requests"] = list(preview_requests)
+    return result

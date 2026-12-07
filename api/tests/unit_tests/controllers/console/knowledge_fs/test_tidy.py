@@ -19,7 +19,7 @@ from flask.testing import FlaskClient
 from pydantic import JsonValue, ValidationError
 
 from controllers.console import flask_admission, wraps
-from controllers.console.knowledge_fs import knowledge_fs_admission, tidy
+from controllers.console.knowledge_fs import request_checks, tidy
 from enums import DeploymentEdition
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
@@ -369,7 +369,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
     monkeypatch.setattr(tidy, "application_services", lambda: services)
     enabled = [True]
     monkeypatch.setattr(
-        knowledge_fs_admission,
+        request_checks,
         "get_knowledge_fs_features",
         lambda: KnowledgeFSFeatures(enabled=enabled[0], upload_enabled=enabled[0], agent_enabled=False),
     )

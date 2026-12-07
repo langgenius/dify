@@ -157,6 +157,7 @@ def is_core_coverage_path(path: str) -> bool:
         "api/commands/knowledge_fs.py",
         "api/configs/extra/knowledge_fs_config.py",
         "api/controllers/openapi/knowledge_fs.py",
+        "api/enums/knowledge_fs.py",
         "api/events/event_handlers/sync_knowledge_fs_bindings_when_app_published_workflow_updated.py",
         "api/extensions/application_services/knowledge_fs.py",
         "api/extensions/ext_knowledge_fs_observability.py",
@@ -170,6 +171,7 @@ def is_core_coverage_path(path: str) -> bool:
             "api/controllers/console/knowledge_fs/",
             "api/controllers/inner_api/knowledge_fs/",
             "api/controllers/service_api/knowledge_fs/",
+            "api/fields/knowledge_fs/",
             "api/services/knowledge_fs/",
         )
     ):

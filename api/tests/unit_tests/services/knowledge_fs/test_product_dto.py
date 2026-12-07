@@ -9,8 +9,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSBadCaseCreatePayload,
-    KnowledgeFSBadCaseUpdatePayload,
     KnowledgeFSBulkJobResponse,
     KnowledgeFSCatQuery,
     KnowledgeFSCatResponse,
@@ -23,9 +21,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSDocumentReindexPayload,
     KnowledgeFSDocumentReindexResponse,
     KnowledgeFSFindQuery,
-    KnowledgeFSGoldenQuestionEvidenceMatchPayload,
-    KnowledgeFSGoldenQuestionPayload,
-    KnowledgeFSGoldenQuestionResponse,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
@@ -38,10 +33,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOverviewQueryOutcomesResponse,
     KnowledgeFSOverviewWindowQuery,
     KnowledgeFSPublicFailureResponse,
-    KnowledgeFSQualityListQuery,
-    KnowledgeFSQualityReplayDetailQuery,
-    KnowledgeFSQualityReplayEvidenceDiff,
-    KnowledgeFSQualityReplayPayload,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSRerankIntent,
     KnowledgeFSResearchTaskCreatePayload,
@@ -119,63 +110,6 @@ def test_background_task_response_accepts_source_title_alias() -> None:
     )
 
     assert task.source_title == "Notion support SOP"
-
-
-def test_quality_replay_payload_requires_exactly_one_selection_mode() -> None:
-    assert KnowledgeFSQualityReplayPayload(selection="all-active").selection == "all-active"
-    assert KnowledgeFSQualityReplayPayload(golden_question_ids=["question-1"]).golden_question_ids == ["question-1"]
-
-    with pytest.raises(ValidationError, match="provide exactly one"):
-        KnowledgeFSQualityReplayPayload()
-    with pytest.raises(ValidationError, match="provide exactly one"):
-        KnowledgeFSQualityReplayPayload(selection="all-active", golden_question_ids=["question-1"])
-
-
-def test_quality_replay_detail_query_requires_a_uuid_evidence_item_id() -> None:
-    value = "018f0d60-7a49-7cc2-9c1b-5b36f18f2c50"
-
-    assert str(KnowledgeFSQualityReplayDetailQuery(evidence_item_id=value).evidence_item_id) == value
-    with pytest.raises(ValidationError):
-        KnowledgeFSQualityReplayDetailQuery(evidence_item_id="not-a-uuid")
-
-
-def test_quality_replay_evidence_diff_accepts_safe_detail_aliases() -> None:
-    diff = KnowledgeFSQualityReplayEvidenceDiff.model_validate(
-        {
-            "evidenceItems": [
-                {
-                    "available": True,
-                    "documentName": "Permissions.pdf",
-                    "matched": False,
-                    "ordinal": 1,
-                    "pageNumber": 3,
-                    "sectionPath": ["Permissions", "Limits"],
-                    "text": "Editors cannot promote themselves.",
-                }
-            ],
-            "expectedCount": 1,
-            "matchedCount": 0,
-            "missingCount": 1,
-            "retrievedCount": 10,
-        }
-    )
-
-    assert diff.evidence_items is not None
-    assert diff.evidence_items[0].document_name == "Permissions.pdf"
-    assert diff.evidence_items[0].section_path == ["Permissions", "Limits"]
-
-
-def test_golden_question_evidence_match_requires_exactly_one_lookup_mode() -> None:
-    assert KnowledgeFSGoldenQuestionEvidenceMatchPayload(evidence="  permissions  ").evidence == "permissions"
-    assert KnowledgeFSGoldenQuestionEvidenceMatchPayload(node_ids=[" node-1 ", "node-1", "node-2"]).node_ids == [
-        "node-1",
-        "node-2",
-    ]
-
-    with pytest.raises(ValidationError, match="Provide exactly one of evidence or node_ids"):
-        KnowledgeFSGoldenQuestionEvidenceMatchPayload()
-    with pytest.raises(ValidationError, match="Provide exactly one of evidence or node_ids"):
-        KnowledgeFSGoldenQuestionEvidenceMatchPayload(evidence="permissions", node_ids=["node-1"])
 
 
 def test_settings_response_serializes_rerank_plugin_id_with_its_public_alias() -> None:
@@ -1354,36 +1288,6 @@ def test_upload_session_dtos_reject_invalid_sizes_and_part_numbers(
         model.model_validate(payload)  # type: ignore[attr-defined]
 
 
-def test_quality_dtos_normalize_tags_and_read_annotation_metadata() -> None:
-    golden = KnowledgeFSGoldenQuestionPayload(
-        question="Question",
-        tags=[" tag-1 ", "", "tag-1"],
-    )
-    bad_case = KnowledgeFSBadCaseCreatePayload(
-        reason="Reason",
-        tags=[" tag-1 ", "", "tag-1"],
-        trace_id="trace-1",
-    )
-    response = KnowledgeFSGoldenQuestionResponse.model_validate(
-        {
-            "id": "question-1",
-            "question": "Question",
-            "metadata": {"annotation": "Annotation"},
-            "tags": ["tag-1"],
-            "createdAt": "2026-07-28T06:58:18Z",
-            "updatedAt": "2026-07-28T06:59:16Z",
-        }
-    )
-
-    assert golden.tags == ["tag-1"]
-    assert golden.annotation == ""
-    assert KnowledgeFSGoldenQuestionPayload(annotation="   ", question="Question").annotation == ""
-    assert bad_case.tags == ["tag-1"]
-    assert response.annotation == "Annotation"
-    with pytest.raises(ValidationError):
-        KnowledgeFSGoldenQuestionResponse.model_validate("invalid")
-
-
 def test_background_task_dtos_accept_the_knowledge_fs_wire_shape() -> None:
     response = KnowledgeFSBackgroundTaskListResponse.model_validate(
         {
@@ -1437,35 +1341,6 @@ def test_source_list_query_matches_the_knowledge_fs_pagination_contract(
 
     with pytest.raises(ValidationError):
         KnowledgeFSSourceListQuery.model_validate(payload)
-
-
-@pytest.mark.parametrize("payload", [{"limit": 0}, {"limit": 101}, {"cursor": ""}])
-def test_quality_list_query_matches_the_knowledge_fs_pagination_contract(
-    payload: dict[str, object],
-) -> None:
-    assert KnowledgeFSQualityListQuery().limit == 50
-
-    with pytest.raises(ValidationError):
-        KnowledgeFSQualityListQuery.model_validate(payload)
-
-
-@pytest.mark.parametrize(
-    ("model", "payload"),
-    [
-        (KnowledgeFSGoldenQuestionPayload, {"annotation": "Annotation", "question": "   "}),
-        (KnowledgeFSBadCaseCreatePayload, {"reason": "   ", "trace_id": "trace-1"}),
-        (
-            KnowledgeFSBadCaseUpdatePayload,
-            {"expected_revision": 1, "reason": "   ", "status": "open"},
-        ),
-    ],
-)
-def test_quality_payloads_reject_whitespace_only_required_text(
-    model: type[object],
-    payload: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError):
-        model.model_validate(payload)  # type: ignore[attr-defined]
 
 
 def test_source_workflow_import_payload_preserves_each_provider_item_contract() -> None:
@@ -1977,37 +1852,6 @@ def test_document_task_preserves_graph_repair_for_service_consumers() -> None:
     ).model_dump(mode="json")
     assert response["state"] == "succeeded"
     assert response["semantic_enrichment"]["state"] == "pending"
-
-
-@pytest.mark.parametrize(
-    ("metadata", "status", "reason"),
-    [
-        ({"lifecycleStatus": "active", "sourceAvailability": "disabled"}, "paused", "source-disabled"),
-        ({"lifecycleStatus": "active"}, "active", None),
-        (
-            {"lifecycleStatus": "stale", "staleReason": "source-deleted", "sourceAvailability": "disabled"},
-            "stale",
-            "source-deleted",
-        ),
-        ({"lifecycleStatus": "draft", "sourceAvailability": "disabled"}, "draft", None),
-    ],
-)
-def test_golden_question_source_lifecycle(metadata: dict[str, str], status: str, reason: str | None) -> None:
-    response = KnowledgeFSGoldenQuestionResponse.model_validate(
-        {
-            "id": "question-1",
-            "question": "Question",
-            "annotation": "Keep notes",
-            "tags": ["tag"],
-            "expectedEvidenceIds": ["node-1"],
-            "metadata": metadata,
-            "createdAt": "2026-09-28T00:00:00Z",
-            "updatedAt": "2026-09-28T00:00:00Z",
-        }
-    )
-    assert response.status == status
-    assert response.status_reason == reason
-    assert response.expected_evidence_ids == ["node-1"]
 
 
 _SYNC_POLICY_REVISIONS = {"expectedRevision": 0, "expectedSourceVersion": 1}

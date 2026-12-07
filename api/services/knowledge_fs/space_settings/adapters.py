@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 from pydantic.alias_generators import to_camel
 
+from enums.knowledge_fs import KnowledgeFSRetrievalMode
 from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.space_access.contracts import SpaceGrant
@@ -16,7 +17,6 @@ from services.knowledge_fs.space_settings.contracts import (
     KnowledgeFSProfileMigrationRunState,
     KnowledgeFSReadinessIssueCode,
     KnowledgeFSReadinessIssueField,
-    KnowledgeFSRetrievalMode,
     KnowledgeFSScoreThresholdStage,
     ModelSelection,
     ProfileMigration,
