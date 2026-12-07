@@ -497,6 +497,50 @@ describe('Clear in the field group', () => {
     expect(getComputedStyle(clear).opacity).toBe('1')
   })
 
+  it('hides Clear after closing the popup by pointer, while keeping it visible on keyboard close', async () => {
+    const animationsFlag = globalThis as typeof globalThis & {
+      BASE_UI_ANIMATIONS_DISABLED?: boolean
+    }
+    const previousAnimationsDisabled = animationsFlag.BASE_UI_ANIMATIONS_DISABLED
+    animationsFlag.BASE_UI_ANIMATIONS_DISABLED = false
+    try {
+      const screen = await render(
+        <div>
+          <div data-testid="outside">Outside</div>
+          <DatePicker defaultValue="2025-01-15">
+            <DatePickerLabel className="sr-only">Date</DatePickerLabel>
+            <Parts />
+          </DatePicker>
+        </div>,
+      )
+      const trigger = screen.getByRole('button', { name: /^Date / })
+      const clear = screen.getByRole('button', { name: 'Clear date' }).element()
+      const icon = trigger.element().querySelector('[aria-hidden="true"]')!
+      const outside = screen.getByTestId('outside')
+
+      await trigger.click()
+      await outside.click()
+      await expect.element(trigger).toHaveFocus()
+      expect(getComputedStyle(clear).opacity).toBe('0')
+      expect(getComputedStyle(icon).visibility).toBe('visible')
+
+      await trigger.click()
+      await trigger.click()
+      await userEvent.hover(outside)
+      await expect.element(trigger).toHaveFocus()
+      expect(getComputedStyle(clear).opacity).toBe('0')
+      expect(getComputedStyle(icon).visibility).toBe('visible')
+
+      await trigger.click()
+      await userEvent.keyboard('{Escape}')
+      await expect.element(trigger).toHaveFocus()
+      expect(getComputedStyle(clear).opacity).toBe('1')
+      expect(getComputedStyle(icon).visibility).toBe('hidden')
+    } finally {
+      animationsFlag.BASE_UI_ANIMATIONS_DISABLED = previousAnimationsDisabled
+    }
+  })
+
   it('clears from the full field height at the trailing edge, not from the value text', async () => {
     const { changed, trigger, clear } = await renderFilled()
     const field = trigger.getBoundingClientRect()

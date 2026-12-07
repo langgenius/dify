@@ -16,9 +16,9 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useInfiniteScroll } from 'ahooks'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
@@ -75,26 +75,6 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
           },
       ),
     [draftIds, summaryMap],
-  )
-
-  useInfiniteScroll(
-    async () => {
-      // A failed page waits for its retry action; `reloadDeps` would otherwise request it again
-      // each time the failed fetch settles.
-      if (
-        !spacesQuery.hasNextPage ||
-        spacesQuery.isFetchingNextPage ||
-        spacesQuery.isFetchNextPageError
-      )
-        return { list: [] }
-      await spacesQuery.fetchNextPage()
-      return { list: [] }
-    },
-    {
-      target: listRef,
-      isNoMore: () => spacesQuery.hasNextPage === false,
-      reloadDeps: [spacesQuery.hasNextPage, spacesQuery.isFetchingNextPage],
-    },
   )
 
   const close = useCallback(() => {
@@ -254,6 +234,16 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                         {t(($) => $['operation.retry'], { ns: 'common' })}
                       </Button>
                     </div>
+                  )}
+                  {spacesQuery.hasNextPage && (
+                    <InfiniteScrollSentinel
+                      canLoadMore={!spacesQuery.isFetching && !spacesQuery.isFetchNextPageError}
+                      onLoadMore={() => {
+                        void spacesQuery.fetchNextPage({ cancelRefetch: false })
+                      }}
+                      preloadDistance={100}
+                      scrollContainerRef={listRef}
+                    />
                   )}
                 </div>
               )}

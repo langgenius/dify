@@ -9,6 +9,10 @@ import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Returns the class names of `IconButton` for a variant, size, and tone, so a link can share the
+ * icon button's look without button semantics.
+ */
 const iconButtonVariants = cva(
   [focusRingClassName, 'inline-flex items-center justify-center data-disabled:cursor-not-allowed'],
   {

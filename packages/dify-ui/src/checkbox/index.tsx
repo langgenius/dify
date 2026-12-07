@@ -55,7 +55,7 @@ function Checkbox({ className, ...props }: CheckboxProps) {
             {state.indeterminate ? (
               <span className="block h-[1.5px] w-1.75 rounded-full bg-current" />
             ) : (
-              <span className="i-ri-check-line block size-3 shrink-0" />
+              <span className="i-dify-ui-ri-check-line block size-3 shrink-0" />
             )}
           </span>
         )}
@@ -66,6 +66,10 @@ function Checkbox({ className, ...props }: CheckboxProps) {
 
 type CheckboxSkeletonProps = React.ComponentProps<'div'>
 
+/**
+ * A loading placeholder in the shape of a checkbox.
+ * Renders a `<div>` element.
+ */
 function CheckboxSkeleton({ className, ...props }: CheckboxSkeletonProps) {
   return <div className={cn(checkboxSkeletonClassName, className)} {...props} />
 }

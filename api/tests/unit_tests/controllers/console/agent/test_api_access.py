@@ -5,7 +5,6 @@ from collections.abc import Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -96,6 +95,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
 from events.app_event import app_was_created, app_was_updated
+from extensions.application_services.agent import build_agent_knowledge_authorization
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from extensions.storage.storage_type import StorageType
@@ -154,10 +154,10 @@ from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime
-from services.agent.knowledge_spaces import authorize_composer_knowledge
 from services.agent.observability_contracts import AgentLogExportFilters
 from services.app_task_service import AppTaskControlService
 from services.enterprise.base import EnterpriseRequest
@@ -3824,11 +3824,13 @@ def test_publication_rejects_a_draft_changed_after_preparation(harness: Harness)
         session.flush()
         draft_id = draft.id
 
+    knowledge = build_agent_knowledge_authorization(
+        database_client=harness.sessions, store=AgentKnowledgeRepository(session_factory=harness.sessions)
+    )
+
     def authorize_with_concurrent_save(*, tenant_id: str, account_id: str, soul: AgentSoulConfig) -> None:
         """Commit another writer's change after the publication read and before writeback."""
-        authorize_composer_knowledge(
-            session_factory=harness.sessions, tenant_id=tenant_id, account_id=account_id, soul=soul
-        )
+        knowledge.authorize(tenant_id=tenant_id, account_id=account_id, soul=soul)
         with harness.sessions.begin() as session:
             latest = session.get_one(AgentConfigDraft, draft_id)
             updated_soul = soul.model_copy(deep=True)
@@ -3842,7 +3844,7 @@ def test_publication_rejects_a_draft_changed_after_preparation(harness: Harness)
         store=AgentAppRepository(
             session_factory=harness.sessions, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
-        authorize_knowledge=partial(authorize_composer_knowledge, session_factory=harness.sessions),
+        authorize_knowledge=knowledge.authorize,
         workspace_tools=list_workspace_dify_tools,
         authorize_publication_bindings=authorize_with_concurrent_save,
     )

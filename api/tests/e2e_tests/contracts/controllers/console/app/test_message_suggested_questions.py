@@ -42,6 +42,7 @@ from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, DifySetup, Message
 from models.provider import Provider, TenantDefaultModel
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from repositories.message_repository import MessageRepository
@@ -183,6 +184,9 @@ def harness(
         monkeypatch, LOGIN_DISABLED=True, RBAC_ENABLED=False, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY
     )
     redis = RedisClientWrapper()
+    agent_package_exporter = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+    )
     app_services = build_app_services(
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
@@ -192,9 +196,10 @@ def harness(
             provider=deployment_provider_configs(RecordingEgress([], grpc_target=None)),
         ),
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis),
+        agent_packages=agent_package_exporter,
         recommended_packages=RecommendedAppPackageService(
             sources=DatabaseRecommendedAppCatalogRepository(sqlite_session_factory, redis=redis),
-            exporter=RosterAgentPackageExporter(),
+            exporter=agent_package_exporter,
         ),
     )
     flask_app = Flask(__name__)
