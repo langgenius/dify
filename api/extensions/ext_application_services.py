@@ -711,6 +711,7 @@ def build_application_services(
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
         agent_packages=agent_package_exporter,
+        agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
         tracing_configs=tracing_configs,

@@ -7,8 +7,11 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from extensions.ext_storage import storage
+from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.app.api_key_repository import AppApiKeyRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
@@ -17,6 +20,8 @@ from repositories.app.export_repository import AppExportRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.agent.package_import_store import RosterAgentPackageImportStore
+from services.agent.package_resource_importer import AgentPackageResourceImporter
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.api_token_service import ApiTokenCache
@@ -31,8 +36,10 @@ from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
+from services.app_service import AppService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.evaluation_service import EvaluationService
+from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
@@ -54,12 +61,35 @@ class AppServices:
     create_trigger_publication_service: Callable[[Session], AppTriggerPublicationService]
 
 
+def build_roster_agent_package_importer(
+    *, database_client: sessionmaker[Session], repository: RosterAgentPackageImportStore
+) -> RosterAgentPackageImporter:
+    """Share Agent App persistence; wire resource records and post-commit effects separately."""
+    return RosterAgentPackageImporter(
+        store=repository,
+        resources=AgentPackageResourceImporter(
+            store=SQLAlchemyAgentPackageResourceRepository(
+                database_client, storage_type=StorageType(dify_config.STORAGE_TYPE)
+            ),
+            storage_backend=storage,
+        ),
+        allow_premium_site_settings=FeatureService.can_import_premium_site_settings,
+        notify_created=lambda event, account_id, agent_id: AppService.notify_created_app(
+            event=event, account_id=account_id, backing_agent_id=agent_id
+        ),
+        cache_dependencies=lambda app_id, dependencies: AppDslService.cache_import_dependencies(
+            app_id=app_id, dependencies=dependencies
+        ),
+    )
+
+
 def build_app_services(
     *,
     database_client: sessionmaker[Session],
     oauth: OAuthServerService,
     recommended_packages: RecommendedAppPackageService,
     agent_packages: RosterAgentPackageExporter,
+    agent_repository: RosterAgentPackageImportStore,
     repository: ConsoleAppRepository,
     rbac_members: MemberService,
     tracing_configs: AppTracingConfigService,
@@ -69,7 +99,9 @@ def build_app_services(
         dsl_factory=AppDslService,
         packages=AppPackageService(),
         agent_packages=agent_packages,
-        agent_importer=RosterAgentPackageImporter(),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=database_client, repository=agent_repository
+        ),
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)

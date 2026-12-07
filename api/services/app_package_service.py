@@ -20,12 +20,17 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import session_factory
 from core.tools.entities.tool_entities import ToolProviderType, emoji_icon_adapter
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from extensions.ext_storage import storage
+from extensions.storage.storage_type import StorageType
 from models.agent import WorkflowAgentBindingType
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import App, AppMode
 from models.tools import ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow
-from repositories.agent.agent_package_resources import read_package_upload_files
+from repositories.agent.agent_package_resources import (
+    SQLAlchemyAgentPackageResourceRepository,
+    read_package_upload_files,
+)
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
 from services.agent.package_export_store import package_icon_ids
@@ -53,6 +58,16 @@ from services.workflow_tool_references import iter_workflow_tool_references
 _COPY_CHUNK_SIZE = 1024 * 1024
 
 _AGENT_ID_KEY = "agent_id"
+
+
+def _package_resource_importer() -> AgentPackageResourceImporter:
+    """Keep legacy App DSL callers on the same resource store until their migration to injected ports."""
+    return AgentPackageResourceImporter(
+        store=SQLAlchemyAgentPackageResourceRepository(
+            session_factory.create_session, storage_type=StorageType(dify_config.STORAGE_TYPE)
+        ),
+        storage_backend=storage,
+    )
 
 
 class AppPackageManifest(BaseModel):
@@ -104,7 +119,7 @@ class PreparedAppPackage(PreparedPackageArchive):
         return bool(self.agent_resources or self.icons)
 
     def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None:
-        importer = AgentPackageResourceImporter()
+        importer = _package_resource_importer()
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])
         mapping = importer.materialize_icons(archive=self, icons=self.icons, tenant_id=tenant_id, account_id=account_id)
@@ -119,7 +134,7 @@ class PreparedAppPackage(PreparedPackageArchive):
                 item.icon = mapping[item.icon]
 
     def materialize_agents(self, *, tenant_id: str, account_id: str) -> tuple[dict[str, Any], list[DslImportWarning]]:
-        importer = AgentPackageResourceImporter()
+        importer = _package_resource_importer()
         # Validate every Agent before uploading any resource.
         for ref, resources in self.agent_resources.items():
             importer.validate(resources=resources, agent_package=self.agents[ref])

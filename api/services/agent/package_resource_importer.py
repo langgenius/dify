@@ -10,14 +10,8 @@ from typing import Protocol
 from uuid import uuid4
 
 from configs import dify_config
-from core.db.session_factory import session_factory
-from enums.creator import CreatorUserRole
-from extensions.ext_storage import storage
-from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
-from models.model import UploadFile
-from models.tools import ToolFile
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.dsl_entities import AgentPackage, make_portable_agent_soul
 from services.agent.errors import (
@@ -25,6 +19,11 @@ from services.agent.errors import (
     InvalidRosterAgentPackageError,
     PlaintextSecretNotAllowedError,
     RosterAgentPackageResourceUnavailableError,
+)
+from services.agent.package_resource_store import (
+    AgentPackageResourceStore,
+    PackageImportedToolFile,
+    PackageImportedUploadFile,
 )
 from services.agent.roster_package_entities import AgentPackageResources, PackageIcon, PreparedPackageArchive
 from services.agent.roster_package_reader import RosterAgentPackageReader
@@ -38,10 +37,14 @@ class _Storage(Protocol):
 
 
 class AgentPackageResourceImporter:
-    def __init__(self, *, storage_backend: _Storage = storage) -> None:
+    """Validate portable resources and write blobs before registering their metadata."""
+
+    def __init__(self, *, store: AgentPackageResourceStore, storage_backend: _Storage) -> None:
+        """Retain the resource ports without starting storage or database I/O."""
         self._reader = RosterAgentPackageReader()
         self._skill_packages = SkillPackageService()
         self._storage = storage_backend
+        self._store = store
 
     def validate(self, *, resources: AgentPackageResources, agent_package: AgentPackage) -> None:
         agent_package.soul = make_portable_agent_soul(agent_package.soul)
@@ -102,8 +105,13 @@ class AgentPackageResourceImporter:
         tenant_id: str,
         account_id: str,
     ) -> tuple[AgentPackage, list[DslImportWarning]]:
-        """Materialize portable references from archive members or local resource bytes."""
-        files: list[ToolFile | UploadFile] = []
+        """Materialize validated archive members and commit their destination file metadata together.
+
+        Build destination references only for successfully restored files. Storage writes
+        and Soul validation happen before the metadata transaction. Failure may leave
+        unreferenced storage objects, but it does not commit partial file metadata.
+        """
+        files: list[PackageImportedToolFile | PackageImportedUploadFile] = []
         warnings: list[DslImportWarning] = []
         soul_data = agent_package.soul.model_dump(mode="json")
         skill_refs_by_package_id = {
@@ -153,28 +161,24 @@ class AgentPackageResourceImporter:
                         details={"name": skill_resource.name, "reason": reason, "path": skill_resource.path},
                     )
                 )
-                continue
-            storage_key = f"tools/{tenant_id}/{uuid4().hex}.zip"
-            tool_file = ToolFile(
-                user_id=account_id,
-                tenant_id=tenant_id,
-                conversation_id=None,
-                file_key=storage_key,
-                mimetype="application/zip",
-                name=f"{skill_resource.name}.zip",
-                size=len(normalized.archive_bytes),
-                original_url=None,
-            )
-            self._save_resource(storage_key=storage_key, payload=normalized.archive_bytes, files=files, row=tool_file)
-            target_ref.update(
-                {
-                    "description": normalized.manifest.description,
-                    "file_id": tool_file.id,
-                    "is_missing": False,
-                    "size": tool_file.size,
-                    "hash": normalized.manifest.hash,
-                }
-            )
+            else:
+                tool_file = PackageImportedToolFile(
+                    id=str(uuid4()),
+                    storage_key=f"tools/{tenant_id}/{uuid4().hex}.zip",
+                    mime_type="application/zip",
+                    name=f"{skill_resource.name}.zip",
+                    size=len(normalized.archive_bytes),
+                )
+                self._save_resource(payload=normalized.archive_bytes, files=files, file=tool_file)
+                target_ref.update(
+                    {
+                        "description": normalized.manifest.description,
+                        "file_id": tool_file.id,
+                        "is_missing": False,
+                        "size": tool_file.size,
+                        "hash": normalized.manifest.hash,
+                    }
+                )
 
         for file_resource in resources.files:
             package_ref = file_refs_by_package_id[file_resource.id]
@@ -183,50 +187,39 @@ class AgentPackageResourceImporter:
             extension = self._extension(package_ref["name"])
             payload = read_member(file_resource.path, file_resource.size)
             if file_kind == "tool_file":
-                storage_key = f"tools/{tenant_id}/{uuid4().hex}.{extension or 'bin'}"
-                row: ToolFile | UploadFile = ToolFile(
-                    user_id=account_id,
-                    tenant_id=tenant_id,
-                    conversation_id=None,
-                    file_key=storage_key,
-                    mimetype=mime_type,
+                file: PackageImportedToolFile | PackageImportedUploadFile = PackageImportedToolFile(
+                    id=str(uuid4()),
+                    storage_key=f"tools/{tenant_id}/{uuid4().hex}.{extension or 'bin'}",
+                    mime_type=mime_type,
                     name=package_ref["name"],
                     size=len(payload),
-                    original_url=None,
                 )
                 hash_value = None
             else:
-                storage_key = f"upload_files/{tenant_id}/{uuid4()}.{extension or 'bin'}"
-                now = naive_utc_now()
-                row = UploadFile(
-                    tenant_id=tenant_id,
-                    storage_type=StorageType(dify_config.STORAGE_TYPE),
-                    key=storage_key,
+                file = PackageImportedUploadFile(
+                    id=str(uuid4()),
+                    storage_key=f"upload_files/{tenant_id}/{uuid4()}.{extension or 'bin'}",
                     name=package_ref["name"],
                     size=len(payload),
                     extension=extension,
                     mime_type=mime_type,
-                    created_by_role=CreatorUserRole.ACCOUNT,
-                    created_by=account_id,
-                    created_at=now,
-                    used=False,
-                    hash=hashlib.sha3_256(payload).hexdigest(),
+                    created_at=naive_utc_now(),
+                    content_hash=hashlib.sha3_256(payload).hexdigest(),
                 )
-                hash_value = row.hash
-            self._save_resource(storage_key=storage_key, payload=payload, files=files, row=row)
+                hash_value = file.content_hash
+            self._save_resource(payload=payload, files=files, file=file)
             package_ref.update(
                 {
-                    "file_id": row.id,
+                    "file_id": file.id,
                     "is_missing": False,
-                    "size": row.size,
+                    "size": file.size,
                     "hash": hash_value,
                     "mime_type": mime_type,
                 }
             )
 
         soul = AgentSoulConfig.model_validate(soul_data)
-        with session_factory.create_session() as session, session.begin():
-            session.add_all(files)
+        self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
         # Localized Skills must not bind to same-named Skills in the target workspace.
         return agent_package.model_copy(update={"soul": soul, "workspace_skills": []}), warnings
 
@@ -248,48 +241,47 @@ class AgentPackageResourceImporter:
         tenant_id: str,
         account_id: str,
     ) -> dict[str, str]:
-        files: list[ToolFile | UploadFile] = []
+        """Copy icon payloads and register their destination-owned metadata as one batch.
+
+        If every storage write and the metadata commit succeeds, return the mapping
+        from package references to committed upload IDs. No database session is used
+        while copying the bytes.
+        """
+        files: list[PackageImportedToolFile | PackageImportedUploadFile] = []
         mapping: dict[str, str] = {}
         for icon in icons:
             payload = read_member(icon.path, dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT * 1024 * 1024)
             extension = self._extension(icon.path)
             file_id = str(uuid4())
-            key = f"upload_files/{tenant_id}/{file_id}.{extension}"
-            row = UploadFile(
-                tenant_id=tenant_id,
-                storage_type=StorageType(dify_config.STORAGE_TYPE),
-                key=key,
+            file = PackageImportedUploadFile(
+                id=file_id,
+                storage_key=f"upload_files/{tenant_id}/{file_id}.{extension}",
                 name=icon.path,
                 size=len(payload),
                 extension=extension,
                 mime_type=mimetypes.guess_type(icon.path)[0] or "application/octet-stream",
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=account_id,
                 created_at=naive_utc_now(),
-                used=False,
-                hash=hashlib.sha3_256(payload).hexdigest(),
+                content_hash=hashlib.sha3_256(payload).hexdigest(),
             )
-            row.id = file_id
-            self._save_resource(storage_key=key, payload=payload, files=files, row=row)
+            self._save_resource(payload=payload, files=files, file=file)
             mapping[icon.id] = file_id
         if files:
-            with session_factory.create_session() as session, session.begin():
-                session.add_all(files)
+            self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
         return mapping
 
     def _save_resource(
         self,
         *,
-        storage_key: str,
         payload: bytes,
-        files: list[ToolFile | UploadFile],
-        row: ToolFile | UploadFile,
+        files: list[PackageImportedToolFile | PackageImportedUploadFile],
+        file: PackageImportedToolFile | PackageImportedUploadFile,
     ) -> None:
+        """Register the file in the pending batch only once the storage write succeeds."""
         try:
-            self._storage.save(storage_key, payload)
+            self._storage.save(file.storage_key, payload)
         except Exception as exc:
             raise RosterAgentPackageResourceUnavailableError() from exc
-        files.append(row)
+        files.append(file)
 
     @staticmethod
     def _extension(filename: str) -> str:

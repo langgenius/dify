@@ -277,9 +277,7 @@ def test_agent_package_rejects_null_file_id_for_available_assets(asset: dict) ->
         AgentPackage.model_validate(package)
 
 
-def test_import_warnings_cover_runtime_setup_removed_from_package(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
+def test_import_warnings_cover_runtime_setup_removed_from_package(unbound_session: Session) -> None:
     soul = AgentSoulConfig.model_validate(
         {
             "tools": {
@@ -295,20 +293,24 @@ def test_import_warnings_cover_runtime_setup_removed_from_package(
             },
             "env": {"secret_refs": [{"name": "GLOBAL_TOKEN"}]},
             "human": {"contacts": [{"name": "Reviewer", "email": "reviewer@example.com"}]},
+            "knowledge": {"spaces": [{"id": "knowledge", "control_space_id": str(uuid4()), "name": "Knowledge"}]},
         }
     )
-    monkeypatch.setattr("services.agent.dsl_service.get_tenant_knowledge_dataset_rows", Mock(return_value={}))
-
-    _, warnings = AgentDslService(unbound_session).resolve_package_soul(
+    resolved, warnings = AgentDslService(unbound_session).resolve_package_soul(
         tenant_id="tenant-1",
         package=make_portable_agent_package(_agent(), soul),
         package_path="agent_packages.agent_1",
     )
 
-    codes = [warning.code for warning in warnings]
-    assert codes.count("agent_tool_authorization_required") == 1
-    assert codes.count("agent_secret_required") == 2
-    assert codes.count("agent_human_contact_unresolved") == 1
+    assert resolved.knowledge.spaces[0].is_missing
+    assert not soul.knowledge.spaces[0].is_missing
+    assert [warning.code for warning in warnings] == [
+        "agent_tool_authorization_required",
+        "agent_secret_required",
+        "agent_secret_required",
+        "agent_human_contact_unresolved",
+        "agent_knowledge_fs_rebind_required",
+    ]
 
 
 def test_agent_package_rejects_unknown_schema_version() -> None:
@@ -866,9 +868,8 @@ def test_create_workflow_only_agent_sets_backing_app_and_snapshot(
     assert revision.operation == AgentConfigRevisionOperation.IMPORT_PACKAGE
 
 
-def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(sqlite_session: Session) -> None:
+    existing_id, foreign_id, missing_id = (str(uuid4()) for _ in range(3))
     soul = AgentSoulConfig.model_validate(
         {
             "config_skills": [{"name": "skill", "file_kind": "tool_file", "file_id": "skill-file"}],
@@ -879,8 +880,10 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
                         "id": "set-1",
                         "name": "Set",
                         "datasets": [
-                            {"id": "existing", "name": "Existing"},
-                            {"id": "missing", "name": "Missing"},
+                            {"id": existing_id, "name": "Existing"},
+                            {"id": missing_id, "name": "Missing"},
+                            {"id": foreign_id, "name": "Foreign"},
+                            {"id": "malformed", "name": "Malformed"},
                         ],
                         "query": {"mode": "user_query", "value": "query"},
                         "retrieval": {"mode": "multiple", "top_k": 3},
@@ -889,14 +892,13 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
             },
         }
     )
-    existing_dataset = Dataset(
-        id="existing",
-        tenant_id="tenant-1",
-        name="Existing",
-        created_by="account-1",
+    sqlite_session.add_all(
+        [
+            Dataset(id=existing_id, tenant_id="tenant-1", name="Existing", created_by="account-1"),
+            Dataset(id=foreign_id, tenant_id="tenant-2", name="Foreign", created_by="account-1"),
+        ]
     )
-    get_dataset_rows = Mock(return_value={"existing": existing_dataset})
-    monkeypatch.setattr("services.agent.dsl_service.get_tenant_knowledge_dataset_rows", get_dataset_rows)
+    sqlite_session.flush()
 
     resolved, warnings = AgentDslService(sqlite_session).resolve_package_soul(
         tenant_id="tenant-1",
@@ -904,15 +906,15 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
         package_path="agent_packages.agent_1",
     )
 
-    get_dataset_rows.assert_called_once_with(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        dataset_ids=["existing", "missing"],
-    )
     datasets = resolved.knowledge.sets[0].datasets
-    assert datasets[0].id == "existing"
-    assert datasets[1].id is not None
-    assert datasets[1].id.startswith("missing-dataset-")
+    assert datasets[0].id == existing_id
+    assert all(dataset.id and dataset.id.startswith("missing-dataset-") for dataset in datasets[1:])
+    assert [dataset.id for dataset in soul.knowledge.sets[0].datasets] == [
+        existing_id,
+        missing_id,
+        foreign_id,
+        "malformed",
+    ]
     assert resolved.config_skills[0].model_dump(mode="json") == {
         "name": "skill",
         "description": "",
@@ -932,11 +934,13 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
         "hash": None,
         "mime_type": None,
     }
-    assert {warning.code for warning in warnings} == {
+    assert [warning.code for warning in warnings] == [
         "agent_skill_omitted",
         "agent_file_omitted",
         "agent_knowledge_unresolved",
-    }
+        "agent_knowledge_unresolved",
+        "agent_knowledge_unresolved",
+    ]
 
 
 @pytest.mark.parametrize(

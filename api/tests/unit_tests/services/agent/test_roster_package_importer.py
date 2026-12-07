@@ -11,12 +11,13 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import yaml
-from sqlalchemy import event, func, select
+from sqlalchemy import Engine, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
+from extensions.application_services.agent import build_agent_app_repository
+from extensions.storage.storage_type import StorageType
 from models import Account
 from models.account import Tenant
 from models.agent import (
@@ -35,6 +36,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.base import Base, TypeBase
 from models.model import App, AppMode, AppModelConfig, InstalledApp, Site, UploadFile
 from models.tools import ToolFile
+from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.dsl_entities import (
     AgentPackage,
@@ -49,6 +51,7 @@ from services.agent.errors import (
     RosterAgentPackageResourceUnavailableError,
     RosterAgentPackageTooLargeError,
 )
+from services.agent.package_resource_importer import AgentPackageResourceImporter
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
@@ -62,6 +65,7 @@ from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
 from services.app_service import AppService
+from services.entities.app_entities import AppEvent
 from services.entities.dsl_entities import make_app_dsl
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -87,6 +91,31 @@ class _MemoryStorage:
 
     def load_stream(self, filename: str) -> Generator[bytes]:
         yield self.files[filename]
+
+
+def _ignore_created(_event: AppEvent, _account_id: str, _agent_id: str) -> None:
+    """Other tests exercise the committed state, without invoking external RBAC or billing."""
+
+
+def _make_importer(
+    factory: sessionmaker[Session],
+    *,
+    storage_backend: _MemoryStorage,
+    notify_created: Callable[[AppEvent, str, str], None] = _ignore_created,
+) -> RosterAgentPackageImporter:
+    """Compose the importer with a real SQLite store and test-owned storage."""
+    return RosterAgentPackageImporter(
+        store=build_agent_app_repository(database_client=factory),
+        resources=AgentPackageResourceImporter(
+            store=SQLAlchemyAgentPackageResourceRepository(factory, storage_type=StorageType.LOCAL),
+            storage_backend=storage_backend,
+        ),
+        allow_premium_site_settings=FeatureService.can_import_premium_site_settings,
+        notify_created=notify_created,
+        cache_dependencies=lambda app_id, dependencies: AppDslService.cache_import_dependencies(
+            app_id=app_id, dependencies=dependencies
+        ),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -250,7 +279,7 @@ def _count(session: Session, model: type[Base | TypeBase]) -> int:
     "damage", ["invalid_zip", "missing_skill_md", "member_crc", "checksum", "size", "name_mismatch"]
 )
 def test_damaged_skill_becomes_missing_with_warning(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], skill_index: int, damage: str
+    sqlite_session_factory: sessionmaker[Session], skill_index: int, damage: str
 ) -> None:
     with zipfile.ZipFile(io.BytesIO(_package())) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
@@ -269,8 +298,7 @@ def test_damaged_skill_becomes_missing_with_warning(
     skill["sha256"] = "0" * 64 if damage == "checksum" else hashlib.sha256(members[path]).hexdigest()
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     storage = _MemoryStorage()
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
-    result = RosterAgentPackageImporter(storage_backend=storage).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
         source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
     )
     assert len(result.warnings) == 1
@@ -293,13 +321,13 @@ def test_damaged_skill_becomes_missing_with_warning(
         assert _count(session, ToolFile) == 2
 
 
-def test_damaged_ordinary_file_still_rejects_package() -> None:
+def test_damaged_ordinary_file_still_rejects_package(sqlite_session_factory: sessionmaker[Session]) -> None:
     with zipfile.ZipFile(io.BytesIO(_package())) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     members["f_000001.pdf"] = b"damaged"
     storage = _MemoryStorage()
     with pytest.raises(InvalidRosterAgentPackageError):
-        RosterAgentPackageImporter(storage_backend=storage).import_package(
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
         )
     assert storage.save_count == 0
@@ -312,9 +340,8 @@ def test_template_url_imports_archive_and_overrides_metadata(
         200, stream=httpx.ByteStream(_package()), request=httpx.Request("GET", "https://example.com/agent.ifpkg")
     )
     monkeypatch.setattr("services.app_import_source.remote_fetcher.make_request", lambda *_args, **_kwargs: response)
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
     storage = _MemoryStorage()
-    result = RosterAgentPackageImporter(storage_backend=storage).import_package_url(
+    result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package_url(
         url="https://example.com/agent.ifpkg",
         tenant_id="tenant-1",
         account=_account(),
@@ -339,7 +366,10 @@ def test_template_url_imports_archive_and_overrides_metadata(
 
 @pytest.mark.parametrize("case", ["size", "invalid"])
 def test_template_url_rejects_failed_or_unsafe_download_before_writes(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], case: str
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    case: str,
 ) -> None:
     config_overrides(AGENT_PACKAGE_MAX_BYTES=4)
 
@@ -357,7 +387,7 @@ def test_template_url_rejects_failed_or_unsafe_download_before_writes(
     monkeypatch.setattr("services.app_import_source.remote_fetcher.make_request", lambda *_args, **_kwargs: response)
     storage = _MemoryStorage()
     with pytest.raises(RosterAgentPackageTooLargeError if case == "size" else InvalidRosterAgentPackageError):
-        RosterAgentPackageImporter(storage_backend=storage).import_package_url(
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package_url(
             url="https://example.com/agent.ifpkg",
             tenant_id="tenant-1",
             account=_account(),
@@ -366,23 +396,27 @@ def test_template_url_rejects_failed_or_unsafe_download_before_writes(
     assert response.is_closed
 
 
-def test_template_url_rejects_embedded_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_template_url_rejects_embedded_credentials(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
     def unexpected_request(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Invalid URL must not be fetched")
 
     monkeypatch.setattr("services.app_import_source.remote_fetcher.make_request", unexpected_request)
     with pytest.raises(InvalidRosterAgentPackageError):
-        RosterAgentPackageImporter(storage_backend=_MemoryStorage()).import_package_url(
+        _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package_url(
             url="https://user:password@example.com/agent.ifpkg",
             tenant_id="tenant-1",
             account=_account(),
         )
 
 
-def test_package_icon_override_rejects_foreign_file_before_staging() -> None:
+def test_package_icon_override_rejects_foreign_file_before_staging(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     storage = _MemoryStorage()
     with pytest.raises(InvalidRosterAgentPackageError, match="current workspace"):
-        RosterAgentPackageImporter(storage_backend=storage).import_package(
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_package()),
             tenant_id="tenant-1",
             account=_account(),
@@ -397,8 +431,7 @@ def test_local_template_copies_published_resources_without_outer_archive(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     storage = _MemoryStorage()
-    importer = RosterAgentPackageImporter(storage_backend=storage)
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
     original = importer.import_package(source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account())
     account = _account()
     target = Tenant(name="Target workspace")
@@ -477,7 +510,7 @@ def test_local_template_copies_published_resources_without_outer_archive(
             assert row.key in storage.files if isinstance(row, UploadFile) else row.file_key in storage.files
 
 
-def test_import_rejects_multiple_apps_before_writes() -> None:
+def test_import_rejects_multiple_apps_before_writes(sqlite_session_factory: sessionmaker[Session]) -> None:
     with zipfile.ZipFile(io.BytesIO(_package())) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     manifest = yaml.safe_load(members["manifest.yaml"])
@@ -486,23 +519,20 @@ def test_import_rejects_multiple_apps_before_writes() -> None:
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     storage = _MemoryStorage()
     with pytest.raises(InvalidRosterAgentPackageError, match="exactly one Agent App"):
-        RosterAgentPackageImporter(storage_backend=storage).import_package(
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
         )
     assert storage.save_count == 0
 
 
-def test_import_uses_indexed_app_path(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
-) -> None:
+def test_import_uses_indexed_app_path(sqlite_session_factory: sessionmaker[Session]) -> None:
     with zipfile.ZipFile(io.BytesIO(_package())) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     manifest = yaml.safe_load(members["manifest.yaml"])
     members["custom.yml"] = members.pop("app.yaml")
     manifest["apps"][0]["path"] = "custom.yml"
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
-    result = RosterAgentPackageImporter(storage_backend=_MemoryStorage()).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package(
         source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
     )
     with sqlite_session_factory() as session:
@@ -532,8 +562,7 @@ def test_invalid_utf8_skill_filename_is_recovered(
     manifest["skills"][0]["sha256"] = hashlib.sha256(skill).hexdigest()
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     storage = _MemoryStorage()
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
-    result = RosterAgentPackageImporter(storage_backend=storage).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
         source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
     )
     assert result.warnings == []
@@ -550,7 +579,7 @@ def test_invalid_utf8_skill_filename_is_recovered(
 
 @pytest.mark.parametrize("names", [["INVALID-NAME"], ["TOKEN", "TOKEN"]])
 def test_import_rejects_invalid_shell_environment_before_writes(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], names: list[str]
+    sqlite_session_factory: sessionmaker[Session], names: list[str]
 ) -> None:
     with zipfile.ZipFile(io.BytesIO(_package())) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
@@ -560,10 +589,9 @@ def test_import_rejects_invalid_shell_environment_before_writes(
     manifest = yaml.safe_load(members["manifest.yaml"])
     manifest["apps"][0].update(size=len(members["app.yaml"]), sha256=hashlib.sha256(members["app.yaml"]).hexdigest())
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
     storage = _MemoryStorage()
     with pytest.raises(InvalidRosterAgentPackageError, match="Soul is invalid"):
-        RosterAgentPackageImporter(storage_backend=storage).import_package(
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
         )
     assert storage.save_count == 0
@@ -571,9 +599,7 @@ def test_import_rejects_invalid_shell_environment_before_writes(
         assert _count(session, App) == 0
 
 
-def test_import_clears_source_credentials(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
-) -> None:
+def test_import_clears_source_credentials(sqlite_session_factory: sessionmaker[Session]) -> None:
     with zipfile.ZipFile(io.BytesIO(_package())) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     app = yaml.safe_load(members["app.yaml"])
@@ -598,8 +624,7 @@ def test_import_clears_source_credentials(
     manifest = yaml.safe_load(members["manifest.yaml"])
     manifest["apps"][0].update(size=len(members["app.yaml"]), sha256=hashlib.sha256(members["app.yaml"]).hexdigest())
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_a, **_k: None)
-    result = RosterAgentPackageImporter(storage_backend=_MemoryStorage()).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package(
         source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
     )
     with sqlite_session_factory() as session:
@@ -623,7 +648,7 @@ def test_plugin_dependencies_do_not_block_import(
 ) -> None:
     monkeypatch.setattr(DependenciesAnalysisService, "get_leaked_dependencies", lambda **kwargs: kwargs["dependencies"])
     storage = _MemoryStorage()
-    result = RosterAgentPackageImporter(storage_backend=storage).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
         source=io.BytesIO(_package(include_dependency=include_dependency)), tenant_id="tenant-1", account=_account()
     )
     assert storage.save_count > 0
@@ -641,7 +666,7 @@ def test_dependency_cache_failure_does_not_fail_committed_import(
             raise OSError("cache unavailable")
 
     monkeypatch.setattr("services.app_dsl_service.redis_client", UnavailableCache())
-    result = RosterAgentPackageImporter(storage_backend=_MemoryStorage()).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package(
         source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
     )
     with sqlite_session_factory() as session:
@@ -656,8 +681,12 @@ def test_import_materializes_agent_resources_and_unpublished_draft(
     monkeypatch.setattr("services.app_service.initialize_agent_rbac_access", lambda **_kwargs: None)
     monkeypatch.setattr("services.app_service.SystemFeatureService.is_webapp_auth_enabled", lambda: False)
 
-    result = RosterAgentPackageImporter(
+    result = _make_importer(
+        sqlite_session_factory,
         storage_backend=storage,
+        notify_created=lambda app, account_id, agent_id: AppService.notify_created_app(
+            event=app, account_id=account_id, backing_agent_id=agent_id
+        ),
     ).import_package(
         source=io.BytesIO(_package()),
         tenant_id="tenant-1",
@@ -705,7 +734,7 @@ def test_import_ignores_unknown_resource_metadata(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     storage = _MemoryStorage()
-    importer = RosterAgentPackageImporter(storage_backend=storage)
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
 
     result = importer.import_package(
         source=io.BytesIO(_package(binary_dependency=True)),
@@ -720,13 +749,11 @@ def test_import_ignores_unknown_resource_metadata(
 
 
 def test_import_marks_unavailable_knowledge_for_rebinding(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     storage = _MemoryStorage()
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
 
-    result = RosterAgentPackageImporter(storage_backend=storage).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
         source=io.BytesIO(_package(missing_knowledge=True)),
         tenant_id="tenant-1",
         account=_account(),
@@ -744,13 +771,14 @@ def test_import_marks_unavailable_knowledge_for_rebinding(
 
 
 def test_import_validates_all_file_limits_before_staging(
+    sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     storage = _MemoryStorage()
     monkeypatch.setattr("services.agent.package_resource_importer.file_size_limit", lambda **_kwargs: 1)
 
     with pytest.raises(InvalidRosterAgentPackageError, match="file size limit"):
-        RosterAgentPackageImporter(storage_backend=storage).import_package(
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_package()),
             tenant_id="tenant-1",
             account=_account(),
@@ -779,12 +807,10 @@ def test_import_validates_all_file_limits_before_staging(
 )
 def test_import_uses_available_name_for_app_and_agent(
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
     requested: str,
     existing_names: list[str],
     expected: str,
 ) -> None:
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
     with sqlite_session_factory() as session, session.begin():
         for name in existing_names:
             session.add(
@@ -803,7 +829,7 @@ def test_import_uses_available_name_for_app_and_agent(
             )
     storage = _MemoryStorage()
 
-    result = RosterAgentPackageImporter(storage_backend=storage).import_package(
+    result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
         source=io.BytesIO(_package(name=requested)),
         tenant_id="tenant-1",
         account=_account(),
@@ -837,7 +863,7 @@ def test_import_does_not_create_records_when_storage_fails(
         monkeypatch.setattr(storage, "save", save_then_fail)
 
     with pytest.raises(RosterAgentPackageResourceUnavailableError):
-        RosterAgentPackageImporter(storage_backend=storage).import_package(
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_package()),
             tenant_id="tenant-1",
             account=_account(),
@@ -851,61 +877,32 @@ def test_import_does_not_create_records_when_storage_fails(
 
 
 @pytest.mark.parametrize(
-    ("failure", "expected"),
-    [
-        (AgentNameConflictError(), AgentNameConflictError),
-        (InvalidRosterAgentPackageError(), InvalidRosterAgentPackageError),
-        (RosterAgentPackageTooLargeError(), RosterAgentPackageTooLargeError),
-        (RosterAgentPackageResourceUnavailableError(), RosterAgentPackageResourceUnavailableError),
-        (IntegrityError("insert", {}, RuntimeError("roster_unique_name")), AgentNameConflictError),
-        (IntegrityError("insert", {}, RuntimeError("other constraint")), RosterAgentPackageImportFailedError),
-        (RuntimeError("unexpected failure"), RosterAgentPackageImportFailedError),
-    ],
+    ("constraint", "expected"),
+    [("roster_unique_name", AgentNameConflictError), ("other constraint", RosterAgentPackageImportFailedError)],
 )
-def test_import_preserves_error_mapping(
-    monkeypatch: pytest.MonkeyPatch, failure: Exception, expected: type[Exception]
+def test_import_preserves_database_error_mapping(
+    sqlite_session_factory: sessionmaker[Session], constraint: str, expected: type[Exception]
 ) -> None:
-    importer = RosterAgentPackageImporter(storage_backend=_MemoryStorage())
-
-    def fail(**_kwargs) -> None:
-        raise failure
-
-    monkeypatch.setattr(importer._resources, "materialize_resources", fail)
-    with pytest.raises(expected) as caught:
-        importer.import_package(source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account())
-    if isinstance(failure, expected):
-        assert caught.value is failure
-    else:
-        assert caught.value.__cause__ is failure
-
-
-def test_import_preserves_file_records_when_agent_creation_fails(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
+    """Translate only the roster-name constraint; keep file commits on App transaction failure."""
     storage = _MemoryStorage()
-    monkeypatch.setattr(
-        RosterAgentPackageImporter,
-        "_persist_import",
-        lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("database unavailable")),
-    )
 
-    with pytest.raises(RosterAgentPackageImportFailedError):
-        RosterAgentPackageImporter(storage_backend=storage).import_package(
-            source=io.BytesIO(_package()),
-            tenant_id="tenant-1",
-            account=_account(),
-        )
+    def fail_after_flush(session: Session, _flush_context: object) -> None:
+        if any(isinstance(row, Agent) for row in session.new):
+            raise IntegrityError("insert", {}, RuntimeError(constraint))
 
-    assert len(storage.files) == 4
-    assert storage.deleted == []
+    event.listen(sqlite_session_factory.class_, "after_flush", fail_after_flush)
+    try:
+        with pytest.raises(expected):
+            _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
+                source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
+            )
+    finally:
+        event.remove(sqlite_session_factory.class_, "after_flush", fail_after_flush)
     with sqlite_session_factory() as session:
         assert _count(session, App) == 0
+        assert _count(session, Agent) == 0
         assert _count(session, ToolFile) == 3
         assert _count(session, UploadFile) == 1
-        uploaded = session.scalar(select(UploadFile))
-        assert uploaded is not None
-        assert uploaded.used is False
 
 
 @pytest.mark.parametrize("failed_phase", ["files", "agent"])
@@ -922,7 +919,7 @@ def test_import_rolls_back_only_the_failed_transaction(
     event.listen(sqlite_session_factory.class_, "after_flush", fail_after_flush)
     try:
         with pytest.raises(RosterAgentPackageImportFailedError):
-            RosterAgentPackageImporter(storage_backend=storage).import_package(
+            _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
                 source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
             )
     finally:
@@ -951,46 +948,59 @@ def test_import_rolls_back_only_the_failed_transaction(
             assert uploaded.used is False
 
 
-@pytest.mark.usefixtures("sqlite_session_factory")
-def test_uploads_do_not_hold_database_transactions(monkeypatch: pytest.MonkeyPatch) -> None:
-    sessions: list[Session] = []
-    create_session = session_factory.create_session
+def test_uploads_do_not_hold_database_transactions(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+) -> None:
+    """Observe real pool checkouts during resource uploads and post-commit notification."""
+    connections: set[object] = set()
+    notifications: list[AppEvent] = []
 
-    def track_session() -> Session:
-        session = create_session()
-        sessions.append(session)
-        return session
+    def checkout(connection: object, *_args: object) -> None:
+        connections.add(connection)
 
-    storage = _MemoryStorage()
-    save = storage.save
+    def checkin(connection: object, *_args: object) -> None:
+        connections.discard(connection)
 
-    def save_outside_transaction(filename: str, data: bytes) -> None:
-        assert not any(session.in_transaction() for session in sessions)
-        save(filename, data)
+    class ObservedStorage(_MemoryStorage):
+        @override
+        def save(self, filename: str, data: bytes) -> None:
+            assert not connections
+            super().save(filename, data)
 
-    monkeypatch.setattr(session_factory, "create_session", track_session)
-    monkeypatch.setattr(storage, "save", save_outside_transaction)
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
-    RosterAgentPackageImporter(storage_backend=storage).import_package(
-        source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
-    )
-    assert storage.save_count == 4
+    def notify_created(app: AppEvent, account_id: str, agent_id: str) -> None:
+        assert not connections
+        assert account_id == _account().id
+        with sqlite_session_factory() as session:
+            assert session.get(App, app.id) is not None
+            assert session.get(Agent, agent_id) is not None
+        notifications.append(app)
+
+    event.listen(sqlite_engine, "checkout", checkout)
+    event.listen(sqlite_engine, "checkin", checkin)
+    try:
+        storage = ObservedStorage()
+        result = _make_importer(
+            sqlite_session_factory, storage_backend=storage, notify_created=notify_created
+        ).import_package(source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account())
+        assert storage.save_count == 4
+        assert notifications == [AppEvent(result.app_id, "tenant-1", "agent")]
+    finally:
+        event.remove(sqlite_engine, "checkout", checkout)
+        event.remove(sqlite_engine, "checkin", checkin)
 
 
 def test_import_succeeds_when_post_commit_initialization_fails(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     storage = _MemoryStorage()
-    monkeypatch.setattr(
-        AppService,
-        "finalize_created_app",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("finalization failed")),
-    )
-    result = RosterAgentPackageImporter(storage_backend=storage).import_package(
-        source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
-    )
+
+    def fail_notification(_app: AppEvent, _account_id: str, _agent_id: str) -> None:
+        raise RuntimeError("finalization failed")
+
+    result = _make_importer(
+        sqlite_session_factory, storage_backend=storage, notify_created=fail_notification
+    ).import_package(source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account())
     assert len(storage.files) == 4
     assert storage.deleted == []
     assert result.warnings == []
@@ -1055,9 +1065,8 @@ def test_import_restores_app_and_agent_image_icons(
     manifest["apps"][0].update(size=len(members["app.yaml"]), sha256=hashlib.sha256(members["app.yaml"]).hexdigest())
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     storage = _MemoryStorage()
-    monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(FeatureService, "can_import_premium_site_settings", lambda _tenant_id: False)
-    importer = RosterAgentPackageImporter(storage_backend=storage)
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
     if duplicate_name:
         importer.import_package(source=io.BytesIO(_zip(members)), tenant_id="destination", account=_account())
     result = importer.import_package(source=io.BytesIO(_zip(members)), tenant_id="destination", account=_account())

@@ -1239,7 +1239,9 @@ class TestAppDslService:
         assert source_config_file.id not in yaml_content
 
         mock_external_service_dependencies["app_was_created"].send.side_effect = (
-            lambda app, *, account, session, **_kwargs: create_site_record(app=app, account=account, session=session)
+            lambda app, *, account, session, **_kwargs: create_site_record(
+                app=app, interface_language=account.interface_language, session=session
+            )
         )
         result = AppDslService(db_session_with_containers).import_app(
             account=account,

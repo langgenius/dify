@@ -425,6 +425,7 @@ def rbac_domain(sqlite_session_factory: sessionmaker[Session], monkeypatch: pyte
 def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain) -> AppServices:
     from unittest.mock import Mock
 
+    from extensions.application_services.agent import build_agent_app_repository
     from extensions.application_services.app import build_app_services
     from extensions.ext_application_services import _build_oauth_server_service
     from extensions.ext_redis import redis_client
@@ -438,6 +439,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
     return build_app_services(
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),

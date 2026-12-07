@@ -1120,7 +1120,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
 
             app.app_model_config_id = agent_app_model_config.id
 
-        create_site_record(app=app, account=account, session=session)
+        create_site_record(app=app, interface_language=account.interface_language, session=session)
         create_installed_app_record(app=app, session=session)
         return app
 
