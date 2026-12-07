@@ -1,5 +1,5 @@
 import type { BlockDefaultValue } from '../../block-selector/types'
-import type { AvailableNodesMetaData } from '../../hooks-store'
+import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import type { Edge, Node } from '../../types'
 import type { consoleClient } from '@/service/console'
 import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
@@ -16,7 +16,7 @@ import { createDeferred } from '@/test/deferred'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowHook } from '../../__tests__/workflow-test-env'
 import { WORKFLOW_COMMON_NODES } from '../../constants/node'
-import { HooksStoreContext } from '../../hooks-store'
+import { HooksStoreContext } from '../../hooks-store/store'
 import { useWorkflowNodeCatalog } from '../../node-catalog'
 import AgentV2Default from '../../nodes/agent-v2/default'
 import endDefault from '../../nodes/end/default'
@@ -151,24 +151,28 @@ it.each(['add', 'replace'] as const)(
   },
 )
 
-it.each(['paste', 'duplicate'] as const)(
-  'restores ordinary legacy approval %s when the release gate is off',
-  async (command) => {
-    releaseGate.enabled = false
-    const legacy = workflowNode(BlockEnum.HumanInput, 'legacy')
-    const test =
-      command === 'paste'
-        ? await paste([legacy], [], { nodes: [legacy] })
-        : setup({ nodes: [legacy] })
-    if (command === 'duplicate') {
-      await act(async () => test.result.current.handleNodesDuplicate('legacy'))
-      await waitFor(() => expect(test.result.current.nodes).toHaveLength(2))
-    }
+function expectRestoredLegacyApprovals(nodes: Node[]) {
+  expect(nodes).toHaveLength(2)
+  expect(nodes.every((node) => !('version' in node.data))).toBe(true)
+}
 
-    expect(test.result.current.nodes).toHaveLength(2)
-    expect(test.result.current.nodes.every((node) => !('version' in node.data))).toBe(true)
-  },
-)
+it('restores ordinary legacy approval paste when the release gate is off', async () => {
+  releaseGate.enabled = false
+  const legacy = workflowNode(BlockEnum.HumanInput, 'legacy')
+  const { result } = await paste([legacy], [], { nodes: [legacy] })
+
+  expectRestoredLegacyApprovals(result.current.nodes)
+})
+
+it('restores ordinary legacy approval duplicate when the release gate is off', async () => {
+  releaseGate.enabled = false
+  const legacy = workflowNode(BlockEnum.HumanInput, 'legacy')
+  const { result } = setup({ nodes: [legacy] })
+  await act(async () => result.current.handleNodesDuplicate('legacy'))
+
+  await waitFor(() => expect(result.current.nodes).toHaveLength(2))
+  expectRestoredLegacyApprovals(result.current.nodes)
+})
 
 it.each(['add', 'replace'] as const)(
   'rejects %s overrides that smuggle V2 data through the legacy catalog when the release gate is off',
@@ -448,9 +452,11 @@ it.each(
     })
     const { result } = await paste([source], [], { nodes: [], chatflow })
     const added = result.current.nodes[0]!
-    if (chatflow) expect(added.data).toHaveProperty('memory', memory)
-    else expect(added.data).not.toHaveProperty('memory')
-    expect(added.data).toHaveProperty('prompt_template', promptTemplate)
+    expect('memory' in added.data).toBe(chatflow)
+    expect(added.data).toMatchObject({
+      prompt_template: promptTemplate,
+      ...(chatflow ? { memory } : {}),
+    })
     expect(source.data).toHaveProperty('memory', memory)
   },
 )

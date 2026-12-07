@@ -7,7 +7,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
@@ -16,11 +15,12 @@ import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
+import { TextLink } from '@/app/components/base/text-link'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import ToggleExpandBtn from '@/app/components/workflow/nodes/_base/components/toggle-expand-btn'
 import useToggleExpend from '@/app/components/workflow/nodes/_base/hooks/use-toggle-expend'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useWorkflowVariableType } from '../../../../hooks/use-workflow-variables'
 import { BlockEnum, EditionType } from '../../../../types'
@@ -244,14 +244,12 @@ const Editor: FC<Props> = ({
                       <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
                         <div>
                           <div>{t(($) => $['common.enableJinja'], { ns: 'workflow' })}</div>
-                          <a
-                            className="text-text-accent hover:underline"
+                          <TextLink
                             target="_blank"
-                            rel="noopener noreferrer"
                             href="https://jinja.palletsprojects.com/en/2.10.x/"
                           >
                             {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-                          </a>
+                          </TextLink>
                         </div>
                       </PopoverContent>
                     </Popover>
@@ -289,7 +287,7 @@ const Editor: FC<Props> = ({
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                     onClick={onRemove}
                   >
-                    <RiDeleteBinLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                   </IconButton>
                 )}
                 {!isCopied ? (

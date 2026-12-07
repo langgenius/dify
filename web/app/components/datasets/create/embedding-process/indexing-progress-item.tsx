@@ -2,7 +2,6 @@ import type { DocumentStatusResponse } from '@dify/contracts/api/console/dataset
 import type { ComponentProps, FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiCheckboxCircleFill } from '@remixicon/react'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionIcon from '@/app/components/base/notion-icon'
@@ -23,7 +22,12 @@ const StatusIcon: FC<{ status: string; error?: string }> = ({ status, error }) =
   const { t } = useTranslation(['common'])
 
   if (status === 'completed')
-    return <RiCheckboxCircleFill aria-hidden="true" className="size-4 shrink-0 text-text-success" />
+    return (
+      <span
+        aria-hidden="true"
+        className="i-ri-checkbox-circle-fill size-4 shrink-0 text-text-success"
+      />
+    )
 
   if (status === 'error') {
     const errorLabel = error || t(($) => $.error, { ns: 'common' })

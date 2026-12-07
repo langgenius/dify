@@ -1,0 +1,286 @@
+import type { TOCItemType } from 'fumadocs-core/toc'
+import type { TocEntry } from './toc'
+import { cn } from '@langgenius/dify-ui/cn'
+import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@langgenius/dify-ui/tooltip'
+import { Link, useLocation, useRouter } from '@tanstack/react-router'
+import * as React from 'react'
+import { entryLocation, githubTree, npmPackage, packageVersion } from '../site/links'
+import { defaultEntry, findNavigationEntry, navigation } from '../site/navigation'
+import { pagePath } from '../site/paths'
+import { CopyToastProvider } from './copy-button'
+import { focusRingClassName, insetFocusRingClassName } from './focus'
+import { isModifiedClick, scrollToTop } from './link-click'
+import { MobileNav } from './mobile-nav'
+import { PageActions, PageNav } from './page-chrome'
+import { SearchDialog, SearchTrigger } from './search'
+import { SideNav, SideNavItem, SideNavLabel, SideNavList, SideNavSection } from './side-nav'
+import { ThemeToggle } from './theme-toggle'
+import { Toc } from './toc'
+
+function DifyWordmark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 79 22" className="h-5.25 w-auto shrink-0 translate-y-0.75">
+      <path
+        className="fill-dify-logo-blue"
+        d="M21.2 3.735c1.363 0 1.867-.836 1.867-1.867S22.562.002 21.2.002c-1.362 0-1.866.835-1.866 1.866 0 1.031.504 1.867 1.866 1.867ZM27.734 4.134v1.2h-3.067v2.668h3.067v6.667h-5.067V5.336H16v2.667h3.734v6.667h-4.4v2.667h20v-2.667h-4.667V8.003h4.667V5.336h-4.667V2.669h4.667V.002h-3.467a4.133 4.133 0 0 0-4.133 4.133Z"
+      />
+      <path
+        className="fill-dify-logo-black"
+        d="M5.667.001H0v17.333h5.667c7 0 9-4 9-8.667S12.667 0 5.667 0Zm.067 14.667H3.2v-12h2.534c4.024 0 5.733 1.976 5.733 6s-1.709 6-5.733 6ZM44.834 5.335l-2.667 8.667-2.667-8.667h-3.167l3.868 11.212c.403 1.167-.278 2.121-1.512 2.121h-1.356v2.667h1.993a4.133 4.133 0 0 0 3.889-2.734L48 5.335h-3.166Z"
+      />
+      <path
+        className="stroke-text-logo-text"
+        fill="none"
+        strokeWidth="2.2"
+        d="M55 0v11.333a4.5 5 0 0 0 9 0V0M68.5 1.1h9M73 1.1v15.133M68.5 16.233h9"
+      />
+    </svg>
+  )
+}
+
+const defaultPath = pagePath(defaultEntry)
+
+function SiteLogo() {
+  const isHome = useLocation({ select: (location) => location.pathname === defaultPath })
+  return (
+    <Link
+      {...entryLocation(defaultEntry)}
+      aria-current={isHome ? 'page' : undefined}
+      aria-label="Dify UI home"
+      onClick={(event) => {
+        if (!isHome || event.defaultPrevented || isModifiedClick(event)) return
+        event.preventDefault()
+        scrollToTop()
+      }}
+      className={cn(
+        '-mx-1.5 inline-flex min-h-8 items-center rounded-lg px-1.5 hover:bg-state-base-hover active:bg-state-base-active',
+        focusRingClassName,
+      )}
+    >
+      <DifyWordmark />
+    </Link>
+  )
+}
+
+function DocsNavigation({
+  onNavigate,
+}: {
+  onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void
+}) {
+  const pathname = useLocation({ select: (location) => location.pathname })
+  return navigation
+    .filter((section) => section.pages.length > 0)
+    .map((section) => (
+      <SideNavSection key={section.id}>
+        <SideNavLabel>{section.title}</SideNavLabel>
+        <SideNavList>
+          {section.pages.map((page) => {
+            const path = pagePath({ section: section.id, slug: page.slug })
+            return (
+              <SideNavItem
+                key={page.slug}
+                section={section.id}
+                slug={page.slug}
+                current={pathname === path}
+                onClick={onNavigate}
+              >
+                {page.title}
+              </SideNavItem>
+            )
+          })}
+        </SideNavList>
+      </SideNavSection>
+    ))
+}
+
+function SiteHeader() {
+  return (
+    <header
+      data-site-header=""
+      className="docs-scroll-divider fixed inset-x-0 top-0 z-1 h-(--docs-header-height) border-b border-divider-subtle bg-background-default/90 backdrop-blur-sm"
+    >
+      <div className="mx-auto flex h-full w-full max-w-(--docs-shell-max-width) items-center gap-2 px-4 lg:px-6">
+        <div className="lg:w-[calc(var(--docs-sidebar-width)-1.5rem)]">
+          <SiteLogo />
+        </div>
+        <div className="flex-1" />
+        <div className="max-lg:hidden">
+          <SearchTrigger variant="field" />
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <a
+                href={githubTree}
+                aria-label="GitHub repository"
+                className={cn(iconButtonVariants({ size: 'lg' }), 'max-lg:hidden')}
+              />
+            }
+          >
+            <span aria-hidden="true" className="i-ri-github-fill size-5" />
+          </TooltipTrigger>
+          <TooltipContent>GitHub repository</TooltipContent>
+        </Tooltip>
+        <div className="max-lg:hidden">
+          <ThemeToggle />
+        </div>
+        <div className="lg:hidden">
+          <MobileNav
+            renderNavigation={(onNavigate) => <DocsNavigation onNavigate={onNavigate} />}
+          />
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function useRouteFocus() {
+  const router = useRouter()
+  React.useEffect(
+    () =>
+      router.subscribe('onResolved', ({ fromLocation, toLocation, pathChanged }) => {
+        if (!fromLocation || !pathChanged || fromLocation.pathname === toLocation.pathname) return
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>('#main h1')?.focus({ preventScroll: true })
+        })
+      }),
+    [router],
+  )
+}
+
+function SideNavPackageLink() {
+  return (
+    <div className="mt-6 border-t border-divider-subtle pt-4">
+      <a
+        href={npmPackage}
+        className={cn(
+          'group docs-small flex min-h-8 items-center gap-2 rounded-lg px-3 py-1 text-text-secondary hover:bg-state-base-hover hover:text-text-primary active:bg-state-base-active',
+          insetFocusRingClassName,
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="i-ri-npmjs-line size-4 shrink-0 text-text-tertiary group-hover:text-text-secondary"
+        />
+        <span className="inline-flex items-baseline gap-1.5">
+          <span>npm</span>
+          {packageVersion && (
+            <span className="docs-inline-code text-text-tertiary tabular-nums">
+              {packageVersion}
+            </span>
+          )}
+        </span>
+        <span className="sr-only"> package</span>
+        <span
+          aria-hidden="true"
+          className="ms-auto i-ri-arrow-right-up-line size-3.5 shrink-0 text-text-quaternary transition-colors group-hover:text-text-tertiary rtl:-scale-x-100"
+        />
+      </a>
+    </div>
+  )
+}
+
+function DocsShell({ children }: { children: React.ReactNode }) {
+  useRouteFocus()
+  return (
+    <TooltipProvider>
+      <CopyToastProvider>
+        <a
+          href="#main"
+          className={cn(
+            'docs-small sr-only rounded-lg bg-background-default font-medium text-text-accent underline decoration-text-accent/70 underline-offset-[0.2em] focus-visible:not-sr-only focus-visible:fixed focus-visible:start-3 focus-visible:top-3 focus-visible:z-2 focus-visible:inline-flex focus-visible:h-8 focus-visible:items-center focus-visible:px-2.5',
+            insetFocusRingClassName,
+          )}
+        >
+          Skip to content
+        </a>
+        <SiteHeader />
+        <div className="mx-auto w-full max-w-(--docs-shell-max-width) pt-(--docs-header-height) lg:grid lg:grid-cols-[var(--docs-sidebar-width)_minmax(0,1fr)]">
+          <SideNav
+            aria-label="Documentation"
+            className="fixed start-[max(0px,calc(50%_-_var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) max-lg:hidden"
+          >
+            <DocsNavigation />
+            <SideNavPackageLink />
+          </SideNav>
+          <div className="min-w-0 lg:col-start-2">{children}</div>
+        </div>
+        <SearchDialog />
+      </CopyToastProvider>
+    </TooltipProvider>
+  )
+}
+
+type DocsMainProps = {
+  toc?: TocEntry[]
+  children: React.ReactNode
+}
+
+function DocsMain({ toc = [], children }: DocsMainProps) {
+  return (
+    <div className="px-4 sm:px-8 lg:px-10 xl:grid xl:grid-cols-[minmax(0,1fr)_var(--docs-toc-width)] xl:gap-10 xl:ps-10 xl:pe-6">
+      <main id="main" className="mx-auto w-full max-w-(--docs-content-max-width) min-w-0">
+        {children}
+      </main>
+      {toc.length >= 2 && (
+        <div className="max-xl:hidden">
+          <Toc
+            entries={toc}
+            className="fixed end-[max(1.5rem,calc(50%_-_var(--docs-shell-max-width)/2_+_1.5rem))] top-(--docs-header-height) bottom-0 w-(--docs-toc-width) pt-12 pb-6"
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function tocEntries(items: readonly TOCItemType[]): TocEntry[] {
+  return items.flatMap((item) =>
+    (item.depth === 2 || item.depth === 3) && item.url.startsWith('#')
+      ? [{ id: decodeURIComponent(item.url.slice(1)), title: item.title, depth: item.depth }]
+      : [],
+  )
+}
+
+function useCurrentEntry() {
+  return useLocation({
+    select: (location) => {
+      const [, section = '', slug = ''] = location.pathname.split('/')
+      return findNavigationEntry(section, slug)
+    },
+  })
+}
+
+type DocsArticleProps = {
+  title: string
+  description?: string
+  toc?: readonly TOCItemType[]
+  children: React.ReactNode
+}
+
+function DocsArticle({ title, description, toc = [], children }: DocsArticleProps) {
+  const entry = useCurrentEntry()
+  return (
+    <DocsMain toc={tocEntries(toc)}>
+      <article className="docs-prose pt-8 pb-24 lg:pt-12">
+        <header className="mb-7">
+          <h1 tabIndex={-1} className="docs-title text-text-primary outline-hidden">
+            {title}
+          </h1>
+          {description && <p className="docs-lead mt-3 text-text-tertiary">{description}</p>}
+          {entry && <PageActions key={pagePath(entry)} entry={entry} />}
+        </header>
+        {children}
+        {entry && <PageNav entry={entry} />}
+      </article>
+    </DocsMain>
+  )
+}
+
+export { DocsArticle, DocsMain, DocsShell }

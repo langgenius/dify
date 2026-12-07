@@ -1,7 +1,6 @@
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowRightLine } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -28,7 +27,7 @@ const Actions = ({
   tip = '',
 }: ActionsProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
 
   const indeterminate = useMemo(() => {
     if (!showSelect) return false
@@ -73,7 +72,7 @@ const Actions = ({
         </Link>
         <Button disabled={disabled} variant="primary" onClick={handleNextStep}>
           <span>{t(($) => $['stepOne.button'], { ns: 'datasetCreation' })}</span>
-          <RiArrowRightLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-right-line size-4" />
         </Button>
       </div>
     </div>

@@ -5,7 +5,7 @@ import type {
   SkillFileResponse,
   SkillVersionResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ChangeEvent, InputEvent, KeyboardEvent } from 'react'
+import type { ChangeEvent, InputEvent, KeyboardEvent, RefObject } from 'react'
 import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -18,6 +18,7 @@ import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
+import { useObjectUrl } from '@/hooks/use-object-url'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
@@ -86,42 +87,17 @@ import { SkillFileTabs } from './tabs'
 import { findFileByPath, getPathBaseName, getPathDirName } from './tree-model'
 
 const metadataKeyInputClassName =
-  '[field-sizing:content] max-w-[calc(100%-28px)] min-w-0 rounded-[5px] border-0 bg-transparent px-1 py-0.5 system-sm-medium text-text-tertiary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:text-text-placeholder focus:shadow-xs focus:inset-ring-1 focus:inset-ring-components-input-border-active'
+  '[field-sizing:content] max-w-[calc(100%-28px)] min-w-0 rounded-[5px] border-0 bg-transparent px-1 py-0.5 system-sm-medium text-text-tertiary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:text-text-placeholder focus:shadow-xs focus:outline-1 focus:-outline-offset-1 focus:outline-components-input-border-active focus:outline-solid'
 
 const metadataValueInputClassName =
-  'h-6 w-full rounded-md border-0 bg-transparent px-1 py-0.5 text-[14px]/5 text-text-primary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:shadow-xs focus:inset-ring-1 focus:inset-ring-components-input-border-active'
+  'h-6 w-full rounded-md border-0 bg-transparent px-1 py-0.5 text-[14px]/5 text-text-primary outline-hidden placeholder:text-text-quaternary hover:bg-state-base-hover focus:bg-components-input-bg-active focus:shadow-xs focus:outline-1 focus:-outline-offset-1 focus:outline-components-input-border-active focus:outline-solid'
 
 const SkillPdfPreview = dynamic(
   () => import('./pdf-preview').then((module) => module.SkillPdfPreview),
   { ssr: false },
 )
 
-export function SkillFileEditor({
-  canPublish,
-  detail,
-  file,
-  draftMutationCoordinator,
-  hasLocalUnpublishedChanges,
-  onLocalUnpublishedChangesChange,
-  onPromoteFile,
-  onOpenBuilder,
-  onOpenVersions,
-  onPublish,
-  onVersionRestored,
-  onExitVersion,
-  onCloseFile,
-  onDraftDetailChange,
-  onSaveConflictConfirm,
-  onSelectFile,
-  openFiles,
-  previewFilePath,
-  publishing,
-  readonly,
-  selectedPath,
-  selectedVersion,
-  selectedVersionId,
-  skillId,
-}: {
+type SkillFileEditorProps = {
   canPublish: boolean
   detail: SkillDetailResponse | undefined
   file: SkillFileResponse | undefined
@@ -146,6 +122,57 @@ export function SkillFileEditor({
   selectedVersion: SkillVersionResponse | undefined
   selectedVersionId: string | null
   skillId: string
+}
+
+export function SkillFileEditor(props: SkillFileEditorProps) {
+  const editorInstanceKey = `${props.selectedVersionId ?? 'draft'}:${props.file?.path ?? props.selectedPath ?? 'empty'}:${props.readonly ? 'readonly' : 'draft'}`
+  const [markdownMode, setMarkdownMode] = useState<'live' | 'source'>('live')
+  const latestDetailRef = useRef(props.detail)
+  latestDetailRef.current = props.detail
+
+  return (
+    <SkillFileEditorContent
+      key={editorInstanceKey}
+      latestDetailRef={latestDetailRef}
+      markdownMode={markdownMode}
+      onMarkdownModeChange={setMarkdownMode}
+      {...props}
+    />
+  )
+}
+
+function SkillFileEditorContent({
+  canPublish,
+  detail,
+  file,
+  draftMutationCoordinator,
+  hasLocalUnpublishedChanges,
+  latestDetailRef,
+  markdownMode,
+  onMarkdownModeChange,
+  onLocalUnpublishedChangesChange,
+  onPromoteFile,
+  onOpenBuilder,
+  onOpenVersions,
+  onPublish,
+  onVersionRestored,
+  onExitVersion,
+  onCloseFile,
+  onDraftDetailChange,
+  onSaveConflictConfirm,
+  onSelectFile,
+  openFiles,
+  previewFilePath,
+  publishing,
+  readonly,
+  selectedPath,
+  selectedVersion,
+  selectedVersionId,
+  skillId,
+}: SkillFileEditorProps & {
+  latestDetailRef: RefObject<SkillDetailResponse | undefined>
+  markdownMode: 'live' | 'source'
+  onMarkdownModeChange: (mode: 'live' | 'source') => void
 }) {
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
@@ -155,7 +182,6 @@ export function SkillFileEditor({
     file && isTextFile(file) ? normalizeSkillDraftContentForEditing(file.content ?? '') : ''
   const initialSavedAt = detail?.updated_at ? detail.updated_at * 1000 : undefined
   const [draftContent, setDraftContent] = useState(initialContent)
-  const [markdownMode, setMarkdownMode] = useState<'live' | 'source'>('live')
   const [metadataAdding, setMetadataAdding] = useState(false)
   const [metadataKey, setMetadataKey] = useState('')
   const [metadataValue, setMetadataValue] = useState('')
@@ -175,7 +201,6 @@ export function SkillFileEditor({
   const [saveConflictReloadContent, setSaveConflictReloadContent] = useState<string | null>(null)
   const [saveConflictReloadDetail, setSaveConflictReloadDetail] =
     useState<SkillDetailResponse | null>(null)
-  const [fileObjectUrl, setFileObjectUrl] = useState<string>()
   const [savedAt, setSavedAt] = useState<number | undefined>(initialSavedAt)
   const [externalContentRevision, setExternalContentRevision] = useState(0)
   const draftContentRef = useRef(initialContent)
@@ -202,14 +227,10 @@ export function SkillFileEditor({
   const isMarkdown = isMarkdownFile(file)
   const isSkillManifestFile = filePath === 'SKILL.md'
   const isCsv = isCsvFile(file)
-  const editableDraftContent = useMemo(
-    () => normalizeSkillDraftContentForEditing(draftContent),
-    [draftContent],
-  )
   const markdownContent = useMemo(() => {
     if (!isSkillManifestFile) {
       return {
-        body: stripSkillFrontmatterForDisplay(editableDraftContent),
+        body: stripSkillFrontmatterForDisplay(draftContent),
         description: '',
         displayName: '',
         metadata: [],
@@ -217,13 +238,13 @@ export function SkillFileEditor({
       }
     }
 
-    const parsed = parseMarkdownContent(editableDraftContent)
+    const parsed = parseMarkdownContent(draftContent)
     return {
       ...parsed,
       name: parsed.name.startsWith('untitled-skill-') ? '' : parsed.name,
     }
-  }, [editableDraftContent, isSkillManifestFile])
-  const csvRows = useMemo(() => parseCsvRows(editableDraftContent), [editableDraftContent])
+  }, [draftContent, isSkillManifestFile])
+  const csvRows = useMemo(() => parseCsvRows(draftContent), [draftContent])
   const hasPublishedVersion = !!detail?.latest_published_version_id
   const latestPublishedAt = detail?.latest_published_at
   const hasUnpublishedChanges =
@@ -271,19 +292,10 @@ export function SkillFileEditor({
       return path.includes(referenceQuery) || getPathBaseName(path).includes(referenceQuery)
     })
   }, [referencePicker?.currentDirectory, referenceQuery, referenceTargets])
-
-  useEffect(() => {
-    if (editableDraftContent === draftContent) return
-
-    draftContentRef.current = editableDraftContent
-    if (lastSavedContentRef.current === draftContent)
-      lastSavedContentRef.current = editableDraftContent
-    if (saveConflictContentRef.current === draftContent)
-      saveConflictContentRef.current = editableDraftContent
-    setDraftContent(editableDraftContent)
-    setSaveStatus(editableDraftContent === lastSavedContentRef.current ? 'saved' : 'dirty')
-    setExternalContentRevision((revision) => revision + 1)
-  }, [draftContent, editableDraftContent])
+  const clampedReferenceSelectedIndex = Math.min(
+    referenceSelectedIndex,
+    Math.max(filteredReferenceFiles.length - 1, 0),
+  )
   const shouldFetchTextFileContent = !!file && isTextFile(file) && file.content == null
   const textContentQuery = useQuery(
     queryOptions({
@@ -322,6 +334,7 @@ export function SkillFileEditor({
       enabled: canPreviewBinaryFile,
     }),
   )
+  const fileObjectUrl = useObjectUrl(binaryPreviewQuery.data)
   const downloadMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: () => {
@@ -343,10 +356,15 @@ export function SkillFileEditor({
   })
 
   const saveDraftContent = useCallback(
-    async (content: string) => {
+    async (content: string, options?: { skipIfMissing?: boolean }) => {
       const currentDetail = detailRef.current
       const currentFile = fileRef.current
       if (!currentDetail || !currentFile || !canEdit || isSavingDraft) return false
+      if (options?.skipIfMissing) {
+        const latestFiles =
+          latestDetailRef.current?.files ?? draftMutationCoordinator.latestDetail?.files
+        if (latestFiles && !findFileByPath(latestFiles, currentFile.path)) return false
+      }
       if (saveConflictContentRef.current === content) {
         setHasSaveConflict(true)
         if (saveConflictReloadContentRef.current != null)
@@ -357,10 +375,19 @@ export function SkillFileEditor({
       setHasSaveConflict(false)
       setSaveStatus('saving')
       try {
+        let skippedBecauseMissing = false
         const nextCachedDetail = await runSkillDraftMutation(
           draftMutationCoordinator,
-          async (expectedUpdatedAt) =>
-            saveDraftFile({
+          async (expectedUpdatedAt) => {
+            if (options?.skipIfMissing) {
+              const queuedFiles =
+                draftMutationCoordinator.latestDetail?.files ?? latestDetailRef.current?.files
+              if (queuedFiles && !findFileByPath(queuedFiles, currentFile.path)) {
+                skippedBecauseMissing = true
+                return draftMutationCoordinator.latestDetail ?? currentDetail
+              }
+            }
+            return saveDraftFile({
               params: {
                 skill_id: skillId,
               },
@@ -373,8 +400,10 @@ export function SkillFileEditor({
                 path: currentFile.path,
                 size: content.length,
               },
-            }),
+            })
+          },
         )
+        if (skippedBecauseMissing) return false
 
         detailRef.current = nextCachedDetail
         fileRef.current =
@@ -470,6 +499,7 @@ export function SkillFileEditor({
       describeRequestError,
       draftMutationCoordinator,
       isSavingDraft,
+      latestDetailRef,
       onDraftDetailChange,
       onSaveConflictConfirm,
       queryClient,
@@ -498,7 +528,9 @@ export function SkillFileEditor({
     const latestContent =
       useFetchedDetail && latestFile && isTextFile(latestFile) && latestFile.content != null
         ? normalizeSkillDraftContentForEditing(latestFile.content)
-        : fallbackContent
+        : fallbackContent != null
+          ? normalizeSkillDraftContentForEditing(fallbackContent)
+          : null
     if (latestContent == null) return
 
     if (latestDetail) {
@@ -549,28 +581,6 @@ export function SkillFileEditor({
   detailRef.current = detail
   fileRef.current = file
   canEditRef.current = canEdit
-
-  useEffect(() => {
-    const currentFile = fileRef.current
-    const nextContent =
-      currentFile && isTextFile(currentFile)
-        ? normalizeSkillDraftContentForEditing(currentFile.content ?? '')
-        : ''
-
-    draftContentRef.current = nextContent
-    lastSavedContentRef.current = nextContent
-    saveConflictContentRef.current = null
-    setHasSaveConflict(false)
-    setDraftContent(nextContent)
-    setSaveStatus('saved')
-    setMetadataAdding(false)
-    setMetadataKey('')
-    setMetadataValue('')
-    metadataKeyDraftRef.current = ''
-    metadataValueDraftRef.current = ''
-    setReferencePicker(null)
-    setExternalContentRevision(0)
-  }, [editorInstanceKey])
 
   useEffect(() => {
     if (!file || !isTextFile(file) || file.content == null) return
@@ -624,43 +634,44 @@ export function SkillFileEditor({
       if (!canEditRef.current) return
       if (draftContentRef.current === lastSavedContentRef.current) return
 
-      void saveDraftContentRef.current(draftContentRef.current)
+      void saveDraftContentRef.current(draftContentRef.current, { skipIfMissing: true })
     }
   }, [])
 
   useEffect(() => {
-    if (!binaryPreviewQuery.data) {
-      setFileObjectUrl(undefined)
-      return
+    const flushPendingDraft = () => {
+      if (!canEditRef.current) return
+      if (draftContentRef.current === lastSavedContentRef.current) return
+      if (draftContentRef.current === saveConflictContentRef.current) return
+
+      void saveDraftContentRef.current(draftContentRef.current)
     }
-
-    const objectUrl = URL.createObjectURL(binaryPreviewQuery.data)
-    setFileObjectUrl(objectUrl)
-
-    return () => URL.revokeObjectURL(objectUrl)
-  }, [binaryPreviewQuery.data])
-
-  useEffect(() => {
-    if (referencePicker?.query == null) return
-    setReferenceSelectedIndex(0)
-  }, [referencePicker?.currentDirectory, referencePicker?.query])
-
-  useEffect(() => {
-    if (referenceSelectedIndex < filteredReferenceFiles.length) return
-    setReferenceSelectedIndex(Math.max(filteredReferenceFiles.length - 1, 0))
-  }, [filteredReferenceFiles.length, referenceSelectedIndex])
+    draftMutationCoordinator.flushPendingDraft = flushPendingDraft
+    return () => {
+      if (draftMutationCoordinator.flushPendingDraft === flushPendingDraft)
+        draftMutationCoordinator.flushPendingDraft = undefined
+    }
+  }, [draftMutationCoordinator])
 
   const updateDraftContent = useCallback(
     (nextContent: string) => {
-      draftContentRef.current = nextContent
-      const isConflictContent = nextContent === saveConflictContentRef.current
+      const normalizedContent = normalizeSkillDraftContentForEditing(nextContent)
+      const isNormalized = normalizedContent !== nextContent
+      draftContentRef.current = normalizedContent
+      if (isNormalized && lastSavedContentRef.current === nextContent)
+        lastSavedContentRef.current = normalizedContent
+      if (isNormalized && saveConflictContentRef.current === nextContent)
+        saveConflictContentRef.current = normalizedContent
+
+      const isConflictContent = normalizedContent === saveConflictContentRef.current
       if (!isConflictContent) {
         saveConflictContentRef.current = null
         setHasSaveConflict(false)
       }
-      setDraftContent(nextContent)
-      setSaveStatus(nextContent === lastSavedContentRef.current ? 'saved' : 'dirty')
-      if (nextContent !== lastSavedContentRef.current) {
+      setDraftContent(normalizedContent)
+      setSaveStatus(normalizedContent === lastSavedContentRef.current ? 'saved' : 'dirty')
+      if (isNormalized) setExternalContentRevision((revision) => revision + 1)
+      if (normalizedContent !== lastSavedContentRef.current) {
         onLocalUnpublishedChangesChange(true)
         if (filePath) onPromoteFile(filePath)
       }
@@ -684,11 +695,13 @@ export function SkillFileEditor({
       return
     }
 
+    const nextQuery = nextContent.slice(referencePicker.slashIndex + 1, caretIndex)
+    if (nextQuery !== referencePicker.query) setReferenceSelectedIndex(0)
     setReferencePicker({
       anchor: getTextareaCaretAnchor(event.target, caretIndex),
       currentDirectory: referencePicker.currentDirectory,
       slashIndex: referencePicker.slashIndex,
-      query: nextContent.slice(referencePicker.slashIndex + 1, caretIndex),
+      query: nextQuery,
     })
   }
 
@@ -720,17 +733,20 @@ export function SkillFileEditor({
       return
     }
 
+    const nextQuery = nextContent.slice(referencePicker.slashIndex + 1, caretIndex)
+    if (nextQuery !== referencePicker.query) setReferenceSelectedIndex(0)
     setReferencePicker({
       anchor: getContentEditableCaretAnchor(event.currentTarget),
       currentDirectory: referencePicker.currentDirectory,
       slashIndex: referencePicker.slashIndex,
-      query: nextContent.slice(referencePicker.slashIndex + 1, caretIndex),
+      query: nextQuery,
     })
   }
 
   const handleReferenceDirectoryBack = () => {
     if (!referencePicker?.currentDirectory) return
 
+    setReferenceSelectedIndex(0)
     setReferencePicker({
       anchor: referencePicker.anchor,
       currentDirectory: getPathDirName(referencePicker.currentDirectory),
@@ -742,11 +758,61 @@ export function SkillFileEditor({
   const handleReferenceDirectoryOpen = (directory: SkillFileResponse) => {
     if (!referencePicker || !isDirectory(directory)) return
 
+    setReferenceSelectedIndex(0)
     setReferencePicker({
       anchor: referencePicker.anchor,
       currentDirectory: directory.path,
       slashIndex: referencePicker.slashIndex,
       query: '',
+    })
+  }
+
+  const handleInsertReferenceFile = (referenceFile: SkillFileResponse, bodyMode = false) => {
+    if (!referencePicker) return
+
+    if (bodyMode && liveBodyEditorRef.current) {
+      const bodyPrefixLength = getMarkdownBodyPrefix(draftContentRef.current).length
+      const bodyCaretIndex =
+        getMarkdownLiveEditorSelectionOffset(liveBodyEditorRef.current) ??
+        referencePicker.slashIndex - bodyPrefixLength + referencePicker.query.length + 1
+      const replaceEnd = bodyPrefixLength + bodyCaretIndex
+      const referenceText = `${getReferenceText(referenceFile)}\n`
+      const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
+      const nextBody = nextContent.slice(bodyPrefixLength)
+
+      updateDraftContent(nextContent)
+      setReferencePicker(null)
+      window.requestAnimationFrame(() => {
+        const editor = liveBodyEditorRef.current
+        if (!editor) return
+
+        renderMarkdownLiveEditorContent(editor, nextBody)
+        editor.focus()
+        setMarkdownLiveEditorSelectionOffset(
+          editor,
+          referencePicker.slashIndex - bodyPrefixLength + referenceText.length,
+        )
+      })
+      return
+    }
+
+    const textarea = bodyMode ? liveBodyTextareaRef.current : sourceTextareaRef.current
+    const bodyPrefixLength = bodyMode ? getMarkdownBodyPrefix(draftContentRef.current).length : 0
+    const replaceEnd =
+      (textarea?.selectionStart ?? referencePicker.slashIndex + referencePicker.query.length + 1) +
+      bodyPrefixLength
+    const referenceText = bodyMode
+      ? `${getReferenceText(referenceFile)}\n`
+      : getReferenceText(referenceFile)
+    const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
+    const nextCaretIndex = referencePicker.slashIndex + referenceText.length
+    const textareaCaretIndex = bodyMode ? nextCaretIndex - bodyPrefixLength : nextCaretIndex
+
+    updateDraftContent(nextContent)
+    setReferencePicker(null)
+    window.requestAnimationFrame(() => {
+      textarea?.focus()
+      textarea?.setSelectionRange(textareaCaretIndex, textareaCaretIndex)
     })
   }
 
@@ -806,19 +872,22 @@ export function SkillFileEditor({
 
       if (event.key === 'ArrowDown') {
         event.preventDefault()
-        setReferenceSelectedIndex((index) =>
-          Math.min(index + 1, Math.max(filteredReferenceFiles.length - 1, 0)),
+        setReferenceSelectedIndex(
+          Math.min(
+            clampedReferenceSelectedIndex + 1,
+            Math.max(filteredReferenceFiles.length - 1, 0),
+          ),
         )
         return
       }
 
       if (event.key === 'ArrowUp') {
         event.preventDefault()
-        if (referenceSelectedIndex === 0 && referencePicker.currentDirectory) {
+        if (clampedReferenceSelectedIndex === 0 && referencePicker.currentDirectory) {
           handleReferenceDirectoryBack()
           return
         }
-        setReferenceSelectedIndex((index) => Math.max(index - 1, 0))
+        setReferenceSelectedIndex(Math.max(clampedReferenceSelectedIndex - 1, 0))
         return
       }
 
@@ -829,7 +898,7 @@ export function SkillFileEditor({
       }
 
       if (event.key === 'ArrowRight') {
-        const selectedFile = filteredReferenceFiles[referenceSelectedIndex]
+        const selectedFile = filteredReferenceFiles[clampedReferenceSelectedIndex]
         if (!selectedFile || !isDirectory(selectedFile)) return
 
         event.preventDefault()
@@ -838,7 +907,7 @@ export function SkillFileEditor({
       }
 
       if (event.key === 'Enter') {
-        const selectedFile = filteredReferenceFiles[referenceSelectedIndex]
+        const selectedFile = filteredReferenceFiles[clampedReferenceSelectedIndex]
         if (!selectedFile) return
 
         event.preventDefault()
@@ -847,7 +916,6 @@ export function SkillFileEditor({
           return
         }
 
-        // oxlint-disable-next-line typescript/no-use-before-define -- Reference insertion reads current picker state and is kept beside its write logic.
         handleInsertReferenceFile(selectedFile, bodyMode)
         return
       }
@@ -897,55 +965,6 @@ export function SkillFileEditor({
       query: '',
     })
     setReferenceSelectedIndex(0)
-  }
-
-  const handleInsertReferenceFile = (referenceFile: SkillFileResponse, bodyMode = false) => {
-    if (!referencePicker) return
-
-    if (bodyMode && liveBodyEditorRef.current) {
-      const bodyPrefixLength = getMarkdownBodyPrefix(draftContentRef.current).length
-      const bodyCaretIndex =
-        getMarkdownLiveEditorSelectionOffset(liveBodyEditorRef.current) ??
-        referencePicker.slashIndex - bodyPrefixLength + referencePicker.query.length + 1
-      const replaceEnd = bodyPrefixLength + bodyCaretIndex
-      const referenceText = `${getReferenceText(referenceFile)}\n`
-      const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
-      const nextBody = nextContent.slice(bodyPrefixLength)
-
-      updateDraftContent(nextContent)
-      setReferencePicker(null)
-      window.requestAnimationFrame(() => {
-        const editor = liveBodyEditorRef.current
-        if (!editor) return
-
-        renderMarkdownLiveEditorContent(editor, nextBody)
-        editor.focus()
-        setMarkdownLiveEditorSelectionOffset(
-          editor,
-          referencePicker.slashIndex - bodyPrefixLength + referenceText.length,
-        )
-      })
-      return
-    }
-
-    const textarea = bodyMode ? liveBodyTextareaRef.current : sourceTextareaRef.current
-    const bodyPrefixLength = bodyMode ? getMarkdownBodyPrefix(draftContentRef.current).length : 0
-    const replaceEnd =
-      (textarea?.selectionStart ?? referencePicker.slashIndex + referencePicker.query.length + 1) +
-      bodyPrefixLength
-    const referenceText = bodyMode
-      ? `${getReferenceText(referenceFile)}\n`
-      : getReferenceText(referenceFile)
-    const nextContent = `${draftContentRef.current.slice(0, referencePicker.slashIndex)}${referenceText}${draftContentRef.current.slice(replaceEnd)}`
-    const nextCaretIndex = referencePicker.slashIndex + referenceText.length
-    const textareaCaretIndex = bodyMode ? nextCaretIndex - bodyPrefixLength : nextCaretIndex
-
-    updateDraftContent(nextContent)
-    setReferencePicker(null)
-    window.requestAnimationFrame(() => {
-      textarea?.focus()
-      textarea?.setSelectionRange(textareaCaretIndex, textareaCaretIndex)
-    })
   }
 
   const handleAddMetadata = (keyOverride?: string, valueOverride?: string) => {
@@ -1098,7 +1117,7 @@ export function SkillFileEditor({
             <button
               type="button"
               aria-label={t(($) => $['skillManagement.detail.builder.open'])}
-              className="flex h-8 w-33.25 items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-8 w-33.25 items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={onOpenBuilder}
             >
               <span aria-hidden className="i-ri-box-3-line size-4" />
@@ -1124,7 +1143,7 @@ export function SkillFileEditor({
           </div>
         ) : isMarkdown && markdownMode === 'live' ? (
           <div className="relative h-full overflow-hidden bg-background-default">
-            <MarkdownModeSwitch mode={markdownMode} onChange={setMarkdownMode} />
+            <MarkdownModeSwitch mode={markdownMode} onChange={onMarkdownModeChange} />
             <div className="h-full scrollbar-none overflow-y-auto px-12 py-8">
               <div className="mx-auto max-w-3xl">
                 {showMarkdownMetadataPanel && (
@@ -1234,7 +1253,7 @@ export function SkillFileEditor({
                           <button
                             type="button"
                             aria-label={t(($) => $['skillManagement.detail.cancelAddMetadata'])}
-                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                             onClick={handleCancelAddMetadata}
                           >
                             <span aria-hidden className="i-ri-delete-bin-line size-3.5" />
@@ -1280,7 +1299,7 @@ export function SkillFileEditor({
                       <div className="flex flex-col items-start px-1">
                         <button
                           type="button"
-                          className="flex h-6 shrink-0 items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                          className="flex h-6 shrink-0 items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                           onClick={() => {
                             setMetadataAdding(true)
                             window.requestAnimationFrame(() => metadataKeyInputRef.current?.focus())
@@ -1333,7 +1352,7 @@ export function SkillFileEditor({
               <ReferenceFilesPicker
                 files={filteredReferenceFiles}
                 query={referenceQuery}
-                selectedIndex={referenceSelectedIndex}
+                selectedIndex={clampedReferenceSelectedIndex}
                 title={t(($) => $['skillManagement.detail.referenceFiles.title'])}
                 emptyText={t(($) => $['skillManagement.detail.referenceFiles.empty'])}
                 navigateText={t(($) => $['skillManagement.detail.referenceFiles.navigate'])}
@@ -1355,12 +1374,12 @@ export function SkillFileEditor({
           </div>
         ) : isMarkdown ? (
           <div className="relative h-full overflow-hidden bg-background-default">
-            <MarkdownModeSwitch mode={markdownMode} onChange={setMarkdownMode} />
+            <MarkdownModeSwitch mode={markdownMode} onChange={onMarkdownModeChange} />
             <MarkdownSourceEditor
               key={editorRenderKey}
               editorRef={sourceTextareaRef}
               readOnly={readonly}
-              value={editableDraftContent}
+              value={draftContent}
               placeholder={t(($) => $['skillManagement.detail.referenceFiles.livePlaceholder'])}
               onChange={handleContentChange}
               onKeyDown={(event) => handleTextEditorKeyDown(event)}
@@ -1369,7 +1388,7 @@ export function SkillFileEditor({
               <ReferenceFilesPicker
                 files={filteredReferenceFiles}
                 query={referenceQuery}
-                selectedIndex={referenceSelectedIndex}
+                selectedIndex={clampedReferenceSelectedIndex}
                 title={t(($) => $['skillManagement.detail.referenceFiles.title'])}
                 emptyText={t(($) => $['skillManagement.detail.referenceFiles.empty'])}
                 navigateText={t(($) => $['skillManagement.detail.referenceFiles.navigate'])}
@@ -1410,7 +1429,7 @@ export function SkillFileEditor({
               ref={sourceTextareaRef}
               key={editorRenderKey}
               readOnly={readonly}
-              value={editableDraftContent}
+              value={draftContent}
               spellCheck={false}
               className={cn(
                 'h-full w-full resize-none bg-background-default p-4 font-mono text-[13px]/[20px] text-text-secondary outline-hidden read-only:bg-background-section',
@@ -1422,7 +1441,7 @@ export function SkillFileEditor({
               <ReferenceFilesPicker
                 files={filteredReferenceFiles}
                 query={referenceQuery}
-                selectedIndex={referenceSelectedIndex}
+                selectedIndex={clampedReferenceSelectedIndex}
                 title={t(($) => $['skillManagement.detail.referenceFiles.title'])}
                 emptyText={t(($) => $['skillManagement.detail.referenceFiles.empty'])}
                 navigateText={t(($) => $['skillManagement.detail.referenceFiles.navigate'])}

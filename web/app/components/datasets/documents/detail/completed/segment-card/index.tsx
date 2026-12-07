@@ -17,7 +17,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEditLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -157,6 +156,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated chunk-detail and view-more buttons expose keyboard activation while non-interactive card surface clicks also open details.
     <div
       data-testid="segment-card"
       className={cn(
@@ -165,7 +165,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
         focused.segmentContent ? 'bg-dataset-chunk-detail-card-hover-bg' : '',
         className,
       )}
-      onClick={handleClickCard}
+      onClick={isFullDocMode ? undefined : handleClickCard}
     >
       <div className="relative flex h-5 items-center justify-between">
         <>
@@ -176,7 +176,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
               <button
                 type="button"
                 aria-label={`${labelPrefix}-${String(position).padStart(2, '0')} ${t(($) => $['segment.chunkDetail'], { ns: 'datasetDocuments' })}`}
-                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
                   handleClickCard()
@@ -226,7 +226,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 onClickEdit?.()
                               }}
                             >
-                              <RiEditLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-edit-line size-4" />
                             </IconButton>
                           }
                         />
@@ -246,7 +246,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 setShowModal(true)
                               }}
                             >
-                              <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                             </IconButton>
                           }
                         />
@@ -258,10 +258,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                     </>
                   )}
                   <div
-                    onClick={(e: React.MouseEvent<HTMLDivElement, MouseEvent>) =>
-                      e.stopPropagation()
-                    }
+                    role="presentation"
                     className="flex items-center"
+                    onClick={(e) => e.stopPropagation()}
                   >
                     <Switch
                       size="md"
@@ -311,7 +310,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
           parentChunkId={id}
           childChunks={child_chunks}
           enabled={enabled}
-          onDelete={onDeleteChildChunk!}
+          onDelete={onDeleteChildChunk}
           handleAddNewChildChunk={handleAddNewChildChunk}
           onClickSlice={onClickSlice}
           focused={focused.segmentContent}

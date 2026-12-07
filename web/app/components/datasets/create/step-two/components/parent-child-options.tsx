@@ -2,13 +2,12 @@
 
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FC, MouseEventHandler } from 'react'
-import type { ParentChildConfig } from '../hooks'
+import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { ParentMode, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiSearchEyeLine } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import RadioCard from '@/app/components/base/radio-card'
@@ -101,7 +100,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
       actions={
         <>
           <Button variant="secondary-accent" onClick={onPreview}>
-            <RiSearchEyeLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-search-eye-line size-4" />
             {t(($) => $['stepTwo.previewChunk'], { ns: 'datasetCreation' })}
           </Button>
           <Button variant="ghost" onClick={onReset}>
@@ -139,7 +138,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
                     value={parentChildConfig.parent.delimiter}
                     tooltip={t(($) => $['stepTwo.parentChildDelimiterTip'], {
                       ns: 'datasetCreation',
-                    })!}
+                    })}
                     onValueChange={onParentDelimiterChange}
                   />
                   <MaxLengthInput
@@ -174,7 +173,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
               value={parentChildConfig.child.delimiter}
               tooltip={t(($) => $['stepTwo.parentChildChunkDelimiterTip'], {
                 ns: 'datasetCreation',
-              })!}
+              })}
               onValueChange={onChildDelimiterChange}
             />
             <MaxLengthInput

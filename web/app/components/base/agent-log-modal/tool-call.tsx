@@ -2,7 +2,6 @@
 import type { AgentToolCallResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiCheckboxCircleLine, RiErrorWarningLine } from '@remixicon/react'
 import { useState } from 'react'
 import { useLocale } from '#i18n'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -65,7 +64,7 @@ const ToolCallItem: FC<Props> = ({
         <button
           type="button"
           className={cn(
-            'flex w-full items-center py-3 ps-1.5 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'flex w-full items-center py-3 ps-1.5 pe-3 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             !collapseState && 'pb-2!',
           )}
           onClick={() => setCollapseState(!collapseState)}
@@ -96,10 +95,16 @@ const ToolCallItem: FC<Props> = ({
             {isLLM && <span>{`${getTokenCount(tokens || 0)} tokens`}</span>}
           </div>
           {toolCall.status === 'success' && (
-            <RiCheckboxCircleLine className="ms-2 h-3.5 w-3.5 shrink-0 text-[#12B76A]" />
+            <span
+              aria-hidden="true"
+              className="ms-2 i-ri-checkbox-circle-line h-3.5 w-3.5 shrink-0 text-[#12B76A]"
+            />
           )}
           {toolCall.status === 'error' && (
-            <RiErrorWarningLine className="ms-2 h-3.5 w-3.5 shrink-0 text-[#F04438]" />
+            <span
+              aria-hidden="true"
+              className="ms-2 i-ri-error-warning-line h-3.5 w-3.5 shrink-0 text-[#F04438]"
+            />
           )}
         </button>
         {!collapseState && (

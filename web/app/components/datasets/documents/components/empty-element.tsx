@@ -1,6 +1,5 @@
 'use client'
 import type { FC } from 'react'
-import { PlusIcon } from '@heroicons/react/24/solid'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import { FolderPlusIcon, NotionIcon, ThreeDotsIcon } from './icons'
@@ -32,7 +31,7 @@ const EmptyElement: FC<EmptyElementProps> = ({ canAdd = false, onClick, type = '
             className="mt-4 w-fit border-[0.5px] border-components-button-secondary-border text-[13px]! font-medium"
             variant="secondary-accent"
           >
-            <PlusIcon className="me-2 size-4 stroke-current stroke-[1.5px]" />
+            <span aria-hidden="true" className="me-2 i-ri-add-line size-4" />
             {t(($) => $['list.addFile'], { ns: 'datasetDocuments' })}
           </Button>
         )}

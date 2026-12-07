@@ -13,7 +13,6 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { RiAddCircleFill, RiArrowDownSLine } from '@remixicon/react'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useRef, useState } from 'react'
@@ -65,6 +64,8 @@ const InstallPluginMenu = ({
   const queryClient = useQueryClient()
   const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [retainedFile, setRetainedFile] = useState<File | null>(null)
+  if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
   const buttonLabel = triggerLabel ?? t(($) => $.installPlugin, { ns: 'plugin' })
   const enable_marketplace = useMarketplace() !== null
   const { data: plugin_installation_permission } = useSuspenseQuery({
@@ -87,19 +88,6 @@ const InstallPluginMenu = ({
     setSelectedFile(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
-
-  // TODO TEST INSTALL : uninstall
-  // const [pluginLists, setPluginLists] = useState<any>([])
-  // useEffect(() => {
-  //   (async () => {
-  //     const list: any = await get('workspaces/current/plugin/list')
-  //   })()
-  // })
-
-  // const handleUninstall = async (id: string) => {
-  //   const res = await post('workspaces/current/plugin/uninstall', { body: { plugin_installation_id: id } })
-  //   console.log(res)
-  // }
 
   const installMethods = useMemo<InstallMethod[]>(() => {
     const methods: InstallMethod[] = []
@@ -169,11 +157,13 @@ const InstallPluginMenu = ({
                   triggerClassName,
                 )}
               >
-                <RiAddCircleFill className="size-4 shrink-0" />
+                <span aria-hidden="true" className="i-ri-add-circle-fill size-4 shrink-0" />
                 <span className={cn(!showTriggerArrow && 'min-w-0 flex-1 text-start')}>
                   {buttonLabel}
                 </span>
-                {showTriggerArrow && <RiArrowDownSLine className="size-4" />}
+                {showTriggerArrow && (
+                  <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+                )}
               </Button>
             }
           />
@@ -193,17 +183,15 @@ const InstallPluginMenu = ({
         </div>
       </Menu>
       <GitHubInstallDialog handle={githubDialog} installContextCategory={installContextCategory} />
-      {selectedFile && (
+      {retainedFile && (
         <InstallFromLocalPackage
-          file={selectedFile}
+          open={Boolean(selectedFile)}
+          file={retainedFile}
           installContextCategory={installContextCategory}
           onClose={handleCloseLocalInstaller}
           onSuccess={noop}
         />
       )}
-      {/* {pluginLists.map((item: any) => (
-        <div key={item.id} onClick={() => handleUninstall(item.id)}>{item.name} 卸载</div>
-      ))} */}
     </>
   )
 }

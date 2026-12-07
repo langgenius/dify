@@ -23,7 +23,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { useDeleteWorkflow, useUpdateWorkflow } from '@/service/use-workflow'
 import {
   lastRunQueryKey,
   restoreWorkflowMutationOptions,
@@ -31,11 +30,11 @@ import {
   workflowVersionHistoryKey,
 } from '@/service/workflow-queries'
 import { getErrorMessage } from '@/utils/error-message'
-import { useHooksStore } from '../../hooks-store'
+import { useHooksStore } from '../../hooks-store/store'
 import { useDSL } from '../../hooks/use-DSL'
 import { useWorkflowRefreshDraft } from '../../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import {
   VersionHistoryContextMenuOptions,
   WorkflowVersion,
@@ -46,6 +45,7 @@ import Empty from './empty'
 import Filter from './filter'
 import Loading from './loading'
 import RestoreConfirmModal from './restore-confirm-modal'
+import { useVersionMutations } from './use-version-mutations'
 import VersionHistoryItem from './version-history-item'
 
 const HISTORY_PER_PAGE = 10
@@ -211,6 +211,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
       case VersionHistoryContextMenuOptions.delete:
         setDeleteConfirmOpen(false)
         break
+      default:
+        break
     }
   }, [])
 
@@ -315,7 +317,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
     ],
   )
 
-  const deleteWorkflow = useDeleteWorkflow(resource)
+  const { deleteWorkflow, updateWorkflow } = useVersionMutations(resource)
 
   const handleDelete = useCallback(
     async (id: string) => {
@@ -342,14 +344,12 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
     [deleteWorkflow, t, deleteAllInspectVars, workflowStore, showBackupDraft],
   )
 
-  const { mutateAsync: updateWorkflow } = useUpdateWorkflow()
-
   const handleUpdateWorkflow = useCallback(
     async (params: { id?: string; title: string; releaseNotes: string }) => {
       const { id, ...rest } = params
       if (!id) return
       try {
-        await updateWorkflow({ resource, versionId: id, ...rest })
+        await updateWorkflow({ versionId: id, ...rest })
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -359,7 +359,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         setEditModalOpen(false)
       }
     },
-    [resource, t, updateWorkflow],
+    [t, updateWorkflow],
   )
 
   return (
@@ -378,7 +378,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleClose}
         >
           <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
@@ -420,7 +420,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             <button
               type="button"
               aria-busy={isFetching || undefined}
-              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait"
+              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-wait"
               disabled={isFetching}
               onClick={handleNextPage}
             >
@@ -456,8 +456,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <PlanUpgradeModal
           show
           onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
       )}
       {deleteConfirmOpen && (

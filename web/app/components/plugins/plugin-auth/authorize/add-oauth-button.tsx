@@ -154,7 +154,7 @@ const AddOAuthButton = ({
         ],
         required: false,
         default: is_oauth_custom_client_enabled ? 'custom' : 'default',
-      } as FormSchema)
+      })
       result.forEach((item, index) => {
         if (index > 0) {
           item.show_on = [

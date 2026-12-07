@@ -6,10 +6,9 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
 import { useCountDown } from 'ahooks'
 import * as React from 'react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 
@@ -58,7 +57,10 @@ const RegeneratingContent: FC = React.memo(() => {
       </div>
       <div className="flex justify-end pt-6">
         <Button variant="primary" tone="destructive" disabled className="inline-flex items-center">
-          <RiLoader2Line className="size-4 animate-spin text-components-button-destructive-primary-text-disabled" />
+          <span
+            aria-hidden="true"
+            className="i-ri-loader-2-line size-4 animate-spin text-components-button-destructive-primary-text-disabled"
+          />
           <span>{t(($) => $['operation.regenerate'], { ns: 'common' })}</span>
         </Button>
       </div>
@@ -75,9 +77,8 @@ type IRegenerationCompletedContentProps = {
 const RegenerationCompletedContent: FC<IRegenerationCompletedContentProps> = React.memo(
   ({ onClose }) => {
     const { t } = useTranslation(['common', 'datasetDocuments'])
-    const targetTime = useRef(Date.now() + 5000)
     const [countdown] = useCountDown({
-      targetDate: targetTime.current,
+      leftTime: 5000,
       onEnd: () => {
         onClose()
       },
@@ -133,12 +134,14 @@ const RegenerationModal: FC<IRegenerationModalProps> = ({
 
   return (
     <AlertDialog open={isShow}>
-      <AlertDialogContent className="overflow-hidden border-none p-6 shadow-xl">
-        {!loading && !updateSucceeded && (
-          <DefaultContent onCancel={onCancel} onConfirm={onConfirm} />
-        )}
-        {loading && !updateSucceeded && <RegeneratingContent />}
-        {!loading && updateSucceeded && <RegenerationCompletedContent onClose={onClose} />}
+      <AlertDialogContent className="overflow-hidden">
+        <div className="p-6">
+          {!loading && !updateSucceeded && (
+            <DefaultContent onCancel={onCancel} onConfirm={onConfirm} />
+          )}
+          {loading && !updateSucceeded && <RegeneratingContent />}
+          {!loading && updateSucceeded && <RegenerationCompletedContent onClose={onClose} />}
+        </div>
       </AlertDialogContent>
     </AlertDialog>
   )

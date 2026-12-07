@@ -113,6 +113,15 @@ const marketplaceTemplate = {
   },
 } satisfies Awaited<ReturnType<typeof marketplaceClient.templateDetail>>
 
+beforeAll(async () => {
+  // Preload lazy dynamic chunks before timed tests so cold module transforms run during suite setup.
+  await Promise.all([
+    import('@/features/app-creation/dsl-version-confirm-dialog'),
+    import('@/app/components/explore/try-app'),
+    import('../import-from-marketplace-template-modal'),
+  ])
+}, 30_000)
+
 beforeEach(() => {
   api.params = new URLSearchParams()
   api.push.mockReset()
@@ -174,11 +183,7 @@ async function setup({
 const openCreate = async (user: ReturnType<typeof userEvent.setup>, preview = false) => {
   await user.click(await screen.findByRole('button', { name: 'Sample App' }))
   if (preview) {
-    const previewDialog = await screen.findByRole(
-      'dialog',
-      { name: 'Sample App' },
-      { timeout: 5000 },
-    )
+    const previewDialog = await screen.findByRole('dialog', { name: 'Sample App' })
     await user.click(
       await within(previewDialog).findByRole('button', {
         name: 'explore.tryApp.createFromSampleApp',
@@ -293,19 +298,24 @@ it('waits for version confirmation before importing and tracking preview creatio
   expectCreateEvent('studio_template_preview')
 })
 
-it.each([undefined, 'Missing app data in YAML content'])(
-  'shows import failure (%s) without tracking or navigating',
-  async (error) => {
-    api.import.mockResolvedValue(zImport.parse({ id: 'import-1', status: 'failed', error }))
-    const { user } = await setup({ cloud: true })
-    await openCreate(user, true)
-    await submit(user)
-    expect(await screen.findAllByText('app.newApp.appCreateFailed')).toHaveLength(1)
-    if (error) expect(screen.getByText(error)).toBeInTheDocument()
-    expect(api.push).not.toHaveBeenCalled()
-    expectNoCreateEvent()
-  },
-)
+async function expectImportFailureWithoutNavigation(error?: string) {
+  api.import.mockResolvedValue(zImport.parse({ id: 'import-1', status: 'failed', error }))
+  const { user } = await setup({ cloud: true })
+  await openCreate(user, true)
+  await submit(user)
+  expect(await screen.findAllByText('app.newApp.appCreateFailed')).toHaveLength(1)
+  expect(api.push).not.toHaveBeenCalled()
+  expectNoCreateEvent()
+}
+
+it('shows generic import failure without tracking or navigating', async () => {
+  await expectImportFailureWithoutNavigation(undefined)
+})
+
+it('shows import error details without tracking or navigating', async () => {
+  await expectImportFailureWithoutNavigation('Missing app data in YAML content')
+  expect(screen.getByText('Missing app data in YAML content')).toBeInTheDocument()
+})
 
 it('keeps nullable template metadata editable in the real creation form', async () => {
   const { user } = await setup({ item: { app_id: 'null-template', app: null, can_trial: false } })

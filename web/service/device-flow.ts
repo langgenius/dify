@@ -124,6 +124,7 @@ export type ApprovalContext = {
 }
 
 export async function fetchApprovalContext(): Promise<ApprovalContext> {
+  // oxlint-disable-next-line no-restricted-globals -- Unsessioned SSO device-flow route has no Console session or generated OpenAPI contract.
   const res = await fetch(`${DEVICE_BASE}/approval-context`, {
     method: 'GET',
     credentials: 'include',
@@ -133,6 +134,7 @@ export async function fetchApprovalContext(): Promise<ApprovalContext> {
 }
 
 export async function approveExternal(ctx: ApprovalContext, user_code: string): Promise<void> {
+  // oxlint-disable-next-line no-restricted-globals -- SSO device approval authenticates with a per-flow CSRF token rather than the Console session transport.
   const res = await fetch(`${DEVICE_BASE}/approve-external`, {
     method: 'POST',
     credentials: 'include',

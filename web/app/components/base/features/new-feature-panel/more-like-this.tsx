@@ -1,5 +1,4 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
-import { RiSparklingFill } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback } from 'react'
@@ -38,13 +37,16 @@ const MoreLikeThis = ({ disabled, onChange }: Props) => {
     <FeatureCard
       icon={
         <div className="shrink-0 rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-blue-light-blue-light-500 p-1 shadow-xs">
-          <RiSparklingFill className="size-4 text-text-primary-on-surface" />
+          <span
+            aria-hidden="true"
+            className="i-ri-sparkling-fill size-4 text-text-primary-on-surface"
+          />
         </div>
       }
       title={t(($) => $['feature.moreLikeThis.title'], { ns: 'appDebug' })}
       tooltip={t(($) => $['feature.moreLikeThis.tip'], { ns: 'appDebug' })}
       value={!!features.moreLikeThis?.enabled}
-      description={t(($) => $['feature.moreLikeThis.description'], { ns: 'appDebug' })!}
+      description={t(($) => $['feature.moreLikeThis.description'], { ns: 'appDebug' })}
       onChange={(state) => handleChange(FeatureEnum.moreLikeThis, state)}
       disabled={disabled}
     />

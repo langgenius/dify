@@ -4,8 +4,7 @@ import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { RiEqualizer2Line } from '@remixicon/react'
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContext } from 'use-context-selector'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -29,10 +28,11 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
   const { datasetConfigs, setDatasetConfigs, rerankSettingModalOpen, setRerankSettingModalOpen } =
     useContext(ConfigContext)
   const [tempDataSetConfigs, setTempDataSetConfigs] = useState(datasetConfigs)
-
-  useEffect(() => {
+  const [prevDatasetConfigs, setPrevDatasetConfigs] = useState(datasetConfigs)
+  if (prevDatasetConfigs !== datasetConfigs) {
+    setPrevDatasetConfigs(datasetConfigs)
     setTempDataSetConfigs(datasetConfigs)
-  }, [datasetConfigs])
+  }
 
   const {
     modelList: rerankModelList,
@@ -113,7 +113,7 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
         }}
         disabled={disabled}
       >
-        <RiEqualizer2Line className="size-3.5" />
+        <span aria-hidden="true" className="i-ri-equalizer-2-line size-3.5" />
         {t(($) => $.retrievalSettings, { ns: 'dataset' })}
       </Button>
       {rerankSettingModalOpen && (
@@ -126,9 +126,9 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
             }
           }}
         >
-          <DialogContent className="w-120 p-6 sm:w-132">
+          <DialogContent className="w-120 sm:w-132">
             <form
-              className="contents"
+              className="flex flex-col p-6"
               onSubmit={(event) => {
                 event.preventDefault()
                 handleSave()

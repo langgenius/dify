@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import type { IInputTypeIconProps } from '@/app/components/app/configuration/config-var/input-type-icon'
-import { ChevronDownIcon } from '@heroicons/react/24/outline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import * as React from 'react'
@@ -71,7 +70,10 @@ const VarPicker: FC<Props> = ({
                   </div>
                 )}
               </div>
-              <ChevronDownIcon className="size-3.5 group-data-popup-open:rotate-180 group-data-popup-open:text-text-tertiary" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-down-s-line size-3.5 group-data-popup-open:rotate-180 group-data-popup-open:text-text-tertiary"
+              />
             </div>
           </div>
         }
@@ -86,7 +88,7 @@ const VarPicker: FC<Props> = ({
               <button
                 type="button"
                 key={value}
-                className="flex w-full rounded-lg px-3 py-1 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="flex w-full rounded-lg px-3 py-1 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => {
                   onChange(value)
                   setOpen(false)

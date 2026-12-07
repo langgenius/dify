@@ -2,7 +2,6 @@ import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -117,7 +116,7 @@ const Moderation = ({ disabled, onChange }: Props) => {
                   />
                 }
               >
-                <RiEqualizer2Line className="size-4" />
+                <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                 {t(($) => $['operation.settings'], { ns: 'common' })}
               </DialogTrigger>
             </div>

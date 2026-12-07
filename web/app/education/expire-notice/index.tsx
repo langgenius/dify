@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
+import { useState } from 'react'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -13,13 +14,23 @@ const ExpireNoticeModal = dynamic(() => import('./modal'), { ssr: false })
 export function EducationExpireNotice() {
   const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const [notice, dismissNotice] = useEducationExpireNotice()
+  const isOpen = Boolean(notice) && pricing !== 'open'
+  const [retainedNotice, setRetainedNotice] = useState(() => (isOpen ? notice : undefined))
 
-  if (!notice || pricing === 'open') return null
+  if (
+    isOpen &&
+    notice &&
+    (notice.expireAt !== retainedNotice?.expireAt || notice.expired !== retainedNotice?.expired)
+  )
+    setRetainedNotice(notice)
+
+  if (!retainedNotice) return null
 
   return (
     <ExpireNoticeModal
-      expireAt={notice.expireAt}
-      expired={notice.expired}
+      open={isOpen}
+      expireAt={retainedNotice.expireAt}
+      expired={retainedNotice.expired}
       onClose={dismissNotice}
     />
   )

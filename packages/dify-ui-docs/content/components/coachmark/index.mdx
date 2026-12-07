@@ -1,0 +1,93 @@
+---
+title: Coachmark
+description: A guided-tour step that spotlights an element already on the page.
+---
+
+import { CoachmarkAllowTargetDemo } from './demos/allow-target'
+import { CoachmarkHeroDemo } from './demos/hero'
+import { CoachmarkHighlightSelectorsDemo } from './demos/highlight-selectors'
+
+<Demo preview={<CoachmarkHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Coachmark` to walk users through controls that already exist on the page. Use `Popover` for explanatory content anchored to a trigger, and `Dialog` for a task that does not point at a page element.
+- The caller owns the tour. Control `open`, pass the current `target` as an element or a selector that matches one element, and advance the step in your own state. Coachmark has no Trigger: a tour starts from product logic or from a button that sets the step.
+- Pass the step data as `payload` and read it from the render-function child. While the next target mounts, scrolls or animates, Coachmark keeps the previous payload in place and marks the popup `data-pending` and `aria-busy`; it also keeps the last payload through the close transition. Pass `payload={undefined}` when closed or when the next step is not ready, instead of a fallback value or unmounting `Coachmark`.
+- `onOpenChange` reports only the close part and `Escape`. Clicking the dimmed page never dismisses a coachmark, so every step needs a `CoachmarkClose`, which also keeps focus trapped in the popup with the default `modal`.
+- `onStepShown` runs each time a step becomes visible, including when the tour returns after stepping aside for another modal. Use it for step analytics or for marking a tour as seen.
+- Name the popup with `CoachmarkTitle`. Put `CoachmarkStepLabel` inside the title so the progress is part of the dialog's name, and keep the copy in `CoachmarkDescription`.
+- Point `initialFocus` at the primary action on walkthrough steps. Leave it out on a step the user completes on the target, so the popup takes focus and its copy is read before the user tabs to the target. When focus stays on the same action across steps, Coachmark announces the new copy through a polite live region.
+- `CoachmarkPositioner` accepts logical sides only: `top`, `bottom`, `inline-start` and `inline-end`. The spotlight, the page blocker and the popup are fixed to the viewport, so they follow a target inside a scroll container; when the target scrolls away, the popup stays reachable so the close action remains available.
+- When another modal covers the coachmark, it steps aside and comes back once its target is reachable again.
+
+## Anatomy
+
+```tsx
+import {
+  Coachmark,
+  CoachmarkActions,
+  CoachmarkArrow,
+  CoachmarkClose,
+  CoachmarkDescription,
+  CoachmarkPopup,
+  CoachmarkPortal,
+  CoachmarkPositioner,
+  CoachmarkSpotlight,
+  CoachmarkStepLabel,
+  CoachmarkTitle,
+} from '@langgenius/dify-ui/coachmark'
+```
+
+```tsx
+<Coachmark>
+  <CoachmarkPortal>
+    <CoachmarkSpotlight />
+    <CoachmarkPositioner>
+      <CoachmarkPopup>
+        <CoachmarkArrow />
+        <CoachmarkTitle>
+          <CoachmarkStepLabel />
+        </CoachmarkTitle>
+        <CoachmarkDescription />
+        <CoachmarkActions>
+          <CoachmarkClose />
+        </CoachmarkActions>
+      </CoachmarkPopup>
+    </CoachmarkPositioner>
+  </CoachmarkPortal>
+</Coachmark>
+```
+
+`CoachmarkSpotlight` dims the page around the target. `CoachmarkPositioner` also renders the layer that blocks the rest of the page, so the page stays blocked without a spotlight.
+
+## Examples
+
+### Letting the user act on the target
+
+With `modal="allow-target"`, the user completes the step on the target itself. The rest of the page stays blocked for pointer, keyboard and assistive technology, and `Tab` moves between the popup and the target. Close the coachmark from the target's own change handler.
+
+<Demo preview={<CoachmarkAllowTargetDemo />}>
+  <include meta='title="allow-target.tsx"'>./demos/allow-target.tsx</include>
+</Demo>
+
+### Highlighting related elements
+
+`highlightSelectors` widens the spotlight to cover related elements next to the target. The extra elements stay inert while lit; descendants of the target stay interactive. This example also passes the target as a selector.
+
+<Demo preview={<CoachmarkHighlightSelectorsDemo />}>
+  <include meta='title="highlight-selectors.tsx"'>./demos/highlight-selectors.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `Tab`, `Shift` + `Tab` | Moves focus between the popup's controls. With `modal="allow-target"`, focus moves between popup and target. |
+| `Escape`               | Calls `onOpenChange` with the `escape-key` reason. The coachmark stays open until the owner closes it.       |
+
+## API reference
+
+<ApiReference module="coachmark" />

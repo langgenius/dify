@@ -1,13 +1,7 @@
 import type { FC, ReactNode } from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-
-export const StartNodeTypeEnum = {
-  Start: 'start',
-  Trigger: 'trigger',
-} as const
-
-export type StartNodeTypeEnum = (typeof StartNodeTypeEnum)[keyof typeof StartNodeTypeEnum]
+import { StartNodeTypeEnum } from './entry-node-container.types'
 
 type EntryNodeContainerProps = {
   children: ReactNode

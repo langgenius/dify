@@ -39,6 +39,7 @@ from services.external_agents.invocation_agg import ExternalInvocationAgg, remot
 from services.external_agents.io_contracts import JsonValue
 from services.external_agents.protocol import ConnectionSpec, NoAuth, SealedBearerAuth
 from services.external_agents.runtime_contracts import (
+    OVERVIEW_TEST_FILE_RESULTS,
     CancelState,
     CommandDraft,
     CommandKind,
@@ -552,6 +553,11 @@ class ExternalRuntimeRepository:
         now: datetime,
         admitted: Invocation | None = None,
     ) -> Invocation:
+        """Create or replay an owned Invocation without reinterpreting its saved job.
+
+        Existing Overview jobs can predate the default file result option. A
+        replay still compares the caller's declarations and reuses the saved job.
+        """
         self._owner(session, scope)
         caller = self._identity(session, scope, draft.identity, dispatch=False)
         request_key = _key((scope.app_id, draft.identity.execution_id, draft.identity.frame_id, draft.sequence))
@@ -563,20 +569,23 @@ class ExternalRuntimeRepository:
         )
         if existing is not None:
             current = self._record(self._row(session, scope, existing.id))
+            ignored_job_keys = {"input_lease_ids"}
+            if scope.origin == "overview_test" and OVERVIEW_TEST_FILE_RESULTS not in current.job:
+                ignored_job_keys.add(OVERVIEW_TEST_FILE_RESULTS)
             if (
                 current.agent_id,
                 current.identity,
                 current.parts,
                 current.policy,
                 current.declared_outputs,
-                {key: val for key, val in current.job.items() if key != "input_lease_ids"},
+                {key: val for key, val in current.job.items() if key not in ignored_job_keys},
             ) != (
                 draft.agent_id,
                 draft.identity,
                 draft.parts,
                 draft.policy,
                 draft.declared_outputs,
-                {key: val for key, val in draft.job.items() if key != "input_lease_ids"},
+                {key: val for key, val in draft.job.items() if key not in ignored_job_keys},
             ):
                 raise RuntimeConflictError()
             return current

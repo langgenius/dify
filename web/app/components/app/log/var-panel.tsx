@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useState } from 'react'
@@ -23,7 +22,7 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
       <button
         type="button"
         className={cn(
-          'flex w-full items-center gap-1 border-b border-divider-subtle px-3 pt-2.5 pb-2 text-start text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          'flex w-full items-center gap-1 border-b border-divider-subtle px-3 pt-2.5 pb-2 text-start text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           isCollapse && 'border-0 pb-2.5',
         )}
         onClick={toggleCollapse}
@@ -33,9 +32,9 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
           {t(($) => $['detail.variables'], { ns: 'appLog' })}
         </div>
         {isCollapse ? (
-          <RiArrowRightSLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-right-s-line size-4" />
         ) : (
-          <RiArrowDownSLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
         )}
       </button>
       {!isCollapse && (
@@ -62,7 +61,7 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
                     type="button"
                     aria-label={t(($) => $['operation.view'], { ns: 'common' })}
                     key={index}
-                    className="ms-2.5 size-16 rounded-lg bg-cover bg-center bg-no-repeat focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="ms-2.5 size-16 rounded-lg bg-cover bg-center bg-no-repeat focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     style={{ backgroundImage: `url(${url})` }}
                     onClick={() => setImagePreviewUrl(url)}
                   />
@@ -72,13 +71,12 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
           )}
         </div>
       )}
-      {imagePreviewUrl && (
-        <ImagePreview
-          url={imagePreviewUrl}
-          title={imagePreviewUrl}
-          onCancel={() => setImagePreviewUrl('')}
-        />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl)}
+        url={imagePreviewUrl}
+        title={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+      />
     </div>
   )
 }

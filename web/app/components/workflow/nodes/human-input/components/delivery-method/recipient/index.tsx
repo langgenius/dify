@@ -1,7 +1,6 @@
 import type { RecipientData, Recipient as RecipientItem } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiGroupLine } from '@remixicon/react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -71,7 +70,7 @@ const Recipient = ({ data, onChange }: Props) => {
       <div className="rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs">
         <div className="flex h-10 items-center justify-between ps-3 pe-1">
           <div className="flex grow items-center gap-2">
-            <RiGroupLine className="size-4 text-text-secondary" />
+            <span aria-hidden="true" className="i-ri-group-line size-4 text-text-secondary" />
             <div className="system-sm-medium text-text-secondary">
               {t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.title`], {
                 ns: 'workflowHumanInput',

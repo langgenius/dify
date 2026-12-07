@@ -3,7 +3,6 @@ import type { FC } from 'react'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiCollapseDiagonalLine, RiExpandDiagonalLine } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -60,7 +59,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
   const wordCountText = useMemo(() => {
     const count = content.length
     return `${formatNumber(count)} ${t(($) => $['segment.characters'], { ns: 'datasetDocuments', count })}`
-  }, [content.length])
+  }, [content.length, t])
 
   const EditTimeText = useMemo(() => {
     const timeText = formatTime({
@@ -68,7 +67,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
       dateFormat: `${t(($) => $['segment.dateTimeFormat'], { ns: 'datasetDocuments' })}`,
     })
     return `${t(($) => $['segment.editedAt'], { ns: 'datasetDocuments' })} ${timeText}`
-  }, [childChunkInfo?.updated_at])
+  }, [childChunkInfo?.updated_at, t])
 
   return (
     <div ref={editorRef} className="flex h-full flex-col">
@@ -117,9 +116,15 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
             onClick={toggleFullScreen}
           >
             {fullScreen ? (
-              <RiCollapseDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-collapse-diagonal-line size-4 text-text-tertiary"
+              />
             ) : (
-              <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+              />
             )}
           </button>
           <button
@@ -128,7 +133,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
             className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={onCancel}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>

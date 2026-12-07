@@ -19,14 +19,13 @@ describe('RetryLogTrigger', () => {
         createNodeTracing({ id: 'retry-2' }),
       ]
 
-      render(
-        <div onClick={parentClick}>
-          <RetryLogTrigger
-            nodeInfo={createNodeTracing({ retryDetail })}
-            onShowRetryResultList={onShowRetryResultList}
-          />
-        </div>,
+      const { container } = render(
+        <RetryLogTrigger
+          nodeInfo={createNodeTracing({ retryDetail })}
+          onShowRetryResultList={onShowRetryResultList}
+        />,
       )
+      container.addEventListener('click', parentClick)
 
       await user.click(
         screen.getByRole('button', { name: 'workflow.nodes.common.retry.retries:{"num":2}' }),

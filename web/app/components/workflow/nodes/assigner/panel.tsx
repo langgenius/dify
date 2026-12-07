@@ -2,7 +2,6 @@ import type { FC } from 'react'
 import type { AssignerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiAddLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import VarList from './components/var-list'
@@ -44,7 +43,7 @@ const Panel: FC<NodePanelProps<AssignerNodeType>> = ({ id, data }) => {
             disabled={readOnly}
             onClick={handleAddOperation}
           >
-            <RiAddLine aria-hidden="true" className="size-4 shrink-0 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-add-line size-4 shrink-0 text-text-tertiary" />
           </IconButton>
         </div>
         <VarList

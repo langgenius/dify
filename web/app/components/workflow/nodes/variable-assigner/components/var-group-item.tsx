@@ -2,10 +2,9 @@
 import type { ChangeEvent, FC } from 'react'
 import type { VarGroupItem as VarGroupItemType } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -86,6 +85,11 @@ const VarGroupItem: FC<Props> = ({
   )
 
   const [isEditGroupName, setIsEditGroupName] = useState(false)
+  const groupNameInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (isEditGroupName) groupNameInputRef.current?.focus()
+  }, [isEditGroupName])
 
   const handleGroupNameChange = useCallback(
     (e: ChangeEvent<any>) => {
@@ -112,24 +116,29 @@ const VarGroupItem: FC<Props> = ({
             <div className="flex items-center normal-case!">
               <span aria-hidden className="me-0.5 i-custom-vender-line-files-folder size-3.5" />
               {!isEditGroupName ? (
-                <div
-                  className="flex h-6 cursor-text items-center rounded-lg px-1 system-sm-semibold text-text-secondary hover:bg-gray-100"
-                  onClick={() => {
-                    if (!readOnly) setIsEditGroupName(true)
-                  }}
-                >
-                  {payload.group_name}
-                </div>
+                readOnly ? (
+                  <div className="flex h-6 items-center rounded-lg px-1 system-sm-semibold text-text-secondary">
+                    {payload.group_name}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="flex h-6 cursor-text items-center rounded-lg border-0 bg-transparent px-1 system-sm-semibold text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                    onClick={() => setIsEditGroupName(true)}
+                  >
+                    {payload.group_name}
+                  </button>
+                )
               ) : (
                 <input
+                  ref={groupNameInputRef}
                   type="text"
                   disabled={readOnly}
-                  className="h-6 rounded-lg border border-gray-300 bg-white px-1 focus:outline-hidden"
+                  className="h-6 rounded-lg border border-components-input-border-active bg-components-input-bg-normal px-1 text-text-primary focus:outline-hidden"
                   // style={{
                   //   width: `${((payload.group_name?.length || 0) + 1) / 2}em`,
                   // }}
                   size={payload.group_name?.length} // to fit the input width
-                  autoFocus
                   value={payload.group_name}
                   onChange={handleGroupNameChange}
                   onBlur={() => setIsEditGroupName(false)}
@@ -141,15 +150,15 @@ const VarGroupItem: FC<Props> = ({
               <button
                 type="button"
                 aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                className="ms-0.5 hidden rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="ms-0.5 hidden rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={onRemove}
               >
-                <RiDeleteBinLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
               </button>
             )}
           </div>
         ) : (
-          t(($) => $[`${i18nPrefix}.title`], { ns: 'workflow' })!
+          t(($) => $[`${i18nPrefix}.title`], { ns: 'workflow' })
         )
       }
       operations={

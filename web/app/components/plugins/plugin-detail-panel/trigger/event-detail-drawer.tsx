@@ -15,7 +15,6 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import Icon from '@/app/components/plugins/card/base/card-icon'
@@ -25,6 +24,7 @@ import { triggerEventParametersToFormSchemas } from '@/app/components/tools/util
 import Field from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show/field'
 
 type EventDetailDrawerProps = {
+  open?: boolean
   eventInfo: TriggerEvent
   providerInfo: TriggerProviderApiEntity
   onClose: () => void
@@ -66,7 +66,7 @@ const convertSchemaToField = (schema: any): any => {
 }
 
 export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
-  const { eventInfo, providerInfo, onClose } = props
+  const { open = true, eventInfo, providerInfo, onClose } = props
   const language = useLanguage()
   const { t } = useTranslation(['tools', 'common', 'plugin', 'pluginTrigger'])
   const parametersSchemas = triggerEventParametersToFormSchemas(eventInfo.parameters)
@@ -82,11 +82,11 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
 
   return (
     <Drawer
-      open
+      open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
       }}
     >
       <DrawerPortal>
@@ -104,19 +104,24 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                     onClick={onClose}
                   >
-                    <RiCloseLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-close-line size-4" />
                   </IconButton>
                 </div>
                 <button
                   type="button"
-                  className="mb-2 flex items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mb-2 flex items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onClose}
                 >
-                  <RiArrowLeftLine aria-hidden="true" className="size-4" />
+                  <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
                 </button>
                 <div className="flex items-center gap-1">
-                  <Icon size="tiny" className="size-6" src={providerInfo.icon!} />
+                  <Icon
+                    size="tiny"
+                    src={providerInfo.icon}
+                    darkSrc={providerInfo.icon_dark}
+                    category="trigger"
+                  />
                   <OrgInfo
                     packageNameClassName="w-auto"
                     orgName={providerInfo.author}

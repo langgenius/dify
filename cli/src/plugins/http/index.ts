@@ -193,8 +193,8 @@ export const http = definePlugin({
         throw new BaseError({
           code: ErrorCode.NetworkConnection,
           message: deadlineExpired
-            ? `${req.method} ${url} timed out after ${timeoutMs}ms`
-            : `network error calling ${req.method} ${url}`,
+            ? `${req.method} ${url.href} timed out after ${timeoutMs}ms`
+            : `network error calling ${req.method} ${url.href}`,
           cause,
         })
       } finally {

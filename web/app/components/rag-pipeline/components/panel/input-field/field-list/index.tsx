@@ -1,7 +1,6 @@
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiAddLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -60,7 +59,7 @@ const FieldList = ({
           onClick={() => handleOpenInputFieldEditor()}
           disabled={readonly}
         >
-          <RiAddLine className="size-4 text-text-tertiary" aria-hidden="true" />
+          <span aria-hidden="true" className="i-ri-add-line size-4 text-text-tertiary" />
         </IconButton>
       </div>
       <FieldListContainer

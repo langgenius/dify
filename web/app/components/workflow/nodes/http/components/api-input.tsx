@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import type { Var } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine } from '@remixicon/react'
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -58,7 +57,12 @@ const ApiInput: FC<Props> = ({ nodeId, readonly, method, onMethodChange, url, on
             <div className="w-12 ps-0.5 text-xs leading-4.5 font-medium text-text-primary uppercase">
               {method}
             </div>
-            {!readonly && <RiArrowDownSLine className="ms-1 size-3.5 text-text-secondary" />}
+            {!readonly && (
+              <span
+                aria-hidden="true"
+                className="ms-1 i-ri-arrow-down-s-line size-3.5 text-text-secondary"
+              />
+            )}
           </div>
         }
         popupClassName="top-[34px] w-[108px]"
@@ -81,7 +85,7 @@ const ApiInput: FC<Props> = ({ nodeId, readonly, method, onMethodChange, url, on
         availableNodes={availableNodesWithParent}
         onFocusChange={setIsFocus}
         placeholder={
-          !readonly ? t(($) => $['nodes.http.apiPlaceholder'], { ns: 'workflowIntegrations' })! : ''
+          !readonly ? t(($) => $['nodes.http.apiPlaceholder'], { ns: 'workflowIntegrations' }) : ''
         }
         placeholderClassName="truncate leading-[21px]!"
       />

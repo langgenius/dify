@@ -4,7 +4,6 @@ import type {
 } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Attachment } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiApps2Line, RiArrowDownLine, RiFocus2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,10 +12,11 @@ import ImageList from '../../common/image-list'
 
 type RecordsProps = {
   records: DatasetQueryDetailResponse[]
+  isPlaceholderData?: boolean
   onClickRecord: (record: DatasetQueryDetailResponse) => void
 }
 
-const Records = ({ records, onClickRecord }: RecordsProps) => {
+const Records = ({ records, isPlaceholderData, onClickRecord }: RecordsProps) => {
   const { t } = useTranslation(['datasetHitTesting'])
   const { formatTime } = useTimestamp()
 
@@ -67,18 +67,23 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
                 onClick={handleSortTime}
               >
                 {t(($) => $['table.header.time'], { ns: 'datasetHitTesting' })}
-                <RiArrowDownLine
+                <span
                   aria-hidden="true"
-                  className={cn('ms-0.5 size-3.5', sortTimeOrder === 'asc' ? 'rotate-180' : '')}
+                  className={cn(
+                    'ms-0.5 i-ri-arrow-down-line size-3.5',
+                    sortTimeOrder === 'asc' ? 'rotate-180' : '',
+                  )}
                 />
               </button>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody
+          aria-busy={isPlaceholderData || undefined}
+          className={cn(isPlaceholderData && 'opacity-60 transition-opacity')}
+        >
           {sortedRecords.map((record) => {
             const { id, source, created_at, queries } = record
-            const SourceIcon = record.source === 'app' ? RiApps2Line : RiFocus2Line
             const content =
               queries.find((query) => query.content_type === 'text_query')?.content || ''
             const images = getImageList(queries)
@@ -101,7 +106,13 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
                 </td>
                 <td className="w-32 p-3 pe-2">
                   <div className="flex items-center">
-                    <SourceIcon aria-hidden="true" className="me-1 size-4 text-text-tertiary" />
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'me-1 size-4 text-text-tertiary',
+                        source === 'app' ? 'i-ri-apps-2-line' : 'i-ri-focus-2-line',
+                      )}
+                    />
                     <span className="capitalize">
                       {source.replace('_', ' ').replace('hit testing', 'retrieval test')}
                     </span>

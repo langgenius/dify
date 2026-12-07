@@ -6,7 +6,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiDeleteBinLine, RiErrorWarningFill } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { produce } from 'immer'
@@ -122,7 +121,7 @@ const AdvancedPromptInput: FC<Props> = ({
       }}
     >
       <div className="flex items-center pe-2">
-        <RiErrorWarningFill className="me-1 h-4 w-4 text-[#F79009]" />
+        <span aria-hidden="true" className="me-1 i-ri-error-warning-fill h-4 w-4 text-[#F79009]" />
         <div className="text-[13px] leading-4.5 font-medium text-[#DC6803]">
           {t(($) => $['promptMode.contextMissing'], { ns: 'appDebug' })}
         </div>
@@ -166,10 +165,10 @@ const AdvancedPromptInput: FC<Props> = ({
                 <button
                   type="button"
                   aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                  className="flex p-1 text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="flex p-1 text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onDelete}
                 >
-                  <RiDeleteBinLine className="size-4" aria-hidden />
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                 </button>
               )}
               <IconButton

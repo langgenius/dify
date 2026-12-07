@@ -2,7 +2,6 @@
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiAddLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import VariableModal from '@/app/components/workflow/panel/env-panel/variable-modal'
@@ -30,7 +29,7 @@ const VariableTrigger = ({ open, setOpen, env, onClose, onSave }: Props) => {
       <PopoverTrigger
         render={
           <Button variant="primary">
-            <RiAddLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             <span className="system-sm-medium">
               {t(($) => $['env.envPanelButton'], { ns: 'workflow' })}
             </span>

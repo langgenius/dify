@@ -14,7 +14,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiLoader4Line } from '@remixicon/react'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 
@@ -29,9 +28,9 @@ type MultiSelectFieldProps = {
 }
 
 const LoadingIndicator = () => (
-  <RiLoader4Line
-    className="me-1 size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
+  <span
     aria-hidden="true"
+    className="me-1 i-ri-loader-4-line size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
   />
 )
 

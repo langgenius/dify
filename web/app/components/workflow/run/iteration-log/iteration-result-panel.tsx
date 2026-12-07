@@ -4,12 +4,6 @@ import type { ExternalTraceRun } from '../external-trace-row'
 import type { TracingPanelProps } from '../tracing-panel'
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  RiArrowLeftLine,
-  RiArrowRightSLine,
-  RiErrorWarningLine,
-  RiLoader2Line,
-} from '@remixicon/react'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -61,9 +55,18 @@ const IterationResultPanel: FC<Props> = ({
     const isRunning = iteration.some((item) => item.status === NodeRunningStatus.Running)
     const hasDurationMap = iterDurationMap && Object.keys(iterDurationMap).length !== 0
 
-    if (hasFailed) return <RiErrorWarningLine className="size-4 text-text-destructive" />
+    if (hasFailed)
+      return (
+        <span aria-hidden="true" className="i-ri-error-warning-line size-4 text-text-destructive" />
+      )
 
-    if (isRunning) return <RiLoader2Line className="size-3.5 animate-spin text-primary-600" />
+    if (isRunning)
+      return (
+        <span
+          aria-hidden="true"
+          className="i-ri-loader-2-line size-3.5 animate-spin text-primary-600"
+        />
+      )
 
     return (
       <>
@@ -72,9 +75,10 @@ const IterationResultPanel: FC<Props> = ({
             {countIterDuration(iteration, iterDurationMap)}
           </div>
         )}
-        <RiArrowRightSLine
+        <span
+          aria-hidden="true"
           className={cn(
-            'size-4 shrink-0 text-text-tertiary transition-transform duration-200',
+            'i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-200',
             expandedIterations[index] && 'rotate-90',
           )}
         />
@@ -86,14 +90,14 @@ const IterationResultPanel: FC<Props> = ({
     <div className="bg-components-panel-bg">
       <button
         type="button"
-        className="flex h-8 w-full items-center border-b-[0.5px] border-b-divider-regular px-4 text-start text-text-accent-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-8 w-full items-center border-b-[0.5px] border-b-divider-regular px-4 text-start text-text-accent-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
           onBack()
         }}
       >
-        <RiArrowLeftLine className="me-1 size-4" />
+        <span aria-hidden="true" className="me-1 i-ri-arrow-left-line size-4" />
         <div className="system-sm-medium">
           {t(($) => $[`${i18nPrefix}.back`], { ns: 'workflow' })}
         </div>
@@ -109,7 +113,7 @@ const IterationResultPanel: FC<Props> = ({
               type="button"
               aria-expanded={!!expandedIterations[index]}
               className={cn(
-                'flex w-full items-center justify-between px-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'flex w-full items-center justify-between px-3 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 expandedIterations[index] ? 'pt-3 pb-2' : 'py-3',
                 'rounded-xl text-start',
               )}

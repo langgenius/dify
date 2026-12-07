@@ -1,0 +1,76 @@
+---
+title: Tabs
+description: A tab list that switches between related panels in place.
+---
+
+import { TabsActivateOnFocusDemo } from './demos/activate-on-focus'
+import { TabsControlledDemo } from './demos/controlled'
+import { TabsDisabledDemo } from './demos/disabled'
+import { TabsHeroDemo } from './demos/hero'
+
+<Demo preview={<TabsHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Tabs` when the choice swaps the panel it controls, whatever the control looks like. Use `SegmentedControl` for a mode or filter applied to content that stays in place, and links for navigation between pages.
+- Give `TabsList` an accessible name with `aria-label` or `aria-labelledby` when the page has more than one tab list or no heading introduces it. Each `TabsPanel` takes its name from its tab.
+- Place `TabsIndicator` inside `TabsList`. It draws the active underline and slides between tabs; tabs do not draw their own. The list has no baseline of its own; add `border-b border-divider-subtle` when it sits directly above its panels.
+- Keep tab labels short and on one line. Disable a tab that is temporarily unavailable rather than removing it, so the set of sections stays stable.
+- `TabsPanel` has no padding. Add spacing on the panel so its inset focus ring keeps clear of the content.
+
+## Anatomy
+
+```tsx
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+```
+
+```tsx
+<Tabs>
+  <TabsList>
+    <TabsTab />
+    <TabsIndicator />
+  </TabsList>
+  <TabsPanel />
+</Tabs>
+```
+
+## Examples
+
+### Disabled tab
+
+`disabled` on `TabsTab` keeps the tab in the list at reduced opacity. Arrow keys still move focus to it, but it cannot be activated.
+
+<Demo preview={<TabsDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+### Activate on focus
+
+By default the arrow keys only move focus, and `Enter` or `Space` activates the focused tab. Set `activateOnFocus` on `TabsList` when panels are cheap to render, so moving focus also switches the panel.
+
+<Demo preview={<TabsActivateOnFocusDemo />}>
+  <include meta='title="activate-on-focus.tsx"'>./demos/activate-on-focus.tsx</include>
+</Demo>
+
+### Controlled value
+
+Control the active tab with `value` and `onValueChange` when something outside the tab list changes it, such as a button elsewhere on the page.
+
+<Demo preview={<TabsControlledDemo />}>
+  <include meta='title="controlled.tsx"'>./demos/controlled.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                       | Action                                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| `ArrowRight`, `ArrowLeft` | Moves focus to the next or previous tab, wrapping at the ends. Disabled tabs take focus. |
+| `Home`, `End`             | Moves focus to the first or last tab.                                                    |
+| `Enter`, `Space`          | Activates the focused tab and shows its panel.                                           |
+| `Tab`                     | Moves focus from the tab list to the active panel.                                       |
+
+## API reference
+
+<ApiReference module="tabs" />

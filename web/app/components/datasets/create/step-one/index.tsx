@@ -6,14 +6,13 @@ import type { DataSourceProvider, NotionPage } from '@/models/common'
 import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiFolder6Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { useCallback, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionConnector from '@/app/components/base/notion-connector'
-import { NotionPageSelector } from '@/app/components/base/notion-page-selector'
+import NotionPageSelector from '@/app/components/base/notion-page-selector/base'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
@@ -25,8 +24,10 @@ import { consoleQuery } from '@/service/console'
 import EmptyDatasetCreationContent from '../empty-dataset-creation-modal'
 import FileUploader from '../file-uploader'
 import Website from '../website'
-import { DataSourceTypeSelector, NextStepButton, PreviewPanel } from './components'
-import { usePreviewState } from './hooks'
+import DataSourceTypeSelector from './components/data-source-type-selector'
+import NextStepButton from './components/next-step-button'
+import PreviewPanel from './components/preview-panel'
+import usePreviewState from './hooks/use-preview-state'
 import s from './index.module.css'
 import UpgradeCard from './upgrade-card'
 
@@ -378,9 +379,12 @@ const StepOne = ({
                   >
                     <DialogTrigger
                       type="button"
-                      className="inline-flex items-center rounded-sm text-start text-[13px] leading-4 text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
+                      className="inline-flex items-center rounded-sm text-start text-[13px] leading-4 text-text-accent"
                     >
-                      <RiFolder6Line aria-hidden="true" className="me-1 size-4 shrink-0" />
+                      <span
+                        aria-hidden="true"
+                        className="me-1 i-ri-folder-6-line size-4 shrink-0"
+                      />
                       {t(($) => $['stepOne.emptyDatasetCreation'], { ns: 'datasetCreation' })}
                     </DialogTrigger>
                     <DialogContent className="w-130">

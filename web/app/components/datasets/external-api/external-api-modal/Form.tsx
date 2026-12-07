@@ -4,9 +4,10 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiBookOpenLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 
 type ExternalAPIFormProps = {
@@ -59,6 +60,15 @@ const ExternalAPIForm: FC<ExternalAPIFormProps> = React.memo(
           ? value[variable]
           : value.settings[variable as keyof typeof value.settings] || ''
 
+      const inputProps = {
+        id: variable,
+        placeholder: t(($) => $['placeholder.input'], { ns: 'common' }),
+        value: fieldValue,
+        onValueChange: (value: string) => handleFormChange(variable, value),
+        required,
+        className: cn(inputClassName),
+      }
+
       return (
         <Field key={variable} name={variable} className={cn(itemClassName, 'self-stretch')}>
           <div className="flex w-full items-center justify-between">
@@ -70,29 +80,25 @@ const ExternalAPIForm: FC<ExternalAPIFormProps> = React.memo(
               {required && <span className="ms-1 text-red-500">*</span>}
             </label>
             {variable === 'endpoint' && (
-              <a
+              <TextLink
                 href={docLink('/use-dify/knowledge/external-knowledge-api') || '/'}
                 target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center body-xs-regular text-text-accent"
+                className="body-xs-regular"
               >
-                <RiBookOpenLine className="me-1 size-3 text-text-accent" />
                 {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
-              </a>
+              </TextLink>
             )}
           </div>
-          <Input
-            type={type === 'secret' ? 'password' : 'text'}
-            autoComplete="off"
-            inputMode={variable === 'endpoint' ? 'url' : undefined}
-            placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}
-            spellCheck={variable === 'endpoint' || type === 'secret' ? false : undefined}
-            id={variable}
-            value={fieldValue}
-            onChange={(val) => handleFormChange(variable, val.target.value)}
-            required={required}
-            className={cn(inputClassName)}
-          />
+          {type === 'secret' ? (
+            <SecretInput {...inputProps} />
+          ) : (
+            <Input
+              {...inputProps}
+              autoComplete="off"
+              inputMode={variable === 'endpoint' ? 'url' : undefined}
+              spellCheck={variable === 'endpoint' ? false : undefined}
+            />
+          )}
           <FieldError />
         </Field>
       )

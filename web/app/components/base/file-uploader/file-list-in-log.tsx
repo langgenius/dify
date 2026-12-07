@@ -1,7 +1,6 @@
 import type { FileEntity } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiArrowRightSLine } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -50,7 +49,7 @@ const FileListInLog = ({
         {expanded && (
           <button
             type="button"
-            className="grow border-none bg-transparent px-0 py-1 text-start system-xs-semibold-uppercase text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="grow border-none bg-transparent px-0 py-1 text-start system-xs-semibold-uppercase text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => setExpanded(!expanded)}
           >
             {t(($) => $['runDetail.fileListLabel'], { ns: 'appLog' })}
@@ -95,7 +94,7 @@ const FileListInLog = ({
         <button
           type="button"
           aria-label={t(($) => $['runDetail.fileListDetail'], { ns: 'appLog' })}
-          className="flex items-center gap-1 border-none bg-transparent p-0 text-start focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+          className="flex items-center gap-1 border-none bg-transparent p-0 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           onClick={() => setExpanded(!expanded)}
         >
           {!expanded && (
@@ -103,9 +102,12 @@ const FileListInLog = ({
               {t(($) => $['runDetail.fileListDetail'], { ns: 'appLog' })}
             </div>
           )}
-          <RiArrowRightSLine
-            className={cn('size-4 text-text-tertiary', expanded && 'rotate-90')}
+          <span
             aria-hidden="true"
+            className={cn(
+              'i-ri-arrow-right-s-line size-4 text-text-tertiary',
+              expanded && 'rotate-90',
+            )}
           />
         </button>
       </div>

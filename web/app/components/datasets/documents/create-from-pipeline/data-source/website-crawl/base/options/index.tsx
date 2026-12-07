@@ -1,7 +1,6 @@
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayLargeLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import { useEffect, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,7 +58,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
     // When the step change
     if (step !== CrawlStep.init) foldHide()
     else foldShow()
-  }, [step])
+  }, [step, foldHide, foldShow])
 
   const isRunning = step === CrawlStep.running
 
@@ -75,7 +74,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
       <div className="flex items-center gap-x-1 px-4 py-2">
         <button
           type="button"
-          className="flex grow items-center gap-x-0.5 text-start select-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex grow items-center gap-x-0.5 text-start select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={foldToggle}
         >
           <span className="system-sm-semibold-uppercase text-text-secondary">
@@ -97,7 +96,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
           aria-labelledby={runButtonLabelId}
           className="shrink-0"
         >
-          <RiPlayLargeLine aria-hidden className="size-4" />
+          <span aria-hidden="true" className="i-ri-play-large-line size-4" />
           <span id={runButtonLabelId}>
             {!isRunning
               ? t(($) => $[`${I18N_PREFIX}.run`], { ns: 'datasetCreation' })
@@ -107,13 +106,9 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
       </div>
       {!fold && (
         <div className="flex flex-col gap-3 border-t border-divider-subtle px-4 py-3">
-          {configurations.map((config, index) => {
-            const FieldComponent = BaseField({
-              initialData,
-              config,
-            })
-            return <FieldComponent key={index} form={form} />
-          })}
+          {configurations.map((config) => (
+            <BaseField key={config.variable} form={form} config={config} />
+          ))}
         </div>
       )}
     </form>

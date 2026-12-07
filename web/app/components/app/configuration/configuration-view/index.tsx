@@ -3,7 +3,6 @@
 import type { FC } from 'react'
 import type { ConfigurationViewModel } from '../hooks/configuration-view-model'
 import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
-import { CodeBracketIcon } from '@heroicons/react/20/solid'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -35,7 +34,7 @@ import EditHistoryModal from '@/app/components/app/configuration/config-prompt/c
 import { AgentSettingDialog } from '@/app/components/app/configuration/config/agent/agent-setting'
 import SelectDataSet from '@/app/components/app/configuration/dataset-config/select-dataset'
 import Debug from '@/app/components/app/configuration/debug'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
@@ -162,7 +161,10 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
                         onClick={onOpenDebugPanel}
                       >
                         <span>{t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}</span>
-                        <CodeBracketIcon className="size-4 text-text-tertiary" />
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-code-s-slash-line size-4 text-text-tertiary"
+                        />
                       </Button>
                     )}
                     <AppPublisher {...appPublisherProps} />

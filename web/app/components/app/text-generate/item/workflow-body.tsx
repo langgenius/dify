@@ -4,7 +4,6 @@ import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/a
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayList2Line } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import HumanInputFilledFormList from '@/app/components/base/chat/chat/answer/human-input-filled-form-list'
 import HumanInputFormList from '@/app/components/base/chat/chat/answer/human-input-form-list'
@@ -55,7 +54,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
               isError && 'text-text-destructive',
             )}
           >
-            <RiPlayList2Line className="me-1 size-3" />
+            <span aria-hidden="true" className="me-1 i-ri-play-list-2-line size-3" />
             <span>{t(($) => $['generation.execution'], { ns: 'share' })}</span>
             <span className="px-1">·</span>
             <span>{getGenerationTaskLabel(taskId, depth)}</span>
@@ -75,7 +74,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
             <button
               type="button"
               className={cn(
-                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'RESULT' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
@@ -86,7 +85,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
             <button
               type="button"
               className={cn(
-                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'DETAIL' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}

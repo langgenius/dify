@@ -74,6 +74,7 @@ class RosterAgentPackageImporter:
         self,
         *,
         source: RecommendedAgentPackageSource,
+        exporter: RosterAgentPackageExporter,
         tenant_id: str,
         account: Account,
         name: str | None = None,
@@ -83,7 +84,7 @@ class RosterAgentPackageImporter:
         icon_background: str | None = None,
     ) -> RosterAgentPackageImportResult:
         """Import a catalog-admitted published source without an outer archive."""
-        app, resources = RosterAgentPackageExporter().collect(
+        app, resources = exporter.collect(
             tenant_id=source.tenant_id, agent_id=source.agent_id, version_id=source.version_id
         )
         payloads, resource_index, icons = resources.read_local_resources(app.agent.package_ref)

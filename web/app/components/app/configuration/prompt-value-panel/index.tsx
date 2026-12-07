@@ -18,7 +18,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiArrowDownSLine, RiArrowRightSLine, RiPlayLargeFill } from '@remixicon/react'
 import * as React from 'react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,6 +34,12 @@ export type IPromptValuePanelProps = {
   inputs: Inputs
   visionConfig: VisionSettings
   onVisionFilesChange: (files: VisionFile[]) => void
+}
+
+function formatPromptInputValue(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return ''
 }
 
 const PromptValuePanel: FC<IPromptValuePanelProps> = ({
@@ -139,17 +144,23 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
         <div className={cn('px-4 pt-3', userInputFieldCollapse ? 'pb-3' : 'pb-1')}>
           <button
             type="button"
-            className="flex items-center gap-0.5 border-none bg-transparent px-0 py-0.5 text-start focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex items-center gap-0.5 border-none bg-transparent px-0 py-0.5 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => setUserInputFieldCollapse(!userInputFieldCollapse)}
           >
             <div className="system-md-semibold-uppercase text-text-secondary">
               {t(($) => $['inputs.userInputField'], { ns: 'appDebug' })}
             </div>
             {userInputFieldCollapse && (
-              <RiArrowRightSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-s-line size-4 text-text-secondary"
+              />
             )}
             {!userInputFieldCollapse && (
-              <RiArrowDownSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-down-s-line size-4 text-text-secondary"
+              />
             )}
           </button>
           {!userInputFieldCollapse && (
@@ -179,7 +190,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                     {type === 'string' && (
                       <Input
                         aria-labelledby={`${baseId}-${key}-label`}
-                        value={inputs[key] ? `${inputs[key]}` : ''}
+                        value={inputs[key] ? formatPromptInputValue(inputs[key]) : ''}
                         onValueChange={(value) => handleInputValueChange(key, value)}
                         placeholder={name}
                         maxLength={max_length}
@@ -191,7 +202,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                         aria-labelledby={`${baseId}-${key}-label`}
                         className="h-30 grow"
                         placeholder={name}
-                        value={inputs[key] ? `${inputs[key]}` : ''}
+                        value={inputs[key] ? formatPromptInputValue(inputs[key]) : ''}
                         onValueChange={(value) => {
                           handleInputValueChange(key, value)
                         }}
@@ -211,7 +222,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       >
                         <SelectTrigger
                           aria-labelledby={`${baseId}-${key}-label`}
-                          className="w-full bg-gray-50"
+                          className="w-full"
                         >
                           <SelectValue
                             placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
@@ -231,7 +242,11 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       <Input
                         aria-labelledby={`${baseId}-${key}-label`}
                         type="number"
-                        value={inputs[key] || inputs[key] === 0 ? `${inputs[key]}` : ''}
+                        value={
+                          inputs[key] || inputs[key] === 0
+                            ? formatPromptInputValue(inputs[key])
+                            : ''
+                        }
                         onValueChange={(value) => handleInputValueChange(key, value)}
                         placeholder={name}
                         maxLength={max_length}
@@ -295,7 +310,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       onClick={() => onSend?.()}
                       className="w-24"
                     >
-                      <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                       {t(($) => $['inputs.run'], { ns: 'appDebug' })}
                     </Button>
                   }
@@ -312,7 +327,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                 onClick={() => onSend?.()}
                 className="w-24"
               >
-                <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                 {t(($) => $['inputs.run'], { ns: 'appDebug' })}
               </Button>
             )}

@@ -1,7 +1,6 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiApps2AddLine, RiArrowRightLine, RiSparklingFill } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -46,11 +45,11 @@ const FeatureBar = ({
           className="flex items-end gap-1"
           onClick={() => onFeatureBarClick?.(true)}
         >
-          <RiApps2AddLine className="size-3.5 text-text-accent" />
+          <span aria-hidden="true" className="i-ri-apps-2-add-line size-3.5 text-text-accent" />
           <div className="body-xs-medium text-text-accent">
             {t(($) => $['feature.bar.empty'], { ns: 'appDebug' })}
           </div>
-          <RiArrowRightLine className="size-3.5 text-text-accent" />
+          <span aria-hidden="true" className="i-ri-arrow-right-line size-3.5 text-text-accent" />
         </button>
       )}
       {!noFeatureEnabled && (
@@ -61,7 +60,10 @@ const FeatureBar = ({
                 <TooltipTrigger
                   render={
                     <div className="shrink-0 rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-blue-light-blue-light-500 p-1 shadow-xs">
-                      <RiSparklingFill className="size-3.5 text-text-primary-on-surface" />
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-sparkling-fill size-3.5 text-text-primary-on-surface"
+                      />
                     </div>
                   }
                 />
@@ -230,7 +232,10 @@ const FeatureBar = ({
               onClick={() => onFeatureBarClick?.(true)}
             >
               <div>{t(($) => $['feature.bar.manage'], { ns: 'appDebug' })}</div>
-              <RiArrowRightLine className="size-3.5 text-text-accent" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-line size-3.5 text-text-accent"
+              />
             </Button>
           )}
         </div>

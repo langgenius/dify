@@ -3,7 +3,7 @@
 import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentRosterListState } from './components/agent-roster-list'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -11,6 +11,7 @@ import { TagManagementDialogContent } from '@/features/tag-management/tag-manage
 import { consoleQuery } from '@/service/console'
 import { AgentRosterList } from './components/agent-roster-list'
 import { RosterToolbar } from './components/roster-toolbar'
+import { buildDifyRosterQueryInput, difyRosterInfiniteOptions } from './queries'
 import {
   rosterCreatedByMeQueryParser,
   rosterFilterQueryParser,
@@ -20,7 +21,6 @@ import {
   rosterTagIdsQueryParser,
 } from './query-params'
 
-const ROSTER_PAGE_SIZE = 30
 const rosterFilters = {
   [rosterQueryParamNames.keyword]: rosterKeywordQueryParser,
   [rosterQueryParamNames.filter]: rosterFilterQueryParser,
@@ -51,7 +51,6 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   }, [urlTagIds, tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching])
   useEffect(() => {
     if (tagIds.length === urlTagIds.length) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Keep the external URL in sync with the loaded tag catalog.
     void setFilters({ tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const scrollViewportRef = useRef<HTMLDivElement>(null)
@@ -60,18 +59,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   const trimmedKeyword = keyword.trim()
   const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
   const debouncedKeyword = trimmedKeyword ? delayedKeyword : ''
-  const firstUnfilteredPage = { page: 1, limit: ROSTER_PAGE_SIZE, sort_by: sortBy }
-  const rosterQueryInput = (page: number, selectedTagIds: string[]) => ({
-    query: {
-      ...firstUnfilteredPage,
-      page,
-      ...(debouncedKeyword ? { name: debouncedKeyword } : {}),
-      ...(selectedTagIds.length ? { tag_ids: selectedTagIds } : {}),
-      ...(createdByMe ? { is_created_by_me: true } : {}),
-      ...(rosterFilter !== 'all' ? { publication_status: rosterFilter } : {}),
-    },
-  })
-  const resetRosterPagination = (input: ReturnType<typeof rosterQueryInput>) => {
+  const resetRosterPagination = (input: ReturnType<typeof buildDifyRosterQueryInput>) => {
     queryClient.removeQueries({
       queryKey: consoleQuery.agent.get.key({ type: 'infinite', input }),
       exact: true,
@@ -91,14 +79,15 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
     isLoadingError,
     isRefetchError,
     refetch,
-  } = useInfiniteQuery({
-    ...consoleQuery.agent.get.infiniteOptions({
-      input: (pageParam) => rosterQueryInput(Number(pageParam), tagIds),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
-      initialPageParam: 1,
+  } = useInfiniteQuery(
+    difyRosterInfiniteOptions({
+      keyword: debouncedKeyword,
+      tagIds,
+      createdByMe,
+      filter: rosterFilter,
+      sortBy,
     }),
-    placeholderData: keepPreviousData,
-  })
+  )
 
   const rosterItems = rosterPages?.pages.flatMap((page) => page.data) ?? []
   const publicationCounts = rosterPages?.pages[0]?.publication_counts ?? EMPTY_PUBLICATION_COUNTS
@@ -114,7 +103,15 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
               ? {
                   type: 'filtered',
                   onClearFilters: () => {
-                    resetRosterPagination({ query: firstUnfilteredPage })
+                    resetRosterPagination(
+                      buildDifyRosterQueryInput(1, {
+                        keyword: '',
+                        tagIds: [],
+                        createdByMe: false,
+                        filter: 'all',
+                        sortBy,
+                      }),
+                    )
                     void setFilters(null)
                     allStatusRef.current?.focus()
                   },
@@ -146,7 +143,15 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
           publicationCounts={publicationCounts}
           tagIds={tagIds}
           onTagIdsChange={(nextIds) => {
-            resetRosterPagination(rosterQueryInput(1, nextIds))
+            resetRosterPagination(
+              buildDifyRosterQueryInput(1, {
+                keyword: debouncedKeyword,
+                tagIds: nextIds,
+                createdByMe,
+                filter: rosterFilter,
+                sortBy,
+              }),
+            )
             void setFilters({ tag_ids: nextIds })
           }}
           onOpenTagManagement={openTagManagement}

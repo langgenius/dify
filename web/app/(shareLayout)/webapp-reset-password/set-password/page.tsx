@@ -8,7 +8,6 @@ import {
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
-import { RiCheckboxCircleFill } from '@remixicon/react'
 import { useCountDown } from 'ahooks'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,7 +17,7 @@ import { validPassword } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { changeWebAppPasswordWithToken } from '@/service/common'
+import { webAppClient } from '@/service/webapp'
 
 const ChangePasswordForm = () => {
   const { t } = useTranslation(['common', 'login', 'accountSettings'])
@@ -71,10 +70,12 @@ const ChangePasswordForm = () => {
   const handleChangePassword = useCallback(async () => {
     if (!valid()) return
     try {
-      await changeWebAppPasswordWithToken({
-        token,
-        new_password: password,
-        password_confirm: confirmPassword,
+      await webAppClient.forgotPassword.resets.post({
+        body: {
+          token,
+          new_password: password,
+          password_confirm: confirmPassword,
+        },
       })
       setShowSuccess(true)
       setLeftTime(AUTO_REDIRECT_TIME)
@@ -97,7 +98,7 @@ const ChangePasswordForm = () => {
           </div>
 
           <div className="mx-auto mt-6 w-full">
-            <Form className="bg-white" onFormSubmit={() => void handleChangePassword()}>
+            <Form className="bg-transparent" onFormSubmit={() => void handleChangePassword()}>
               <Field name="password" className="mb-5">
                 <div className="grid gap-0">
                   <FieldLabel className="system-md-semibold">
@@ -142,7 +143,10 @@ const ChangePasswordForm = () => {
         <div className="flex flex-col">
           <div className="mx-auto w-full">
             <div className="mb-3 flex size-14 items-center justify-center rounded-2xl border border-components-panel-border-subtle font-bold shadow-lg">
-              <RiCheckboxCircleFill aria-hidden="true" className="size-6 text-text-success" />
+              <span
+                aria-hidden="true"
+                className="i-ri-checkbox-circle-fill size-6 text-text-success"
+              />
             </div>
             <h1 className="title-4xl-semi-bold text-text-primary">
               {t(($) => $.passwordChangedTip, { ns: 'login' })}

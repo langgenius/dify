@@ -183,6 +183,11 @@ class SystemFeatureService:
     def is_trial_app_enabled() -> bool:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ENABLE_TRIAL_APP
 
+    @staticmethod
+    def use_archive_storage_for_log_export() -> bool:
+        """Use the archive export bucket for Console CSVs on Cloud."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
     @classmethod
     def _fulfill_system_params_from_env(cls, system_features: feature_entities.SystemFeatureModel) -> None:
         system_features.enable_email_code_login = dify_config.ENABLE_EMAIL_CODE_LOGIN

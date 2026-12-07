@@ -5,10 +5,9 @@ import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/ty
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayList2Line, RiSparklingFill } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -166,21 +165,21 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     }
   }
 
-  useEffect(() => {
+  const [prevControlClearMoreLikeThis, setPrevControlClearMoreLikeThis] =
+    useState(controlClearMoreLikeThis)
+  if (prevControlClearMoreLikeThis !== controlClearMoreLikeThis) {
+    setPrevControlClearMoreLikeThis(controlClearMoreLikeThis)
     if (controlClearMoreLikeThis) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
       setChildMessageId(null)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
       setCompletionRes('')
     }
-  }, [controlClearMoreLikeThis])
+  }
 
-  // regeneration clear child
-  useEffect(() => {
-    if (isLoading)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
-      setChildMessageId(null)
-  }, [isLoading])
+  const [prevIsLoading, setPrevIsLoading] = useState(isLoading)
+  if (prevIsLoading !== isLoading) {
+    setPrevIsLoading(isLoading)
+    if (isLoading) setChildMessageId(null)
+  }
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
@@ -204,15 +203,17 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     })
   }
 
-  const [currentTab, setCurrentTab] = useState<string>('DETAIL')
+  const defaultTab = getDefaultGenerationTab(workflowProcessData)
+  const [prevWorkflowProcessData, setPrevWorkflowProcessData] = useState(workflowProcessData)
+  const [currentTab, setCurrentTab] = useState<string>(defaultTab)
+  if (prevWorkflowProcessData !== workflowProcessData) {
+    setPrevWorkflowProcessData(workflowProcessData)
+    setCurrentTab(defaultTab)
+  }
   const showResultTabs = shouldShowWorkflowResultTabs(workflowProcessData)
   const switchTab = async (tab: string) => {
     setCurrentTab(tab)
   }
-  useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect
-    setCurrentTab(getDefaultGenerationTab(workflowProcessData))
-  }, [workflowProcessData])
   const handleSubmitHumanInputForm = useCallback(
     async (formToken: string, formData: HumanInputFormSubmitData) => {
       if (!connectionsReady) return
@@ -281,7 +282,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isError && 'text-text-destructive',
                   )}
                 >
-                  <RiPlayList2Line className="me-1 size-3" />
+                  <span aria-hidden="true" className="me-1 i-ri-play-list-2-line size-3" />
                   <span>{t(($) => $['generation.execution'], { ns: 'share' })}</span>
                   <span className="px-1">·</span>
                   <span>{getGenerationTaskLabel(taskId, depth)}</span>
@@ -354,7 +355,10 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isBelowMd ? 'top-[3.5px]' : 'top-2',
                   )}
                 >
-                  <RiSparklingFill className="size-3 text-text-primary-on-surface" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-sparkling-fill size-3 text-text-primary-on-surface"
+                  />
                 </div>
               </div>
             )}

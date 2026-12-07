@@ -3,19 +3,12 @@ import type { FC } from 'react'
 import type { PluginDetail } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  RiArrowRightUpLine,
-  RiBugLine,
-  RiErrorWarningLine,
-  RiHardDrive3Line,
-  RiLoginCircleLine,
-} from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
-import { API_PREFIX } from '@/config'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -34,6 +27,7 @@ type Props = Readonly<{
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   className?: string
+  onDelete?: () => void
   plugin: PluginDetail
 }>
 
@@ -41,6 +35,7 @@ const PluginItem: FC<Props> = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   className,
+  onDelete,
   plugin,
 }) => {
   const { t } = useTranslation(['plugin'])
@@ -49,12 +44,10 @@ const PluginItem: FC<Props> = ({
     v.selectedItem?.type === 'plugin' ? v.selectedItem.id : undefined,
   )
   const setSelectedItem = usePluginPageContext((v) => v.setSelectedItem)
-  const { refreshPluginList } = useRefreshPluginList()
 
   const {
     source,
     tenant_id,
-    installation_id,
     plugin_unique_identifier,
     meta,
     plugin_id,
@@ -98,22 +91,11 @@ const PluginItem: FC<Props> = ({
     return status === 'deleted' && !!deprecated_reason
   }, [status, deprecated_reason])
 
-  const handleDelete = useCallback(() => {
-    refreshPluginList({ category } as any)
-  }, [category, refreshPluginList])
-
   const getValueFromI18nObject = useRenderI18nObject()
   const title = getValueFromI18nObject(label)
   const titleId = React.useId()
   const descriptionText = getValueFromI18nObject(description)
   const marketplace = useMarketplace()
-  const iconFileName = theme === 'dark' && icon_dark ? icon_dark : icon
-  const iconSrc = iconFileName
-    ? iconFileName.startsWith('http')
-      ? iconFileName
-      : `${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenant_id}&filename=${iconFileName}`
-    : ''
-
   return (
     <div
       className={cn(
@@ -128,7 +110,7 @@ const PluginItem: FC<Props> = ({
       <button
         type="button"
         aria-labelledby={titleId}
-        className="absolute inset-0 z-10 rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="absolute inset-0 z-10 rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => setSelectedItem({ type: 'plugin', id: plugin.plugin_id })}
       />
       <div
@@ -139,17 +121,12 @@ const PluginItem: FC<Props> = ({
       >
         {/* Header */}
         <div className="flex">
-          <div className="flex size-10 items-center justify-center overflow-hidden rounded-xl border border-components-panel-border-subtle">
-            <img
-              className="size-full"
-              decoding="async"
-              height={40}
-              loading="lazy"
-              src={iconSrc}
-              alt=""
-              width={40}
-            />
-          </div>
+          <PluginIdentityIcon
+            size={40}
+            src={getWorkspacePluginIconUrl(icon, tenant_id)}
+            darkSrc={getWorkspacePluginIconUrl(icon_dark, tenant_id)}
+            category={category}
+          />
           <div className="ms-3 w-0 grow">
             <div className="flex h-5 items-center">
               <div id={titleId} className="min-w-0">
@@ -171,7 +148,10 @@ const PluginItem: FC<Props> = ({
                     })}
                     className="relative z-20 ms-0.5 inline-flex size-4 shrink-0 border-0 bg-transparent p-0"
                   >
-                    <RiErrorWarningLine color="red" className="size-4 text-text-accent" />
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-error-warning-line size-4 text-text-destructive"
+                    />
                   </PopoverTrigger>
                   <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
                     {t(($) => $.difyVersionNotCompatible, {
@@ -200,15 +180,13 @@ const PluginItem: FC<Props> = ({
               <div className="pointer-events-none absolute inset-e-0 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
                 <Action
                   pluginUniqueIdentifier={plugin_unique_identifier}
-                  installationId={installation_id}
                   author={author}
                   pluginName={name}
-                  usedInApps={5}
                   isShowFetchNewVersion={canUpdatePlugin && source === PluginSource.github}
                   isShowInfo={source === PluginSource.github}
                   isShowDelete={canDeletePlugin}
                   meta={meta}
-                  onDelete={handleDelete}
+                  onDelete={onDelete}
                   category={category}
                 />
               </div>
@@ -228,7 +206,7 @@ const PluginItem: FC<Props> = ({
             <>
               <div className="mx-2 system-xs-regular text-text-quaternary">·</div>
               <div className="flex items-center gap-x-1 overflow-hidden system-xs-regular text-text-tertiary">
-                <RiLoginCircleLine className="size-3 shrink-0" />
+                <span aria-hidden="true" className="i-ri-login-circle-line size-3 shrink-0" />
                 <span
                   className="truncate"
                   title={t(($) => $.endpointsEnabled, { ns: 'plugin', num: endpointCount })}
@@ -254,7 +232,7 @@ const PluginItem: FC<Props> = ({
                 <div className="flex items-center space-x-0.5 text-text-secondary">
                   <span aria-hidden className="i-custom-public-common-github size-3" />
                   <div className="system-2xs-semibold-uppercase">GitHub</div>
-                  <RiArrowRightUpLine className="size-3" />
+                  <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
                 </div>
               </a>
             </>
@@ -270,14 +248,20 @@ const PluginItem: FC<Props> = ({
                   {t(($) => $.from, { ns: 'plugin' })}{' '}
                   <span className="text-text-secondary">marketplace</span>
                 </div>
-                <RiArrowRightUpLine className="size-3 text-text-secondary" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-arrow-right-up-line size-3 text-text-secondary"
+                />
               </a>
             </>
           )}
           {source === PluginSource.local && (
             <>
               <div className="flex items-center gap-1">
-                <RiHardDrive3Line className="size-3 text-text-tertiary" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-hard-drive-3-line size-3 text-text-tertiary"
+                />
                 <div className="system-2xs-medium-uppercase text-text-tertiary">Local Plugin</div>
               </div>
             </>
@@ -285,7 +269,7 @@ const PluginItem: FC<Props> = ({
           {source === PluginSource.debugging && (
             <>
               <div className="flex items-center gap-1">
-                <RiBugLine className="size-3 text-text-warning" />
+                <span aria-hidden="true" className="i-ri-bug-line size-3 text-text-warning" />
                 <div className="system-2xs-medium-uppercase text-text-warning">
                   Debugging Plugin
                 </div>

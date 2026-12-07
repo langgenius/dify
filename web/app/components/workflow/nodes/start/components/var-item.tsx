@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { useHover } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import * as React from 'react'
@@ -111,7 +110,7 @@ const VarItem: FC<Props> = ({
                   <button
                     type="button"
                     aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-                    className="me-1 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                    className="me-1 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                     onClick={() => setIsShowEditVarModal(true)}
                   >
                     <span
@@ -122,12 +121,12 @@ const VarItem: FC<Props> = ({
                   <button
                     type="button"
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
-                    className="group rounded-md border-none bg-transparent p-1 hover:bg-state-destructive-hover focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
+                    className="group rounded-md border-none bg-transparent p-1 hover:bg-state-destructive-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-destructive-border focus-visible:outline-solid"
                     onClick={onRemove}
                   >
-                    <RiDeleteBinLine
-                      className="size-4 text-text-tertiary group-hover:text-text-destructive"
+                    <span
                       aria-hidden="true"
+                      className="i-ri-delete-bin-line size-4 text-text-tertiary group-hover:text-text-destructive"
                     />
                   </button>
                 </>

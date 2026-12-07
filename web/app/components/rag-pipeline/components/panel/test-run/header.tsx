@@ -1,10 +1,9 @@
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiCloseLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 const Header = () => {
   const workflowStore = useWorkflowStore()
@@ -29,7 +28,7 @@ const Header = () => {
         className="shrink-0"
         onClick={handleClose}
       >
-        <RiCloseLine aria-hidden="true" className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </IconButton>
     </div>
   )

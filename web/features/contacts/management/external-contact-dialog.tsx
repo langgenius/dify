@@ -191,7 +191,7 @@ function ExternalContactForm({
             type="button"
             aria-label={t(($) => $['avatar.editAction'], { ns: 'common' })}
             aria-describedby={avatarError ? avatarErrorId : undefined}
-            className="relative size-24 rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-components-input-border-hover disabled:cursor-wait"
+            className="relative size-24 rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid disabled:cursor-wait"
             disabled={busy}
             onClick={() => avatarInputRef.current?.click()}
           >
@@ -249,7 +249,7 @@ function ExternalContactForm({
             validate={(value) =>
               typeof value !== 'string' || !value.trim()
                 ? t(($) => $['external.validation.name_required'])
-                : [...value.trim()].length > maxContactNameLength
+                : Array.from(value.trim()).length > maxContactNameLength
                   ? t(($) => $['external.validation.name_too_long'], {
                       maxLength: maxContactNameLength,
                     })
@@ -258,7 +258,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.name'])}</FieldLabel>
             <Input
-              autoComplete="name"
+              autoComplete="off"
               placeholder={t(($) => $['external.namePlaceholder'])}
               disabled={busy}
               value={name}
@@ -278,7 +278,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.email'])}</FieldLabel>
             <Input
-              autoComplete="email"
+              autoComplete="off"
               inputMode="email"
               placeholder={t(($) => $['external.email'])}
               disabled={busy}

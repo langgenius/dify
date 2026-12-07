@@ -232,7 +232,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
         apiRes = {
           ...res,
           modified: res.prompt,
-        } as GenRes
+        }
         if (error) {
           hasError = true
           toast.error(error)
@@ -385,13 +385,13 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
           {!isLoading && current && (
             <div className="min-w-0 bg-background-default-subtle p-6 pb-0 xl:h-full xl:flex-1">
               <Result
-                current={current!}
+                current={current}
                 isBasicMode={isBasicMode}
-                nodeId={nodeId!}
+                nodeId={nodeId}
                 currentVersionIndex={currentVersionIndex || 0}
                 setCurrentVersionIndex={setCurrentVersionIndex}
                 versions={versions || []}
-                onApply={() => onFinished(current!)}
+                onApply={() => onFinished(current)}
                 generatorType={GeneratorType.prompt}
               />
             </div>
