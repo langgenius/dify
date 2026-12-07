@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from domain.website_crawl.provider import WebsiteCrawlProvider
+from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_gateway import DatasourceCredentialUnavailableError
 from services.data_source.website_crawl.contracts import StoredProviderCredential
 from services.data_source.website_crawl.errors import WebsiteCrawlCredentialError
@@ -87,6 +88,18 @@ def test_a_credential_that_cannot_be_refreshed_is_a_credential_error_with_its_me
         DatasourceCredentialGateway(datasource_credentials=datasource_credentials).read_credential(
             "tenant-1", WebsiteCrawlProvider.FIRECRAWL
         )
+
+
+def test_a_temporarily_unavailable_refresh_passes_through_for_the_caller_to_retry() -> None:
+    failure = CredentialRefreshUnavailableError()
+    datasource_credentials = _DatasourceCredentials(error=failure)
+
+    with pytest.raises(CredentialRefreshUnavailableError) as raised:
+        DatasourceCredentialGateway(datasource_credentials=datasource_credentials).read_credential(
+            "tenant-1", WebsiteCrawlProvider.FIRECRAWL
+        )
+
+    assert raised.value is failure
 
 
 def test_an_unrelated_failure_is_not_reported_as_a_credential_error() -> None:

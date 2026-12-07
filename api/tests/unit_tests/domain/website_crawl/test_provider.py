@@ -51,6 +51,7 @@ def test_firecrawl_paths_are_distinct_instances() -> None:
         "https://example.com?token=1",
         "https://example.com#fragment",
         "https://example.com:notaport",
+        "https://[example.com",
     ],
 )
 def test_instance_id_rejects_an_unusable_endpoint(base_url: str) -> None:

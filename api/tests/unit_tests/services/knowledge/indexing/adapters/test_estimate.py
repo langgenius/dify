@@ -19,7 +19,7 @@ from models.dataset import Dataset, DatasetProcessRule
 from models.enums import ProcessRuleMode
 from models.model import UploadFile
 from services.credentials.refresh import CredentialRefreshUnavailableError
-from services.data_source.website_crawl.jobs import WebsiteJobService
+from services.data_source.website_crawl.pages import WebsitePageService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import (
     DatasourceType,
@@ -101,8 +101,8 @@ def _file_extract_setting() -> ExtractSetting:
 
 
 @pytest.fixture
-def website_jobs() -> WebsiteJobService:
-    return CrawlWorld().jobs
+def website_pages() -> WebsitePageService:
+    return CrawlWorld().pages
 
 
 def _dataset(dataset_id: str, workspace_id: str) -> Dataset:
@@ -169,7 +169,7 @@ def test_estimates_segments_and_limits_previews(
     mode: str,
     expected_is_automatic: bool,
     config_overrides: Callable[..., None],
-    website_jobs: WebsiteJobService,
+    website_pages: WebsitePageService,
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     files = _FileServiceFake()
@@ -193,7 +193,9 @@ def test_estimates_segments_and_limits_previews(
             return_value=_ProcessorFactory(processor),
         ),
     ):
-        result = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_jobs).run(
+        result = IndexingEstimateAdapter(
+            session_factory=sqlite_session_factory, files=files, website=website_pages
+        ).run(
             "workspace-1",
             [ExtractSetting(datasource_type=DatasourceType.WEBSITE)],
             {"mode": mode},
@@ -211,19 +213,19 @@ def test_estimates_segments_and_limits_previews(
     assert extract.call_args.kwargs["is_automatic"] is expected_is_automatic
     assert extract.call_args.kwargs.get("capture_source_version", False) is False
     assert extract.call_args.kwargs["image_writer"] is None
-    assert extract.call_args.kwargs["website_pages"] is website_jobs
+    assert extract.call_args.kwargs["website_pages"] is website_pages
 
 
 def test_estimate_enforces_batch_limit(
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
-    website_jobs: WebsiteJobService,
+    website_pages: WebsitePageService,
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, BATCH_UPLOAD_LIMIT=1)
     files = _FileServiceFake()
 
     with pytest.raises(IndexingEstimateExecutionError, match="batch upload limit"):
-        IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_jobs).run(
+        IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages).run(
             "workspace-1",
             [ExtractSetting(datasource_type=DatasourceType.WEBSITE)] * 2,
             {"mode": "automatic"},
@@ -231,7 +233,7 @@ def test_estimate_enforces_batch_limit(
 
 
 def test_preview_cleans_file_reported_by_transform_callback(
-    sqlite_session_factory: sessionmaker[Session], website_jobs: WebsiteJobService
+    sqlite_session_factory: sessionmaker[Session], website_pages: WebsitePageService
 ) -> None:
     files = _FileServiceFake()
     processor = _PreviewProcessor(
@@ -248,7 +250,9 @@ def test_preview_cleans_file_reported_by_transform_callback(
             return_value=_ProcessorFactory(processor),
         ),
     ):
-        result = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_jobs).run(
+        result = IndexingEstimateAdapter(
+            session_factory=sqlite_session_factory, files=files, website=website_pages
+        ).run(
             "workspace-1",
             [ExtractSetting(datasource_type=DatasourceType.WEBSITE)],
             {"mode": "automatic", "rules": {}},
@@ -261,7 +265,7 @@ def test_preview_cleans_file_reported_by_transform_callback(
 
 
 def test_preview_extract_failure_deletes_only_uncommitted_artifact_keys(
-    sqlite_session_factory: sessionmaker[Session], website_jobs: WebsiteJobService
+    sqlite_session_factory: sessionmaker[Session], website_pages: WebsitePageService
 ) -> None:
     files = create_autospec(FileService, instance=True, spec_set=True)
     processor = _PreviewProcessor()
@@ -283,7 +287,7 @@ def test_preview_extract_failure_deletes_only_uncommitted_artifact_keys(
         patch("services.knowledge.indexing.adapters.estimate.storage.save"),
     ):
         with pytest.raises(IndexingEstimateExecutionError, match="extract failed"):
-            IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_jobs).run(
+            IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages).run(
                 "workspace-1",
                 [_file_extract_setting()],
                 {"mode": "automatic"},
@@ -298,7 +302,7 @@ def test_preview_extract_failure_deletes_only_uncommitted_artifact_keys(
 
 
 def test_preview_transform_failure_cleans_extraction_and_published_artifacts_by_their_own_boundaries(
-    sqlite_session_factory: sessionmaker[Session], website_jobs: WebsiteJobService
+    sqlite_session_factory: sessionmaker[Session], website_pages: WebsitePageService
 ) -> None:
     files = create_autospec(FileService, instance=True, spec_set=True)
     processor = _PreviewProcessor(
@@ -323,7 +327,7 @@ def test_preview_transform_failure_cleans_extraction_and_published_artifacts_by_
         patch("services.knowledge.indexing.adapters.estimate.storage.save"),
     ):
         with pytest.raises(IndexingEstimateExecutionError, match="transform failed"):
-            IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_jobs).run(
+            IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages).run(
                 "workspace-1",
                 [_file_extract_setting()],
                 {"mode": "automatic", "rules": {}},
@@ -343,7 +347,7 @@ def test_preview_transform_failure_cleans_extraction_and_published_artifacts_by_
 def test_preview_commit_failure_never_deletes_by_uncommitted_blob_key(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    website_jobs: WebsiteJobService,
+    website_pages: WebsitePageService,
 ) -> None:
     session_factory: sessionmaker[Session] = sessionmaker(
         bind=sqlite_engine, class_=_CommitUnknownSession, expire_on_commit=False
@@ -368,7 +372,7 @@ def test_preview_commit_failure_never_deletes_by_uncommitted_blob_key(
         patch("services.knowledge.indexing.adapters.estimate.storage.save"),
     ):
         with pytest.raises(IndexingEstimateExecutionError, match="commit result unknown"):
-            IndexingEstimateAdapter(session_factory=session_factory, files=files, website=website_jobs).run(
+            IndexingEstimateAdapter(session_factory=session_factory, files=files, website=website_pages).run(
                 "workspace-1",
                 [_file_extract_setting()],
                 {"mode": "automatic", "rules": {}},
@@ -384,7 +388,7 @@ def test_preview_commit_failure_never_deletes_by_uncommitted_blob_key(
 
 @pytest.mark.parametrize("provider", [None, "embedding-provider"])
 def test_estimate_selects_dataset_embedding_and_rejects_foreign_tenant(
-    sqlite_session_factory: sessionmaker[Session], provider: str | None, website_jobs: WebsiteJobService
+    sqlite_session_factory: sessionmaker[Session], provider: str | None, website_pages: WebsitePageService
 ) -> None:
     with sqlite_session_factory.begin() as session:
         dataset = _dataset("dataset-1", "workspace-1")
@@ -393,7 +397,7 @@ def test_estimate_selects_dataset_embedding_and_rejects_foreign_tenant(
         dataset.embedding_model = "embedding-model"
         session.add(dataset)
     files = _FileServiceFake()
-    adapter = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_jobs)
+    adapter = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages)
 
     with (
         patch("services.knowledge.indexing.adapters.estimate.ModelManager.for_tenant") as manager,
@@ -422,10 +426,10 @@ def test_estimate_translates_infrastructure_errors(
     sqlite_session_factory: sessionmaker[Session],
     processor_error: Exception,
     expected_error: type[Exception],
-    website_jobs: WebsiteJobService,
+    website_pages: WebsitePageService,
 ) -> None:
     files = _FileServiceFake()
-    adapter = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_jobs)
+    adapter = IndexingEstimateAdapter(session_factory=sqlite_session_factory, files=files, website=website_pages)
 
     with (
         patch("services.knowledge.indexing.adapters.estimate.IndexProcessorFactory", side_effect=processor_error),
@@ -464,7 +468,7 @@ def test_estimate_adapter_and_application_preserve_moderation_errors(
         BoundEstimateAdapter(
             session_factory=sqlite_session_factory,
             files=_FileServiceFake(),
-            website=CrawlWorld().jobs,
+            website=CrawlWorld().pages,
         ).run("test-tenant-id", [], {"mode": "automatic"})
     assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
     with pytest.raises(ModerationInvocationError) as translated:

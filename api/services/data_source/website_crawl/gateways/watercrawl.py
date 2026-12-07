@@ -1,8 +1,9 @@
 """WaterCrawl gateway."""
 
 import json
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from urllib.parse import urljoin
 
@@ -16,14 +17,32 @@ from services.data_source.website_crawl.contracts import (
     ProviderCrawlStart,
     ProviderCredential,
 )
-from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlProviderError
-from services.data_source.website_crawl.gateways.http import SsrfSafeHttp, provider_failures
+from services.data_source.website_crawl.errors import (
+    WebsiteCrawlCredentialError,
+    WebsiteCrawlJobError,
+    WebsiteCrawlProviderAnswerError,
+    WebsiteCrawlProviderError,
+)
+from services.data_source.website_crawl.gateways.http import SsrfSafeHttp, json_object, provider_failures
 
 _REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
 # The crawl-status stream is a long-lived SSE connection that can stay open for the whole crawl, so it
 # keeps an unbounded read while still capping the initial connection.
 _STREAM_TIMEOUT = httpx.Timeout(None, connect=10.0)
 _RESULTS_PAGE_SIZE = 100
+_INVALID_RESPONSE = "Invalid WaterCrawl response"
+_STREAM_EXPECTED = "Generator expected"
+
+
+class _JobState(StrEnum):
+    """WaterCrawl's crawl request states."""
+
+    NEW = "new"
+    RUNNING = "running"
+    FINISHED = "finished"
+    CANCELING = "canceling"
+    CANCELED = "canceled"
+    FAILED = "failed"
 
 
 class WaterCrawlGateway:
@@ -38,11 +57,12 @@ class WaterCrawlGateway:
             "exclude_paths": [],
             "include_paths": [],
         }
+        # Path filters apply to a sub-page crawl only; a single-page crawl never reads them.
         if options.crawl_sub_pages:
             spider_options["page_limit"] = options.limit
             spider_options["max_depth"] = options.max_depth
-            spider_options["include_paths"] = list(options.include_paths)
-            spider_options["exclude_paths"] = list(options.exclude_paths)
+            spider_options["include_paths"] = options.include_paths()
+            spider_options["exclude_paths"] = options.exclude_paths()
         page_options = {
             "exclude_tags": [],
             "include_tags": [],
@@ -62,22 +82,25 @@ class WaterCrawlGateway:
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress:
         return self._read_job(credential, job_id)[0]
 
-    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
-        if not job_id:
-            return self.scrape(credential, url, only_main_content=True)
+    def read_job_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
         with provider_failures():
-            for page in self._results(credential, job_id, {"url": url}):
-                return page
-            return None
+            return next(self._results(credential, job_id, {"url": url}), None)
 
     def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage:
         """Scrape one page synchronously. WaterCrawl applies its own main-content default."""
         with provider_failures():
             created = self._create_crawl_request(credential, url, {}, {})
-            events = self._monitor(credential, created["uuid"])
-            result = next((event["data"] for event in events if event["type"] == "result"), None)
+            job_id = created.get("uuid")
+            if not isinstance(job_id, str):
+                raise WebsiteCrawlProviderError(_INVALID_RESPONSE)
+            events = self._monitor(credential, job_id)
+            try:
+                result = next((event.get("data") for event in events if event.get("type") == "result"), None)
+            finally:
+                # Stop reading at the first result and release the connection.
+                events.close()
             if not isinstance(result, dict):
-                raise WebsiteCrawlProviderError("Invalid scrape response. Expected a JSON dictionary.")
+                raise WebsiteCrawlProviderAnswerError("Invalid scrape response. Expected a JSON dictionary.")
             return _page(result)
 
     def verify_job(self, credential: ProviderCredential, job_id: str) -> None:
@@ -88,31 +111,28 @@ class WaterCrawlGateway:
         """Return the job's progress and the job identifier WaterCrawl reported for it."""
         with provider_failures():
             response = _json(self._get(credential, f"/api/v1/core/crawl-requests/{job_id}/"))
-            remote_status = response["status"]
+            if "status" not in response:
+                raise WebsiteCrawlProviderError(_INVALID_RESPONSE)
             pages: tuple[CrawledPage, ...] = ()
-            if remote_status in {"new", "running"}:
-                status = CrawlStatus.ACTIVE
-            elif remote_status == "finished":
-                status = CrawlStatus.COMPLETED
-                pages = tuple(self._results(credential, job_id, {}))
-            elif remote_status in {"canceling", "canceled", "failed"}:
-                status = CrawlStatus.ERROR
-            else:
-                raise WebsiteCrawlProviderError(f"Unknown WaterCrawl status: {remote_status!r}")
+            match response["status"]:
+                case _JobState.NEW | _JobState.RUNNING:
+                    status = CrawlStatus.ACTIVE
+                case _JobState.FINISHED:
+                    status = CrawlStatus.COMPLETED
+                    pages = tuple(self._results(credential, job_id, {}))
+                case _JobState.CANCELING | _JobState.CANCELED | _JobState.FAILED:
+                    status = CrawlStatus.ERROR
+                case remote_status:
+                    raise WebsiteCrawlProviderAnswerError(f"Unknown WaterCrawl status: {remote_status!r}")
 
-            elapsed_seconds: float = 0
-            duration = response.get("duration")
-            if duration:
-                parsed = datetime.strptime(duration, "%H:%M:%S.%f")
-                elapsed_seconds = (
-                    parsed.hour * 3600 + parsed.minute * 60 + parsed.second + parsed.microsecond / 1_000_000
-                )
+            options = json_object(response.get("options", {}), invalid=_INVALID_RESPONSE)
+            spider_options = json_object(options.get("spider_options", {}), invalid=_INVALID_RESPONSE)
             progress = ProviderCrawlProgress(
                 status=status,
-                total=response.get("options", {}).get("spider_options", {}).get("page_limit", 1),
+                total=spider_options.get("page_limit", 1),
                 current=response.get("number_of_documents", 0),
                 pages=pages,
-                elapsed_seconds=elapsed_seconds,
+                elapsed_seconds=_elapsed_seconds(response.get("duration")),
             )
             return progress, response.get("uuid")
 
@@ -128,9 +148,11 @@ class WaterCrawlGateway:
                     params={**query, "prefetched": "true", "page": page_number, "page_size": _RESULTS_PAGE_SIZE},
                 )
             )
-            results = response["results"]
+            results = response.get("results")
+            if "next" not in response or not isinstance(results, list):
+                raise WebsiteCrawlProviderError(_INVALID_RESPONSE)
             for result in results:
-                yield _page(result)
+                yield _page(json_object(result, invalid=_INVALID_RESPONSE))
             has_more = bool(results) and response["next"] is not None
 
     def _create_crawl_request(
@@ -146,8 +168,8 @@ class WaterCrawlGateway:
         }
         return _json(self._post(credential, "/api/v1/core/crawl-requests/", data))
 
-    def _monitor(self, credential: ProviderCredential, job_id: str) -> Iterator[dict[str, Any]]:
-        """Yield the events of a crawl's status stream until the stream ends."""
+    def _monitor(self, credential: ProviderCredential, job_id: str) -> Generator[dict[str, Any]]:
+        """Yield the events of a crawl's status stream until the stream ends, then close it."""
         response = self._get(
             credential,
             f"/api/v1/core/crawl-requests/{job_id}/status/",
@@ -155,14 +177,12 @@ class WaterCrawlGateway:
             stream=True,
         )
         _raise_for_rejection(response)
-        media_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-        if media_type != "text/event-stream":
-            raise WebsiteCrawlProviderError("Generator expected")
+        _require_event_stream(response)
         try:
             for raw_line in response.iter_lines():
                 line = raw_line.decode("utf-8") if isinstance(raw_line, bytes) else raw_line
                 if line.startswith("data:"):
-                    yield json.loads(line[5:].strip())
+                    yield json_object(json.loads(line[5:].strip()), invalid=_INVALID_RESPONSE)
         finally:
             response.close()
 
@@ -201,13 +221,15 @@ def _url(credential: ProviderCredential, endpoint: str) -> str:
     return urljoin(credential.base_url or "", endpoint)
 
 
-def _headers(credential: ProviderCredential) -> dict[str, str | None]:
+def _headers(credential: ProviderCredential) -> dict[str, str]:
+    if credential.api_key is None:
+        raise WebsiteCrawlCredentialError("No API key provided")
     return {
-        "X-API-Key": credential.api_key,
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "User-Agent": "WaterCrawl-Plugin",
-        "Accept-Language": "en-US",
+        "x-api-key": credential.api_key,
+        "content-type": "application/json",
+        "accept": "application/json",
+        "user-agent": "WaterCrawl-Plugin",
+        "accept-language": "en-US",
     }
 
 
@@ -234,24 +256,54 @@ def _raise_for_rejection(response: httpx.Response) -> None:
     response.raise_for_status()
 
 
-def _page(result: dict[str, Any]) -> CrawledPage:
-    if isinstance(result.get("result", {}), str):
-        raise WebsiteCrawlProviderError("Invalid result object. Expected a dictionary.")
-    metadata = result.get("result", {}).get("metadata", {})
-    return CrawledPage(
-        title=metadata.get("og:title") or metadata.get("title"),
-        description=metadata.get("description"),
-        source_url=result.get("url"),
-        markdown=result.get("result", {}).get("markdown"),
-    )
+def _media_type(response: httpx.Response) -> str:
+    return response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:
     _raise_for_rejection(response)
-    content_type = response.headers.get("Content-Type", "")
-    if content_type.split(";", 1)[0].strip().lower() != "application/json":
-        raise WebsiteCrawlProviderError(f"Unknown response type: {content_type}")
+    if _media_type(response) != "application/json":
+        raise WebsiteCrawlProviderError(f"Unknown response type: {response.headers.get('Content-Type', '')}")
     try:
-        return response.json() or {}
+        return json_object(response.json() or {}, invalid=_INVALID_RESPONSE)
     except ValueError as error:
-        raise WebsiteCrawlProviderError("Invalid JSON response from WaterCrawl") from error
+        raise WebsiteCrawlProviderAnswerError("Invalid JSON response from WaterCrawl") from error
+
+
+def _require_event_stream(response: httpx.Response) -> None:
+    """Accept only an event stream where one was asked for."""
+    media_type = _media_type(response)
+    if response.status_code != 204:
+        if media_type == "text/event-stream":
+            return
+        if media_type == "application/json":
+            _json(response)
+        elif media_type != "application/octet-stream":
+            raise WebsiteCrawlProviderError(f"Unknown response type: {response.headers.get('Content-Type', '')}")
+    raise WebsiteCrawlProviderAnswerError(_STREAM_EXPECTED)
+
+
+def _elapsed_seconds(duration: object) -> float:
+    if not duration:
+        return 0
+    if not isinstance(duration, str):
+        raise WebsiteCrawlProviderError(_INVALID_RESPONSE)
+    try:
+        parsed = datetime.strptime(duration, "%H:%M:%S.%f")
+    except ValueError as error:
+        raise WebsiteCrawlProviderAnswerError(str(error)) from error
+    return parsed.hour * 3600 + parsed.minute * 60 + parsed.second + parsed.microsecond / 1_000_000
+
+
+def _page(result: dict[str, Any]) -> CrawledPage:
+    body = result.get("result", {})
+    if isinstance(body, str):
+        raise WebsiteCrawlProviderAnswerError("Invalid result object. Expected a dictionary.")
+    body = json_object(body, invalid=_INVALID_RESPONSE)
+    metadata = json_object(body.get("metadata", {}), invalid=_INVALID_RESPONSE)
+    return CrawledPage(
+        title=metadata.get("og:title") or metadata.get("title"),
+        description=metadata.get("description"),
+        source_url=result.get("url"),
+        markdown=body.get("markdown"),
+    )

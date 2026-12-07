@@ -6,13 +6,13 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from typing import Any
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
-from sqlalchemy import exists, select, update
+from sqlalchemy import Select, exists, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.built_in_field import BuiltInField
@@ -117,6 +117,8 @@ logger = logging.getLogger(__name__)
 
 _MAPPING_ADAPTER = TypeAdapter(dict[str, object])
 _PENDING_NOTION_SOURCE_VERSION_KEY = "pending_last_edited_time"
+# Characters a crawl job identifier never contains; a stored source holding one names no crawl job.
+_JOB_ID_UNSAFE_CHARACTERS = "/\\\x00"
 _NOTION_SYNC_RECOVERABLE_INDEX_KEY = "_notion_sync_recoverable_index"
 
 
@@ -858,32 +860,37 @@ class SQLAlchemyDocumentRepository:
     ) -> None:
         self._session_factory = session_factory
 
-    def list_website_source_refs(
+    def list_dataset_website_sources(self, workspace_id: str, dataset_id: str) -> frozenset[StoredWebsiteSource]:
+        """Return the distinct crawl jobs referenced by one dataset's website documents.
+
+        Documents whose stored source does not name a job are skipped.
+        """
+        statement = _website_source_info(workspace_id).where(Document.dataset_id == dataset_id)
+        with self._session_factory() as session:
+            return frozenset(
+                source for info in session.scalars(statement) if (source := _stored_website_source(info)) is not None
+            )
+
+    def list_website_sources_of_jobs(
         self,
         workspace_id: str,
+        jobs: Set[tuple[WebsiteCrawlProvider, str]],
         *,
-        dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,
     ) -> frozenset[StoredWebsiteSource]:
-        """Return the distinct crawl jobs referenced by a workspace's website documents.
+        """Return the workspace's distinct references to the given jobs, optionally outside one dataset.
 
-        Scoped to ``workspace_id``, and optionally to one dataset or to every dataset but one. Documents whose
-        stored source does not name a job are skipped. Rows are streamed, so memory holds one entry per
-        referenced job rather than one per document.
+        A job is named by provider and job identifier. Rows are streamed and filtered as they arrive, so
+        memory holds at most the references to ``jobs``, not one entry per document or per workspace job.
         """
-        statement = select(Document.data_source_info).where(
-            Document.tenant_id == workspace_id,
-            Document.data_source_type == DataSourceType.WEBSITE_CRAWL,
-        )
-        if dataset_id is not None:
-            statement = statement.where(Document.dataset_id == dataset_id)
+        statement = _website_source_info(workspace_id)
         if excluding_dataset_id is not None:
             statement = statement.where(Document.dataset_id != excluding_dataset_id)
         with self._session_factory() as session:
             return frozenset(
                 source
                 for info in session.scalars(statement.execution_options(yield_per=500))
-                if (source := _stored_website_source(info)) is not None
+                if (source := _stored_website_source(info)) is not None and (source.provider, source.job_id) in jobs
             )
 
     def get_hit_testing_document_filter(self, ref: DatasetRef, conditions: dict[str, object]) -> list[str]:
@@ -1903,8 +1910,18 @@ class SQLAlchemyDocumentRepository:
         return frozenset(page_ids)
 
 
+def _website_source_info(workspace_id: str) -> Select[tuple[str | None]]:
+    return select(Document.data_source_info).where(
+        Document.tenant_id == workspace_id,
+        Document.data_source_type == DataSourceType.WEBSITE_CRAWL,
+    )
+
+
 def _stored_website_source(data_source_info: str | None) -> StoredWebsiteSource | None:
-    """Parse a document's stored source, or return None when it does not name a crawl job."""
+    """Parse a document's stored source, or return None when it does not name a crawl job.
+
+    A job identifier containing a path separator or NUL was never written by a crawl, so it names no job.
+    """
     if not data_source_info:
         return None
     try:
@@ -1917,6 +1934,8 @@ def _stored_website_source(data_source_info: str | None) -> StoredWebsiteSource 
     job_id = decoded.get("job_id")
     provider_instance_id = decoded.get("provider_instance_id")
     if provider not in WebsiteCrawlProvider or not isinstance(job_id, str) or not job_id:
+        return None
+    if any(char in job_id for char in _JOB_ID_UNSAFE_CHARACTERS):
         return None
     if provider_instance_id is not None and not is_provider_instance_id(provider_instance_id):
         return None

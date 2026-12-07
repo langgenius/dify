@@ -29,7 +29,7 @@ from models.model import UploadFile
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
 from services.data_source.website_crawl.contracts import CrawledPage
-from services.data_source.website_crawl.jobs import WebsiteJobService
+from services.data_source.website_crawl.pages import WebsitePageService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import (
     DatasourceType,
@@ -94,12 +94,14 @@ BackendFixture = tuple[
 
 
 @pytest.fixture
-def website_jobs() -> WebsiteJobService:
-    return CrawlWorld().jobs
+def website_pages() -> WebsitePageService:
+    return CrawlWorld().pages
 
 
 @pytest.fixture
-def backend(sqlite_session_factory: sessionmaker[Session], website_jobs: WebsiteJobService) -> Iterator[BackendFixture]:
+def backend(
+    sqlite_session_factory: sessionmaker[Session], website_pages: WebsitePageService
+) -> Iterator[BackendFixture]:
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [_dataset("dataset-1", "workspace-1"), _document("document-1", status=IndexingStatus.SPLITTING)]
@@ -114,7 +116,7 @@ def backend(sqlite_session_factory: sessionmaker[Session], website_jobs: Website
         segments=segments,
         sources=sources,
         files=MagicMock(),
-        website=website_jobs,
+        website=website_pages,
     )
     ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
     document = documents.get_indexing_document(ref)
@@ -289,7 +291,7 @@ def test_keyword_io_releases_transactions_and_commits_before_unlocking(
 )
 def test_extract_attaches_document_metadata_and_forwards_source_context(
     backend: BackendFixture,
-    website_jobs: WebsiteJobService,
+    website_pages: WebsitePageService,
     mode: str,
     expected_is_automatic: bool,
 ) -> None:
@@ -302,7 +304,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
         assert is_automatic is expected_is_automatic
         assert kwargs["capture_source_version"] is True
         assert kwargs["image_writer"] is None
-        assert kwargs["website_pages"] is website_jobs
+        assert kwargs["website_pages"] is website_pages
         return ExtractionResult(documents=[text])
 
     with patch(f"{MODULE}.ExtractProcessor.extract", side_effect=extract):
@@ -315,7 +317,7 @@ def test_extract_attaches_document_metadata_and_forwards_source_context(
 def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit(
     backend: BackendFixture,
     sqlite_session_factory: sessionmaker[Session],
-    website_jobs: WebsiteJobService,
+    website_pages: WebsitePageService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -326,7 +328,7 @@ def test_extract_failure_deletes_only_artifacts_known_not_to_have_entered_commit
         segments=segments,
         sources=sources,
         files=files,
-        website=website_jobs,
+        website=website_pages,
     )
     artifacts: list[CreatedUploadArtifact] = []
 
@@ -376,7 +378,7 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
     backend: BackendFixture,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    website_jobs: WebsiteJobService,
+    website_pages: WebsitePageService,
 ) -> None:
     _, documents, segments, sources, document, _ = backend
     sources.resolve.return_value = _file_extract_setting()
@@ -390,7 +392,7 @@ def test_extract_commit_failure_never_deletes_by_uncommitted_blob_key(
         segments=segments,
         sources=sources,
         files=files,
-        website=website_jobs,
+        website=website_pages,
     )
     artifacts: list[CreatedUploadArtifact] = []
 
@@ -670,12 +672,12 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
 
     crawl_world = CrawlWorld()
     jina = crawl_world.gateways[WebsiteCrawlProvider.JINA_READER]
-    # A scrape source is read afresh, so the page is served under no job.
-    jina.pages[("", "https://example.com/current")] = CrawledPage(
+    # A scrape source is read afresh, not from a job.
+    jina.scraped = CrawledPage(
         title="Current page", description=None, source_url="https://example.com/current", markdown="fresh Jina content"
     )
     sources = CompositeStoredSourceResolver(
-        adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(jobs=crawl_world.jobs)}
+        adapters={DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(stored_sources=crawl_world.stored_sources)}
     )
     adapter = IndexingExecutionAdapter(
         session_factory=sqlite_session_factory,
@@ -683,7 +685,7 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
         segments=segments,
         sources=sources,
         files=_NoopFileService(),
-        website=crawl_world.jobs,
+        website=crawl_world.pages,
     )
 
     indexing_user = Account(name="Indexer", email="indexer@example.com")
@@ -702,9 +704,10 @@ def test_jina_sync_refetches_scrape_source_and_completes_real_pipeline(
     ):
         service.run([job.ref])
 
-    [(credential, job_id, url)] = jina.read_page_calls
+    [(credential, url, only_main_content)] = jina.scrape_calls
     assert credential.instance_id == provider_instance_id
-    assert (job_id, url) == ("", "https://example.com/current")
+    assert (url, only_main_content) == ("https://example.com/current", True)
+    assert jina.job_page_calls == []
     with sqlite_session_factory() as session:
         document = session.get_one(Document, "document-1")
         assert document.indexing_status == IndexingStatus.COMPLETED

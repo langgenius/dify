@@ -52,7 +52,6 @@ from models.account import TenantAccountRole
 from models.enums import DatasetQuerySource
 from models.enums import PermissionEnum as DatasetPermissionEnum
 from models.model import AppMode, IconType
-from services.data_source.website_crawl.contracts import WebsiteJobSelection
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeModelsUnavailableError,
@@ -72,6 +71,7 @@ from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
     WebsiteEstimateSource,
+    WebsiteJobSelection,
 )
 from services.knowledge.entities.knowledge_entities import FileInfo, WebsiteInfo
 from services.knowledge.indexing.estimate import (

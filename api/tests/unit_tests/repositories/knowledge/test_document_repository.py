@@ -1336,43 +1336,62 @@ def _website_source(job_id: str, instance: str | None = _FIRECRAWL_INSTANCE) -> 
     return StoredWebsiteSource(provider=WebsiteCrawlProvider.FIRECRAWL, job_id=job_id, provider_instance_id=instance)
 
 
-def test_lists_only_the_workspaces_website_sources(sqlite_session_factory: sessionmaker[Session]) -> None:
+def _firecrawl_jobs(*job_ids: str) -> frozenset[tuple[WebsiteCrawlProvider, str]]:
+    return frozenset((WebsiteCrawlProvider.FIRECRAWL, job_id) for job_id in job_ids)
+
+
+def test_lists_one_datasets_website_sources(sqlite_session_factory: sessionmaker[Session]) -> None:
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
                 _website_document("doc-1", "job-1"),
                 _website_document("doc-2", "job-2", instance=None),
-                _website_document("doc-3", "job-other-tenant", workspace_id="workspace-2"),
+                _website_document("doc-3", "job-1"),
+                _website_document("doc-4", "job-other-dataset", dataset_id="dataset-2"),
+                _website_document("doc-5", "job-other-tenant", workspace_id="workspace-2"),
                 _stored_source_document(
-                    "doc-4",
+                    "doc-6",
                     json.dumps({"provider": "firecrawl", "job_id": "job-not-a-website"}),
                     source_type=DataSourceType.UPLOAD_FILE,
                 ),
             ]
         )
+    repository = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
 
-    refs = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory).list_website_source_refs("workspace-1")
+    sources = repository.list_dataset_website_sources("workspace-1", "dataset-1")
 
-    assert refs == {_website_source("job-1"), _website_source("job-2", None)}
+    assert sources == {_website_source("job-1"), _website_source("job-2", None)}
 
 
-def test_scopes_to_one_dataset_or_to_every_other_dataset(sqlite_session_factory: sessionmaker[Session]) -> None:
+def test_lists_the_workspaces_references_to_the_given_jobs_only(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
                 _website_document("doc-1", "job-1", dataset_id="dataset-1"),
-                _website_document("doc-2", "job-2", dataset_id="dataset-2"),
-                _website_document("doc-3", "job-3", dataset_id="dataset-3"),
-                _website_document("doc-4", "job-other-tenant", dataset_id="dataset-2", workspace_id="workspace-2"),
+                _website_document("doc-2", "job-1", dataset_id="dataset-2", instance=None),
+                _website_document("doc-3", "job-2", dataset_id="dataset-2"),
+                _website_document("doc-4", "job-3", dataset_id="dataset-3"),
+                _website_document("doc-5", "job-1", dataset_id="dataset-2", workspace_id="workspace-2"),
+                _stored_source_document(
+                    "doc-6",
+                    json.dumps({"provider": "watercrawl", "job_id": "job-1"}),
+                    dataset_id="dataset-3",
+                ),
             ]
         )
     repository = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
 
-    assert repository.list_website_source_refs("workspace-1", dataset_id="dataset-1") == {_website_source("job-1")}
-    assert repository.list_website_source_refs("workspace-1", excluding_dataset_id="dataset-1") == {
+    assert repository.list_website_sources_of_jobs("workspace-1", _firecrawl_jobs("job-1", "job-2")) == {
+        _website_source("job-1"),
+        _website_source("job-1", None),
         _website_source("job-2"),
-        _website_source("job-3"),
     }
+    assert repository.list_website_sources_of_jobs(
+        "workspace-1", _firecrawl_jobs("job-1", "job-2"), excluding_dataset_id="dataset-2"
+    ) == {_website_source("job-1")}
+    assert repository.list_website_sources_of_jobs("workspace-1", frozenset()) == frozenset()
 
 
 def test_skips_documents_whose_stored_source_names_no_job(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -1391,9 +1410,14 @@ def test_skips_documents_whose_stored_source_names_no_job(sqlite_session_factory
                     "doc-9",
                     json.dumps({"provider": "firecrawl", "job_id": "job", "provider_instance_id": "not-a-hash"}),
                 ),
+                _stored_source_document("doc-10", json.dumps({"provider": "firecrawl", "job_id": "a/b"})),
+                _stored_source_document("doc-11", json.dumps({"provider": "firecrawl", "job_id": "a\\b"})),
+                _stored_source_document("doc-12", json.dumps({"provider": "firecrawl", "job_id": "a\x00b"})),
             ]
         )
+    repository = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
 
-    refs = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory).list_website_source_refs("workspace-1")
-
-    assert refs == {_website_source("job-1")}
+    assert repository.list_dataset_website_sources("workspace-1", "dataset-1") == {_website_source("job-1")}
+    assert repository.list_website_sources_of_jobs(
+        "workspace-1", _firecrawl_jobs("job-1", "job", "a/b", "a\\b", "a\x00b")
+    ) == {_website_source("job-1")}

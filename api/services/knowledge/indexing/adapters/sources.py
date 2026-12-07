@@ -13,8 +13,8 @@ from services.data_source.credential_gateway import (
     resolve_stored_notion_access_token,
 )
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.website_crawl.contracts import WebsiteJobSelection
-from services.data_source.website_crawl.errors import WebsiteCrawlError
+from services.data_source.website_crawl.contracts import WebsiteSourceMode
+from services.data_source.website_crawl.errors import WebsiteCrawlRejectedError
 from services.extraction.contracts import (
     DatasourceType,
     ExtractSetting,
@@ -22,6 +22,7 @@ from services.extraction.contracts import (
     UploadFileExtractionInput,
     WebsiteInfo,
 )
+from services.knowledge.entities.indexing_estimate import WebsiteJobSelection
 from services.knowledge.indexing.contracts import StoredSource
 from services.knowledge.indexing.errors import (
     IndexingInputSourceError,
@@ -32,7 +33,7 @@ from services.knowledge.indexing.errors import (
 _NOTION_PROVIDER = "notion_datasource"
 _NOTION_PLUGIN = "langgenius/notion_datasource"
 _WEBSITE_PROVIDERS = frozenset(WebsiteCrawlProvider)
-_WEBSITE_MODES = frozenset({"crawl", "scrape"})
+_WEBSITE_MODES = frozenset(WebsiteSourceMode)
 
 
 class StoredSourceAdapter(Protocol):
@@ -45,8 +46,14 @@ class KnowledgeUploadCatalog(Protocol):
     def get_by_ids(self, *, workspace_id: str, file_ids: Sequence[str]) -> Mapping[str, UploadFileExtractionInput]: ...
 
 
-class WebsiteJobResolver(Protocol):
-    def resolve_job_ref(self, *, workspace_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
+class WebsiteJobClaimer(Protocol):
+    """Claims a crawl job a caller selected. Raises ``WebsiteCrawlError`` subtypes."""
+
+    def resolve_job_ref(self, *, workspace_id: str, provider: WebsiteCrawlProvider, job_id: str) -> WebsiteJobRef: ...
+
+
+class StoredWebsiteJobs(Protocol):
+    """Rebuilds the job identity a document stored. Raises ``WebsiteCrawlRejectedError`` subtypes."""
 
     def stored_job_ref(
         self, *, workspace_id: str, provider: str, job_id: str, provider_instance_id: str | None
@@ -98,9 +105,11 @@ class WebsiteSourceAdapter:
     def __init__(
         self,
         *,
-        jobs: WebsiteJobResolver | None = None,
+        claims: WebsiteJobClaimer | None = None,
+        stored_sources: StoredWebsiteJobs | None = None,
     ) -> None:
-        self._jobs = jobs
+        self._claims = claims
+        self._stored_sources = stored_sources
 
     def resolve(self, source: StoredSource) -> ExtractSetting:
         info = _required_info(source, "no website crawl info found")
@@ -152,26 +161,28 @@ class WebsiteSourceAdapter:
         )
 
     def _resolve_job_ref(self, *, workspace_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef:
-        if self._jobs is None:
+        if self._claims is None:
             raise IndexingInputSourceError("website source is missing a stable provider instance")
         try:
-            return self._jobs.resolve_job_ref(
+            return self._claims.resolve_job_ref(
                 workspace_id=workspace_id,
-                selection=selection,
+                provider=WebsiteCrawlProvider(selection.provider),
+                job_id=selection.job_id,
             )
-        except WebsiteCrawlError as error:
+        # A provider, network or storage failure is not a missing source, so it propagates.
+        except WebsiteCrawlRejectedError as error:
             raise IndexingInputSourceError(str(error)) from error
 
     def _stored_job_ref(
         self, *, workspace_id: str, provider: str, job_id: str, provider_instance_id: str | None
     ) -> WebsiteJobRef:
-        if self._jobs is None:
+        if self._stored_sources is None:
             raise IndexingInputSourceError("website source is missing a stable provider instance")
         try:
-            return self._jobs.stored_job_ref(
+            return self._stored_sources.stored_job_ref(
                 workspace_id=workspace_id, provider=provider, job_id=job_id, provider_instance_id=provider_instance_id
             )
-        except WebsiteCrawlError as error:
+        except WebsiteCrawlRejectedError as error:
             # A source that recorded an instance has always reported any identity failure as this field.
             message = str(error) if provider_instance_id is None else "invalid data source field: provider_instance_id"
             raise IndexingInputSourceError(message) from error
@@ -333,10 +344,12 @@ def _website_job_id(info: Mapping[str, object], *, provider: str, mode: str) -> 
     raw_job_id = info.get("job_id", "")
     if not isinstance(raw_job_id, str):
         raise IndexingInputSourceError("invalid data source field: job_id")
-    # Firecrawl and WaterCrawl use asynchronous jobs for initial crawl mode.
-    # Jina single-page imports have no job, and scrape mode performs a fresh
-    # provider request, so those two cases intentionally accept an empty ID.
-    if mode == "crawl" and provider != "jinareader" and not raw_job_id:
+    # Crawl mode reads a job's copy of the page, so it needs the job. A provider that reads a single page
+    # without creating a job, and scrape mode's fresh read, intentionally accept an empty ID.
+    needs_job = (
+        mode == WebsiteSourceMode.CRAWL and not WebsiteCrawlProvider(provider).traits.reads_single_page_without_job
+    )
+    if needs_job and not raw_job_id:
         raise IndexingInputSourceError("invalid data source field: job_id")
     return raw_job_id
 

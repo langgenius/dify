@@ -13,7 +13,9 @@ from constants import DOCUMENT_EXTENSIONS
 from core.entities.document_task import DocumentTask
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
+from domain.website_crawl.errors import InvalidCrawlProviderError
 from domain.website_crawl.job_ref import WebsiteJobRef
+from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider
 from enums.creator import CreatorUserRole
 from enums.knowledge import KnowledgeProviderFailure
 from extensions.ext_redis import RedisClientWrapper
@@ -37,8 +39,7 @@ from services.data_source.credential_gateway import (
     DatasourceCredentialError,
     DatasourceCredentialNotFoundError,
 )
-from services.data_source.website_crawl.contracts import WebsiteJobSelection
-from services.data_source.website_crawl.errors import WebsiteCrawlError
+from services.data_source.website_crawl.errors import WebsiteCrawlRejectedError
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.base import NoPermissionError
 from services.errors.file import FileTooLargeError, UnsupportedFileTypeError
@@ -95,8 +96,15 @@ from services.vector_space_admission_service import get_vector_space_admission_e
 logger = logging.getLogger(__name__)
 
 
-class WebsiteJobResolver(Protocol):
-    def resolve_job_ref(self, *, workspace_id: str, selection: WebsiteJobSelection) -> WebsiteJobRef: ...
+class WebsiteJobClaimer(Protocol):
+    """Claims a crawl job a caller selected. Raises ``WebsiteCrawlError`` subtypes."""
+
+    def resolve_job_ref(self, *, workspace_id: str, provider: WebsiteCrawlProvider, job_id: str) -> WebsiteJobRef: ...
+
+
+class StoredWebsiteSourceValidator(Protocol):
+    """Checks a stored website source is complete and still reachable. Raises ``WebsiteCrawlError`` subtypes."""
+
     def validate_stored_source(self, *, workspace_id: str, source_info: Mapping[str, object]) -> WebsiteJobRef: ...
 
 
@@ -176,10 +184,12 @@ class DocumentSourceAuthorizationAdapter(DocumentSourceAuthorization):
         self,
         *,
         actor_credentials: ActorDatasourceCredentialResolver,
-        website_jobs: WebsiteJobResolver,
+        website_claims: WebsiteJobClaimer,
+        website_stored_sources: StoredWebsiteSourceValidator,
     ) -> None:
         self._actor_credentials = actor_credentials
-        self._website_jobs = website_jobs
+        self._website_claims = website_claims
+        self._website_stored_sources = website_stored_sources
 
     def authorize(self, context: RequestContext, config: KnowledgeConfig) -> DocumentWriteConfig:
         data_source = config.data_source
@@ -210,17 +220,16 @@ class DocumentSourceAuthorizationAdapter(DocumentSourceAuthorization):
         if website is None or source is None or source.website_source is None:
             raise ValueError("No website info list found.")
         website_source = source.website_source
+        # Only a rejection is the caller's to fix. A provider, network or storage failure propagates.
         try:
-            job_ref = self._website_jobs.resolve_job_ref(
+            job_ref = self._website_claims.resolve_job_ref(
                 workspace_id=context.active_workspace_id,
-                selection=WebsiteJobSelection(
-                    provider=website.provider,
-                    job_id=website.job_id,
-                ),
+                provider=parse_provider(website.provider),
+                job_id=website.job_id,
             )
-        except WebsiteCrawlError as error:
+        except (InvalidCrawlProviderError, WebsiteCrawlRejectedError) as error:
             raise ValueError(str(error)) from error
-        if job_ref.tenant_id != context.active_workspace_id:
+        if job_ref.workspace_id != context.active_workspace_id:
             raise ValueError("Website source tenant does not match the current workspace")
         return replace(
             command,
@@ -238,13 +247,13 @@ class DocumentSourceAuthorizationAdapter(DocumentSourceAuthorization):
 
     def validate_stored_website(self, context: RequestContext, source_info: Mapping[str, object]) -> None:
         try:
-            job_ref = self._website_jobs.validate_stored_source(
+            job_ref = self._website_stored_sources.validate_stored_source(
                 workspace_id=context.active_workspace_id,
                 source_info=source_info,
             )
-        except WebsiteCrawlError as error:
+        except WebsiteCrawlRejectedError as error:
             raise ValueError(str(error)) from error
-        if job_ref.tenant_id != context.active_workspace_id:
+        if job_ref.workspace_id != context.active_workspace_id:
             raise ValueError("Website source tenant does not match the current workspace")
 
 

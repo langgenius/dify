@@ -27,8 +27,3 @@ class InvalidProviderInstanceError(WebsiteCrawlDomainError):
 class InvalidCrawlJobIdError(WebsiteCrawlDomainError):
     def __init__(self, message: str = "Invalid crawl job ID") -> None:
         super().__init__(message)
-
-
-class CrawlJobUnclaimableError(WebsiteCrawlDomainError):
-    def __init__(self, message: str = "Crawl job provider instance is not recorded") -> None:
-        super().__init__(message)

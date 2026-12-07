@@ -1,12 +1,14 @@
 """Shared HTTP plumbing for crawl provider gateways."""
 
+import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any, Protocol
 
 import httpx
 
-from services.data_source.website_crawl.errors import WebsiteCrawlError, WebsiteCrawlProviderError
+from core.tools.errors import ToolSSRFError
+from services.data_source.website_crawl.errors import WebsiteCrawlProviderAnswerError, WebsiteCrawlProviderError
 
 
 class SsrfSafeHttp(Protocol):
@@ -19,22 +21,23 @@ class SsrfSafeHttp(Protocol):
 
 @contextmanager
 def provider_failures() -> Generator[None]:
-    """Report network failures and unusable provider payloads as ``WebsiteCrawlProviderError``.
+    """Report a failed exchange with a provider as the slice's provider errors.
 
-    The original text is kept as the message because it is what callers are shown.
+    A network failure is a ``WebsiteCrawlProviderError``. A body that is not JSON and an endpoint the
+    outbound proxy refuses are a ``WebsiteCrawlProviderAnswerError``. The original text is kept as the
+    message because it is what callers are shown. Payload shapes are checked by the gateways themselves.
     """
     try:
         yield
-    except WebsiteCrawlError:
-        raise
     # ``InvalidURL`` and ``StreamError`` are httpx failures that do not derive from ``HTTPError``.
-    except (
-        httpx.HTTPError,
-        httpx.InvalidURL,
-        httpx.StreamError,
-        ValueError,
-        LookupError,
-        TypeError,
-        AttributeError,
-    ) as error:
+    except (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError) as error:
         raise WebsiteCrawlProviderError(str(error)) from error
+    except (json.JSONDecodeError, UnicodeDecodeError, ToolSSRFError) as error:
+        raise WebsiteCrawlProviderAnswerError(str(error)) from error
+
+
+def json_object(value: object, *, invalid: str) -> dict[str, Any]:
+    """Return a decoded JSON object, or raise ``WebsiteCrawlProviderError(invalid)`` for any other JSON value."""
+    if not isinstance(value, dict):
+        raise WebsiteCrawlProviderError(invalid)
+    return value

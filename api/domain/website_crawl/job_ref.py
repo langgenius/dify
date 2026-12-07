@@ -1,4 +1,4 @@
-"""Identity and ownership rules for website crawl jobs.
+"""Identity rules for website crawl jobs.
 
 A crawl job is identified by the workspace that started it, the provider, the provider endpoint the workspace's
 credential pointed to (the provider instance), and the provider's job identifier. The same job identifier on a
@@ -7,14 +7,9 @@ different endpoint is a different job.
 
 import re
 from dataclasses import dataclass
-from enum import Enum, auto
 
-from domain.website_crawl.errors import (
-    CrawlJobUnclaimableError,
-    InvalidCrawlJobIdError,
-    InvalidProviderInstanceError,
-)
-from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id, parse_provider
+from domain.website_crawl.errors import InvalidCrawlJobIdError, InvalidProviderInstanceError
+from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 
 _JOB_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,255}")
 
@@ -26,7 +21,7 @@ class WebsiteJobRef:
     ``job_id`` is empty only for a Jina Reader single-page source, which has no job.
     """
 
-    tenant_id: str
+    workspace_id: str
     provider: WebsiteCrawlProvider
     provider_instance_id: str
     job_id: str
@@ -34,44 +29,6 @@ class WebsiteJobRef:
     def __post_init__(self) -> None:
         if not is_provider_instance_id(self.provider_instance_id):
             raise InvalidProviderInstanceError
-        object.__setattr__(self, "provider", parse_provider(self.provider))
-
-
-class JobEvidence(Enum):
-    """What a workspace holds that ties it to a job, strongest first."""
-
-    RECEIPT = auto()
-    # Proof the workspace started the job, but not a durable record.
-    START_MARKER = auto()
-    # Completed pages kept for a later import. They tie a workspace to a job only for a provider whose
-    # completed results are retained.
-    RETAINED_RESULTS = auto()
-
-
-class ClaimDecision(Enum):
-    CLAIMED = auto()
-    # Weaker evidence proves ownership once; record a receipt so the claim outlives that evidence.
-    CLAIMED_RECORD_RECEIPT = auto()
-    # Nothing is recorded; the provider must confirm the job through the workspace's own credential.
-    NEEDS_REMOTE_PROOF = auto()
-
-
-def decide_claim(provider: WebsiteCrawlProvider, evidence: JobEvidence | None) -> ClaimDecision:
-    """Decide whether a workspace can claim a job from the evidence it holds.
-
-    Retained results count only for a provider that retains completed results. Raises
-    ``CrawlJobUnclaimableError`` when nothing usable is recorded and the provider's job lookup is not
-    authenticated per account, because a bare job identifier then proves nothing.
-    """
-    if evidence is JobEvidence.RECEIPT:
-        return ClaimDecision.CLAIMED
-    if evidence is JobEvidence.START_MARKER:
-        return ClaimDecision.CLAIMED_RECORD_RECEIPT
-    if evidence is JobEvidence.RETAINED_RESULTS and provider.traits.retains_completed_results:
-        return ClaimDecision.CLAIMED_RECORD_RECEIPT
-    if not provider.traits.proves_job_ownership_remotely:
-        raise CrawlJobUnclaimableError
-    return ClaimDecision.NEEDS_REMOTE_PROOF
 
 
 def parse_job_id(job_id: object) -> str:
@@ -81,14 +38,14 @@ def parse_job_id(job_id: object) -> str:
     return job_id
 
 
-def single_page_ref(*, tenant_id: str, provider: WebsiteCrawlProvider, job_id: str) -> WebsiteJobRef | None:
+def single_page_ref(*, workspace_id: str, provider: WebsiteCrawlProvider, job_id: str) -> WebsiteJobRef | None:
     """Return the identity of a job-less single-page source, or None when the source has a job.
 
     Providers that read one page without creating a job have one fixed endpoint.
     """
     if provider.traits.reads_single_page_without_job and not job_id:
         return WebsiteJobRef(
-            tenant_id=tenant_id,
+            workspace_id=workspace_id,
             provider=provider,
             provider_instance_id=provider.instance_id(),
             job_id=job_id,

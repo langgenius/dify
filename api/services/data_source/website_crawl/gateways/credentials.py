@@ -18,12 +18,14 @@ class DatasourceCredentials(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class _PluginCredential:
-    """Where a provider's workspace credential is kept."""
+    """Where a provider's workspace credential is kept.
+
+    ``plugin_id`` is the datasource plugin that owns the credential; ``api_key_field`` is the credential
+    field that holds the API key.
+    """
 
     plugin_id: str
-    """The datasource plugin that owns the credential."""
     api_key_field: str
-    """The credential field that holds the API key."""
 
 
 def _plugin_credential(provider: WebsiteCrawlProvider) -> _PluginCredential:
@@ -48,6 +50,7 @@ class DatasourceCredentialGateway:
         Raises ``WebsiteCrawlCredentialError`` when the credential cannot be read, or when its API key or
         endpoint is stored as something other than text. Reading a wrongly typed endpoint as "none" would
         send the request and the API key to the provider's public endpoint, which the workspace did not choose.
+        A refresh that is temporarily unavailable propagates as ``CredentialRefreshUnavailableError``.
         """
         plugin_credential = _plugin_credential(provider)
         try:

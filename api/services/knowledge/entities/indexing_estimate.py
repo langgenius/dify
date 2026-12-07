@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from core.rag.entities import Rule
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.website_crawl.contracts import WebsiteJobSelection
 
 
 class EstimateValidationError(ValueError):
@@ -129,6 +128,14 @@ class NotionEstimateSource:
     page_type: NotionPageType
     credential_id: str
     source_type: Literal["notion_import"] = field(default="notion_import", init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class WebsiteJobSelection:
+    """A crawl job a caller selected, as sent: the workspace's claim on it is not checked yet."""
+
+    provider: str
+    job_id: str
 
 
 @dataclass(frozen=True, slots=True)

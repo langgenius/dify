@@ -6,15 +6,17 @@ here: crawl domain types are imported from ``domain.website_crawl``.
 """
 
 import datetime
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from domain.website_crawl.job_ref import JobEvidence, StoredWebsiteSource, WebsiteJobRef
+from domain.website_crawl.job_ref import StoredWebsiteSource, WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
+from services.data_source.website_crawl.errors import WebsiteCrawlInputError
 
 __all__ = [
+    "ClaimedJob",
     "CrawlOptions",
     "CrawlProgress",
     "CrawlStarted",
@@ -29,10 +31,15 @@ __all__ = [
     "WebsiteCrawlCredentialReader",
     "WebsiteCrawlGateway",
     "WebsiteCrawlJobStore",
-    "WebsiteJobSelection",
+    "WebsiteJobKey",
+    "WebsiteJobPageReader",
+    "WebsiteJobVerifier",
     "WebsiteSourceMode",
     "WebsiteSourceReferenceQuery",
 ]
+
+# A provider and one of its job identifiers, without the endpoint the job ran on.
+type WebsiteJobKey = tuple[WebsiteCrawlProvider, str]
 
 
 class CrawlStatus(StrEnum):
@@ -57,33 +64,47 @@ class WebsiteSourceMode(StrEnum):
 class CrawlOptions:
     """How far a crawl reaches. Providers ignore the options they do not support.
 
-    Callers send these options as loosely typed JSON. Except for the path patterns, each value is
-    forwarded to the provider as sent, so it is typed as what it is: an unvalidated value.
+    Callers send these options as loosely typed JSON and each value is forwarded to the provider as sent,
+    so it is typed as what it is: an unvalidated value. ``includes`` and ``excludes`` are comma-separated
+    path patterns; a provider that filters by path reads them through ``include_paths`` and
+    ``exclude_paths``.
     """
 
     limit: object = 1
     crawl_sub_pages: object = False
     only_main_content: object = False
-    include_paths: tuple[str, ...] = ()
-    exclude_paths: tuple[str, ...] = ()
+    includes: object = None
+    excludes: object = None
     prompt: object = None
     max_depth: object = None
     use_sitemap: object = True
 
+    def include_paths(self) -> list[str]:
+        """Return the path patterns to crawl. Raises ``WebsiteCrawlInputError`` when ``includes`` is not text."""
+        return _path_patterns(self.includes, "includes")
+
+    def exclude_paths(self) -> list[str]:
+        """Return the path patterns to skip. Raises ``WebsiteCrawlInputError`` when ``excludes`` is not text."""
+        return _path_patterns(self.excludes, "excludes")
+
+
+def _path_patterns(value: object, name: str) -> list[str]:
+    # Crawling without a filter the caller sent would crawl pages the caller excluded, so a filter that
+    # is not text is refused instead of being read as "no filter".
+    if value is None:
+        return []
+    if not isinstance(value, str):
+        raise WebsiteCrawlInputError(f"{name} must be a comma-separated string")
+    return value.split(",") if value else []
+
 
 @dataclass(frozen=True, slots=True)
 class StartCrawlCommand:
+    """A crawl request. ``options`` is the option mapping exactly as the caller sent it."""
+
     provider: WebsiteCrawlProvider
     url: str
-    options: CrawlOptions
-
-
-@dataclass(frozen=True, slots=True)
-class WebsiteJobSelection:
-    """A job a caller selected, before the workspace's claim on it is checked."""
-
-    provider: str
-    job_id: str
+    options: Mapping[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +162,14 @@ class ProviderCredential:
 
 
 @dataclass(frozen=True, slots=True)
+class ClaimedJob:
+    """A job a workspace may use, with the workspace's credential for the endpoint the job runs on."""
+
+    ref: WebsiteJobRef
+    credential: ProviderCredential
+
+
+@dataclass(frozen=True, slots=True)
 class ProviderCrawlStart:
     """A provider's answer to a crawl request: a job, or one page when no job was created."""
 
@@ -171,30 +200,49 @@ class WebsiteCrawlCredentialReader(Protocol):
         """Return the workspace's decrypted credential for a provider.
 
         Raises ``WebsiteCrawlCredentialError`` with a user-facing message when the stored credential
-        cannot be read or refreshed.
+        cannot be read. A refresh that is temporarily unavailable propagates as the shared
+        ``CredentialRefreshUnavailableError``.
         """
         ...
 
 
 class WebsiteCrawlGateway(Protocol):
-    """One crawl provider's API.
+    """What every crawl provider offers: crawls, their progress, and a fresh read of one page.
 
-    Every method raises ``WebsiteCrawlProviderError`` for provider, network, and payload failures, and
-    ``WebsiteCrawlInputError("Invalid provider")`` for an operation the provider does not offer.
+    Every method raises ``WebsiteCrawlProviderError`` when the provider or the network fails or refuses
+    the request, and ``WebsiteCrawlProviderAnswerError`` when the provider's answer cannot be used.
     """
 
-    def start_crawl(self, credential: ProviderCredential, url: str, options: CrawlOptions) -> ProviderCrawlStart: ...
+    def start_crawl(self, credential: ProviderCredential, url: str, options: CrawlOptions) -> ProviderCrawlStart:
+        """Start a crawl. Raises ``WebsiteCrawlInputError`` for an option the provider reads but cannot use."""
+        ...
 
     def get_progress(self, credential: ProviderCredential, job_id: str) -> ProviderCrawlProgress: ...
 
-    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage: ...
+    def scrape(self, credential: ProviderCredential, url: str, *, only_main_content: bool) -> CrawledPage:
+        """Read one page afresh, without a job. A provider with no main-content switch ignores it."""
+        ...
 
-    def read_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
-        """Return one page of a completed job, or the page itself when ``job_id`` is empty.
 
-        Offered by providers that serve a job's pages on request, so their results need not be retained.
+class WebsiteJobPageReader(Protocol):
+    """A provider that serves a completed job's pages on request, so its results need not be retained.
+
+    Raises the same errors as ``WebsiteCrawlGateway``.
+    """
+
+    def read_job_page(self, credential: ProviderCredential, job_id: str, url: str) -> CrawledPage | None:
+        """Return the job's copy of a page, or None when the job does not contain it.
+
+        Raises ``WebsiteCrawlJobError`` when the job has not completed.
         """
         ...
+
+
+class WebsiteJobVerifier(Protocol):
+    """A provider whose job lookup is authenticated per account, so it can prove who owns a job.
+
+    Raises the same errors as ``WebsiteCrawlGateway``.
+    """
 
     def verify_job(self, credential: ProviderCredential, job_id: str) -> None:
         """Confirm the credential's account can access the job; raise ``WebsiteCrawlJobError`` otherwise."""
@@ -205,39 +253,52 @@ class WebsiteCrawlJobStore(Protocol):
     """Durable records for crawl jobs, scoped by workspace, provider, and provider instance.
 
     Receipts are the durable ownership record. The start marker is short-lived and only tolerated to be
-    missing: its reads and writes never raise. Retained results exist only for providers that retain them.
+    missing: checking and writing it never raise. Retained results exist only for providers that retain
+    them, and only the use cases decide when they are consulted.
+
+    The methods a crawl request calls raise ``WebsiteCrawlStorageError`` when object storage fails, and
+    ``WebsiteCrawlJobError`` for a reference that cannot be turned into a storage key. Listing and
+    deleting serve cleanup, which handles failures itself, so they raise the storage's own error.
     """
 
-    def find_evidence(self, ref: WebsiteJobRef) -> JobEvidence | None:
-        """Return the strongest evidence held for a job.
+    def has_receipt(self, ref: WebsiteJobRef) -> bool:
+        """Whether the workspace holds a receipt for the job.
 
-        Raises ``WebsiteCrawlJobError`` when a stored receipt is corrupt or names another job.
+        Raises ``WebsiteCrawlJobError`` when the stored receipt is corrupt or names another job.
         """
         ...
+
+    def has_start_marker(self, ref: WebsiteJobRef) -> bool: ...
+
+    def has_retained_results(self, ref: WebsiteJobRef) -> bool: ...
 
     def save_receipt(self, ref: WebsiteJobRef, *, created_at: datetime.datetime) -> None: ...
 
     def mark_started(self, ref: WebsiteJobRef, *, started_at: datetime.datetime) -> None: ...
 
     def started_at(self, ref: WebsiteJobRef) -> float | None:
-        """Return the POSIX timestamp recorded when the job started, if the marker is still present."""
+        """Return the POSIX timestamp recorded when the job started, if the marker is still present.
+
+        Raises ``WebsiteCrawlStorageError`` when the marker does not hold a number.
+        """
         ...
 
     def save_retained_results(self, ref: WebsiteJobRef, pages: Sequence[CrawledPage]) -> None:
-        """Replace the job's retained results. Raises ``WebsiteCrawlStorageError`` when storing fails."""
+        """Replace the job's retained results."""
         ...
 
     def load_retained_results(self, ref: WebsiteJobRef) -> tuple[CrawledPage, ...] | None:
         """Return the job's retained results, or None when none were stored.
 
-        Raises ``WebsiteCrawlStorageError`` when the stored results are corrupt.
+        Raises ``WebsiteCrawlStorageError`` when the stored results are corrupt; a failing storage raises
+        its own error.
         """
         ...
 
     def claim_cleanup_turn(
         self, *, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str
     ) -> bool:
-        """Claim the periodic cleanup turn for one provider instance. Never raises."""
+        """Claim the periodic cleanup turn for one provider instance. Never raises for a failing cache."""
         ...
 
     def list_receipts_created_before(
@@ -252,23 +313,35 @@ class WebsiteCrawlJobStore(Protocol):
         """Return up to ``limit`` jobs of one provider instance whose receipt is older than ``cutoff``."""
         ...
 
-    def delete_job_records(self, ref: WebsiteJobRef) -> None:
-        """Delete a job's receipt and retained results. Missing records are ignored; other failures raise."""
+    def delete_receipt(self, ref: WebsiteJobRef, *, dataset_label: str) -> None:
+        """Delete a job's receipt. A missing receipt is ignored.
+
+        ``dataset_label`` names the dataset the cleanup runs for and is only written to the failure log.
+        """
+        ...
+
+    def delete_retained_results(self, ref: WebsiteJobRef, *, dataset_label: str) -> None:
+        """Delete a job's retained results. Missing results are ignored. ``dataset_label`` is only logged."""
         ...
 
 
 class WebsiteSourceReferenceQuery(Protocol):
     """Reads which crawl jobs a workspace's knowledge documents still reference."""
 
-    def list_website_source_refs(
+    def list_dataset_website_sources(self, workspace_id: str, dataset_id: str) -> frozenset[StoredWebsiteSource]:
+        """Return the distinct job references of one dataset's website documents."""
+        ...
+
+    def list_website_sources_of_jobs(
         self,
         workspace_id: str,
+        jobs: Set[WebsiteJobKey],
         *,
-        dataset_id: str | None = None,
         excluding_dataset_id: str | None = None,
     ) -> frozenset[StoredWebsiteSource]:
-        """Return the distinct job references of the workspace's website documents.
+        """Return the workspace's distinct job references that name one of ``jobs``.
 
-        Optionally limited to one dataset, or to every dataset but one.
+        Optionally leaves out one dataset's documents. The result is bounded by ``jobs``, not by how
+        many website documents the workspace holds.
         """
         ...

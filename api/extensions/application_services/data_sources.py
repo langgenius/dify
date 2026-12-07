@@ -43,9 +43,13 @@ from services.data_source.notion_import_application_service import NotionImportA
 from services.data_source.notion_oauth_gateway import NotionDataSourceGateway
 from services.data_source.oauth_service import DataSourceOAuthService, InvalidDataSourceOAuthProviderError
 from services.data_source.provider_service import DatasourceProviderService
+from services.data_source.website_crawl.access import WebsiteProviderAccess
+from services.data_source.website_crawl.claiming import WebsiteJobClaimService
 from services.data_source.website_crawl.contracts import (
     WebsiteCrawlCredentialReader,
     WebsiteCrawlGateway,
+    WebsiteJobPageReader,
+    WebsiteJobVerifier,
     WebsiteSourceReferenceQuery,
 )
 from services.data_source.website_crawl.crawling import WebsiteCrawlService
@@ -53,8 +57,9 @@ from services.data_source.website_crawl.gateways.credentials import DatasourceCr
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
 from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
 from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
-from services.data_source.website_crawl.jobs import WebsiteJobService
+from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
+from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
 from services.knowledge.dataset_access import DatasetAccessService
 
 
@@ -62,7 +67,7 @@ from services.knowledge.dataset_access import DatasetAccessService
 class DataSourceServices:
     providers: DatasourceProviderService
     website_crawl: WebsiteCrawlService
-    website_jobs: WebsiteJobService
+    website_sources: "WebsiteSourceServices"
     api_key_auth: DataSourceApiKeyAuthService
     oauth: Mapping[str, DataSourceOAuthService]
     bindings: DataSourceBindingApplicationService
@@ -130,7 +135,7 @@ def build_data_source_services(
     return DataSourceServices(
         providers=providers,
         website_crawl=website.crawling,
-        website_jobs=website.jobs,
+        website_sources=website.sources,
         api_key_auth=DataSourceApiKeyAuthService(
             bindings=SQLAlchemyDataSourceApiKeyAuthBindingRepository(session_factory=database_client),
             validator=ProviderApiKeyAuthCredentialValidator(),
@@ -158,10 +163,27 @@ def build_data_source_services(
 
 
 @dataclass(frozen=True, slots=True)
+class WebsiteSourceServices:
+    """The crawl use cases knowledge documents are built on."""
+
+    claims: WebsiteJobClaimService
+    stored_sources: WebsiteStoredSourceService
+    pages: WebsitePageService
+
+
+@dataclass(frozen=True, slots=True)
 class WebsiteCrawlServices:
     crawling: WebsiteCrawlService
-    jobs: WebsiteJobService
-    retention: WebsiteCrawlRetentionService
+    sources: WebsiteSourceServices
+
+
+@dataclass(frozen=True, slots=True)
+class _WebsiteGateways:
+    """The provider gateways, grouped by what each provider offers."""
+
+    crawl: Mapping[WebsiteCrawlProvider, WebsiteCrawlGateway]
+    job_pages: Mapping[WebsiteCrawlProvider, WebsiteJobPageReader]
+    verifiers: Mapping[WebsiteCrawlProvider, WebsiteJobVerifier]
 
 
 def build_website_crawl_services(
@@ -170,40 +192,42 @@ def build_website_crawl_services(
     documents: WebsiteSourceReferenceQuery,
 ) -> WebsiteCrawlServices:
     """Wire the website crawl use cases over the provider gateways and the crawl job repository."""
-    # Pooled clients avoid a new connection per request. The bounded read/connect timeouts make a stalled
-    # Jina endpoint fail fast instead of pinning a worker.
-    gateways: Mapping[WebsiteCrawlProvider, WebsiteCrawlGateway] = {
-        WebsiteCrawlProvider.FIRECRAWL: FirecrawlGateway(http=ssrf_proxy),
-        WebsiteCrawlProvider.WATERCRAWL: WaterCrawlGateway(http=ssrf_proxy),
-        WebsiteCrawlProvider.JINA_READER: JinaReaderGateway(
-            reader_client=get_pooled_http_client("website:jinareader", _build_jina_http_client),
-            adaptive_crawl_client=get_pooled_http_client("website:adaptivecrawl", _build_jina_http_client),
-        ),
-    }
+    gateways = _website_gateways()
     job_store = _website_crawl_job_repository()
-    jobs = WebsiteJobService(
-        credentials=credentials,
-        gateways=gateways,
-        jobs=job_store,
-        clock=utc_now,
-    )
-    retention = WebsiteCrawlRetentionService(jobs=job_store, references=documents)
+    access = WebsiteProviderAccess(credentials=credentials)
+    claims = WebsiteJobClaimService(access=access, verifiers=gateways.verifiers, jobs=job_store, clock=utc_now)
     return WebsiteCrawlServices(
         crawling=WebsiteCrawlService(
-            jobs=jobs, gateways=gateways, job_store=job_store, retention=retention, clock=utc_now
+            access=access,
+            claims=claims,
+            gateways=gateways.crawl,
+            job_store=job_store,
+            retention=WebsiteCrawlRetentionService(jobs=job_store, references=documents),
+            clock=utc_now,
         ),
-        jobs=jobs,
-        retention=retention,
+        sources=WebsiteSourceServices(
+            claims=claims,
+            stored_sources=WebsiteStoredSourceService(access=access),
+            pages=WebsitePageService(
+                access=access, gateways=gateways.crawl, job_page_readers=gateways.job_pages, jobs=job_store
+            ),
+        ),
     )
 
 
-def build_website_crawl_services_for_worker(*, database_client: sessionmaker[Session]) -> WebsiteCrawlServices:
-    """Wire the website crawl use cases for a background worker that holds only a session factory."""
-    return build_website_crawl_services(
-        credentials=DatasourceCredentialGateway(
-            datasource_credentials=build_data_source_credentials(database_client=database_client).providers
-        ),
-        documents=SQLAlchemyDocumentRepository(session_factory=database_client),
+def build_website_stored_sources_for_worker(*, database_client: sessionmaker[Session]) -> WebsiteStoredSourceService:
+    """Wire stored-source validation alone, for a worker that never talks to a crawl provider."""
+    return WebsiteStoredSourceService(access=_website_access_for_worker(database_client))
+
+
+def build_website_pages_for_worker(*, database_client: sessionmaker[Session]) -> WebsitePageService:
+    """Wire page reading for an indexing worker that holds only a session factory."""
+    gateways = _website_gateways()
+    return WebsitePageService(
+        access=_website_access_for_worker(database_client),
+        gateways=gateways.crawl,
+        job_page_readers=gateways.job_pages,
+        jobs=_website_crawl_job_repository(),
     )
 
 
@@ -212,6 +236,34 @@ def build_website_crawl_retention_for_worker(*, database_client: sessionmaker[Se
     return WebsiteCrawlRetentionService(
         jobs=_website_crawl_job_repository(),
         references=SQLAlchemyDocumentRepository(session_factory=database_client),
+    )
+
+
+def _website_access_for_worker(database_client: sessionmaker[Session]) -> WebsiteProviderAccess:
+    return WebsiteProviderAccess(
+        credentials=DatasourceCredentialGateway(
+            datasource_credentials=build_data_source_credentials(database_client=database_client).providers
+        )
+    )
+
+
+def _website_gateways() -> _WebsiteGateways:
+    firecrawl = FirecrawlGateway(http=ssrf_proxy)
+    watercrawl = WaterCrawlGateway(http=ssrf_proxy)
+    # Pooled clients avoid a new connection per request. The bounded read/connect timeouts make a stalled
+    # Jina endpoint fail fast instead of pinning a worker.
+    jina_reader = JinaReaderGateway(
+        reader_client=get_pooled_http_client("website:jinareader", _build_jina_http_client),
+        adaptive_crawl_client=get_pooled_http_client("website:adaptivecrawl", _build_jina_http_client),
+    )
+    return _WebsiteGateways(
+        crawl={
+            WebsiteCrawlProvider.FIRECRAWL: firecrawl,
+            WebsiteCrawlProvider.WATERCRAWL: watercrawl,
+            WebsiteCrawlProvider.JINA_READER: jina_reader,
+        },
+        job_pages={WebsiteCrawlProvider.WATERCRAWL: watercrawl, WebsiteCrawlProvider.JINA_READER: jina_reader},
+        verifiers={WebsiteCrawlProvider.FIRECRAWL: firecrawl, WebsiteCrawlProvider.WATERCRAWL: watercrawl},
     )
 
 

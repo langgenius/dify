@@ -12,6 +12,7 @@ from core.rag.models.document import Document
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from models.model import UploadFile
+from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.website_crawl.contracts import CrawledPage, WebsiteSourceMode
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError
 from services.extraction.contracts import (
@@ -404,7 +405,7 @@ def _website_setting(provider: str, mode: str) -> ExtractSetting:
         datasource_type=DatasourceType.WEBSITE,
         website_info=WebsiteInfo(
             job_ref=WebsiteJobRef(
-                tenant_id="tenant",
+                workspace_id="tenant",
                 provider=WebsiteCrawlProvider(provider),
                 provider_instance_id="0" * 64,
                 job_id="job",
@@ -511,6 +512,12 @@ class TestExtractProcessorDatasourceRouting:
         website = _RecordingWebsitePages(error=WebsiteCrawlJobError("Website provider endpoint has changed"))
 
         with pytest.raises(ValueError, match="Website provider endpoint has changed"):
+            ExtractProcessor.extract(_website_setting("firecrawl", "crawl"), website_pages=website)
+
+    def test_extract_lets_a_temporarily_unavailable_refresh_through_for_a_retry(self) -> None:
+        website = _RecordingWebsitePages(error=CredentialRefreshUnavailableError())
+
+        with pytest.raises(CredentialRefreshUnavailableError):
             ExtractProcessor.extract(_website_setting("firecrawl", "crawl"), website_pages=website)
 
     def test_extract_rejects_a_page_without_content(self) -> None:

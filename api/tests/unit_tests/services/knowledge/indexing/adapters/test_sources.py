@@ -11,9 +11,13 @@ from services.data_source.credential_gateway import (
     DatasourceCredentialRefreshError,
 )
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.website_crawl.contracts import WebsiteJobSelection
-from services.data_source.website_crawl.errors import WebsiteCrawlCredentialError
-from services.extraction.contracts import DatasourceType, UploadFileExtractionInput
+from services.data_source.website_crawl.errors import (
+    WebsiteCrawlCredentialError,
+    WebsiteCrawlProviderError,
+    WebsiteCrawlStorageError,
+)
+from services.extraction.contracts import DatasourceType, ExtractSetting, UploadFileExtractionInput
+from services.knowledge.entities.indexing_estimate import WebsiteJobSelection
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.sources import (
     CompositeStoredSourceResolver,
@@ -106,7 +110,7 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
     resolver = CompositeStoredSourceResolver(
         adapters={
             "upload_file": FileSourceAdapter(uploads=uploads),
-            "website_crawl": WebsiteSourceAdapter(jobs=CrawlWorld().jobs),
+            "website_crawl": WebsiteSourceAdapter(stored_sources=CrawlWorld().stored_sources),
             "notion_import": notion,
         }
     )
@@ -143,7 +147,7 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
     assert file_extraction.upload_file == upload
     assert uploads.calls == [("workspace-1", ("file-1",))]
     assert website_extraction.website_info is not None
-    assert website_extraction.website_info.job_ref.tenant_id == "workspace-1"
+    assert website_extraction.website_info.job_ref.workspace_id == "workspace-1"
     assert website_extraction.website_info.only_main_content is True
     assert notion_extraction.notion_info is not None
     assert notion_extraction.notion_info.notion_access_token == "stored-secret"
@@ -151,7 +155,9 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
 
 @pytest.mark.parametrize("mode", ["crawl", "scrape"])
 def test_stored_jina_single_page_source_accepts_empty_job_id(mode: str) -> None:
-    resolver = CompositeStoredSourceResolver(adapters={"website_crawl": WebsiteSourceAdapter(jobs=CrawlWorld().jobs)})
+    resolver = CompositeStoredSourceResolver(
+        adapters={"website_crawl": WebsiteSourceAdapter(stored_sources=CrawlWorld().stored_sources)}
+    )
 
     extraction = resolver.resolve(
         _source(
@@ -190,15 +196,59 @@ def test_async_website_crawl_source_still_requires_job_id(provider: str) -> None
         )
 
 
-def test_a_website_credential_that_cannot_be_refreshed_is_an_input_source_error() -> None:
-    world = CrawlWorld()
-    world.credentials.error = WebsiteCrawlCredentialError(
-        "Failed to refresh datasource credentials for provider firecrawl"
+def _select_website_job(world: CrawlWorld) -> ExtractSetting:
+    return WebsiteSourceAdapter(claims=world.claims).resolve_selection(
+        workspace_id="tenant-1",
+        job=WebsiteJobSelection(provider="firecrawl", job_id="job-1"),
+        url="https://example.com",
+        mode="crawl",
+        only_main_content=False,
+        document_model="text_model",
     )
 
-    with pytest.raises(IndexingInputSourceError, match="Failed to refresh datasource credentials"):
-        WebsiteSourceAdapter(jobs=world.jobs).resolve_selection(
-            workspace_id="workspace-1",
+
+def test_a_selected_job_the_workspace_cannot_claim_is_an_input_source_error() -> None:
+    world = CrawlWorld()
+    world.credentials.error = WebsiteCrawlCredentialError("Invalid provider API key")
+
+    with pytest.raises(IndexingInputSourceError, match="Invalid provider API key"):
+        _select_website_job(world)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        WebsiteCrawlProviderError("Failed to check crawl status. Status code: 500. Error: boom"),
+        CredentialRefreshUnavailableError(),
+    ],
+)
+def test_a_dependency_failure_while_claiming_a_selected_job_is_not_a_missing_source(failure: Exception) -> None:
+    world = CrawlWorld()
+    world.configure(WebsiteCrawlProvider.FIRECRAWL)
+    if isinstance(failure, WebsiteCrawlProviderError):
+        world.gateways[WebsiteCrawlProvider.FIRECRAWL].verify_error = failure
+    else:
+        world.credentials.error = failure
+
+    with pytest.raises(type(failure)) as raised:
+        _select_website_job(world)
+
+    assert raised.value is failure
+
+
+def test_a_storage_outage_while_claiming_a_selected_job_is_not_a_missing_source() -> None:
+    world = CrawlWorld()
+    world.configure(WebsiteCrawlProvider.FIRECRAWL)
+    world.storage.fail_on["exists"] = OSError("storage down")
+
+    with pytest.raises(WebsiteCrawlStorageError, match="storage down"):
+        _select_website_job(world)
+
+
+def test_a_selected_job_cannot_be_claimed_without_the_claim_service() -> None:
+    with pytest.raises(IndexingInputSourceError, match="website source is missing a stable provider instance"):
+        WebsiteSourceAdapter().resolve_selection(
+            workspace_id="tenant-1",
             job=WebsiteJobSelection(provider="firecrawl", job_id="job-1"),
             url="https://example.com",
             mode="crawl",

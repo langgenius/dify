@@ -31,7 +31,8 @@ from core.rag.index_processor.index_processor_base import SummaryIndexSettingDic
 from core.rag.models.document import Document
 from extensions.application_services.data_sources import (
     build_data_source_credentials,
-    build_website_crawl_services_for_worker,
+    build_website_pages_for_worker,
+    build_website_stored_sources_for_worker,
 )
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
@@ -402,14 +403,15 @@ def build_document_indexing_service(
     uploads = SQLAlchemyKnowledgeUploadRepository(session_factory=session_factory)
     files = build_file_service(session_factory=session_factory)
     credentials = build_data_source_credentials(database_client=session_factory)
-    website_jobs = build_website_crawl_services_for_worker(database_client=session_factory).jobs
     sources = CompositeStoredSourceResolver(
         adapters={
             DataSourceType.UPLOAD_FILE: FileSourceAdapter(uploads=uploads),
             DataSourceType.NOTION_IMPORT: NotionSourceResolver(
                 actor_credentials=credentials.actor, stored_credentials=credentials.stored
             ),
-            DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(jobs=website_jobs),
+            DataSourceType.WEBSITE_CRAWL: WebsiteSourceAdapter(
+                stored_sources=build_website_stored_sources_for_worker(database_client=session_factory)
+            ),
         }
     )
     return DocumentIndexingService(
@@ -422,7 +424,7 @@ def build_document_indexing_service(
             segments=segments,
             sources=sources,
             files=files,
-            website=website_jobs,
+            website=build_website_pages_for_worker(database_client=session_factory),
         ),
         enforce_vector_space_admission=enforce_vector_space_admission,
     )

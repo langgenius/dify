@@ -10,25 +10,32 @@ from domain.website_crawl.errors import InvalidCrawlProviderError, InvalidProvid
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class WebsiteCrawlProviderTraits:
-    """The facts that differ between crawl providers."""
+    """The facts that differ between crawl providers.
+
+    ``default_base_url`` is the endpoint a workspace uses when it configures none; it is hashed into the
+    provider instance identity that knowledge sources store.
+    ``retains_completed_results``: completed crawl pages are kept, so a later import does not depend on the
+    provider.
+    ``proves_job_ownership_remotely``: a job lookup is authenticated per account, so access through a
+    credential proves ownership.
+    ``reads_single_page_without_job``: a single-page read returns the page directly instead of creating a job.
+    ``has_fixed_endpoint``: the provider has one endpoint, so a configured base URL is ignored.
+    ``identified_by_origin_only``: the endpoint identity ignores the URL path.
+    """
 
     default_base_url: str
     retains_completed_results: bool
-    """Whether completed crawl pages are kept so a later import does not depend on the provider."""
     proves_job_ownership_remotely: bool
-    """Whether a job lookup is authenticated per account, so access through a credential proves ownership."""
     reads_single_page_without_job: bool
-    """Whether a single-page read returns the page directly instead of creating a job."""
     has_fixed_endpoint: bool
-    """Whether the provider has one endpoint, so a configured base URL is ignored."""
     identified_by_origin_only: bool
-    """Whether the endpoint identity ignores the URL path."""
 
 
 class WebsiteCrawlProvider(StrEnum):
-    """A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources."""
+    """A website crawl provider."""
 
-    # Everything that differs between providers travels with the member itself.
+    # Values are the identifiers stored with knowledge sources. Everything that differs between providers
+    # travels with the member itself.
     traits: WebsiteCrawlProviderTraits
 
     def __new__(cls, value: str, traits: WebsiteCrawlProviderTraits) -> "WebsiteCrawlProvider":
@@ -100,7 +107,10 @@ def is_provider_instance_id(value: object) -> bool:
 
 
 def _normalize_base_url(value: str, *, origin_only: bool) -> str:
-    parsed = urlsplit(value.strip())
+    try:
+        parsed = urlsplit(value.strip())
+    except ValueError as error:
+        raise InvalidProviderEndpointError from error
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         raise InvalidProviderEndpointError
     if parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:

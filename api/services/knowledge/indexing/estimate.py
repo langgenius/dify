@@ -8,7 +8,6 @@ from machinery.context import RequestContext
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_gateway import DatasourceCredentialError
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.website_crawl.contracts import WebsiteJobSelection
 from services.extraction.contracts import ExtractSetting
 from services.knowledge.dataset_access import DatasetAccess, DatasetNotFoundError
 from services.knowledge.entities.indexing_estimate import (
@@ -17,6 +16,7 @@ from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
     WebsiteEstimateSource,
+    WebsiteJobSelection,
     normalize_process_rule,
 )
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef

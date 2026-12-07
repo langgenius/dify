@@ -14,9 +14,10 @@ from hashlib import sha256
 from itertools import islice
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from redis.exceptions import RedisError
 
-from domain.website_crawl.job_ref import JobEvidence, WebsiteJobRef
+from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.errors import WebsiteCrawlJobError, WebsiteCrawlStorageError
@@ -83,7 +84,7 @@ class _StoredReceipt(BaseModel):
     def names(self, ref: WebsiteJobRef) -> bool:
         stored = self.job_ref
         return (
-            stored.tenant_id == ref.tenant_id
+            stored.tenant_id == ref.workspace_id
             and stored.provider == ref.provider.value
             and stored.provider_instance_id == ref.provider_instance_id
             and stored.job_id == ref.job_id
@@ -91,60 +92,83 @@ class _StoredReceipt(BaseModel):
 
 
 class WebsiteCrawlJobRepository:
-    """Implements the crawl job store over object storage (durable) and Redis (short-lived markers)."""
+    """Implements the crawl job store over object storage (durable) and Redis (short-lived markers).
+
+    Object storage backends share no error base class, so its failures are caught as ``Exception`` at
+    each call and reported with the backend's own text.
+    """
 
     def __init__(self, *, storage: ObjectStorage, cache: KeyValueCache) -> None:
         self._storage = storage
         self._cache = cache
 
-    def find_evidence(self, ref: WebsiteJobRef) -> JobEvidence | None:
-        if self._has_receipt(ref):
-            return JobEvidence.RECEIPT
+    def has_receipt(self, ref: WebsiteJobRef) -> bool:
+        key = _receipt_key(ref)
+        try:
+            if not self._storage.exists(key):
+                return False
+            stored = self._storage.load_once(key)
+        except Exception as error:
+            raise WebsiteCrawlStorageError(str(error)) from error
+        try:
+            receipt = _StoredReceipt.model_validate_json(stored)
+        except ValidationError as error:
+            raise WebsiteCrawlJobError("Invalid crawl job receipt") from error
+        if not receipt.names(ref):
+            raise WebsiteCrawlJobError("Crawl job receipt does not match requested job")
+        return True
+
+    def has_start_marker(self, ref: WebsiteJobRef) -> bool:
         marker_key = _start_marker_key(ref)
         try:
-            has_marker = self._cache.get(marker_key) is not None
-        except Exception:
+            return self._cache.get(marker_key) is not None
+        except RedisError:
             logger.warning("Failed to read website crawl timer key=%s", marker_key, exc_info=True)
-            has_marker = False
-        if has_marker:
-            return JobEvidence.START_MARKER
-        if self._storage.exists(_retained_results_key(ref)):
-            return JobEvidence.RETAINED_RESULTS
-        return None
+            return False
+
+    def has_retained_results(self, ref: WebsiteJobRef) -> bool:
+        key = _retained_results_key(ref)
+        try:
+            return self._storage.exists(key)
+        except Exception as error:
+            raise WebsiteCrawlStorageError(str(error)) from error
 
     def save_receipt(self, ref: WebsiteJobRef, *, created_at: datetime.datetime) -> None:
         receipt = _StoredReceipt(
             created_at=created_at,
             job_ref=_StoredJobRef(
-                tenant_id=ref.tenant_id,
+                tenant_id=ref.workspace_id,
                 provider=ref.provider.value,
                 provider_instance_id=ref.provider_instance_id,
                 job_id=ref.job_id,
             ),
         )
-        self._storage.save(_receipt_key(ref), receipt.model_dump_json().encode("utf-8"))
+        key = _receipt_key(ref)
+        try:
+            self._storage.save(key, receipt.model_dump_json().encode("utf-8"))
+        except Exception as error:
+            raise WebsiteCrawlStorageError(str(error)) from error
 
     def mark_started(self, ref: WebsiteJobRef, *, started_at: datetime.datetime) -> None:
         marker_key = _start_marker_key(ref)
         try:
             self._cache.setex(marker_key, _START_MARKER_TTL_SECONDS, str(started_at.timestamp()))
-        except Exception:
+        except RedisError:
             logger.warning("Failed to save website crawl timer key=%s", marker_key, exc_info=True)
 
     def started_at(self, ref: WebsiteJobRef) -> float | None:
         marker_key = _start_marker_key(ref)
         try:
             value = self._cache.get(marker_key)
-        except Exception:
+        except RedisError:
             logger.warning("Failed to read website crawl timer key=%s", marker_key, exc_info=True)
             return None
         if not value:
             return None
         try:
-            return float(value.decode("utf-8") if isinstance(value, bytes) else str(value))
-        except ValueError:
-            logger.warning("Ignoring unreadable website crawl timer key=%s", marker_key)
-            return None
+            return float(value if isinstance(value, str | bytes) else str(value))
+        except ValueError as error:
+            raise WebsiteCrawlStorageError(str(error)) from error
 
     def save_retained_results(self, ref: WebsiteJobRef, pages: Sequence[CrawledPage]) -> None:
         if not pages:
@@ -167,7 +191,7 @@ class WebsiteCrawlJobRepository:
         try:
             decoded = json.loads(stored.decode("utf-8"))
         except ValueError as error:
-            raise WebsiteCrawlStorageError("Invalid crawl cache data") from error
+            raise WebsiteCrawlStorageError(str(error)) from error
         if not isinstance(decoded, list):
             raise WebsiteCrawlStorageError("Invalid crawl cache data")
         return tuple(_retained_page(item) for item in decoded)
@@ -179,7 +203,7 @@ class WebsiteCrawlJobRepository:
         key = f"website_crawl_receipt_cleanup:{workspace_id}:{provider.value}:{provider_instance_id}"
         try:
             return bool(self._cache.set(key, "1", ex=_CLEANUP_TURN_SECONDS, nx=True))
-        except Exception:
+        except RedisError:
             logger.warning("Failed to claim website crawl receipt cleanup key=%s", key, exc_info=True)
             return False
 
@@ -200,7 +224,7 @@ class WebsiteCrawlJobRepository:
         except FileNotFoundError:
             return ()
         owner = WebsiteJobRef(
-            tenant_id=workspace_id, provider=provider, provider_instance_id=provider_instance_id, job_id=""
+            workspace_id=workspace_id, provider=provider, provider_instance_id=provider_instance_id, job_id=""
         )
         expired = (
             ref
@@ -228,27 +252,22 @@ class WebsiteCrawlJobRepository:
             return None
         return ref if receipt.created_at <= cutoff else None
 
-    def delete_job_records(self, ref: WebsiteJobRef) -> None:
-        for key in (_retained_results_key(ref), _receipt_key(ref)):
-            try:
-                self._storage.delete(key)
-            except FileNotFoundError:
-                pass
-            except Exception:
-                logger.exception("Failed to delete website crawl artifact tenant=%s key=%s", ref.tenant_id, key)
-                raise
+    def delete_receipt(self, ref: WebsiteJobRef, *, dataset_label: str) -> None:
+        self._delete(_receipt_key(ref), workspace_id=ref.workspace_id, dataset_label=dataset_label)
 
-    def _has_receipt(self, ref: WebsiteJobRef) -> bool:
-        key = _receipt_key(ref)
-        if not self._storage.exists(key):
-            return False
+    def delete_retained_results(self, ref: WebsiteJobRef, *, dataset_label: str) -> None:
+        self._delete(_retained_results_key(ref), workspace_id=ref.workspace_id, dataset_label=dataset_label)
+
+    def _delete(self, key: str, *, workspace_id: str, dataset_label: str) -> None:
         try:
-            receipt = _StoredReceipt.model_validate_json(self._storage.load_once(key))
-        except Exception as error:
-            raise WebsiteCrawlJobError("Invalid crawl job receipt") from error
-        if not receipt.names(ref):
-            raise WebsiteCrawlJobError("Crawl job receipt does not match requested job")
-        return True
+            self._storage.delete(key)
+        except FileNotFoundError:
+            pass
+        except Exception:
+            logger.exception(
+                "Failed to delete dataset crawl artifact tenant=%s dataset=%s key=%s", workspace_id, dataset_label, key
+            )
+            raise
 
 
 def _stored_page(page: CrawledPage) -> dict[str, str | None]:
@@ -285,9 +304,9 @@ def _optional_string(document: dict[object, object], field: str) -> str | None:
 
 def _job_prefix(ref: WebsiteJobRef) -> str:
     if not ref.job_id:
-        raise ValueError("Invalid job ID")
+        raise WebsiteCrawlJobError("Invalid job ID")
     prefix = _instance_prefix(
-        workspace_id=ref.tenant_id, provider=ref.provider, provider_instance_id=ref.provider_instance_id
+        workspace_id=ref.workspace_id, provider=ref.provider, provider_instance_id=ref.provider_instance_id
     )
     return f"{prefix}{sha256(ref.job_id.encode('utf-8')).hexdigest()}"
 
@@ -302,10 +321,10 @@ def _receipt_key(ref: WebsiteJobRef) -> str:
 
 def _start_marker_key(ref: WebsiteJobRef) -> str:
     if not ref.job_id:
-        raise ValueError("Invalid job ID")
-    _validate_owner_scope(workspace_id=ref.tenant_id, provider_instance_id=ref.provider_instance_id)
+        raise WebsiteCrawlJobError("Invalid job ID")
+    _validate_owner_scope(workspace_id=ref.workspace_id, provider_instance_id=ref.provider_instance_id)
     job_digest = sha256(ref.job_id.encode("utf-8")).hexdigest()
-    return f"website_crawl:{ref.tenant_id}:{ref.provider.value}:{ref.provider_instance_id}:{job_digest}"
+    return f"website_crawl:{ref.workspace_id}:{ref.provider.value}:{ref.provider_instance_id}:{job_digest}"
 
 
 def _instance_prefix(*, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str) -> str:
@@ -315,6 +334,6 @@ def _instance_prefix(*, workspace_id: str, provider: WebsiteCrawlProvider, provi
 
 def _validate_owner_scope(*, workspace_id: str, provider_instance_id: str) -> None:
     if not workspace_id or any(char in workspace_id for char in _PATH_UNSAFE_CHARACTERS):
-        raise ValueError("Invalid tenant ID")
+        raise WebsiteCrawlJobError("Invalid tenant ID")
     if not is_provider_instance_id(provider_instance_id):
-        raise ValueError("Invalid provider instance ID")
+        raise WebsiteCrawlJobError("Invalid provider instance ID")

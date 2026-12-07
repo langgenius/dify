@@ -16,8 +16,8 @@ from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.website_crawl.contracts import StartCrawlCommand
-from services.data_source.website_crawl.crawling import parse_crawl_options
 from services.data_source.website_crawl.errors import WebsiteCrawlError
 
 
@@ -81,10 +81,14 @@ register_response_schema_models(console_ns, WebsiteCrawlResponse, WebsiteCrawlPr
 
 @contextmanager
 def _crawl_errors() -> Generator[None]:
-    """Report every crawl failure as the legacy 500 ``crawl_failed`` response, with the failure as its message."""
+    """Report every crawl failure as the legacy 500 ``crawl_failed`` response, with the failure as its message.
+
+    These routes have always reported a temporarily unavailable credential refresh the same way, not as
+    the 503 other routes give it.
+    """
     try:
         yield
-    except WebsiteCrawlError as error:
+    except (WebsiteCrawlError, CredentialRefreshUnavailableError) as error:
         raise WebsiteCrawlRequestError(str(error)) from error
 
 
@@ -100,11 +104,7 @@ class WebsiteCrawlApi(Resource):
     @model_validate(WebsiteCrawlPayload)
     def post(self, req_data: WebsiteCrawlPayload, request_context: RequestContext) -> tuple[dict[str, object], int]:
         with _crawl_errors():
-            command = StartCrawlCommand(
-                provider=req_data.provider,
-                url=req_data.url,
-                options=parse_crawl_options(req_data.options),
-            )
+            command = StartCrawlCommand(provider=req_data.provider, url=req_data.url, options=req_data.options)
             result = application_services().data_sources.website_crawl.start_crawl(request_context, command)
         return dump_response(WebsiteCrawlResponse, result, exclude_unset=True), 200
 
