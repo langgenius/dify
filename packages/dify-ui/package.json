@@ -22,7 +22,8 @@
   },
   "files": [
     "CHANGELOG.md",
-    "dist"
+    "dist",
+    "docs"
   ],
   "type": "module",
   "sideEffects": [
@@ -153,7 +154,8 @@
   },
   "scripts": {
     "gen:icons": "node ./scripts/generate-icons.ts && vp fmt src/styles/icons.css",
-    "prepack": "vp pack",
+    "pack:docs": "vp run @langgenius/dify-ui-docs#build && vp run @langgenius/dify-ui-docs#export:package-docs",
+    "prepack": "vp run pack:docs && vp pack",
     "test": "vp test --project unit",
     "test:visual": "vp test run --project visual --passWithNoTests",
     "test:visual:update": "vp test run --project visual --update --passWithNoTests",

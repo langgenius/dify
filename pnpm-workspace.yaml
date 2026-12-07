@@ -169,6 +169,7 @@ catalog:
   lexical: 0.53.0
   lockfile: 1.0.4
   loro-crdt: 1.18.0
+  mdast-util-from-markdown: 2.1.0
   mdast-util-mdx: 3.0.0
   mediabunny: 1.66.2
   mime: 4.1.2

@@ -639,6 +639,9 @@ catalogs:
     loro-crdt:
       specifier: 1.18.0
       version: 1.18.0
+    mdast-util-from-markdown:
+      specifier: 2.1.0
+      version: 2.1.0
     mdast-util-mdx:
       specifier: 3.0.0
       version: 3.0.0
@@ -1261,6 +1264,9 @@ importers:
       fumadocs-typescript:
         specifier: 'catalog:'
         version: 5.6.3(@types/estree@1.0.10)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.0)(fumadocs-core@16.19.9(@mdx-js/mdx@3.1.1(supports-color@11.0.0))(@pierre/highlights@0.5.2)(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.0)(next@16.4.6(@babel/core@7.29.7(supports-color@11.0.0))(@playwright/test@1.65.1)(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@11.0.0)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@11.0.0)
+      mdast-util-from-markdown:
+        specifier: 'catalog:'
+        version: 2.1.0(supports-color@11.0.0)
       mdast-util-mdx:
         specifier: 'catalog:'
         version: 3.0.0(supports-color@11.0.0)
@@ -17605,6 +17611,7 @@ time:
   lexical@0.53.0: '2026-10-28T15:51:00.845Z'
   lockfile@1.0.4: '2018-04-17T00:36:12.565Z'
   loro-crdt@1.18.0: '2026-11-16T07:07:32.926Z'
+  mdast-util-from-markdown@2.1.0: '2026-10-03T13:54:10.858Z'
   mdast-util-mdx@3.0.0: '2023-07-12T08:30:04.157Z'
   mediabunny@1.66.2: '2026-11-19T17:36:56.956Z'
   mime@4.1.2: '2026-10-27T14:15:05.422Z'
