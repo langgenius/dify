@@ -331,7 +331,8 @@ consumed, or foreign import identifier SHALL be reported with one message.
 Confirming SHALL import the held document and report it as completed. Unlike a direct import, a new knowledge
 base SHALL take the pipeline's name unchanged, an existing knowledge base's chunk structure, indexing
 technique, and retrieval settings SHALL be replaced, and the published chunk structure SHALL NOT be checked.
-The pending import SHALL be consumed only after saving.
+The pending import SHALL be removed before the save commits: if it cannot be removed, the
+confirmation SHALL fail and write nothing.
 
 #### Scenario: Pending import is confirmed
 
@@ -487,8 +488,7 @@ an import. A failed import SHALL leave no pipeline, workflow, or knowledge base 
 
 Expected failures of an import or a confirmation SHALL be reported as a failed import with a descriptive
 message. Unexpected internal faults SHALL be reported as a generic server error without internal error text.
-Once an import is saved, a failure to remember its dependencies or to consume its pending import SHALL NOT
-change the result.
+Once an import is saved, a failure to remember its dependencies SHALL NOT change the result.
 
 #### Scenario: Invalid document is a failed import
 
@@ -506,3 +506,9 @@ change the result.
 - **GIVEN** an import has been saved and the cache then becomes unavailable
 - **WHEN** the system tries to remember the import's dependencies
 - **THEN** the import is still reported as completed
+
+#### Scenario: Pending import that cannot be removed fails the confirmation
+
+- **GIVEN** an editor holds a pending import and the cache cannot remove it
+- **WHEN** the editor confirms it
+- **THEN** the result is failed, nothing is written, and the pending import can be confirmed again

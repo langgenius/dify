@@ -106,11 +106,12 @@ class TestPendingImports:
 
         assert redis.values == {}
 
-    def test_a_failed_removal_is_not_raised(self, store: RedisPipelineDslImportStore, redis: InMemoryRedis) -> None:
+    def test_a_failed_removal_is_raised(self, store: RedisPipelineDslImportStore, redis: InMemoryRedis) -> None:
         store.hold("import-1", PENDING_IMPORT)
         redis.failing = True
 
-        store.consume("import-1")
+        with pytest.raises(PendingImportError, match="Failed to remove the confirmed import information"):
+            store.consume("import-1")
 
         assert "app_import_info:import-1" in redis.values
 

@@ -26,7 +26,7 @@ from repositories.knowledge.rag_pipeline_repository import (
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 from services.rag_pipeline.dsl.contracts import ImportWriteRules, PipelineImportWrite
-from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
+from services.rag_pipeline.dsl.errors import PendingImportError, PipelineExportError, PipelineNotFoundError
 from tests.helpers.unit.model_factories import make_dataset, make_workflow
 
 WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
@@ -450,6 +450,29 @@ class TestOverwrite:
 
 
 class TestFailedWrites:
+    def test_an_error_before_the_commit_writes_nothing(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        def fail() -> None:
+            raise PendingImportError("Failed to remove the confirmed import information")
+
+        with pytest.raises(PendingImportError):
+            repository.save_import(_write(), before_commit=fail)
+
+        assert sqlite_session.scalars(select(Pipeline)).all() == []
+        assert sqlite_session.scalars(select(Workflow)).all() == []
+        assert sqlite_session.scalars(select(Dataset)).all() == []
+
+    def test_before_commit_runs_once_and_the_writes_commit(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        calls: list[str] = []
+
+        written = repository.save_import(_write(), before_commit=lambda: calls.append("consumed"))
+
+        assert calls == ["consumed"]
+        assert _only(sqlite_session, Pipeline).id == written.pipeline_id
+
     @pytest.mark.parametrize(
         ("workflow", "message"),
         [

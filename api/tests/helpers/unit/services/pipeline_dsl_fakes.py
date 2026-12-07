@@ -1,6 +1,6 @@
 """In-memory implementations of the knowledge pipeline DSL slice's ports."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,9 +44,13 @@ class InMemoryPipelines:
     def pipeline_exists(self, workspace_id: str, pipeline_id: str) -> bool:
         return (workspace_id, pipeline_id) in self.existing
 
-    def save_import(self, write: PipelineImportWrite) -> PipelineImportWritten:
+    def save_import(
+        self, write: PipelineImportWrite, *, before_commit: Callable[[], None] | None = None
+    ) -> PipelineImportWritten:
         if self.save_error is not None:
             raise self.save_error
+        if before_commit is not None:
+            before_commit()
         self.writes.append(write)
         return self.written
 
@@ -62,6 +66,7 @@ class InMemoryPipelines:
 class InMemoryPendingImports:
     held: dict[str, PendingPipelineImport] = field(default_factory=dict)
     load_error: Exception | None = None
+    consume_error: Exception | None = None
     consumed: list[str] = field(default_factory=list)
 
     def hold(self, import_id: str, pending: PendingPipelineImport) -> None:
@@ -73,6 +78,8 @@ class InMemoryPendingImports:
         return self.held.get(import_id)
 
     def consume(self, import_id: str) -> None:
+        if self.consume_error is not None:
+            raise self.consume_error
         self.consumed.append(import_id)
         self.held.pop(import_id, None)
 

@@ -442,6 +442,21 @@ class TestConfirmImport:
         assert slice_.pending_imports.consumed == []
         assert slice_.creator_access.granted == []
 
+    def test_a_failed_removal_of_the_held_import_fails_the_confirmation_before_the_commit(self, slice_: Slice) -> None:
+        self._hold(slice_)
+        slice_.pending_imports.consume_error = PendingImportError("Failed to remove the confirmed import information")
+
+        result = slice_.service.confirm_import(request_context(), "import-1")
+
+        assert result == ImportFailed(
+            import_id="import-1",
+            error="Failed to remove the confirmed import information",
+            current_dsl_version="0.1.0",
+        )
+        assert slice_.pipelines.writes == []
+        assert "import-1" in slice_.pending_imports.held
+        assert slice_.creator_access.granted == []
+
     def test_a_held_document_with_a_broken_workflow_fails_at_confirmation(self, slice_: Slice) -> None:
         self._hold(slice_, content="version: 0.2.0\nrag_pipeline: {name: x}\n")
 

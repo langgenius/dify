@@ -183,11 +183,14 @@ class PipelineDslRepository(Protocol):
         """Whether the workspace has the pipeline. An id that cannot be a pipeline id is not found."""
         ...
 
-    def save_import(self, write: PipelineImportWrite) -> PipelineImportWritten:
+    def save_import(
+        self, write: PipelineImportWrite, *, before_commit: Callable[[], None] | None = None
+    ) -> PipelineImportWritten:
         """Write the pipeline, its draft workflow and its knowledge base in one transaction.
 
-        On failure nothing is written. Raises ``PipelineNotFoundError`` when the rules require the target
-        and it is gone, ``ChunkStructureConflictError`` when the rules protect a published pipeline's
+        ``before_commit`` runs after the writes and before the commit; an error it raises rolls the writes
+        back and propagates. On failure nothing is written. Raises ``PipelineNotFoundError`` when the rules
+        require the target and it is gone, ``ChunkStructureConflictError`` when the rules protect a published pipeline's
         chunk structure, ``InvalidPipelineDslError`` when the pipeline or knowledge base name is longer than
         it can be stored, and ``PipelineDslWorkflowError`` when a workflow variable is invalid, a value cannot
         be stored as JSON, or the workflow references an uploaded file the workspace does not own.
@@ -216,7 +219,7 @@ class PendingImportStore(Protocol):
         ...
 
     def consume(self, import_id: str) -> None:
-        """Forget a confirmed document. Best effort: a store failure is logged, not raised."""
+        """Forget a confirmed document. Raises ``PendingImportError`` when the store cannot remove it."""
         ...
 
 

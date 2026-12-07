@@ -2,6 +2,7 @@
 
 import copy
 import json
+from collections.abc import Callable
 from typing import override
 from uuid import UUID, uuid4
 
@@ -148,7 +149,9 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
         with self._session_factory() as session:
             return _find_pipeline(session, workspace_id, pipeline_id) is not None
 
-    def save_import(self, write: PipelineImportWrite) -> PipelineImportWritten:
+    def save_import(
+        self, write: PipelineImportWrite, *, before_commit: Callable[[], None] | None = None
+    ) -> PipelineImportWritten:
         with self._session_factory.begin() as session:
             target = (
                 _find_pipeline(session, write.workspace_id, write.target_pipeline_id)
@@ -171,6 +174,8 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
             session.flush()
             if dataset is None:
                 raise RuntimeError("An import must carry the settings of at least one Knowledge Index node")
+            if before_commit is not None:
+                before_commit()
             return PipelineImportWritten(
                 pipeline_id=pipeline.id, dataset_id=dataset.id, dataset_created=dataset_created
             )

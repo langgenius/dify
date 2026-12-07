@@ -4,8 +4,10 @@ Invariants:
 
 - Nothing is written before the document, its dependencies, its workflow and its Knowledge Index settings
   are valid. The pipeline, its draft workflow and its knowledge base are then written in one transaction.
+- A confirmed pending import is removed inside that transaction, before it commits, as on ``main``: a
+  failed removal fails the import and nothing is written.
 - Effects that cannot join that transaction happen after it commits and never fail the import: the
-  dependency record, the removal of a confirmed pending import, and creator access.
+  dependency record and creator access.
 - Only the domain's ``PipelineDslError`` and this slice's ``PipelineDslOperationError`` become a failed
   import. Any other exception is a fault and propagates.
 - The two ways a document reaches the write, directly or from a confirmed pending import, differ only in
@@ -14,6 +16,7 @@ Invariants:
 
 import logging
 import uuid
+from collections.abc import Callable
 from functools import partial
 
 from domain.rag_pipeline.dsl import CURRENT_PIPELINE_DSL_VERSION, PipelineDsl, PipelineIcon
@@ -160,10 +163,10 @@ class PipelineDslImportService:
                 rules=_CONFIRMED_IMPORT,
                 target_pipeline_id=pending.target_pipeline_id,
                 icon=None,
+                before_commit=partial(self._pending_imports.consume, import_id),
             )
         except (PipelineDslError, PipelineDslOperationError) as error:
             return _failed(import_id, error)
-        self._pending_imports.consume(import_id)
         result = ImportCompleted(
             import_id=import_id,
             status=ImportStatus.COMPLETED,
@@ -247,6 +250,7 @@ class PipelineDslImportService:
         rules: ImportWriteRules,
         target_pipeline_id: str | None,
         icon: PipelineIcon | None,
+        before_commit: Callable[[], None] | None = None,
     ) -> PipelineImportWritten:
         """Validate the document's parts and write them. ``icon`` None uses the document's icon."""
         metadata = dsl.metadata()
@@ -268,7 +272,8 @@ class PipelineDslImportService:
                 knowledge_index_settings=tuple(
                     self._knowledge_index_settings.read(node_data) for node_data in knowledge_index_nodes
                 ),
-            )
+            ),
+            before_commit=before_commit,
         )
 
     def _grant_access_to_created_dataset(self, context: RequestContext, result: PipelineImportResult) -> None:

@@ -22,8 +22,9 @@ their behavior. There is no canonical spec for knowledge pipeline DSL yet, so th
     Python's error text or a database error.
   - A version that is text but not a version fails with "Invalid DSL version: x" before anything is written.
   - A failed import writes nothing: no orphan pipeline, no replaced dependency record. Dependencies are
-    remembered, and a pending import is consumed, only after the import is saved. A cache failure after the
-    save is logged and does not fail the import.
+    remembered only after the import is saved, and a cache failure there is logged and does not fail the
+    import. A confirmed pending import is removed before the save commits, as on `main`, so a failed removal
+    fails the confirmation and writes nothing.
   - Access is checked before the pipeline is looked up. With Enterprise RBAC, a missing pipeline on dependency
     check and export is reported as a missing knowledge base.
   - A pipeline identifier that is not a UUID is "Pipeline not found" instead of a database error.

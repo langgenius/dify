@@ -92,8 +92,8 @@ class RedisPipelineDslImportStore(PendingImportStore):
     def consume(self, import_id: str) -> None:
         try:
             self._redis.delete(_pending_import_key(import_id))
-        except RedisError:
-            logger.exception("Failed to remove confirmed pipeline DSL import %s; it expires on its own", import_id)
+        except RedisError as error:
+            raise PendingImportError("Failed to remove the confirmed import information") from error
 
     def remember_dependencies(self, pipeline_id: str, dependencies: Sequence[PluginDependency]) -> None:
         """Keep a pipeline's declared dependencies. Best effort: a Redis failure is logged, not raised."""
