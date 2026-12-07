@@ -63,10 +63,11 @@
   - Verify: `make -C dify-agent test tests/local/`
   - Files: `dify-agent/src/dify_agent/runtime/`、`adapters/llm/model.py`、`tests/local/`
   - 完成：新增 `build_context_usage_capability(*, context_window_tokens)` → `ReportContextUsage(context_window=...)`（显式传窗口，未改 model.py）；`runner._run_agent` 在压缩能力之后无条件 append，每轮 before_model_request 经 `ctx.emit` 产生 `ContextUsageMeasuredEvent`（used/window/resolved/fraction），估算值与 provider prompt_tokens 可对账（误差说明写入 docstring）。关键发现：`pydantic_ai.messages.AgentStreamEvent`（`PydanticAIStreamRunEvent.data` 的判别联合，Discriminator('event_kind')）**不含** harness `CapabilityEvent`，事件无法进入 run-event sink；`handle_events` 增加 `if not isinstance(event, CapabilityEvent)` 过滤，避免 12 个 runner 回归。用户决策 Fix 1：仅进程内可见（供 Task 8 小票消费），零契约变更，不新增 RunEvent 类型。测试：test_compaction.py 新增 3 个（builder 配置窗口/None 透传；行为级 on_event 采集断言 window/used/resolved/fraction；未知窗口 resolved=False）。验证：runtime（test_runner+test_compaction）34 passed、ruff check/format 绿、typecheck 0 error
-- [ ] Task 8: 每轮小票回喂模型（轮次/占用/累计成本/耗时；仅状态不给建议）
+- [x] Task 8: 每轮小票回喂模型（轮次/占用/累计成本/耗时；仅状态不给建议）
   - Acceptance: 小票出现在每轮模型输入；system_reminders 通道（冲突则 user 前缀）；不破坏首条 system 约束
   - Verify: 假后端断言 + provider 兼容性用例
   - Files: `dify-agent/src/dify_agent/runtime/`、`layers/`、`tests/local/`
+  - 完成：自定义能力 `ReceiptCapability`（runtime/receipt.py）+ `build_receipt_capability`/`render_receipt`。注入机制：在 `prepare_model_request` 钩子向 `ModelRequestContext.model_request_parameters.instruction_parts` 追加 `InstructionPart`——请求级、不写入历史（`before_model_request` 会泄漏，被排除），经守护适配器 `_order_system_messages_first` 并入首条 system（vLLM/Qwen 约束完好）。小票格式单行仅状态：`[receipt] turn=N; context=used/window tokens (pct%); cost=X USD; elapsed=Ys`；成本读 `model.accumulated_usage`（`ctx.usage.cost` 对 Dify 恒 None），与 `AgentRunUsage` 对账、滞后终值一轮（docstring 说明）。范围：仅 minimal 档（用户定夺）——`DifyPluginLLMLayerConfig` 新增 `enable_receipt: bool=False`，API `build_for_agent_app` 传 `enable_receipt=minimal`，runner 仅在 `llm_config.enable_receipt` 时注册。测试：test_receipt.py 9 个（直用能力，不受 runner 门控影响）+ API test_request_builder 新增 minimal/standard 的 enable_receipt 断言。验证：dify-agent（test_receipt+test_runner+test_compaction+test_configs）69 passed、check/typecheck 0 error；API test_request_builder 57 passed、ruff check/format 绿
 
 ## Checkpoint: After Tasks 7-8
 

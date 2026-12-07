@@ -392,6 +392,7 @@ class AgentBackendRunRequestBuilder:
                         model_settings=_agent_model_settings(run_input.model.model_settings),
                         context_window_tokens=run_input.model.context_window_tokens,
                         compaction=run_input.harness.compaction.value,
+                        enable_receipt=minimal,
                         supported_modalities=run_input.model.supported_modalities,
                     ).model_dump(mode="json"),
                 ),

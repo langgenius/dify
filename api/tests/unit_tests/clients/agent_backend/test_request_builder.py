@@ -1075,6 +1075,7 @@ def test_minimal_profile_threads_compaction_mode_to_llm_layer() -> None:
 
     model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
     assert model_config.compaction == "off"
+    assert model_config.enable_receipt is True
 
 
 def test_standard_profile_keeps_automatic_compaction_on_llm_layer() -> None:
@@ -1085,3 +1086,4 @@ def test_standard_profile_keeps_automatic_compaction_on_llm_layer() -> None:
 
     model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
     assert model_config.compaction == "auto"
+    assert model_config.enable_receipt is False

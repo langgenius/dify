@@ -59,6 +59,7 @@ from dify_agent.runtime.compaction import (
     build_compaction_fallback,
     build_context_usage_capability,
 )
+from dify_agent.runtime.receipt import build_receipt_capability
 from dify_agent.runtime_backend import BindingLostError
 from dify_agent.runtime.event_coalescer import (
     DEFAULT_TEXT_DELTA_FLUSH_INTERVAL_SECONDS,
@@ -380,6 +381,9 @@ class AgentRunRunner:
                     capabilities.append(compaction)
             # Observe the post-compaction history the model actually receives.
             capabilities.append(build_context_usage_capability(context_window_tokens=llm_config.context_window_tokens))
+            # Minimal harness: feed the model its own per-turn status receipt.
+            if llm_config.enable_receipt:
+                capabilities.append(build_receipt_capability(context_window_tokens=llm_config.context_window_tokens))
             agent = create_agent(
                 model,
                 toolsets=[module for module in modules.values() if isinstance(module, AbstractToolset)],
