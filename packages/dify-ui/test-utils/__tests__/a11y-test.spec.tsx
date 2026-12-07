@@ -1,6 +1,6 @@
 import * as ReactDOM from 'react-dom'
 import { describe, expect, it } from 'vite-plus/test'
-import { Button } from '../../button'
+import { Button } from '../../src/button'
 import { expectA11yThemes } from '../a11y-test'
 
 describe('expectA11yThemes', () => {

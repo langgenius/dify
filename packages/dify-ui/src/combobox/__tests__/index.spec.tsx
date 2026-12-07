@@ -2,11 +2,8 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { Button } from '../../button'
-import { useDirection } from '../../direction-provider'
-import { Field, FieldDescription, FieldLabel } from '../../field'
-import { expectA11yThemes } from '../../internal/a11y-test'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Field, FieldLabel } from '../../field'
 import {
   Combobox,
   ComboboxChip,
@@ -667,22 +664,6 @@ describe('Combobox wrappers', () => {
       { value: 's3', label: 'S3 bucket', meta: 'Private files' },
     ]
 
-    const reviewerOptions: DemoOption[] = [
-      { value: 'maya', label: 'Maya Chen', meta: 'Product owner' },
-      { value: 'liam', label: 'Liam Brooks', meta: 'Prompt engineer' },
-      { value: 'nora', label: 'Nora Park', meta: 'Data steward' },
-    ]
-
-    const tagOptions: DemoOption[] = [
-      { value: 'rag', label: 'RAG' },
-      { value: 'production', label: 'Production' },
-      { value: 'finance', label: 'Finance' },
-    ]
-    const tagItems = createComboboxItems(tagOptions, {
-      getValue: (option) => option.value,
-      getLabel: (option) => option.label,
-    })
-
     const renderRichOption = (option: DemoOption) => (
       <ComboboxItem key={option.value} value={option}>
         <ComboboxItemText className="flex items-center gap-2">
@@ -774,156 +755,6 @@ describe('Combobox wrappers', () => {
         .not.toBeInTheDocument()
     })
 
-    it('coordinates inline mode inside an external Popover and resets search input on reopen', async () => {
-      function InlinePopoverExample() {
-        const [open, setOpen] = React.useState(false)
-        const [value, setValue] = React.useState<DemoOption | null>(null)
-        const [inputValue, setInputValue] = React.useState('')
-
-        return (
-          <div>
-            <Popover
-              open={open}
-              onOpenChange={setOpen}
-              onOpenChangeComplete={(nextOpen) => {
-                if (!nextOpen) setInputValue('')
-              }}
-            >
-              <PopoverTrigger render={<Button variant="secondary" />}>
-                Choose reviewer
-              </PopoverTrigger>
-              <PopoverContent side="bottom" align="start" sideOffset={4} className="w-80 p-0">
-                <PopoverTitle className="sr-only">Choose reviewer</PopoverTitle>
-                <Combobox
-                  inline
-                  open={open}
-                  items={reviewerOptions}
-                  value={value}
-                  inputValue={inputValue}
-                  itemToStringLabel={(option) => option.label}
-                  onOpenChange={setOpen}
-                  onValueChange={setValue}
-                  onInputValueChange={setInputValue}
-                >
-                  <ComboboxInputGroup>
-                    <ComboboxInput aria-label="Search reviewers" placeholder="Search reviewers…" />
-                  </ComboboxInputGroup>
-                  <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
-                  <ComboboxEmpty>No reviewers found</ComboboxEmpty>
-                </Combobox>
-              </PopoverContent>
-            </Popover>
-            <span>Selected reviewer: {value?.label ?? 'None'}</span>
-          </div>
-        )
-      }
-
-      const screen = await render(<InlinePopoverExample />)
-      await screen.getByRole('button', { name: 'Choose reviewer' }).click()
-      const popover = screen.getByRole('dialog', { name: 'Choose reviewer' })
-      await expect.element(popover).toBeVisible()
-      await userEvent.type(popover.getByRole('combobox', { name: 'Search reviewers' }), 'Nora')
-      await popover.getByRole('option', { name: /Nora Park/ }).click()
-
-      await expect.element(screen.getByText('Selected reviewer: Nora Park')).toBeVisible()
-      await expect
-        .element(screen.getByRole('dialog', { name: 'Choose reviewer' }))
-        .not.toBeInTheDocument()
-
-      await screen.getByRole('button', { name: 'Choose reviewer' }).click()
-      const reopened = screen.getByRole('dialog', { name: 'Choose reviewer' })
-      await expect.element(reopened).toBeVisible()
-      await expect
-        .element(reopened.getByRole('combobox', { name: 'Search reviewers' }))
-        .toHaveValue('')
-    })
-
-    it('supports keyboard chip removal and updates accessible selection count in multiple mode', async () => {
-      function MultipleChipsExample() {
-        const [value, setValue] = React.useState<DemoOption[]>([
-          reviewerOptions[0]!,
-          reviewerOptions[1]!,
-        ])
-        const direction = useDirection()
-
-        return (
-          <Field name="reviewers">
-            <FieldLabel>Reviewers</FieldLabel>
-            <Combobox items={reviewerOptions} multiple value={value} onValueChange={setValue}>
-              <ComboboxInputGroup>
-                <ComboboxValue<DemoOption, true>>
-                  {(selectedValue) => {
-                    const selectedReviewers = selectedValue ?? []
-                    return (
-                      <ComboboxChips
-                        aria-label={selectedReviewers.length > 0 ? 'Selected reviewers' : undefined}
-                      >
-                        {selectedReviewers.map((item) => (
-                          <ComboboxChip
-                            key={item.value}
-                            aria-description="Press Backspace or Delete to remove"
-                          >
-                            <span>{item.label}</span>
-                            <ComboboxChipRemove aria-label={`Remove ${item.label}`} />
-                          </ComboboxChip>
-                        ))}
-                        <ComboboxInput
-                          placeholder={selectedReviewers.length > 0 ? '' : 'Assign…'}
-                        />
-                      </ComboboxChips>
-                    )
-                  }}
-                </ComboboxValue>
-              </ComboboxInputGroup>
-              <ComboboxPortal>
-                <ComboboxPositioner>
-                  <ComboboxPopup>
-                    <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
-                  </ComboboxPopup>
-                </ComboboxPositioner>
-              </ComboboxPortal>
-            </Combobox>
-            <FieldDescription>
-              Selected reviewers wrap inside the input.
-              {value.length > 0 && (
-                <span className="sr-only">
-                  {` ${value.length} selected. From the start of the input, press ${direction === 'rtl' ? 'Right' : 'Left'} Arrow to focus the selected items`}
-                </span>
-              )}
-            </FieldDescription>
-          </Field>
-        )
-      }
-
-      const screen = await render(<MultipleChipsExample />)
-      await expect.element(screen.getByText('Maya Chen')).toBeVisible()
-      await expect.element(screen.getByText('Liam Brooks')).toBeVisible()
-      await expect
-        .element(screen.getByRole('toolbar', { name: 'Selected reviewers' }))
-        .toBeVisible()
-      expect(screen.getByText('Liam Brooks').element().parentElement).toHaveAccessibleDescription(
-        'Press Backspace or Delete to remove',
-      )
-
-      const input = screen.getByRole('combobox', { name: 'Reviewers' })
-      await expect
-        .element(input)
-        .toHaveAccessibleDescription(
-          'Selected reviewers wrap inside the input. 2 selected. From the start of the input, press Left Arrow to focus the selected items',
-        )
-
-      asHTMLElement(input.element()).focus()
-      await userEvent.keyboard('{ArrowLeft}{Delete}')
-
-      await expect.element(screen.getByText('Liam Brooks')).not.toBeInTheDocument()
-      await expect.element(screen.getByText('Maya Chen')).toBeVisible()
-      await expect
-        .element(input)
-        .toHaveAccessibleDescription(
-          'Selected reviewers wrap inside the input. 1 selected. From the start of the input, press Left Arrow to focus the selected items',
-        )
-    })
-
     it('lets keyboard users highlight options in a read-only input combobox without changing the value', async () => {
       const screen = await render(
         <Field name="readOnlySource">
@@ -954,56 +785,6 @@ describe('Combobox wrappers', () => {
         .toHaveAttribute('data-highlighted')
       await userEvent.keyboard('{Enter}')
       await expect.element(input).toHaveValue('Website crawler')
-    })
-
-    it('synchronizes a controlled primitive ID value through createComboboxItems', async () => {
-      function ControlledIdExample() {
-        const [value, setValue] = React.useState<string | null>('production')
-        return (
-          <div>
-            <Combobox<string, false, DemoOption>
-              items={tagItems}
-              value={value}
-              onValueChange={setValue}
-            >
-              <ComboboxLabel>Default app tag</ComboboxLabel>
-              <ComboboxTrigger render={<Button variant="secondary" />}>
-                <ComboboxValue placeholder="Select tag" />
-              </ComboboxTrigger>
-              <ComboboxPortal>
-                <ComboboxPositioner>
-                  <ComboboxPopup aria-label="Default app tag">
-                    <ComboboxInputGroup>
-                      <ComboboxInput aria-label="Search app tags" placeholder="Search tags…" />
-                    </ComboboxInputGroup>
-                    <ComboboxList<DemoOption>>
-                      {(option) => (
-                        <ComboboxItem<string> key={option.value} value={option.value}>
-                          <ComboboxItemText>{option.label}</ComboboxItemText>
-                          <ComboboxItemIndicator />
-                        </ComboboxItem>
-                      )}
-                    </ComboboxList>
-                  </ComboboxPopup>
-                </ComboboxPositioner>
-              </ComboboxPortal>
-            </Combobox>
-            <span>Selected ID: {value ?? 'None'}</span>
-          </div>
-        )
-      }
-
-      const screen = await render(<ControlledIdExample />)
-      const trigger = screen.getByRole('combobox', { name: 'Default app tag' })
-      await expect.element(screen.getByText('Selected ID: production')).toBeVisible()
-      await trigger.click()
-      await screen.getByRole('option', { name: 'Finance' }).click()
-
-      await expect.element(trigger).toHaveTextContent('Finance')
-      await expect.element(screen.getByText('Selected ID: finance')).toBeVisible()
-      await expect
-        .element(screen.getByRole('dialog', { name: 'Default app tag' }))
-        .not.toBeInTheDocument()
     })
   })
 

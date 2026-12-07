@@ -387,6 +387,7 @@ export const difyUiTestRestrictionsOverride = {
     'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui/test-utils/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
