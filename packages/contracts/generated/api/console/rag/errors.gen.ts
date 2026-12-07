@@ -50,6 +50,14 @@ const zRateLimitError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -129,7 +137,10 @@ export const delete3Errors = { pipeline_not_found: { status: 404, data: zPipelin
 
 export const get18Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
 
-export const patch2Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
+export const patch2Errors = {
+  conflict: { status: 409, data: zConflictError },
+  pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+}
 
 export const delete4Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
 
