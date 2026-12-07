@@ -19,6 +19,8 @@ import { getRedirectionPath } from '@/utils/app-redirection'
 import { hasOnlyAppPreviewPermission } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
 import { AppCardInteractions } from './app-card/interactions'
+import { AppPublishStatus } from './app-publish-status'
+import { showsAppPublishStatus } from './app-type'
 import { StudioListLink } from './list-navigation'
 
 type StarredAppCardProps = {
@@ -66,7 +68,7 @@ export const StarredAppCard = memo(
     })
     const cardClassName = cn(
       'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed opacity-60',
+      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -82,6 +84,7 @@ export const StarredAppCard = memo(
       },
     })
     const appNameId = useId()
+    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
     const cardContent = (
       <>
         <div className="relative shrink-0">
@@ -97,6 +100,10 @@ export const StarredAppCard = memo(
             {app.name}
           </div>
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
+            {publishStatusId && (
+              <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
+            )}
+            {publishStatusId && (app.author_name || editTimeText) && <span aria-hidden>·</span>}
             {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}
@@ -118,6 +125,7 @@ export const StarredAppCard = memo(
           <button
             type="button"
             aria-labelledby={appNameId}
+            aria-describedby={publishStatusId}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
             className={cn(cardClassName, 'text-start')}
@@ -134,6 +142,7 @@ export const StarredAppCard = memo(
             <StudioListLink
               href={href}
               aria-labelledby={appNameId}
+              aria-describedby={publishStatusId}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={cardClassName}

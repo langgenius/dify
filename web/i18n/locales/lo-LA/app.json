@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "Structured Outputs ແມ່ນຄຸນສົມບັດທີ່ຮັບປະກັນວ່າໂມເດວຈະສ້າງການຕອບກັບທີ່ກົງຕາມ JSON Schema ທີ່ທ່ານກຳນົດໄວ້ສະເໝີ",
   "studio.allApps": "ແອັບທັງໝົດ",
   "studio.filters.creators": "ຜູ້ສ້າງ",
+  "studio.filters.publishStatus": "ສະຖານະການເຜີຍແຜ່",
+  "studio.filters.publishStatusScope": "ສຳລັບ workflow ແລະ chatflow ເທົ່ານັ້ນ",
   "studio.filters.reset": "ຣີເຊັດ",
   "studio.filters.searchCreators": "ຄົ້ນຫາຜູ້ສ້າງ...",
   "studio.filters.types": "ປະເພດ",

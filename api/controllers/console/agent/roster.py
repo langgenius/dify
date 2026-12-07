@@ -25,6 +25,7 @@ from controllers.console.apikey import (
 )
 from controllers.console.app.app import (
     APP_LIST_QUERY_ARRAY_FIELDS,
+    AppListBaseQuery,
     AppListQuery,
 )
 from controllers.console.app.app import (
@@ -120,7 +121,7 @@ class AgentInviteOptionsQuery(RosterListQuery):
     tag_ids: list[UUID] = Field(default_factory=list, description="Agent tag IDs; every selected tag must match")
 
 
-class AgentAppListQuery(AppListQuery):
+class AgentAppListQuery(AppListBaseQuery):
     publication_status: AgentPublicationStatus | None = Field(
         default=None,
         description="Filter by published or draft Agent configuration status",

@@ -14,7 +14,13 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
-import { useInfiniteQuery, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
@@ -26,6 +32,7 @@ import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AppCard } from './app-card'
 import { AppCardSkeleton } from './app-card-skeleton'
 import { AppListDialogs } from './app-list-dialogs'
+import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_GRID_CLASS_NAME } from './constants'
 import Empty from './empty'
 import FirstEmptyState from './first-empty-state'
@@ -395,12 +402,20 @@ export function AppListCatalog(props: AppListCatalogProps) {
       select: (features) => features.workflow_collaboration_enabled,
     }),
   )
-  const appList = useInfiniteQuery(
-    appsListInfiniteOptions(appListQuery, {
-      refetchInterval: isCollaborationEnabled ? 10000 : false,
-    }),
-  )
-  const starredAppList = useQuery(appsStarredQueryOptions(appListQuery))
+  const refetchInterval = isCollaborationEnabled ? 10_000 : false
+  const canRefetchFavorites =
+    useIsMutating({ mutationKey: consoleQuery.apps.byAppId.star.key({ type: 'mutation' }) }) === 0
+  const appList = useInfiniteQuery({ ...appsListInfiniteOptions(appListQuery), refetchInterval })
+  const starredAppList = useQuery({
+    ...appsStarredQueryOptions(appListQuery),
+    refetchInterval:
+      canRefetchFavorites && supportsPublishStatusFilter(appListQuery.mode ?? 'all')
+        ? refetchInterval
+        : false,
+    refetchOnMount: canRefetchFavorites,
+    refetchOnReconnect: canRefetchFavorites,
+    refetchOnWindowFocus: canRefetchFavorites,
+  })
 
   if (appList.data === undefined && appList.error) throw appList.error
 
