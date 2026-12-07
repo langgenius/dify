@@ -1,7 +1,6 @@
 import logging
 from functools import partial
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -42,7 +41,7 @@ from repositories.agent.agent_runtime_app import (
     get_or_create_agent_build_conversation,
     resolve_agent_runtime_app,
 )
-from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
+from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.composer_validator import ComposerConfigValidator
@@ -570,18 +569,6 @@ class AgentRosterService:
         return {
             agent.id: bool(agent.active_config_snapshot_id and agent.active_config_is_published) for agent in agents
         }
-
-    def get_visible_agent_version_snapshot(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID
-    ) -> AgentConfigSnapshot:
-        """Resolve a version exposed in the roster history within its complete owner scope."""
-        agent = self._get_agent(tenant_id=tenant_id, agent_id=agent_id, roster_only=True)
-        snapshot = find_visible_agent_snapshot(
-            self._session, tenant_id=tenant_id, agent=agent, version_id=str(version_id)
-        )
-        if snapshot is None:
-            raise AgentVersionNotFoundError()
-        return snapshot
 
     def _get_agent(self, *, tenant_id: str, agent_id: str, roster_only: bool = False) -> Agent:
         # Native configuration/version mutations cannot bypass the External
