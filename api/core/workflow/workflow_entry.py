@@ -1,6 +1,6 @@
 import logging
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -41,16 +41,63 @@ from graphon.graph import Graph
 from graphon.graph_engine import GraphEngine, GraphEngineConfig
 from graphon.graph_engine.command_channels import CommandChannel, InMemoryChannel
 from graphon.graph_engine.layers import DebugLoggingLayer, ExecutionLimitsLayer, GraphEngineLayer
-from graphon.graph_events import GraphEngineEvent, GraphNodeEventBase, GraphRunFailedEvent, is_node_result_event
+from graphon.graph_events import (
+    GraphEngineEvent,
+    GraphNodeEventBase,
+    GraphRunFailedEvent,
+    NodeRunStreamChunkEvent,
+    is_node_result_event,
+)
 from graphon.nodes import BuiltinNodeTypes
+from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.base.node import Node
+from graphon.nodes.base.template import VariableSegment
 from graphon.nodes.container_effects import ContainerAwaitRequest
+from graphon.nodes.end.end_node import EndNode
 from graphon.runtime import GraphRuntimeState, ReadOnlyGraphRuntimeStateWrapper, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
 from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
+
+
+class _ContainerStreamFilter:
+    """Keep frame-local model chunks out of the parent response buffer."""
+
+    filter_id = "dify-container-stream"
+
+    def initialize(self, context: GraphEventFilterContext) -> None:
+        graph = context.graph
+        visited: set[str] = set()
+        pending = [graph.root_node.id]
+        while pending:
+            node_id = pending.pop()
+            if node_id not in visited:
+                visited.add(node_id)
+                pending.extend(edge.head for edge in graph.get_outgoing_edges(node_id))
+
+        self._outer_selectors = {
+            tuple(segment.selector)
+            for node_id in visited
+            if isinstance(node := graph.nodes[node_id], AnswerNode | EndNode)
+            for segment in node.get_streaming_template().segments
+            if isinstance(segment, VariableSegment)
+        }
+
+    def on_event(self, event: GraphEngineEvent) -> Iterable[GraphEngineEvent]:
+        # The app runner publishes completed nested Answers separately. Only
+        # forward raw child chunks if a reachable outer response consumes them.
+        if (
+            isinstance(event, NodeRunStreamChunkEvent)
+            and (event.in_loop_id or event.in_iteration_id)
+            and tuple(event.selector) not in self._outer_selectors
+        ):
+            return ()
+        return (event,)
+
+    def flush(self) -> Iterable[GraphEngineEvent]:
+        return ()
 
 
 def iter_dify_graph_engine_events(
@@ -74,6 +121,7 @@ def iter_dify_graph_engine_events(
         context=GraphEventFilterContext.from_engine(engine),
         filters=[
             HumanInputFormEventFilter(form_repository=HumanInputFormSubmissionRepository()),
+            _ContainerStreamFilter(),
             response_stream_filter or ResponseStreamFilter(),
         ],
     )

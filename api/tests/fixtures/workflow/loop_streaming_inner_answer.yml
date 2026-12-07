@@ -1,0 +1,92 @@
+app:
+  name: Loop answer streaming
+  mode: advanced-chat
+  icon: 💬
+  icon_background: '#FFEAD5'
+kind: app
+version: 0.7.0
+dependencies: []
+workflow:
+  features: {}
+  graph:
+    nodes:
+    - id: start
+      type: custom
+      position: {x: 0, y: 60}
+      data:
+        type: start
+        title: Start
+        variables: []
+    - id: loop
+      type: custom
+      position: {x: 320, y: 0}
+      width: 810
+      height: 240
+      data:
+        type: loop
+        title: Repeat twice
+        width: 810
+        height: 240
+        start_node_id: loopstart
+        loop_count: 2
+        break_conditions: []
+        logical_operator: and
+    - id: loopstart
+      type: custom-loop-start
+      parentId: loop
+      position: {x: 50, y: 100}
+      data:
+        type: loop-start
+        title: Loop start
+        isInLoop: true
+    - id: llm
+      type: custom
+      parentId: loop
+      position: {x: 170, y: 80}
+      data:
+        type: llm
+        title: Reply OK
+        isInLoop: true
+        loop_id: loop
+        model:
+          provider: langgenius/openai_api_compatible/openai_api_compatible
+          name: gpt-4o-mini
+          mode: chat
+          completion_params: {temperature: 0}
+        prompt_template:
+        - role: user
+          text: Reply with exactly OK.
+        context: {enabled: false, variable_selector: []}
+        vision: {enabled: false}
+    - id: answer
+      type: custom
+      parentId: loop
+      position: {x: 470, y: 80}
+      data:
+        type: answer
+        title: Answer
+        isInLoop: true
+        loop_id: loop
+        answer: '{{#llm.text#}}'
+    edges:
+    - id: start-loop
+      type: custom
+      source: start
+      sourceHandle: source
+      target: loop
+      targetHandle: target
+      data: {sourceType: start, targetType: loop}
+    - id: loopstart-llm
+      type: custom
+      source: loopstart
+      sourceHandle: source
+      target: llm
+      targetHandle: target
+      data: {sourceType: loop-start, targetType: llm, isInLoop: true, loop_id: loop}
+    - id: llm-answer
+      type: custom
+      source: llm
+      sourceHandle: source
+      target: answer
+      targetHandle: target
+      data: {sourceType: llm, targetType: answer, isInLoop: true, loop_id: loop}
