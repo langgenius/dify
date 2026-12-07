@@ -1,14 +1,14 @@
 'use client'
 import type { MeterTone } from '@langgenius/dify-ui/meter'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { BillingQuota } from '../quota'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   iconClassName: string
   name: string
@@ -24,9 +24,9 @@ type Props = Readonly<{
   storageTooltip?: string
   isSandboxPlan?: boolean
   usageUnknown?: boolean
-}>
+}
 
-const UsageInfo: FC<Props> = ({
+const UsageInfo = ({
   className,
   iconClassName,
   name,
@@ -41,8 +41,8 @@ const UsageInfo: FC<Props> = ({
   storageTooltip,
   isSandboxPlan = false,
   usageUnknown = false,
-}) => {
-  const labelId = React.useId()
+}: Props) => {
+  const labelId = useId()
 
   const { t } = useTranslation(['billing'])
   const { usage, limit, resetInDays } = quota
@@ -71,11 +71,9 @@ const UsageInfo: FC<Props> = ({
       : undefined)
 
   const rightInfo: ReactNode = resetText ? (
-    <div className="ml-auto flex-1 text-right system-xs-regular text-text-tertiary">
-      {resetText}
-    </div>
+    <div className="ms-auto flex-1 text-end system-xs-regular text-text-tertiary">{resetText}</div>
   ) : showUnit ? (
-    <div className="ml-auto system-xs-medium text-text-tertiary">{unit}</div>
+    <div className="ms-auto system-xs-medium text-text-tertiary">{unit}</div>
   ) : null
 
   const usageDisplay: ReactNode = (() => {
@@ -177,4 +175,4 @@ const UsageInfo: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(UsageInfo)
+export default memo(UsageInfo)

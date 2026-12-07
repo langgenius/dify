@@ -1,4 +1,5 @@
 import type { Dispatcher } from 'undici'
+import { fetch } from 'undici'
 import { BaseError, HttpClientError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { buildFetchInit } from '@/net/fetch-init'
@@ -159,7 +160,7 @@ export function deviceApi(server: string, opts: DeviceApiOptions): DeviceApi {
     } catch (cause) {
       throw new BaseError({
         code: ErrorCode.NetworkConnection,
-        message: `network error calling POST ${url}`,
+        message: `network error calling POST ${url.href}`,
         cause,
       })
     }

@@ -12,13 +12,14 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
 import { consoleClient } from '@/service/console'
-import { billingErrorMessageKey } from '../../../billing-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { getBillingErrorMessage } from '../../../billing-error'
 import { ALL_PLANS } from '../../../config'
 import { useEducationDiscount } from '../../../hooks/use-education-discount'
 import Professional from '../../assets/professional'
@@ -49,8 +50,9 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
   const currentPlan = billing?.currentPlan
   const isEducationDiscountEligible = billing?.isEducationDiscountEligible
   const { t } = useTranslation(['billing', 'common', 'education'])
+  const describeRequestError = useRequestErrorDescriber()
   const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const [isPlanActionPending, setIsPlanActionPending] = React.useState(false)
+  const [isPlanActionPending, setIsPlanActionPending] = useState(false)
   const isYearly = billingInterval === 'year'
   const i18nPrefix = `plans.${plan}` as const
   const isFreePlan = plan === 'sandbox'
@@ -74,7 +76,7 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
       : undefined
   const openAsyncWindow = useAsyncWindowOpen()
   const { handleEducationDiscount, isEducationDiscountLoading } = useEducationDiscount()
-  const [showEducationPricingConfirm, setShowEducationPricingConfirm] = React.useState(false)
+  const [showEducationPricingConfirm, setShowEducationPricingConfirm] = useState(false)
 
   const buttonLabel =
     canManageBilling &&
@@ -105,15 +107,13 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
 
         await openAsyncWindow(
           async () => {
-            const { url } = await consoleClient.billing.invoices.get(undefined, {
-              context: { silent: true },
-            })
+            const { url } = await consoleClient.billing.invoices.get()
             if (url) return url
             throw new Error('Failed to open billing page')
           },
           {
             onError: (error) => {
-              toast.error(t(($) => $[billingErrorMessageKey(error)], { ns: 'billing' }))
+              toast.error(getBillingErrorMessage(error, t, describeRequestError))
             },
           },
         )
@@ -132,14 +132,13 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
         return
       }
 
-      const { url } = await consoleClient.billing.subscription.get(
-        { query: { plan, interval: billingInterval } },
-        { context: { silent: true } },
-      )
+      const { url } = await consoleClient.billing.subscription.get({
+        query: { plan, interval: billingInterval },
+      })
       // Adb Block additional tracking block the gtag, so we need to redirect directly
       window.location.href = url
     } catch (error) {
-      toast.error(t(($) => $[billingErrorMessageKey(error)], { ns: 'billing' }))
+      toast.error(getBillingErrorMessage(error, t, describeRequestError))
     } finally {
       setIsPlanActionPending(false)
     }
@@ -196,7 +195,7 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
                   <span className="sr-only">
                     {t(($) => $['plansCommon.originalAnnualPrice'], { ns: 'billing' })}
                   </span>
-                  ${planInfo.price * 12}
+                  {`$${planInfo.price * 12}`}
                 </span>
               )}
               <span className="title-4xl-semi-bold text-text-primary">
@@ -205,7 +204,7 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
                     {t(($) => $['plansCommon.discountedAnnualPrice'], { ns: 'billing' })}
                   </span>
                 )}
-                ${isYearly ? planInfo.price * 10 : planInfo.price}
+                {`$${isYearly ? planInfo.price * 10 : planInfo.price}`}
               </span>
               <span className="pb-0.5 system-md-regular text-text-tertiary">
                 {t(($) => $['plansCommon.priceTip'], { ns: 'billing' })}
@@ -218,9 +217,8 @@ export function CloudPlanItem({ plan, billingInterval, billing }: CloudPlanItemP
           <Button
             data-plan={plan}
             variant="tertiary"
-            size={null}
             disabled={isPlanDisabled}
-            className="h-auto w-full justify-start gap-x-2 rounded-none bg-components-button-tertiary-bg py-3 ps-5 pe-4 system-xl-semibold whitespace-normal text-text-primary hover:bg-components-button-tertiary-bg-hover data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled data-[plan=professional]:not-data-disabled:bg-saas-dify-blue-static data-[plan=professional]:not-data-disabled:text-text-primary-on-surface data-[plan=professional]:not-data-disabled:hover:bg-saas-dify-blue-static-hover data-[plan=team]:not-data-disabled:bg-saas-background-inverted data-[plan=team]:not-data-disabled:text-background-default data-[plan=team]:not-data-disabled:hover:bg-saas-background-inverted-hover xl:whitespace-nowrap"
+            className="h-auto w-full justify-start gap-2 rounded-none bg-components-button-tertiary-bg px-0 py-3 ps-5 pe-4 text-[16px]/[24px] font-semibold whitespace-normal text-text-primary hover:bg-components-button-tertiary-bg-hover data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled data-[plan=professional]:not-data-disabled:bg-saas-dify-blue-static data-[plan=professional]:not-data-disabled:text-text-primary-on-surface data-[plan=professional]:not-data-disabled:hover:bg-saas-dify-blue-static-hover data-[plan=team]:not-data-disabled:bg-saas-background-inverted data-[plan=team]:not-data-disabled:text-background-default data-[plan=team]:not-data-disabled:hover:bg-saas-background-inverted-hover xl:whitespace-nowrap"
             onClick={handlePlanButtonClick}
           >
             <span className="min-w-0 grow text-start">{buttonLabel}</span>

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputValueTypes, Task } from '../../../share/text-generation/types'
 import type { MoreLikeThisConfig, PromptConfig, TextToSpeechConfig } from '@/models/debug'
 import type { AppData, CustomConfigValueType, SiteInfo } from '@/models/share'
@@ -7,11 +6,9 @@ import type { VisionFile, VisionSettings } from '@/types/app'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
+import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -20,19 +17,19 @@ import { TaskStatus } from '@/app/components/share/text-generation/types'
 import { appDefaultIconBackground } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AppSourceType } from '@/service/share'
-import { useGetTryAppParams } from '@/service/use-try-app'
+import { tryAppParamsQueryOptions } from '@/service/try-app-queries'
 import { Resolution, TransferMethod } from '@/types/app'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import RunOnce from '../../../share/text-generation/run-once'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   className?: string
   isWorkflow?: boolean
   appData: AppData | null
-}>
+}
 
-const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) => {
+const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const [descExpanded, setDescExpanded] = useState(false)
   const [showDescToggle, setShowDescToggle] = useState(false)
@@ -49,7 +46,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
   }, [])
 
   const updateAppInfo = useWebAppStore((s) => s.updateAppInfo)
-  const { data: tryAppParams } = useGetTryAppParams(appId)
+  const { data: tryAppParams } = useQuery(tryAppParamsQueryOptions(appId))
 
   const updateAppParams = useWebAppStore((s) => s.updateAppParams)
   const appParams = useWebAppStore((s) => s.appParams)
@@ -68,12 +65,11 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
     transfer_methods: [TransferMethod.local_file],
   })
   const [completionFiles, setCompletionFiles] = useState<VisionFile[]>([])
-  const [isShowResultPanel, { setTrue: doShowResultPanel, setFalse: hideResultPanel }] =
-    useBoolean(false)
+  const [isShowResultPanel, setIsShowResultPanel] = useState(false)
   const showResultPanel = () => {
     // fix: useClickAway hideResSidebar will close sidebar
     setTimeout(() => {
-      doShowResultPanel()
+      setIsShowResultPanel(true)
     }, 0)
   }
 
@@ -110,13 +106,12 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
         // legacy of image upload compatible
         image_file_size_limit: appParams?.system_parameters?.image_file_size_limit,
         fileUploadConfig: appParams?.system_parameters,
-        // oxlint-disable-next-line typescript/no-explicit-any
-      } as any)
+      } as VisionSettings)
       const prompt_variables = userInputsFormToPromptVariables(user_input_form)
       setPromptConfig({
         prompt_template: '', // placeholder for future
         prompt_variables,
-      } as PromptConfig)
+      })
       setMoreLikeThisConfig(more_like_this)
       setTextToSpeechConfig(text_to_speech)
     })()
@@ -126,7 +121,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
   const handleCompleted = useCallback(() => {
     setIsCompleted(true)
   }, [])
-  const [isHideTryNotice, { setTrue: hideTryNotice }] = useBoolean(false)
+  const [isHideTryNotice, setIsHideTryNotice] = useState(false)
 
   const renderRes = (task?: Task) => (
     <Res
@@ -161,7 +156,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
             <AlertTitle>{t(($) => $['tryApp.tryInfo'], { ns: 'explore' })}</AlertTitle>
             <AlertClose
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              onClick={hideTryNotice}
+              onClick={() => setIsHideTryNotice(true)}
             />
           </Alert>
         )}
@@ -230,12 +225,12 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
                 >
                   {descExpanded ? (
                     <>
-                      <RiArrowUpSLine className="size-3" />
+                      <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />
                       {t(($) => $['chat.collapse'], { ns: 'share' })}
                     </>
                   ) : (
                     <>
-                      <RiArrowDownSLine className="size-3" />
+                      <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
                       {t(($) => $['chat.expand'], { ns: 'share' })}
                     </>
                   )}
@@ -271,19 +266,25 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
       {/* Result */}
       <div className={cn('h-full w-0 grow')}>
         {isBelowMd && (
-          <div
+          <button
+            type="button"
+            aria-expanded={isShowResultPanel}
+            aria-label={t(($) => $[isShowResultPanel ? 'chat.collapse' : 'chat.expand'], {
+              ns: 'share',
+            })}
             className={cn(
+              'border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               isShowResultPanel
-                ? 'flex items-center justify-center p-2 pt-6'
+                ? 'flex w-full items-center justify-center p-2 pt-6'
                 : 'absolute inset-s-0 top-0 z-10 flex w-full items-center justify-center px-2 pt-0.75 pb-14.25',
             )}
             onClick={() => {
-              if (isShowResultPanel) hideResultPanel()
+              if (isShowResultPanel) setIsShowResultPanel(false)
               else showResultPanel()
             }}
           >
-            <div className="h-1 w-8 cursor-grab rounded-sm bg-divider-solid" />
-          </div>
+            <span aria-hidden className="h-1 w-8 cursor-grab rounded-sm bg-divider-solid" />
+          </button>
         )}
         {renderResWrap}
       </div>
@@ -291,4 +292,4 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
   )
 }
 
-export default React.memo(TextGeneration)
+export default memo(TextGeneration)

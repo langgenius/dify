@@ -19,13 +19,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
+import { TextLink } from '@/app/components/base/text-link'
 import { validPassword } from '@/config'
 import { LICENSE_LINK } from '@/constants/link'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { encryptPassword as encodePassword } from '@/utils/encryption'
+import { leaveCompletedSetup } from '../leave-completed-setup'
 
 const accountFormSchema = zPostSetupBody.pick({ email: true, name: true, password: true }).extend({
   email: zPostSetupBody.shape.email.pipe(z.email()),
@@ -47,12 +48,17 @@ const InstallForm = () => {
   const isInitPending = initStatus.data?.status === 'not_started'
   const setupAccount = useMutation({
     mutationFn: async (value: AccountFormValues) => {
-      await consoleClient.setup.post({
-        body: {
-          ...value,
-          language: i18n.language,
-        },
-      })
+      await consoleClient.setup
+        .post({
+          body: {
+            ...value,
+            language: i18n.language,
+          },
+        })
+        .catch((error: unknown) => {
+          leaveCompletedSetup(error, replace)
+          throw error
+        })
 
       return consoleClient.login.post({
         body: {
@@ -104,7 +110,7 @@ const InstallForm = () => {
               <FieldLabel>{t(($) => $.email, { ns: 'login' })}</FieldLabel>
               <Input
                 type="email"
-                autoComplete="email"
+                autoComplete="username"
                 spellCheck={false}
                 required
                 placeholder={t(($) => $.emailPlaceholder, { ns: 'login' })}
@@ -171,14 +177,9 @@ const InstallForm = () => {
           <div className="mt-2 block w-full text-xs text-text-secondary">
             {t(($) => $['license.tip'], { ns: 'login' })}
             &nbsp;
-            <Link
-              className="text-text-accent"
-              target="_blank"
-              rel="noopener noreferrer"
-              href={LICENSE_LINK}
-            >
+            <TextLink target="_blank" href={LICENSE_LINK}>
               {t(($) => $['license.link'], { ns: 'login' })}
-            </Link>
+            </TextLink>
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@ import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from inspect import unwrap
-from typing import BinaryIO, Protocol, cast
+from typing import BinaryIO, Never, Protocol, cast
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -35,7 +35,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from services import app_import_source
 from services.agent.errors import InvalidRosterAgentPackageError
-from services.agent.roster_package_importer import RosterAgentPackageImportResult
+from services.agent.roster_package import RosterAgentPackageImportResult
 from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import AppPackageService, PreparedAppPackage
@@ -105,7 +105,7 @@ class TestAppImportApiCases:
         import_context: RequestContext,
         connections: set[object],
         monkeypatch: pytest.MonkeyPatch,
-        config_overrides,
+        config_overrides: Callable[..., None],
         status: ImportStatus,
         overwrite: bool,
         confirm: bool,
@@ -129,10 +129,12 @@ class TestAppImportApiCases:
             assert not connections, "Actor lookup must release its connection before starting the DSL operation"
             assert account.id == import_context.account_id
             assert account.current_tenant_id == import_context.active_workspace_id
+            tenant_id = account.current_tenant_id
+            assert tenant_id is not None
             dsl._session.add(
                 App(
                     id=app_id,
-                    tenant_id=account.current_tenant_id,
+                    tenant_id=tenant_id,
                     name="Imported",
                     mode=AppMode.WORKFLOW,
                     enable_site=True,
@@ -213,11 +215,11 @@ class TestAppImportApiCases:
         monkeypatch.setattr(redis_client, "get", lambda _key: '{"dependencies":[]}')
         called = []
 
-        def check(*, tenant_id: str, dependencies):
+        def check(*, tenant_id: str, dependencies: list[object]) -> list[object]:
             assert not connections
             assert tenant_id == import_context.active_workspace_id
             called.append(dependencies)
-            return []
+            return list[object]()
 
         monkeypatch.setattr(DependenciesAnalysisService, "get_leaked_dependencies", check)
         api = controller.AppImportCheckDependenciesApi()
@@ -235,9 +237,9 @@ class TestAppImportApiCases:
     @staticmethod
     @pytest.mark.parametrize("confirm", [False, True])
     def test_permission_errors_are_mapped_at_http_boundary(
-        app_query_services, app: Flask, monkeypatch, confirm: bool
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch, confirm: bool
     ) -> None:
-        def denied(*_args, **_kwargs):
+        def denied(*_args: object, **_kwargs: object) -> Never:
             raise NoPermissionError("Import denied")
 
         monkeypatch.setattr(app_query_services.apps.console, "confirm_import" if confirm else "import_app", denied)
@@ -254,11 +256,11 @@ class TestAppImportApiCases:
 
     @staticmethod
     def test_confirming_an_import_whose_draft_changed_is_a_conflict(
-        app_query_services, app: Flask, monkeypatch
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A pending openapi import carries a draft_hash; a console confirm after the draft changed must not 500."""
 
-        def changed(*_args, **_kwargs):
+        def changed(*_args: object, **_kwargs: object) -> Never:
             raise DraftChangedError()
 
         monkeypatch.setattr(app_query_services.apps.console, "confirm_import", changed)
@@ -305,7 +307,8 @@ def _mock_download(monkeypatch: pytest.MonkeyPatch, content: bytes | None = None
 @dataclass(frozen=True)
 class AgentImportCall:
     tenant_id: str
-    account: Account
+    account_id: str
+    interface_language: str | None
     content: bytes
 
 
@@ -330,8 +333,10 @@ class Imports:
             self.packages.append(package)
         return Import(id="import-1", status=self.status, app_id="app-1", app_created=self.app_created)
 
-    def agent(self, *, source: BinaryIO, tenant_id: str, account: Account) -> RosterAgentPackageImportResult:
-        self.agent_calls.append(AgentImportCall(tenant_id, account, source.read()))
+    def agent(
+        self, *, source: BinaryIO, tenant_id: str, account_id: str, interface_language: str | None
+    ) -> RosterAgentPackageImportResult:
+        self.agent_calls.append(AgentImportCall(tenant_id, account_id, interface_language, source.read()))
         return RosterAgentPackageImportResult(app_id="app-1", agent_id="agent-1", warnings=self.warnings)
 
 
@@ -358,7 +363,7 @@ class TestRosterPackageRoutesCases:
     ) -> Imports:
         config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
         actor, tenant = str(uuid4()), str(uuid4())
-        account = Account(name="Importer", email="importer@example.com")
+        account = Account(name="Importer", email="importer@example.com", interface_language="ja-JP")
         account.id = actor
         workspace = Tenant(name="Workspace")
         workspace.id = tenant
@@ -409,8 +414,8 @@ class TestRosterPackageRoutesCases:
         assert imports.dsl_calls == []
         (call,) = imports.agent_calls
         assert call.tenant_id == imports.context.active_workspace_id
-        assert call.account.id == imports.context.account_id
-        assert call.account.is_admin_or_owner is True
+        assert call.account_id == imports.context.account_id
+        assert call.interface_language == "ja-JP"
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -664,8 +669,10 @@ class TestRosterPackageRoutesCases:
         catalog.get_package_source.assert_called_once_with(str(template_id), version_id)
         import_template.assert_called_once()
         assert import_template.call_args.kwargs["source"] == source
+        assert import_template.call_args.kwargs["exporter"] is transfers._agent_packages
         assert import_template.call_args.kwargs["tenant_id"] == imports.context.active_workspace_id
-        assert import_template.call_args.kwargs["account"].id == imports.context.account_id
+        assert import_template.call_args.kwargs["account_id"] == imports.context.account_id
+        assert import_template.call_args.kwargs["interface_language"] == "ja-JP"
         assert import_template.call_args.kwargs["name"] == "My Agent"
 
     @staticmethod

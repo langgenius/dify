@@ -1,0 +1,93 @@
+---
+title: Input Group
+description: A text input that shares one surface with a prefix, suffix or action.
+---
+
+import { InputGroupActionsDemo } from './demos/actions'
+import { InputGroupDisabledDemo } from './demos/disabled'
+import { InputGroupHeroDemo } from './demos/hero'
+import { InputGroupIconDemo } from './demos/icon'
+import { InputGroupSuffixDemo } from './demos/suffix'
+import { InputGroupValidationDemo } from './demos/validation'
+
+<Demo preview={<InputGroupHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `InputGroup` when one text input shares its visual surface with a prefix, suffix or action. Use the standalone [`Input`](/components/input) when nothing shares the surface, and do not absolutely position content over an `Input` to recreate one.
+- Place the input before every addon in the DOM. The input is the primary control and addons are read or reached after it; only decorative `aria-hidden` content may come first. Set `align="inline-start"` (the default) or `align="inline-end"` on the addon for its visual position; it does not change reading or focus order.
+- Give `InputGroupInput` an accessible name from a visible label, `aria-label` or `aria-labelledby`. Wrap the group in [`Field`](/components/field) with a `FieldLabel` for a form row; `Field` also supplies the name, validation, description and error.
+- Field state reaches `InputGroupInput`, and the group derives its invalid, disabled, read-only and focus visuals from that direct input. Do not repeat those states on addons or restyle them on the group.
+- Treat addon text and icons as supporting content, and mark decorative icons `aria-hidden`. Put interactive content in a `Button`, `IconButton` or link instead of adding click or keyboard handlers to the addon. Those controls keep their own focus and events.
+- Pressing a non-interactive part of the group focuses the input. Pressing an interactive addon targets that control and leaves focus alone, and portalled addon content does not refocus the input. Call `preventDefault()` in the group's `onMouseDown` to opt out.
+- The group supports the default input size. A new size belongs on `InputGroup`, which owns the shared surface and addon layout, rather than on the input and addons separately.
+
+## Anatomy
+
+```tsx
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+```
+
+```tsx
+<InputGroup>
+  <InputGroupInput />
+  <InputGroupAddon />
+</InputGroup>
+```
+
+`InputGroup` owns the border, background, focus ring and the non-interactive pointer surface. `InputGroupInput` owns the native input and its value. `InputGroupAddon` owns the layout of its supporting content. The direct input can also be another native input that owns its value and states, as in [`PasswordField`](/components/password-field).
+
+## Examples
+
+### Decorative icon
+
+The search icon is decorative and renders visually first through the default `inline-start` alignment while the input stays first in the DOM. The search box filters the list it sits above and has no room for a visible label, so the input takes `aria-label`; the `<search>` element marks it as a search landmark.
+
+<Demo preview={<InputGroupIconDemo />}>
+  <include meta='title="icon.tsx"'>./demos/icon.tsx</include>
+</Demo>
+
+### Suffix
+
+`align="inline-end"` places a fixed suffix after the value. Clicking the suffix focuses the input. For numeric values with units and steppers, use [`NumberField`](/components/number-field) instead.
+
+<Demo preview={<InputGroupSuffixDemo />}>
+  <include meta='title="suffix.tsx"'>./demos/suffix.tsx</include>
+</Demo>
+
+### Actions
+
+Interactive addons are real controls: a text `Button` copies a read-only value, and an `IconButton` opens a `Menu` through its trigger's `render`. Neither moves focus to the input when pressed.
+
+<Demo preview={<InputGroupActionsDemo />}>
+  <include meta='title="actions.tsx"'>./demos/actions.tsx</include>
+</Demo>
+
+### Disabled
+
+Setting `disabled` on `Field` disables `InputGroupInput`, and the group dims the surface and its non-interactive addons together.
+
+<Demo preview={<InputGroupDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+### Validation
+
+Inside a `Form`, the input's native constraints drive `FieldError`, and the whole group shows the invalid state. Errors appear when the form is submitted, then update as the value changes. Submit the form empty or with uppercase letters to see each message.
+
+<Demo preview={<InputGroupValidationDemo />}>
+  <include meta='title="validation.tsx"'>./demos/validation.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key             | Action                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| `Tab`           | Moves focus to the input, then to each interactive addon in DOM order, whatever its visual alignment. |
+| `Shift` + `Tab` | Moves focus back through the interactive addons and the input.                                        |
+
+## API reference
+
+<ApiReference module="input-group" />

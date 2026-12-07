@@ -8,7 +8,6 @@ import type { Collection } from '@/app/components/tools/types'
 import type { Inputs, ModelConfig, PromptConfig, PromptVariable } from '@/models/debug'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -26,6 +25,7 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
+import { reportRequestError } from '@/app/query-error-toast'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { ModelModeType } from '@/types/app'
@@ -37,9 +37,9 @@ import { useModelChangeHandler } from './configuration-lifecycle/model'
 import { useConfigurationAppContext } from './configuration-lifecycle/use-configuration-app-context'
 import { useConfigurationLoader } from './configuration-lifecycle/use-configuration-loader'
 import { useConfigurationPublish } from './configuration-lifecycle/use-configuration-publish'
-import { useDatasetConfigurationState } from './configuration-lifecycle/use-dataset-configuration-state'
-import { useFeatureConfigurationState } from './configuration-lifecycle/use-feature-configuration-state'
-import { useModelConfigurationState } from './configuration-lifecycle/use-model-configuration-state'
+import { useDatasetConfiguration } from './configuration-lifecycle/use-dataset-configuration-state'
+import { useFeatureConfiguration } from './configuration-lifecycle/use-feature-configuration-state'
+import { useModelConfiguration } from './configuration-lifecycle/use-model-configuration-state'
 import { useMultipleModelDebug } from './configuration-lifecycle/use-multiple-model-debug'
 import { usePublishedConfigSync } from './configuration-lifecycle/use-published-config-sync'
 
@@ -62,15 +62,15 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const [showAppConfigureFeaturesModal, setShowAppConfigureFeaturesModal] = useState(false)
   const [formattingChanged, setFormattingChanged] = useState(false)
   const [hasFetchedDetail, setHasFetchedDetail] = useState(false)
-  // oxlint-disable-next-line eslint-react/use-state -- This custom hook returns a state object.
-  const featureConfiguration = useFeatureConfigurationState()
+  const featureConfiguration = useFeatureConfiguration()
   const [mode, setMode] = useState<ConfigurationAppMode>('chat')
   const [publishedConfig, setPublishedConfig] = useState<ConfigurationPublishConfig | null>(null)
   const [conversationId, setConversationId] = useState<string | null>('')
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
-  const [isShowDebugPanel, { setTrue: showDebugPanel, setFalse: hideDebugPanel }] =
-    useBoolean(false)
+  const [isShowDebugPanel, setIsShowDebugPanel] = useState(false)
+  const showDebugPanel = useCallback(() => setIsShowDebugPanel(true), [])
+  const hideDebugPanel = useCallback(() => setIsShowDebugPanel(false), [])
 
   const {
     externalDataToolsConfig,
@@ -93,8 +93,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
   })
   const [inputs, setInputs] = useState<Inputs>({})
   const [query, setQuery] = useState('')
-  // oxlint-disable-next-line eslint-react/use-state -- This custom hook returns a state object.
-  const modelConfiguration = useModelConfigurationState({
+  const modelConfiguration = useModelConfiguration({
     formattingChangedDispatcher,
   })
   const {
@@ -111,18 +110,19 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const isAgent = mode === 'agent-chat'
 
   const [collectionList, setCollectionList] = useState<Collection[]>([])
-  // oxlint-disable-next-line eslint-react/use-state -- This custom hook returns a state object.
-  const datasetConfiguration = useDatasetConfigurationState()
+  const datasetConfiguration = useDatasetConfiguration()
   const { dataSets, datasetConfigs, datasetConfigsRef, setDataSets, setDatasetConfigs } =
     datasetConfiguration
   const contextVar = modelConfig.configs.prompt_variables.find((item) => item.is_context_var)?.key
   const hasSetContextVar = !!contextVar
-  const [isShowSelectDataSet, { setTrue: showSelectDataSet, setFalse: hideSelectDataSet }] =
-    useBoolean(false)
+  const [isShowSelectDataSet, setIsShowSelectDataSet] = useState(false)
+  const showSelectDataSet = useCallback(() => setIsShowSelectDataSet(true), [])
+  const hideSelectDataSet = useCallback(() => setIsShowSelectDataSet(false), [])
   const selectedIds = dataSets.map((item) => item.id)
   const [rerankSettingModalOpen, setRerankSettingModalOpen] = useState(false)
-  const [isShowHistoryModal, { setTrue: showHistoryModal, setFalse: hideHistoryModal }] =
-    useBoolean(false)
+  const [isShowHistoryModal, setIsShowHistoryModal] = useState(false)
+  const showHistoryModal = useCallback(() => setIsShowHistoryModal(true), [])
+  const hideHistoryModal = useCallback(() => setIsShowHistoryModal(false), [])
   const [showUseGPT4Confirm, setShowUseGPT4Confirm] = useState(false)
 
   const { currentModel: currentRerankModel, currentProvider: currentRerankProvider } =
@@ -197,7 +197,12 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const handlePromptModeChange = useCallback(
     async (nextMode: PromptMode) => {
       if (nextMode === PromptMode.advanced) {
-        await migrateToDefaultPrompt()
+        try {
+          await migrateToDefaultPrompt()
+        } catch (error) {
+          reportRequestError(error)
+          return
+        }
         setCanReturnToSimpleMode(true)
       }
       setPromptMode(nextMode)

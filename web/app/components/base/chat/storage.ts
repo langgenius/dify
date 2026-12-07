@@ -45,7 +45,7 @@ const setConversationId = (
   userId: string,
   conversationId: string,
 ): ConversationIdInfo => ({
-  ...(conversationIdInfo ?? {}),
+  ...conversationIdInfo,
   [scopeId]: {
     ...getScopeConversationIds(conversationIdInfo, scopeId),
     [userId]: conversationId,
@@ -56,7 +56,7 @@ const removeScopeConversationIds = (
   conversationIdInfo: ConversationIdInfo | null,
   scopeId: string,
 ): ConversationIdInfo => {
-  const nextConversationIdInfo = { ...(conversationIdInfo ?? {}) }
+  const nextConversationIdInfo = { ...conversationIdInfo }
   delete nextConversationIdInfo[scopeId]
   return nextConversationIdInfo
 }

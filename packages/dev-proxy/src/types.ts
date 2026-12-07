@@ -11,7 +11,7 @@ export type DevProxyCorsConfig = {
 
 export type CookieNameMatcher = string | RegExp
 
-export type CookieRewriteLocalScope = 'target-origin'
+type CookieRewriteLocalScope = 'target-origin'
 
 export type CookieRewriteOptions = {
   hostPrefixCookies?: readonly CookieNameMatcher[]
@@ -25,6 +25,7 @@ export type CookieRewriteOptions = {
 export type DevProxyRoute = {
   paths: string | readonly string[]
   target: string
+  requestHeaders?: Readonly<Record<string, string>>
   cookieRewrite?: CookieRewriteOptions | false
 }
 

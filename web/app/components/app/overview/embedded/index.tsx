@@ -18,6 +18,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   ScrollArea,
+  ScrollAreaCorner,
   ScrollAreaScrollbar,
   ScrollAreaThumb,
   ScrollAreaViewport,
@@ -43,13 +44,13 @@ import {
 import WorkflowHiddenInputFields from '../workflow-hidden-input-fields'
 import style from './style.module.css'
 
-type EmbeddedDialogContentProps = Readonly<{
+type EmbeddedDialogContentProps = {
   siteInfo?: Partial<Pick<AppDetailSiteResponse, 'chat_color_theme' | 'chat_color_theme_inverted'>>
   accessToken: string
   appBaseUrl?: string
   webAppRoute?: EmbeddedWebAppRoute
   hiddenInputs?: WorkflowHiddenStartVariable[]
-}>
+}
 
 const OPTION_KEYS = ['iframe', 'scripts', 'chromePlugin'] as const
 const prefixEmbedded = 'overview.appInfo.embedded'
@@ -226,7 +227,7 @@ const EmbeddedContent = ({
     <>
       {supportedHiddenInputs.length > 0 && (
         <Collapsible className="mb-6 rounded-xl border-[0.5px] border-components-panel-border bg-background-section">
-          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-start">
             <div>
               <div className="system-sm-medium text-text-primary">
                 {t(($) => $[`${prefixEmbedded}.hiddenInputs.title`], { ns: 'appOverview' })}
@@ -309,7 +310,7 @@ const EmbeddedContent = ({
                   'mt-6',
                 )}
               >
-                <div className="inline-flex items-center justify-start gap-2 self-stretch rounded-t-lg bg-background-section-burn py-1 pr-1 pl-3">
+                <div className="inline-flex items-center justify-start gap-2 self-stretch rounded-t-lg bg-background-section-burn py-1 ps-3 pe-1">
                   <div
                     id={`${previewLabelId}-${v}`}
                     className="min-w-0 flex-1 system-sm-medium wrap-break-word text-text-secondary"
@@ -343,7 +344,7 @@ const EmbeddedContent = ({
                     </TooltipContent>
                   </Tooltip>
                 </div>
-                <ScrollArea className="relative w-full rounded-b-lg">
+                <ScrollArea className="w-full rounded-b-lg">
                   <ScrollAreaViewport
                     role="region"
                     aria-labelledby={`${previewLabelId}-${v}`}
@@ -366,12 +367,13 @@ const EmbeddedContent = ({
                       </pre>
                     </div>
                   </ScrollAreaViewport>
-                  <ScrollAreaScrollbar orientation="vertical" className="right-0">
+                  <ScrollAreaScrollbar orientation="vertical">
                     <ScrollAreaThumb />
                   </ScrollAreaScrollbar>
-                  <ScrollAreaScrollbar orientation="horizontal" className="bottom-0">
+                  <ScrollAreaScrollbar orientation="horizontal">
                     <ScrollAreaThumb />
                   </ScrollAreaScrollbar>
+                  <ScrollAreaCorner />
                 </ScrollArea>
               </div>
             </TabsPanel>

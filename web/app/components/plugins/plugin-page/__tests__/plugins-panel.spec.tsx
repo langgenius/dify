@@ -11,6 +11,7 @@ import {
   getStepByStepTourTargetSelector,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
@@ -34,9 +35,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('../../hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../hooks')>()),
   usePluginsWithLatestVersion: (plugins: PluginDetail[] = []) => plugins,
-}))
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: () => ({ setShowUpdatePluginModal: vi.fn() }),
 }))
 vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: vi.fn() }),
@@ -151,9 +149,9 @@ function Harness({
   const [filters, setFilters] = useState(initial)
   const [selectedItem, setSelectedItem] = useState(selection)
   return (
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
-        containerRef: { current: null },
         filters,
         setFilters,
         selectedItem,
@@ -164,7 +162,7 @@ function Harness({
       }}
     >
       {children}
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 const renderPanel = async (
@@ -338,7 +336,7 @@ describe('Plugin list panel', () => {
         screen.queryByRole('region', { name: `${category} marketplace` }),
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
+        screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
       ).not.toBeInTheDocument()
     },
   )

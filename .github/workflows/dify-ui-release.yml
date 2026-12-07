@@ -1,0 +1,65 @@
+name: Dify UI Release
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - packages/dify-ui/CHANGELOG.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dify-ui-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish @langgenius/dify-ui
+    if: github.repository == 'langgenius/dify' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: ./packages/dify-ui
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-web
+        with:
+          cache-save: 'false'
+
+      - name: Check whether the version is already published
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if vp pm view "@langgenius/dify-ui@${version}" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::@langgenius/dify-ui@${version} is already on npm"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Publishing resolves catalog: ranges and applies publishConfig; prepack builds/exports docs, builds dist, and runs publint and attw.
+      # Trusted publishing authenticates through OIDC, and the version stays staged until a maintainer approves it on npmjs.com.
+      - name: Stage publish
+        if: steps.version.outputs.published == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag=latest
+          if [[ "$VERSION" == *-* ]]; then
+            tag=next
+          fi
+          vp pm stage publish --access public --tag "$tag"

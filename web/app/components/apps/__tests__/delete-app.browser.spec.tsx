@@ -1,7 +1,5 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
-import type { consoleClient } from '@/service/console'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -11,43 +9,25 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
+import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createTestNavigation } from '@/test/next-navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
 
-const api = vi.hoisted(() => ({
-  apps: vi.fn<typeof consoleClient.apps.get>(),
-  starred: vi.fn<typeof consoleClient.apps.starred.get>(),
-  delete: vi.fn<typeof consoleClient.apps.byAppId.delete>(),
-}))
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/apps',
-  useSearchParams: () => new URLSearchParams(),
-}))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'apps.get': api.apps,
-      'apps.starred.get': api.starred,
-      'apps.byAppId.delete': api.delete,
-      'features.get': async () => zGetFeaturesResponse.parse({}),
-      'tags.get': async () => [],
-      'workspaces.current.members.get': async () => ({ accounts: [] }),
-    }),
-  }
-})
-
-const app = (id: string, name: string): AppPartial => ({
-  ...createAppDetailFixture({ id, name, maintainer: 'user-1' }),
+vi.unmock('react-i18next')
+// The contract requires UUID app ids; derive a stable one from each readable key.
+const uuidFor = (key: string) =>
+  `00000000-0000-4000-8000-${Array.from(key, (char) => char.charCodeAt(0).toString(16))
+    .join('')
+    .slice(0, 12)
+    .padStart(12, '0')}`
+const app = (key: string, name: string): AppPartial => ({
+  ...createAppDetailFixture({ id: uuidFor(key), name, maintainer: 'user-1' }),
   permission_keys: [AppACLPermission.Delete],
 })
 const appPage = (data: AppPartial[]) =>
@@ -66,12 +46,32 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
   await page.viewport(1024, 768)
   let apps = initialApps
   let starredApps = initialStarredApps
-  api.apps.mockReset().mockImplementation(async () => appPage(apps))
-  api.starred.mockReset().mockImplementation(async () => appPage(starredApps))
-  api.delete.mockReset().mockImplementation(async ({ params }) => {
-    apps = apps.filter(({ id }) => id !== params.app_id)
-    starredApps = starredApps.filter(({ id }) => id !== params.app_id)
+  const fake = installFakeApi({
+    console: {
+      apps: {
+        get: () => appPage(apps),
+        starred: { get: () => appPage(starredApps) },
+        byAppId: {
+          get: ({ params }) =>
+            createAppDetailFixture({
+              id: params.app_id,
+              name:
+                apps.find(({ id }) => id === params.app_id)?.name ??
+                starredApps.find(({ id }) => id === params.app_id)?.name ??
+                'App',
+            }),
+          delete: ({ params }) => {
+            apps = apps.filter(({ id }) => id !== params.app_id)
+            starredApps = starredApps.filter(({ id }) => id !== params.app_id)
+          },
+        },
+      },
+      features: { get: () => createFeaturesFixture() },
+      tags: { get: () => [] },
+      workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
+    },
   })
+  onTestFinished(fake)
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -88,16 +88,19 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
       enable_learn_app: false,
     },
   })
+  const { NavigationProvider } = createTestNavigation({ url: '/apps' })
   const screen = await render(
-    <QueryClientTestProvider queryClient={queryClient}>
-      <NuqsTestingAdapter>
-        <I18nextProvider i18n={i18n}>
-          <div className="flex h-screen flex-col">
-            <List />
-          </div>
-        </I18nextProvider>
-      </NuqsTestingAdapter>
-    </QueryClientTestProvider>,
+    <NavigationProvider>
+      <QueryClientTestProvider queryClient={queryClient}>
+        <NuqsTestingAdapter>
+          <I18nextProvider i18n={i18n}>
+            <div className="flex h-screen flex-col">
+              <List />
+            </div>
+          </I18nextProvider>
+        </NuqsTestingAdapter>
+      </QueryClientTestProvider>
+    </NavigationProvider>,
   )
   await expect.element(screen.getByRole('list', { name: 'All Apps' })).toBeVisible()
   const actions = (listName: string, name: string) =>
@@ -113,14 +116,17 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
     await expect.element(screen.getByRole('alertdialog')).toBeVisible()
     await expect.poll(() => menu.isConnected).toBe(false)
   }
-  return { screen, queryClient, openDelete, actions }
+  return { screen, queryClient, openDelete, actions, fake }
 }
 
 it('keeps the delete dialog pending after its starred source unmounts until both app lists finish refreshing', async () => {
   const target = app('target', 'Shared App')
   const next = app('next', 'Next Starred App')
-  const { screen, queryClient, openDelete, actions } = await setup([target, next], [target, next])
-  const refresh = createDeferred<Awaited<ReturnType<typeof consoleClient.apps.get>>>()
+  const { screen, queryClient, openDelete, actions, fake } = await setup(
+    [target, next],
+    [target, next],
+  )
+  const refresh = createDeferred<ReturnType<typeof appPage>>()
   try {
     const starredLink = screen
       .getByRole('list', { name: 'Starred' })
@@ -130,7 +136,7 @@ it('keeps the delete dialog pending after its starred source unmounts until both
       .getByRole('list', { name: 'All Apps' })
       .getByRole('link', { name: target.name })
       .element()
-    api.apps.mockReturnValueOnce(refresh.promise)
+    fake.console.apps.get.mockReturnValueOnce(refresh.promise)
     await openDelete('Starred', target.name)
     const dialog = screen.getByRole('alertdialog').element()
     await screen.getByRole('button', { name: 'Autofill' }).click()
@@ -147,7 +153,9 @@ it('keeps the delete dialog pending after its starred source unmounts until both
     await expect
       .element(screen.getByRole('list', { name: 'Starred' }).getByRole('link', { name: next.name }))
       .toHaveFocus()
-    expect(api.delete).toHaveBeenCalledExactlyOnceWith({ params: { app_id: target.id } })
+    expect(fake.console.apps.byAppId.delete).toHaveBeenCalledExactlyOnceWith({
+      params: { app_id: target.id },
+    })
     await openDelete('Starred', next.name)
     const nextDialog = screen.getByRole('alertdialog').element()
     await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -155,55 +163,82 @@ it('keeps the delete dialog pending after its starred source unmounts until both
     await expect.element(actions('Starred', next.name)).toHaveFocus()
   } finally {
     refresh.resolve(appPage([next]))
+    // Unmount first: clearing under mounted queries refetches data the test only seeded.
+    screen.unmount()
     queryClient.clear()
   }
 })
 
-it.each(['pointer', 'keyboard'] as const)(
-  'restores the %s card action after cancellation and keeps it keyboard-operable',
-  async (interaction) => {
-    const target = app('target', 'Research App')
-    const { screen, queryClient, actions } = await setup([target])
-    try {
-      const trigger = actions('All Apps', target.name)
-      await expect.element(trigger).toBeInTheDocument()
-      if (interaction === 'pointer') {
-        await screen.getByRole('link', { name: target.name }).hover()
-        await trigger.click()
-      } else {
-        trigger.element().focus()
-        await userEvent.keyboard('{Enter}')
-        await expect.element(screen.getByRole('menu')).toBeVisible()
-        await userEvent.keyboard('{End}')
-        await expect
-          .element(screen.getByRole('menuitem', { name: 'Delete', exact: true }))
-          .toHaveFocus()
-      }
-      await expect.element(screen.getByRole('menu')).toBeVisible()
-      const menu = screen.getByRole('menu').element()
-      if (interaction === 'pointer')
-        await screen.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-      else await userEvent.keyboard('{Enter}')
-      await expect.element(screen.getByRole('alertdialog')).toBeVisible()
-      await expect.poll(() => menu.isConnected).toBe(false)
-      await expect.element(screen.getByRole('textbox')).toHaveFocus()
-      const dialog = screen.getByRole('alertdialog').element()
-      await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
-      await expect.poll(() => dialog.isConnected).toBe(false)
-      await expect.element(trigger).toHaveFocus()
-      await expect.element(trigger).toBeVisible()
-      await userEvent.keyboard('{Enter}')
-      await expect.element(screen.getByRole('menu')).toBeVisible()
-      expect(api.delete).not.toHaveBeenCalled()
-    } finally {
-      queryClient.clear()
-    }
-  },
-)
+async function expectCancelledDeleteRestoresTrigger(
+  screen: Awaited<ReturnType<typeof setup>>['screen'],
+  menu: Element,
+  trigger: ReturnType<Awaited<ReturnType<typeof setup>>['actions']>,
+  fake: Awaited<ReturnType<typeof setup>>['fake'],
+) {
+  await expect.element(screen.getByRole('alertdialog')).toBeVisible()
+  await expect.poll(() => menu.isConnected).toBe(false)
+  await expect.element(screen.getByRole('textbox')).toHaveFocus()
+  const dialog = screen.getByRole('alertdialog').element()
+  await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect.poll(() => dialog.isConnected).toBe(false)
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toBeVisible()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(screen.getByRole('menu')).toBeVisible()
+  expect(fake.console.apps.byAppId.delete).not.toHaveBeenCalled()
+}
+
+async function withTargetAppSetup(
+  run: (
+    ctx: Awaited<ReturnType<typeof setup>> & { target: ReturnType<typeof app> },
+  ) => Promise<void>,
+) {
+  const target = app('target', 'Research App')
+  const ctx = await setup([target])
+  try {
+    await run({ ...ctx, target })
+  } finally {
+    ctx.screen.unmount()
+    ctx.queryClient.clear()
+  }
+}
+
+it('restores the pointer card action after cancellation', async () => {
+  await withTargetAppSetup(async ({ screen, actions, fake, target }) => {
+    const trigger = actions('All Apps', target.name)
+    await expect.element(trigger).toBeInTheDocument()
+    await screen.getByRole('link', { name: target.name }).hover()
+    await trigger.click()
+    await expect.element(screen.getByRole('menu')).toBeVisible()
+    const menu = screen.getByRole('menu').element()
+    await screen.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await expectCancelledDeleteRestoresTrigger(screen, menu, trigger, fake)
+  })
+})
+
+it('restores the keyboard card action after cancellation and keeps it keyboard-operable', async () => {
+  await withTargetAppSetup(async ({ screen, actions, fake, target }) => {
+    const trigger = actions('All Apps', target.name)
+    await expect.element(trigger).toBeInTheDocument()
+    trigger.element().focus()
+    await userEvent.keyboard('{Enter}')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Open Sidebar Web App', exact: true }))
+      .toHaveFocus()
+    await userEvent.keyboard('{End}')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Delete', exact: true }))
+      .toHaveFocus()
+    await expect.element(screen.getByRole('menu')).toBeVisible()
+    const menu = screen.getByRole('menu').element()
+    await userEvent.keyboard('{Enter}')
+    await expectCancelledDeleteRestoresTrigger(screen, menu, trigger, fake)
+  })
+})
 
 it('hands focus from the card context menu to deletion and restores the card link on cancel', async () => {
   const target = app('target', 'Research App')
-  const { screen, queryClient } = await setup([target])
+  const { screen, queryClient, fake } = await setup([target])
   try {
     const link = screen.getByRole('link', { name: target.name })
     await link.click({ button: 'right' })
@@ -217,8 +252,9 @@ it('hands focus from the card context menu to deletion and restores the card lin
     await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect.poll(() => dialog.isConnected).toBe(false)
     await expect.element(link).toHaveFocus()
-    expect(api.delete).not.toHaveBeenCalled()
+    expect(fake.console.apps.byAppId.delete).not.toHaveBeenCalled()
   } finally {
+    screen.unmount()
     queryClient.clear()
   }
 })
@@ -248,6 +284,7 @@ it('focuses the next card after deletion without moving the catalog scroll posit
     expect(element.scrollTop).toBe(scrollTopBefore)
     expect(element.scrollTop).toBeGreaterThan(0)
   } finally {
+    screen.unmount()
     queryClient.clear()
   }
 })
@@ -270,6 +307,7 @@ it('returns focus to the empty catalog when its last app is deleted without an e
     await expect.element(screen.getByRole('region', { name: 'Studio', exact: true })).toHaveFocus()
   } finally {
     noMotionStyle.remove()
+    screen.unmount()
     queryClient.clear()
   }
 })
@@ -296,6 +334,7 @@ it.each([
       .element(screen.getByRole('button', { name: `Star app: ${apps[focused]!.name}` }))
       .toHaveFocus()
   } finally {
+    screen.unmount()
     queryClient.clear()
   }
 })
@@ -313,6 +352,7 @@ it('falls back to the viewport when the source starred section disappears', asyn
     await expect.element(screen.getByRole('link', { name: remaining.name })).toBeVisible()
     await expect.element(screen.getByRole('region', { name: 'Studio', exact: true })).toHaveFocus()
   } finally {
+    screen.unmount()
     queryClient.clear()
   }
 })
@@ -333,6 +373,7 @@ it('focuses the next card primary control when that card has no actions', async 
       .element(screen.getByRole('button', { name: remaining.name, exact: true }))
       .toHaveFocus()
   } finally {
+    screen.unmount()
     queryClient.clear()
   }
 })

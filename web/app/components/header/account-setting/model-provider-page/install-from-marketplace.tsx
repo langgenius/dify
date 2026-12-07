@@ -6,12 +6,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import ProviderCard from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useMarketplaceAllPlugins } from './hooks'
 
@@ -102,7 +102,7 @@ const InstallFromMarketplace = ({
         <div className="flex h-5 items-center justify-between">
           <button
             type="button"
-            className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
+            className="flex items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
             onClick={handleToggle}
             aria-expanded={!collapse}
           >
@@ -131,18 +131,13 @@ const InstallFromMarketplace = ({
                 />
               </button>
             ) : (
-              <Link
+              <TextLink
                 target="_blank"
-                rel="noopener noreferrer"
                 href={marketplace.category(PluginCategoryEnum.model, { theme })}
-                className="inline-flex items-center system-sm-medium text-text-accent"
+                className="system-sm-medium"
               >
                 {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-                <span
-                  className="i-ri-arrow-right-up-line size-4 [&:dir(rtl)]:-scale-x-100"
-                  aria-hidden="true"
-                />
-              </Link>
+              </TextLink>
             )}
           </div>
         </div>

@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import inspect
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from flask import Flask
 from pytest_mock import MockerFixture
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 import core.app.apps.agent_app.app_generator as module
 import core.app.features.annotation_reply.annotation_reply as annotation_mod
 import core.moderation.input_moderation as input_moderation_mod
+from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_app import app_generator
 from core.app.apps.agent_app.app_config_manager import AgentAppConfig
@@ -46,15 +48,13 @@ from models.agent import (
     AgentSource,
     AgentStatus,
     AgentWorkingResourceStatus,
+    AgentWorkspace,
     AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource
 from models.model import App, AppMode, Conversation, Message, MessageAnnotation
-from services.agent.workspace_service import (
-    AgentWorkspaceBindingGenerationMismatchError,
-    AgentWorkspaceService,
-)
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 
@@ -419,10 +419,12 @@ class TestAppGeneratorCases:
             run_side_effect=None,
             handled=False,
             guard_query="query",
+            real_guards=False,
         ):
             generator._get_conversation = mocker.MagicMock(return_value=_conversation())
             generator._get_message = mocker.MagicMock(return_value=_message())
-            generator._run_input_guards = mocker.MagicMock(return_value=(handled, guard_query, None))
+            if not real_guards:
+                generator._run_input_guards = mocker.MagicMock(return_value=(handled, guard_query, None))
             resolved_agent = _agent(agent_id="a")
             resolved_config = _app_generator_snapshot(snapshot_id="s", agent_id="a")
             resolver_sessions: list[Session] = []
@@ -487,6 +489,30 @@ class TestAppGeneratorCases:
             assert runner.run.call_args.kwargs["home_snapshot_id"] == "home-1"
             assert "home_snapshot_ref" not in runner.run.call_args.kwargs
             queue_manager.publish_error.assert_not_called()
+
+        @pytest.mark.parametrize("overridden", [False, True])
+        def test_worker_passes_moderated_inputs_to_runner(self, generator, mocker, monkeypatch, overridden):
+            runner, _ = self._wire(generator, mocker, real_guards=True)
+            entity = _make_entity("query")
+            entity.app_config.app_id = "app1"
+            entity.inputs = {"name": "original"}
+            expected = {"name": "[redacted]"} if overridden else {"name": "original"}
+            calls = _patch_moderation(monkeypatch, returns=(overridden, expected, "query"))
+            _patch_annotation(monkeypatch)
+
+            generator._generate_worker(
+                flask_app=Flask(__name__),
+                context=contextvars.copy_context(),
+                application_generate_entity=entity,
+                queue_manager=_FakeQueueManager(),
+                conversation_id="conv",
+                message_id="msg",
+                user_from=UserFrom.END_USER,
+            )
+
+            assert calls[0]["inputs"] == {"name": "original"}
+            runner.run.assert_called_once()
+            assert runner.run.call_args.kwargs["inputs"] == expected
 
         def test_worker_passes_session_scope_config_version_to_runner(self, generator, mocker: MockerFixture):
             runner, _ = self._wire(generator, mocker)
@@ -850,6 +876,19 @@ def _binding(
     )
 
 
+def _binding_workspace(binding: AgentWorkspaceBinding, conversation: Conversation) -> AgentWorkspace:
+    """Build the active Workspace owning the conversation's binding."""
+    return AgentWorkspace(
+        id=binding.workspace_id,
+        tenant_id=binding.tenant_id,
+        app_id=binding.app_id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id=conversation.id,
+        owner_scope_key="root",
+        backend_workspace_ref="backend-workspace-1",
+    )
+
+
 def _persist(session: Session, *models: object) -> None:
     session.add_all(models)
     session.commit()
@@ -1094,17 +1133,17 @@ class TestResolveAgentCases:
             assert soul.prompt.system_prompt == "You are Iris."
 
         def test_existing_conversation_resolves_binding_snapshot_instead_of_latest_active_snapshot(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
+            self, sqlite_session: Session
+        ) -> None:
+            """Continue a conversation on its pinned generation after a new publication."""
             bound_agent = _resolve_agent_agent(active_snapshot_id="snap-2")
             pinned_snapshot = _resolve_agent_snapshot()
-            _persist(sqlite_session, bound_agent, pinned_snapshot)
+            active_snapshot = _resolve_agent_snapshot(snapshot_id="snap-2")
+            active_snapshot.version = 2
             conversation = _resolve_agent_conversation(binding_id="binding-1")
             binding = _binding()
-            get_active_binding = MagicMock(return_value=binding)
-            validate_generation = MagicMock()
-            monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", get_active_binding)
-            monkeypatch.setattr(AgentWorkspaceService, "validate_binding_generation", validate_generation)
+            workspace = _binding_workspace(binding, conversation)
+            _persist(sqlite_session, bound_agent, pinned_snapshot, active_snapshot, workspace, binding)
             app_model = _resolve_agent_app()
 
             _, config_id, config_version_kind, soul = AgentAppGenerator()._resolve_agent(
@@ -1119,21 +1158,13 @@ class TestResolveAgentCases:
             assert config_id == "snap-1"
             assert config_version_kind == "snapshot"
             assert soul.prompt.system_prompt == "You are Iris."
-            assert get_active_binding.call_args.kwargs["binding_id"] == "binding-1"
-            validate_generation.assert_called_once_with(
-                binding,
-                base_home_snapshot_id="home-1",
-                agent_config_version_id="snap-1",
-                agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-            )
 
-        def test_existing_conversation_rejects_unavailable_binding(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
+        def test_existing_conversation_rejects_unavailable_binding(self, sqlite_session: Session) -> None:
+            """An unavailable binding still blocks resume when an active snapshot exists."""
             bound_agent = _resolve_agent_agent(active_snapshot_id="snap-active")
-            _persist(sqlite_session, bound_agent)
+            active_snapshot = _resolve_agent_snapshot(snapshot_id="snap-active")
+            _persist(sqlite_session, bound_agent, active_snapshot)
             conversation = _resolve_agent_conversation(binding_id="binding-missing")
-            monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", MagicMock(return_value=None))
 
             with pytest.raises(AgentAppGeneratorError, match="Conversation participant Binding is unavailable"):
                 AgentAppGenerator()._resolve_agent(
@@ -1154,12 +1185,12 @@ class TestResolveAgentCases:
         )
         def test_existing_conversation_generation_mismatch_does_not_fallback_to_active_snapshot(
             self,
-            monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
             binding_home_id: str,
             binding_version_kind: AgentConfigVersionKind,
             snapshot_home_id: str,
-        ):
+        ) -> None:
+            """Reject a pinned Home or version-kind mismatch before resuming the conversation."""
             bound_agent = _resolve_agent_agent(active_snapshot_id="snap-active")
             conversation = _resolve_agent_conversation(binding_id="binding-1")
             binding = _binding(
@@ -1168,8 +1199,10 @@ class TestResolveAgentCases:
                 version_kind=binding_version_kind,
             )
             pinned_snapshot = _resolve_agent_snapshot(snapshot_id="snap-pinned", home_snapshot_id=snapshot_home_id)
-            _persist(sqlite_session, bound_agent, pinned_snapshot)
-            monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", MagicMock(return_value=binding))
+            active_snapshot = _resolve_agent_snapshot(snapshot_id="snap-active")
+            active_snapshot.version = 2
+            workspace = _binding_workspace(binding, conversation)
+            _persist(sqlite_session, bound_agent, pinned_snapshot, active_snapshot, workspace, binding)
 
             with pytest.raises(AgentWorkspaceBindingGenerationMismatchError):
                 AgentAppGenerator()._resolve_agent(

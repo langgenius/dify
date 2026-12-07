@@ -1,0 +1,70 @@
+---
+title: Password Field
+description: A password input with a toggle that reveals the typed value.
+---
+
+import { PasswordFieldFormDemo } from './demos/form'
+import { PasswordFieldHeroDemo } from './demos/hero'
+import { PasswordFieldStatesDemo } from './demos/states'
+
+<Demo preview={<PasswordFieldHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `PasswordField` for a password the user types and may reveal to check. It renders the [`InputGroup`](/components/input-group) surface, so its border, focus, invalid and disabled visuals match every other grouped input.
+- Set `autoComplete` on `PasswordFieldInput`; the types require it. Use `current-password` for an existing password and `new-password` for a password being set, so password managers fill or suggest the right value. `PasswordFieldInput` owns `type`.
+- Wrap the field in [`Field`](/components/field) with a `FieldLabel` for the label, validation and errors.
+- `PasswordFieldToggle` is optional. Give it an `aria-label` that stays the same in both states; `aria-pressed` reports whether the value is revealed. It is a `type="button"` button, so it never submits the form. Pressing it with a pointer keeps focus in the input, and it stays available while the input is read-only.
+- Set `disabled` on `PasswordField` to disable both the input and the toggle, and on the surrounding `Field` so `FieldLabel` receives `data-disabled` as well. A disabled `Field` alone reaches only the input.
+- Keep `PasswordField` for the user's own password on this site. The browser treats its value as that password, so it fills the saved password in and offers to save whatever is typed, including other secrets.
+- Ask for a new password once. The reveal toggle lets the user check what they typed, so a second "confirm password" input is unnecessary.
+
+## Anatomy
+
+```tsx
+import {
+  PasswordField,
+  PasswordFieldInput,
+  PasswordFieldToggle,
+} from '@langgenius/dify-ui/password-field'
+```
+
+```tsx
+<PasswordField>
+  <PasswordFieldInput autoComplete="current-password" />
+  <PasswordFieldToggle aria-label="Show password" />
+</PasswordField>
+```
+
+The anatomy mirrors the upstream Base UI Password Field preview. The reveal behavior is a local implementation until Base UI ships the primitive; the parts then wrap it without changing call sites.
+
+## Examples
+
+### In a form
+
+A password change form asks for the current password and one new password. A hidden `username` input tells password managers which account the new password belongs to. Native constraints and `validate` drive the field errors, which appear when the form is submitted and then update as the value changes. The submit button shows `loading` while the request runs and ignores repeated submits. A rejected current password comes back through `Form` `errors` and shows in the `FieldError` without `match`; enter `incorrect` as the current password to see it.
+
+<Demo preview={<PasswordFieldFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
+
+### Read-only and disabled
+
+A read-only temporary password can still be revealed. Setting `disabled` on both `Field` and `PasswordField` disables the label, input and toggle together, and the description says why.
+
+<Demo preview={<PasswordFieldStatesDemo />}>
+  <include meta='title="states.tsx"'>./demos/states.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                |
+| ---------------- | ----------------------------------------------------- |
+| `Tab`            | Moves focus from the input to the toggle.             |
+| `Enter`, `Space` | Reveals or masks the value when the toggle has focus. |
+
+## API reference
+
+<ApiReference module="password-field" />

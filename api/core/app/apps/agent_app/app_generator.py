@@ -26,6 +26,7 @@ from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from core.agent.workspace import WorkspaceOwnerScope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
@@ -67,7 +68,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.model import load_annotation_reply_config
-from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from services.conversation_service import ConversationService
 
 logger = logging.getLogger(__name__)
@@ -302,6 +303,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     home_snapshot_id=config_version.home_snapshot_id,
                     conversation_id=conversation.id,
                     query=query,
+                    inputs=application_generate_entity.inputs,
                     message_id=message.id,
                     model_name=application_generate_entity.model_conf.model,
                     queue_manager=queue_manager,
@@ -369,7 +371,8 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         """Apply input moderation + annotation reply before the backend call.
 
         Returns ``(handled, query, annotation_reply)``. Annotation output is
-        published by the caller only after this transaction commits.
+        published by the caller only after this transaction commits. Successful
+        moderation replaces the entity inputs with the checked values.
         """
         from core.app.apps.agent_app.app_runner import publish_text_answer
         from core.app.features.annotation_reply.annotation_reply import AnnotationReplyFeature
@@ -383,7 +386,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         # content moderation (sensitive_word_avoidance); a blocked input yields a
         # preset answer, an "overridden" action returns a sanitized query.
         try:
-            _, _, query = InputModeration().check(
+            _, inputs, query = InputModeration().check(
                 app_id=app_config.app_id,
                 tenant_id=app_config.tenant_id,
                 app_config=app_config,
@@ -395,6 +398,8 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         except ModerationError as e:
             publish_text_answer(queue_manager=queue_manager, model_name=model_name, answer=str(e), user_query=query)
             return True, query, None
+
+        application_generate_entity.inputs = inputs
 
         # annotation reply: a matching annotation answers the turn deterministically.
         if query:
@@ -478,7 +483,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             session=session,
         )
         if conversation_binding is not None:
-            AgentWorkspaceService.validate_binding_generation(
+            validate_binding_generation(
                 conversation_binding,
                 base_home_snapshot_id=snapshot.home_snapshot_id,
                 agent_config_version_id=snapshot.id,
@@ -499,8 +504,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
 
         if conversation is None or conversation.agent_workspace_binding_id is None:
             return None
-        binding = AgentWorkspaceService.get_active_binding(
-            session=session,
+        binding = AgentWorkspaceRepository(session=session).get_active_binding(
             tenant_id=tenant_id,
             binding_id=conversation.agent_workspace_binding_id,
             expected_owner_scope=WorkspaceOwnerScope(

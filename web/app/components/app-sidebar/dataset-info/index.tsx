@@ -1,7 +1,7 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toChunkingMode } from '@/app/components/datasets/dataset-fields'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -48,7 +48,7 @@ const DatasetInfo = ({ expand }: DatasetInfoProps) => {
         {expand && (
           <>
             <div className="flex min-w-0 flex-1 flex-col items-start justify-start gap-0.5">
-              <div className="flex w-full min-w-0 items-center gap-2 pr-1">
+              <div className="flex w-full min-w-0 items-center gap-2 pe-1">
                 <div
                   className="min-w-0 flex-1 truncate system-md-semibold text-text-secondary"
                   title={dataset.name}
@@ -86,4 +86,4 @@ const DatasetInfo = ({ expand }: DatasetInfoProps) => {
     </div>
   )
 }
-export default React.memo(DatasetInfo)
+export default memo(DatasetInfo)

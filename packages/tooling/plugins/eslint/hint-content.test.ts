@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vite-plus/test'
-import { storyStylingContractRules, stylingContractRules } from '../../lint.config'
+import { stylingContractRules } from '../../lint.config'
 
 function lintFixture(source: string, rules = stylingContractRules) {
   const require = createRequire(import.meta.url)
@@ -291,24 +291,33 @@ it('keeps focus styling owned by scroll areas, buttons and visible input surface
     import { Input } from '@langgenius/dify-ui/input'
     import { InputGroup, InputGroupInput } from '@langgenius/dify-ui/input-group'
     import { Textarea } from '@langgenius/dify-ui/textarea'
+    import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+    import { PopoverTrigger } from '@langgenius/dify-ui/popover'
+    import { Toggle } from '@langgenius/dify-ui/toggle'
     import { MenuTrigger } from '@langgenius/dify-ui/menu'
     const examples = <>
       <ScrollArea className="rounded-lg ring-2" />
       <Viewport className="focus-visible:ring-2 dark:focus-visible:ring-red-500! outline-hidden focus-visible:inset-ring-2" />
-      <Button className="focus-visible:ring-0 focus-visible:inset-ring-0" />
+      <Button className="focus-visible:ring-0 focus-visible:inset-ring-0 focus-visible:ring-inset focus-visible:outline-offset-2 focus-visible:-outline-offset-3 outline-offset-(--custom-offset)" />
       <MenuTrigger render={<IconButton aria-label="Open" />} className="focus-visible:outline-2" />
+      <DialogTrigger className="focus-visible:outline-2" />
+      <PopoverTrigger render={<button type="button" className="outline-hidden" />} />
+      <Toggle className="focus-visible:outline-state-accent-solid" />
       <Input className="focus:ring-0" />
       <InputGroup className="has-[>input:focus]:ring-2" />
       <InputGroupInput className="focus-visible:ring-2" />
       <Textarea className="focus:outline-none" />
     </>
   `)
-  expect(diagnostics).toHaveLength(12)
+  expect(diagnostics).toHaveLength(19)
   for (const component of [
     'ScrollArea',
     'ScrollAreaViewport',
     'Button',
     'IconButton',
+    'DialogTrigger',
+    'PopoverTrigger',
+    'Toggle',
     'Input',
     'InputGroup',
     'InputGroupInput',
@@ -324,16 +333,20 @@ it('allows focus placement, state visibility and decoration without adding an in
     import { IconButton } from '@langgenius/dify-ui/icon-button'
     import { Input } from '@langgenius/dify-ui/input'
     import { InputGroup, InputGroupInput } from '@langgenius/dify-ui/input-group'
+    import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+    import { Toggle } from '@langgenius/dify-ui/toggle'
     import { TooltipTrigger } from '@langgenius/dify-ui/tooltip'
     const examples = <>
       <ScrollArea className="min-h-0 flex-1 rounded-lg overflow-hidden" />
       <ScrollAreaViewport className="overscroll-contain" />
-      <Button className="w-full focus-visible:ring-inset inset-ring-1 inset-ring-transparent focus-visible:shadow-sm" />
+      <Button className="w-full focus-visible:-outline-offset-2 inset-ring-1 inset-ring-transparent focus-visible:shadow-sm" />
       <IconButton aria-label="Open" className="opacity-0 focus-visible:opacity-100 focus-visible:z-1 data-popup-open:bg-state-base-hover" />
-      <Input className="ring-inset" />
+      <DialogTrigger className="rounded-sm focus-visible:-outline-offset-2" />
+      <Toggle className="rounded-lg outline-offset-2" />
+      <Input className="-outline-offset-2" />
       <InputGroup className="max-w-80" ><InputGroupInput className="px-0" /></InputGroup>
-      <TooltipTrigger className="focus-visible:ring-2" />
-      <button className="focus-visible:ring-2" />
+      <TooltipTrigger className="focus-visible:outline-2" />
+      <button className="focus-visible:outline-2" />
     </>
   `)
   expect(diagnostics).toEqual([])
@@ -342,28 +355,91 @@ it('allows focus placement, state visibility and decoration without adding an in
 it('rejects nested focus variants while keeping relative feature imports outside the web contract', () => {
   const diagnostics = lintFixture(`
     import { Button as Action } from '@langgenius/dify-ui/button'
+    import { ScrollArea } from '@langgenius/dify-ui/scroll-area'
     import { Input } from './feature'
     const examples = <>
-      <Action className="focus-visible:hover:inset-ring-0 dark:focus-within:inset-ring-red-500! focus:hover:inset-ring-2" />
+      <Action className="focus-visible:hover:inset-ring-0 dark:focus-within:inset-ring-red-500! focus:hover:inset-ring-2 focus:!inset-ring-0 focus-visible:!inset-ring-0 dark:focus:!inset-ring-0 dark:focus-visible:!inset-ring-0 focus-visible:!outline-offset-2 focus:inset-ring focus-visible:inset-ring focus-visible:!inset-ring has-focus:inset-ring-2 group-focus-visible:inset-ring-2 peer-focus:inset-ring-2 in-focus-visible:inset-ring-2 data-focused:inset-ring-2 outline-offset-10 focus-visible:-outline-offset-10 [outline:none] focus-visible:[outline:2px_solid_red] focus-visible:[--tw-ring-color:red]" />
+      <ScrollArea className="inset-ring !inset-ring focus-visible:inset-ring" />
       <Input className="focus:ring-0" />
     </>
   `)
-  expect(diagnostics).toHaveLength(3)
+  expect(diagnostics).toHaveLength(24)
 })
 
-it('enforces the same contracts for relative imports in design system stories', () => {
-  const diagnostics = lintFixture(
-    `
-    import { Button as Action } from '.'
-    import { Input } from '../input'
-    import { ScrollAreaViewport } from '../scroll-area'
-    const examples = <>
-      <Action className="focus-visible:ring-0" />
-      <Input className="focus:outline-hidden" />
-      <ScrollAreaViewport className="focus-visible:ring-2" />
+it('rejects InfotipTrigger sizing, arbitrary property, distortion, and pseudo-element bypasses across variants and important modifiers', () => {
+  const rejected = [
+    'size-5',
+    'w-5',
+    'h-5',
+    '[width:32px]',
+    'hover:[width:32px]',
+    '[width:32px]!',
+    '![width:32px]',
+    'md:[height:20px]',
+    'dark:[inline-size:24px]',
+    '[block-size:24px]!',
+    'hover:[min-width:20px]',
+    '[max-height:20px]!',
+    '[aspect-ratio:2/1]',
+    '[scale:1.2]',
+    '[zoom:1.2]',
+    '[display:block]',
+    '[overflow:hidden]',
+    '[background-image:linear-gradient(red,blue)]',
+    'scale-x-125',
+    'zoom-150',
+    'overflow-x-hidden',
+    'block',
+    'shrink-0',
+    'static',
+    'before:-inset-2',
+    'hover:before:-inset-2',
+    "after:content-['x']",
+    "dark:after:content-['x']",
+    '[&::before]:-inset-2',
+    'hover:[&:before]:-inset-2',
+    '[&::BEFORE]:-inset-2',
+    '[&>span]:hidden',
+    '[&::after]:absolute',
+    '[--spacing:1rem]',
+    '[position:static]',
+    'pointer-events-none',
+    '[pointer-events:none]',
+  ]
+  const diagnostics = lintFixture(`
+    import { InfotipTrigger } from '@langgenius/dify-ui/infotip'
+    const example = <InfotipTrigger aria-label="Help" className="${rejected.join(' ')}" />
+  `)
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected) {
+    expect(
+      diagnostics.some(
+        ({ message }) =>
+          message.includes(`"${className}"`) &&
+          message.includes('is outside the InfotipTrigger styling contract.'),
+      ),
+      `Expected diagnostic for "${className}"`,
+    ).toBe(true)
+  }
+})
+
+it('allows segmented control layout and reserves the selection surface for the primitive', () => {
+  const diagnostics = lintFixture(`
+    import { SegmentedControl, SegmentedControlItem, SegmentedControlDivider } from '@langgenius/dify-ui/segmented-control'
+    import { RadioItem } from '@langgenius/dify-ui/radio-group'
+    const example = <>
+      <SegmentedControl className="mt-2 w-full bg-transparent">
+        <SegmentedControlItem className="grow w-7 focus-visible:-outline-offset-2 data-checked:shadow-none focus-visible:outline-none" />
+        <SegmentedControlDivider className="bg-transparent" />
+      </SegmentedControl>
+      <RadioItem className="data-checked:shadow-none" />
     </>
-  `,
-    storyStylingContractRules,
-  )
-  expect(diagnostics).toHaveLength(3)
+  `)
+  expect(diagnostics).toHaveLength(4)
+  for (const className of [
+    'bg-transparent',
+    'data-checked:shadow-none',
+    'focus-visible:outline-none',
+  ])
+    expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
 })

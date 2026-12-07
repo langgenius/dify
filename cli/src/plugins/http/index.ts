@@ -1,6 +1,8 @@
+import type { FormData, RequestInit } from 'undici'
 import type { ServerErrorBody } from '@/errors/base'
 import type { ErrorCodeValue } from '@/errors/codes'
 import type { CatalogService } from '@/plugins/catalog'
+import { fetch, Headers } from 'undici'
 import { BaseError, HttpClientError, LOGIN_HINT, unknownError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { errorMessage } from '@/errors/message'
@@ -191,8 +193,8 @@ export const http = definePlugin({
         throw new BaseError({
           code: ErrorCode.NetworkConnection,
           message: deadlineExpired
-            ? `${req.method} ${url} timed out after ${timeoutMs}ms`
-            : `network error calling ${req.method} ${url}`,
+            ? `${req.method} ${url.href} timed out after ${timeoutMs}ms`
+            : `network error calling ${req.method} ${url.href}`,
           cause,
         })
       } finally {

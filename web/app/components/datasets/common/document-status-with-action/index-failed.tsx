@@ -1,17 +1,16 @@
 'use client'
-import type { FC } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
 import { useEffect, useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { retryErrorDocs } from '@/service/datasets'
 import StatusWithAction from './status-with-action'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-}>
+}
 type IIndexState = {
   value: string
 }
@@ -33,7 +32,7 @@ const indexStateReducer = (state: IIndexState, action: IAction) => {
   }
 }
 
-const RetryButton: FC<Props> = ({ datasetId }) => {
+const RetryButton = ({ datasetId }: Props) => {
   const { t } = useTranslation(['dataset'])
   const [indexState, dispatch] = useReducer(indexStateReducer, { value: 'success' })
   const {
@@ -54,7 +53,8 @@ const RetryButton: FC<Props> = ({ datasetId }) => {
       await retryErrorDocs({ datasetId, document_ids })
       refetchErrorDocs()
       dispatch({ type: 'success' })
-    } catch {
+    } catch (error) {
+      reportRequestError(error)
       dispatch({ type: 'error' })
     }
   }

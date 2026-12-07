@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { CommonNodeType, NodeDefault } from '../../types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 
 const metaData = genNodeMetaData({
   sort: 0.05,

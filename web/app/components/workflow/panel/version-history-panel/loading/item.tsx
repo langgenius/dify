@@ -1,6 +1,5 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type ItemProps = {
   titleWidth: string
@@ -9,11 +8,11 @@ type ItemProps = {
   isLast: boolean
 }
 
-const Item: FC<ItemProps> = ({ titleWidth, releaseNotesWidth, isFirst, isLast }) => {
+const Item = ({ titleWidth, releaseNotesWidth, isFirst, isLast }: ItemProps) => {
   return (
     <div className="relative flex gap-x-1 p-2">
       {!isLast && (
-        <div className="absolute top-6 left-4 h-[calc(100%-0.75rem)] w-0.5 bg-divider-subtle" />
+        <div className="absolute inset-s-4 top-6 h-[calc(100%-0.75rem)] w-0.5 bg-divider-subtle" />
       )}
       <div className="flex h-5 w-4.5 shrink-0 items-center justify-center">
         <div className="size-2 rounded-lg border-2 border-text-quaternary" />
@@ -37,4 +36,4 @@ const Item: FC<ItemProps> = ({ titleWidth, releaseNotesWidth, isFirst, isLast })
   )
 }
 
-export default React.memo(Item)
+export default memo(Item)

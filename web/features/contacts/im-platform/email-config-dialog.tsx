@@ -15,6 +15,8 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { canRetainCredential } from './credential-draft'
 import { useSaveContactImCredentials, useTestContactImConnection } from './hooks'
@@ -145,14 +147,9 @@ export function ContactEmailConfigContent({
             i18nKey={($) => $['imPlatform.email.description']}
             components={{ emphasis: <span className="text-text-secondary" /> }}
           />{' '}
-          <a
-            className="text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-            href={docLink('/use-dify/nodes/human-input')}
-            rel="noreferrer"
-            target="_blank"
-          >
+          <TextLink href={docLink('/use-dify/workspace/channels/overview')} target="_blank">
             {t(($) => $['imPlatform.learnMore'])}
-          </a>
+          </TextLink>
         </DialogDescription>
       </DialogHeader>
 
@@ -184,7 +181,7 @@ export function ContactEmailConfigContent({
                 components={{
                   apiKey: (
                     <a
-                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       href="https://resend.com/docs/dashboard/api-keys/introduction"
                       rel="noreferrer"
                       target="_blank"
@@ -194,7 +191,7 @@ export function ContactEmailConfigContent({
                   ),
                   resend: (
                     <a
-                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="rounded-sm underline decoration-text-tertiary/30 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       href="https://www.resend.com/"
                       rel="noreferrer"
                       target="_blank"
@@ -223,7 +220,7 @@ export function ContactEmailConfigContent({
               <Input
                 required={!canRetainField(ContactImProviderField.SenderEmail)}
                 disabled={credentialsDisabled}
-                autoComplete="email"
+                autoComplete="off"
                 placeholder="joe@example.com"
                 type="email"
                 value={values.senderEmail}
@@ -245,14 +242,16 @@ export function ContactEmailConfigContent({
 
             <Field name="senderName">
               <div>
-                <FieldLabel className="block">
-                  {t(($) => $['imPlatform.email.senderName'])}
-                </FieldLabel>
-                {!canRetainField(ContactImProviderField.SenderName) && (
-                  <span aria-hidden className="text-text-destructive-secondary">
-                    *
-                  </span>
-                )}
+                <div className="flex items-center gap-1">
+                  <FieldLabel className="block">
+                    {t(($) => $['imPlatform.email.senderName'])}
+                  </FieldLabel>
+                  {!canRetainField(ContactImProviderField.SenderName) && (
+                    <span aria-hidden className="system-xs-regular text-text-destructive-secondary">
+                      *
+                    </span>
+                  )}
+                </div>
                 <FieldDescription className="pt-0">
                   {t(($) => $['imPlatform.email.senderNameDescription'])}
                 </FieldDescription>
@@ -261,7 +260,7 @@ export function ContactEmailConfigContent({
                 required={!canRetainField(ContactImProviderField.SenderName)}
                 disabled={credentialsDisabled}
                 maxLength={255}
-                autoComplete="organization"
+                autoComplete="off"
                 placeholder="joe"
                 value={values.senderName}
                 onChange={(event) => {
@@ -293,14 +292,12 @@ export function ContactEmailConfigContent({
                     : t(($) => $['imPlatform.email.apiKeyDescription'])}
                 </FieldDescription>
               </div>
-              <Input
+              <SecretInput
                 disabled={credentialsDisabled}
-                autoComplete="off"
                 placeholder={
                   canRetainSecret ? '••••••••' : t(($) => $['imPlatform.email.apiKeyPlaceholder'])
                 }
                 required={!canRetainSecret}
-                type="password"
                 value={apiKey}
                 onChange={(event) => {
                   const value = event.currentTarget.value

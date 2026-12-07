@@ -36,6 +36,9 @@ it('shows guidance and opens the migration confirmation for editors', async () =
     .element(page.getByText('workflow.nodes.humanInputMigration.banner.description'))
     .toBeVisible()
   await expect
+    .element(page.getByRole('button', { name: 'common.operation.close' }))
+    .not.toBeInTheDocument()
+  await expect
     .element(
       page.getByRole('link', { name: /workflow.nodes.humanInputMigration.banner.learnMore/ }),
     )

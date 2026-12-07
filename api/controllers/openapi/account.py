@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 from flask import request
@@ -8,6 +7,7 @@ from flask_restx import Resource
 from werkzeug.exceptions import NotFound, Unauthorized
 
 from constants.oauth_bearer import Scope
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
 from controllers.openapi._models import (
@@ -24,8 +24,10 @@ from controllers.openapi.auth.requirements import CheckScope, CheckSubject
 from controllers.openapi.auth.subjects import AccountSubject
 from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
+from libs.datetime_utils import to_utc_iso
 from libs.rate_limit import LIMIT_ME_PER_ACCOUNT, enforce
 from machinery.context import AccountRequestContext
+from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountSessionNotFoundError
 from services.entities.account_access_entities import AccountSessionSnapshot, AccountWorkspaceSnapshot
 from services.entities.account_entities import AccountSnapshot
@@ -38,10 +40,18 @@ class AccountApi(Resource):
         kind=Kind.OBJECT,
         summary="Current account",
         examples=(Example(title="Show the logged-in account and its workspaces", input={}),),
+        pat_policy=PersonalAccessTokenPolicy.IDENTITY_DISCOVERY,
         requirements=(CheckSubject(allowed=(AccountSubject,)), CheckScope(Scope.FULL)),
         returns=(200, AccountResponse, "Account info"),
     )
     def get(self, ctx: Context):
+        """Return account details with workspace visibility bounded by PAT scope.
+
+        The account snapshot supplies current memberships and the default workspace.
+        A PAT's admitted workspace IDs narrow that snapshot; the returned default is
+        present only when its workspace remains visible. Non-PAT requests have no
+        workspace filter. This handler is read-only and does not change membership.
+        """
         request_context = _request_context(ctx)
         enforce(LIMIT_ME_PER_ACCOUNT, key=f"account:{request_context.account_id}")
 
@@ -49,12 +59,19 @@ class AccountApi(Resource):
             snapshot = application_services().accounts.access.get(request_context)
         except AccountNotFoundError:
             raise Unauthorized("account not found") from None
+        workspaces = tuple(
+            workspace for workspace in snapshot.workspaces if scope_admits(ctx.personal_workspace_ids, workspace.id)
+        )
+        visible_workspace_ids = {workspace.id for workspace in workspaces}
+        default_workspace_id = (
+            snapshot.default_workspace_id if snapshot.default_workspace_id in visible_workspace_ids else None
+        )
         return AccountResponse(
             subject_type=ctx.subject.subject_type,
             subject_email=snapshot.account.email,
             account=_account_payload(snapshot.account),
-            workspaces=[_workspace_payload(workspace) for workspace in snapshot.workspaces],
-            default_workspace_id=snapshot.default_workspace_id,
+            workspaces=[_workspace_payload(workspace) for workspace in workspaces],
+            default_workspace_id=default_workspace_id,
         )
 
 
@@ -131,23 +148,15 @@ def _request_context(ctx: Context) -> AccountRequestContext:
     )
 
 
-def _iso(dt: datetime | None) -> str | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=UTC)
-    return dt.isoformat().replace("+00:00", "Z")
-
-
 def _session_row(session: AccountSessionSnapshot) -> SessionRow:
     return SessionRow(
         id=session.id,
         prefix=session.prefix,
         client_id=session.client_id,
         device_label=session.device_label,
-        created_at=_iso(session.created_at),
-        last_used_at=_iso(session.last_used_at),
-        expires_at=_iso(session.expires_at),
+        created_at=to_utc_iso(session.created_at),
+        last_used_at=to_utc_iso(session.last_used_at),
+        expires_at=to_utc_iso(session.expires_at),
     )
 
 

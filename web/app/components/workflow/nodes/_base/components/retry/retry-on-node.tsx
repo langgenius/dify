@@ -1,6 +1,5 @@
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiAlertFill, RiCheckboxCircleFill, RiLoader2Line } from '@remixicon/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
@@ -43,19 +42,19 @@ const RetryOnNode = ({ data }: RetryOnNodeProps) => {
             })}
           {isRunning && (
             <>
-              <RiLoader2Line className="mr-1 size-3.5 animate-spin" />
+              <span aria-hidden="true" className="me-1 i-ri-loader-2-line size-3.5 animate-spin" />
               {t(($) => $['nodes.common.retry.retrying'], { ns: 'workflow' })}
             </>
           )}
           {isSuccessful && (
             <>
-              <RiCheckboxCircleFill className="mr-1 size-3.5" />
+              <span aria-hidden="true" className="me-1 i-ri-checkbox-circle-fill size-3.5" />
               {t(($) => $['nodes.common.retry.retrySuccessful'], { ns: 'workflow' })}
             </>
           )}
           {(isFailed || isException) && (
             <>
-              <RiAlertFill className="mr-1 size-3.5" />
+              <span aria-hidden="true" className="me-1 i-ri-alert-fill size-3.5" />
               {t(($) => $['nodes.common.retry.retryFailed'], { ns: 'workflow' })}
             </>
           )}

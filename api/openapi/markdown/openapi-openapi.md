@@ -1,5 +1,5 @@
 # OpenAPI
-User-scoped programmatic API (bearer auth)
+User-scoped programmatic API (bearer auth). A stream operation called with the header X-Dify-Stream-Result: job runs as a background job and answers JSON with the job's state instead of the stream; X-Dify-Job-Wait-Seconds sets how long it waits for a result and Idempotency-Key makes a repeated call return the first job. Without the header it streams. A file operation called with the header X-Dify-File-Result: transfer parks its file and answers JSON with a transfer id and a short-lived download link instead of the bytes. Without the header it answers the file itself.
 
 ## Version: 1.0
 
@@ -39,6 +39,13 @@ Machine-readable catalog of every op on this surface
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /account
+**Return account details with workspace visibility bounded by PAT scope**
+
+The account snapshot supplies current memberships and the default workspace.
+A PAT's admitted workspace IDs narrow that snapshot; the returned default is
+present only when its workspace remains visible. Non-PAT requests have no
+workspace filter. This handler is read-only and does not change membership.
+
 #### Responses
 
 | Code | Description | Schema |
@@ -93,7 +100,7 @@ Machine-readable catalog of every op on this surface
 | mode | query | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
 | name | query | Filter by a name substring; an app id returns that one app and ignores `mode` | No | string |
 | page | query |  | No | integer, <br>**Default:** 1 |
-| workspace_id | query |  | Yes | string (uuid) |
+| workspace_id | query | Only the apps of this workspace; leave it out to list the apps of every workspace | No | string (uuid) |
 
 #### Responses
 
@@ -101,6 +108,25 @@ Machine-readable catalog of every op on this surface
 | ---- | ----------- | ------ |
 | 200 | App list | **application/json**: [AppListResponse](#applistresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /apps/{app_id}
+**Delete the app**
+
+Answers 404 when the app does not exist in the workspace and 403 when the
+caller is not allowed to delete it.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | App deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /apps/{app_id}
@@ -120,6 +146,12 @@ Machine-readable catalog of every op on this surface
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/advanced-chat:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -136,8 +168,66 @@ Machine-readable catalog of every op on this surface
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/api-keys
+**List the app's API keys**
+
+Every key is returned with its full token. Answers 404 when the app does
+not exist in the workspace or the token cannot reach it.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | API keys | **application/json**: [AppApiKeyListResponse](#appapikeylistresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/api-keys
+**Create an API key for the app**
+
+The full token is returned only in this response; store it securely.
+Answers 400 when the app has reached its API key limit and 409 when the
+app is an agent app that has not been published.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | API key created | **application/json**: [AppApiKeyRow](#appapikeyrow)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /apps/{app_id}/api-keys/{api_key_id}
+**Delete an API key of the app**
+
+Answers 404 when `api_key_id` is not a valid id or names no key of this app.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| api_key_id | path |  | Yes | string |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | API key deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /apps/{app_id}/app-info/advanced-chat
@@ -351,6 +441,12 @@ Machine-readable catalog of every op on this surface
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/chat:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -367,11 +463,17 @@ Machine-readable catalog of every op on this surface
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/completion:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -388,7 +490,7 @@ Machine-readable catalog of every op on this surface
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -429,6 +531,12 @@ Machine-readable catalog of every op on this surface
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/draft/advanced-chat:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -445,7 +553,7 @@ Machine-readable catalog of every op on this surface
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -472,6 +580,12 @@ Machine-readable catalog of every op on this surface
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/draft/workflow:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -488,7 +602,7 @@ Machine-readable catalog of every op on this surface
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -600,6 +714,8 @@ Upload a file to use as an input variable when running the app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Form definition | **application/json**: [HumanInputFormDefinitionResponse](#humaninputformdefinitionresponse)<br> |
+| 409 | Conflict | **application/json**: [AlreadySubmittedError](#alreadysubmittederror)<br>[ErrorBody](#errorbody)<br> |
+| 410 | Gone | **application/json**: [ExpiredError](#expirederror)<br>[ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/human-input-forms/{form_token}:submit
@@ -621,6 +737,53 @@ Upload a file to use as an input variable when running the app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Form submitted | **application/json**: [FormSubmitResponse](#formsubmitresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidInputError](#invalidinputerror)<br>[ErrorBody](#errorbody)<br> |
+| 409 | Conflict | **application/json**: [AlreadySubmittedError](#alreadysubmittederror)<br>[WorkflowNotActiveError](#workflownotactiveerror)<br>[ErrorBody](#errorbody)<br> |
+| 410 | Gone | **application/json**: [ExpiredError](#expirederror)<br>[ErrorBody](#errorbody)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/jobs/{job_id}:stop
+**Stop a job of the caller**
+
+Precondition: the guards admitted the caller for the app.
+Postcondition: a job that is not final is asked to stop and its state is returned; 404 job_not_found when
+the job is missing, expired or not the caller's for this app.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| job_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Job state | **application/json**: [JobState](#jobstate)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/jobs/{job_id}:wait
+**Wait for a job of the caller**
+
+Precondition: the guards admitted the caller for the app.
+Postcondition: the job's state with hints after waiting up to query.wait_seconds; 404 job_not_found when the
+job is missing, expired or not the caller's for this app.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| wait_seconds | query | How long to wait for a final state, at most 10 seconds; 0 looks once and answers without waiting | No | integer, <br>**Default:** 10 |
+| app_id | path |  | Yes | string |
+| job_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Job state | **application/json**: [JobState](#jobstate)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1147,6 +1310,12 @@ Upload a file to use as an input variable when running the app
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/workflow:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -1163,7 +1332,7 @@ Upload a file to use as an input variable when running the app
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Run result (SSE stream) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1185,7 +1354,34 @@ Upload a file to use as an input variable when running the app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Published | **application/json**: [PublishResponse](#publishresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ServiceApiDisabledError](#serviceapidisablederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /mcp
+**Serve one MCP JSON-RPC message**
+
+Precondition: a POST to the openapi blueprint. Postcondition: 404, as for an unknown path, before
+anything else when ``OPENAPI_MCP_ENABLED`` is false. Otherwise 200 with a JSON-RPC reply
+(result, or error for an unsupported tool name); 400 with a JSON-RPC INVALID_REQUEST error, before the
+message is parsed, when the ``MCP-Protocol-Version`` header names a version this server does not support
+(``initialize`` is exempt; no header means 2025-03-26; the error's ``id`` is null when the message has none);
+202 with no body for a notification or an unparsable message that has no ``id``; 400 with a JSON-RPC error
+for any other unparsable message; 413 with a JSON-RPC error when the body is above
+``MCP_MAX_BODY_BYTES`` and sent with a ``Content-Length`` (checked before the body is read and
+before any login check); a body above the cap sent without a ``Content-Length`` (chunked) is
+cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is
+read, when an ``Origin`` header is present and is neither this server's own nor in
+``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
+answer as any request on this surface does, with its error body and headers: 401 for a missing
+or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
+when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skill`` have no login check.
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success |  |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /node-types
@@ -1322,6 +1518,69 @@ Upload a file to use as an input variable when running the app
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [POST] /transfers
+**Precondition: an admitted caller**
+
+Postcondition: 201 with a new incoming transfer the caller owns,
+its upload link and commands. Nothing is stored until a file is sent to the link. 503 while file
+transfers are off, checked before any other guard.
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [UploadPreparePayload](#uploadpreparepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Upload prepared | **application/json**: [UploadPrepared](#uploadprepared)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /transfers/{transfer_id}
+**Precondition: ``token`` in the query string**
+
+Postcondition: 200 with the parked file as an attachment,
+streamed from storage with its stored size as ``Content-Length``, while its download link works; the token
+is checked before a slot is taken, and the slot is held until the response closes. Refusals: 404 unknown,
+wrong token or an upload, 410 link expired, 429 when every slot is taken, 503 while file transfers are off.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| transfer_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success |  |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /transfers/{transfer_id}
+**Precondition: ``token`` in the query string**
+
+Postcondition: 200 with the received file's facts and
+the next step; the token is checked before the body is read. Refusals: 404 unknown or wrong token,
+410 link expired, 409 different bytes already received, 413 too large, 400 not one file part or a
+folder upload that is not a zip, 429 when every slot is taken, 503 while file transfers are off.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| transfer_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success |  |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces
 #### Parameters
 
@@ -1350,6 +1609,125 @@ Upload a file to use as an input variable when running the app
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workspace detail | **application/json**: [WorkspaceDetailResponse](#workspacedetailresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/api-tool-providers
+**List the workspace's API tool providers, one page at a time**
+
+Every entry carries the provider name, icon, description, labels, and
+the names of the tools its schema defines — never credential values.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | API tool providers | **application/json**: [ApiToolProviderListResponse](#apitoolproviderlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/api-tool-providers
+**Add an API tool provider**
+
+`schema` is an OpenAPI schema of `schema_type` that defines the
+provider's tools; `credentials` configures how calls authenticate.
+Answers 400 for a duplicate name, an invalid schema, or invalid
+credentials. The response masks credential values.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ApiToolProviderPayload](#apitoolproviderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Provider created | **application/json**: [ApiToolProviderResponse](#apitoolproviderresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /workspaces/{workspace_id}/api-tool-providers/{provider_name}
+**Delete an API tool provider**
+
+Apps that used the provider's tools lose them; the credential is gone
+for good. Answers 404 when `provider_name` names no provider.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_name | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Provider deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/api-tool-providers/{provider_name}
+**Read one API tool provider**
+
+`credentials` echoes back with secret values masked. Answers 404 when
+`provider_name` names no provider.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_name | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | API tool provider | **application/json**: [ApiToolProviderResponse](#apitoolproviderresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /workspaces/{workspace_id}/api-tool-providers/{provider_name}
+**Replace an API tool provider**
+
+Full replace: the stored icon, schema, credentials, disclaimer, and
+labels become the request's. A body `name` different from
+`provider_name` renames the provider. Answers 404 when `provider_name`
+names no provider and 400 for invalid input.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_name | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ApiToolProviderPayload](#apitoolproviderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Provider replaced | **application/json**: [ApiToolProviderResponse](#apitoolproviderresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /workspaces/{workspace_id}/apps/advanced-chat
@@ -1454,6 +1832,293 @@ Upload a file to use as an input variable when running the app
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /workspaces/{workspace_id}/datasets
+**List the workspace's knowledge bases, optionally filtered by name**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| query | query | Words to match in the knowledge base name | No | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Knowledge bases | **application/json**: [DatasetListResponse](#datasetlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/datasets
+**Create an empty knowledge base**
+
+`provider=external` binds an external
+knowledge API instead of indexing documents locally.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [DatasetCreatePayload](#datasetcreatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Knowledge base created | **application/json**: [DatasetResponse](#datasetresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /workspaces/{workspace_id}/datasets/{dataset_id}
+**Delete a knowledge base and its documents**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Knowledge base deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/datasets/{dataset_id}
+**Read one knowledge base by id**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Knowledge base | **application/json**: [DatasetDetailResponse](#datasetdetailresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PATCH] /workspaces/{workspace_id}/datasets/{dataset_id}
+**Update a knowledge base**
+
+Only the fields present in the body change.
+
+Indexing settings are fixed after creation; changing them rebuilds the
+whole index and is not exposed here.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [DatasetUpdatePayload](#datasetupdatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Knowledge base updated | **application/json**: [DatasetDetailResponse](#datasetdetailresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/datasets/{dataset_id}/document-batches/{batch}
+**Aggregate indexing status for a batch: `error` if any document failed,**
+
+`available` once all complete, even if some are disabled or archived.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| batch | path |  | Yes | string |
+| dataset_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Indexing statuses | **application/json**: [DocumentIndexingStatusResponse](#documentindexingstatusresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/datasets/{dataset_id}/documents
+**List the documents of a knowledge base**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| query | query | Words to match in the document name | No | string |
+| dataset_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Documents | **application/json**: [DocumentListResponse](#documentlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}
+**Delete a document from the knowledge base**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| document_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Document deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}
+**Read one document, including its indexing status**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| document_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Document | **application/json**: [DocumentResponse](#documentresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/datasets/{dataset_id}/documents/{document_id}:updateByText
+**Replace a document's content and re-index it**
+
+Poll the document by ID
+to track indexing; its original import batch does not track this update.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| document_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [DocumentUpdateByTextPayload](#documentupdatebytextpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Document updated | **application/json**: [DocumentUpdateResponse](#documentupdateresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText
+**Create a document from raw text**
+
+Indexing runs asynchronously; track
+it with the document's `display_status` or the batch indexing-status op.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| dataset_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [DocumentCreateByTextPayload](#documentcreatebytextpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Document created | **application/json**: [DocumentAndBatchResponse](#documentandbatchresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/default-models/{model_type}
+**Read the workspace's default model of one model type**
+
+`provider` and `model` are null while no default is set. An unknown
+`model_type` answers 422.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| model_type | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Default model | **application/json**: [DefaultModelResponse](#defaultmodelresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /workspaces/{workspace_id}/default-models/{model_type}
+**Set the workspace's default model of one model type**
+
+An unknown `model_type` answers 422.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| model_type | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [DefaultModelPayload](#defaultmodelpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Default model set | **application/json**: [DefaultModelResponse](#defaultmodelresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/knowledge-bases
 #### Parameters
 
@@ -1475,7 +2140,7 @@ Upload a file to use as an input variable when running the app
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:cat
 **Read Agent Knowledge Base entry content (cat)**
 
-Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content follows stable source order. When next_page_token is present, reuse it with the same path and consistency_class. total is not returned because this response is a bounded content stream, not a collection. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1494,7 +2159,7 @@ Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry content | **application/json**: [KnowledgeFSEntryReadContentResponse](#knowledgefsentryreadcontentresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1506,7 +2171,7 @@ Reads a bounded text portion of one entry, equivalent to difyctl fs cat. Content
 ### [POST] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:diff
 **Compare two Agent Knowledge Base entries (diff)**
 
-Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1527,7 +2192,7 @@ Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is u
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry comparison | **application/json**: [KnowledgeFSEntryComparisonResponse](#knowledgefsentrycomparisonresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1539,7 +2204,7 @@ Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is u
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:find
 **Find Agent Knowledge Base entries (find)**
 
-Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Searches entries beneath path by name, resource type, or an exact metadata key/value pair, equivalent to difyctl fs find. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1562,7 +2227,7 @@ Searches entries beneath path by name, resource type, or an exact metadata key/v
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry search results | **application/json**: [KnowledgeFSEntryListResponse](#knowledgefsentrylistresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1574,7 +2239,7 @@ Searches entries beneath path by name, resource type, or an exact metadata key/v
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:grep
 **Search Agent Knowledge Base content (grep)**
 
-Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Searches readable content beneath path, equivalent to difyctl fs grep. Matches follow canonical entry traversal order and source-offset order within each entry. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1595,7 +2260,7 @@ Searches readable content beneath path, equivalent to difyctl fs grep. Matches f
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base content matches | **application/json**: [KnowledgeFSEntryContentSearchResponse](#knowledgefsentrycontentsearchresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1607,7 +2272,7 @@ Searches readable content beneath path, equivalent to difyctl fs grep. Matches f
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:ls
 **List an Agent Knowledge Base directory (ls)**
 
-Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Lists direct child entries under path, equivalent to difyctl fs ls. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1626,7 +2291,7 @@ Lists direct child entries under path, equivalent to difyctl fs ls. Results use 
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry page | **application/json**: [KnowledgeFSEntryListResponse](#knowledgefsentrylistresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1638,7 +2303,7 @@ Lists direct child entries under path, equivalent to difyctl fs ls. Results use 
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:stat
 **Inspect an Agent Knowledge Base entry (stat)**
 
-Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Returns stable metadata for one entry selected by canonical virtual path without reading content, equivalent to difyctl fs stat. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1655,7 +2320,7 @@ Returns stable metadata for one entry selected by canonical virtual path without
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry metadata | **application/json**: [KnowledgeFSEntryMetadataResponse](#knowledgefsentrymetadataresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1667,7 +2332,7 @@ Returns stable metadata for one entry selected by canonical virtual path without
 ### [GET] /workspaces/{workspace_id}/knowledge-fs/knowledge-spaces/{knowledge_space_id}/fs:tree
 **Traverse an Agent Knowledge Base directory (tree)**
 
-Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an OAuth account bearer with WORKSPACE_READ. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
+Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyctl fs tree. Results use the canonical, stable Agent Knowledge Base traversal order. The opaque next_page_token captures that order; reuse it with unchanged filters and consistency_class. total is intentionally omitted because tenant-aware visibility scans are bounded and an exact count can require an unbounded scan. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
 
 #### Parameters
 
@@ -1687,7 +2352,7 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | ---- | ----------- | ------ |
 | 200 | Agent Knowledge Base entry tree | **application/json**: [KnowledgeFSEntryTreeResponse](#knowledgefsentrytreeresponse)<br> |
 | 400 | Invalid Agent Knowledge Base request | **application/json**: [ErrorBody](#errorbody)<br> |
-| 401 | Missing or invalid OAuth account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
+| 401 | Missing or invalid account bearer | **application/json**: [ErrorBody](#errorbody)<br> |
 | 403 | Caller lacks workspace or Agent Knowledge Base read access | **application/json**: [ErrorBody](#errorbody)<br> |
 | 404 | Agent Knowledge Base or entry is missing or hidden | **application/json**: [ErrorBody](#errorbody)<br> |
 | 409 | Requested consistency conflicts with current state | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1713,6 +2378,127 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | ---- | ----------- | ------ |
 | 200 | Marketplace plugins | **application/json**: [MarketplacePluginListResponse](#marketplacepluginlistresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/mcp-providers
+**Add an MCP provider**
+
+The provider is saved with user-identity forwarding off, then the API
+makes a best-effort connection to fetch the server's tools; a server
+that cannot be reached yet still answers 201, just without tools.
+Answers 400 for an invalid URL or a duplicate name, identifier, or
+server URL.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [McpProviderPayload](#mcpproviderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Provider created | **application/json**: [McpProviderResponse](#mcpproviderresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /workspaces/{workspace_id}/mcp-providers/{provider_id}
+**Delete an MCP provider**
+
+Apps that used the provider's tools lose them. Answers 404 when
+`provider_id` names no provider.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Provider deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/mcp-providers/{provider_id}
+**Read one MCP provider**
+
+`server_url`, headers, and `authentication` echo back masked.
+`is_team_authorization` is true once the workspace authorized the
+provider through OAuth, which this API does not drive. Answers 404
+when `provider_id` names no provider.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | MCP provider | **application/json**: [McpProviderResponse](#mcpproviderresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /workspaces/{workspace_id}/mcp-providers/{provider_id}
+**Replace an MCP provider**
+
+The request's URL is validated against the server before anything is
+stored; the provider keeps its existing identity-forwarding mode.
+Answers 404 when `provider_id` names no provider and 400 for an
+invalid URL or conflicting name, identifier, or server URL.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [McpProviderPayload](#mcpproviderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Provider updated | **application/json**: [McpProviderResponse](#mcpproviderresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/mcp-providers/{provider_id}:refresh
+**Fetch the provider's tools again from its server**
+
+Reconnects to the stored server URL and replaces the cached tool
+list; the response reports the result. Answers 404 when `provider_id`
+names no provider.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Provider refreshed | **application/json**: [McpProviderResponse](#mcpproviderresponse)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /workspaces/{workspace_id}/members
@@ -1827,6 +2613,27 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [DELETE] /workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}
+**Delete a saved model provider credential**
+
+Answers 404 when `credential_id` is not among the credentials that
+`describe.model_provider` lists for this provider.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| credential_id | path |  | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Credential deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [PATCH] /workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}
 #### Parameters
 
@@ -1847,6 +2654,51 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Credential replaced | **application/json**: [CredentialWriteResponse](#credentialwriteresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/model-providers/{provider}/credentials/{credential_id}:activate
+**Make a saved model provider credential the active one**
+
+Answers 404 when `credential_id` is not among the credentials that
+`describe.model_provider` lists for this provider.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| credential_id | path |  | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Credential activated | **application/json**: [CredentialWriteResponse](#credentialwriteresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /workspaces/{workspace_id}/model-providers/{provider}/models
+**Delete a custom model and its credentials**
+
+`model` and `model_type` are required query parameters. Answers 404
+when the provider's `custom_models` list has no entry with that model
+and type.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| model | query | Model name, as in get.model | Yes | string |
+| model_type | query | Enum class for model type. | Yes | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts" |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1872,6 +2724,30 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [DELETE] /workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}
+**Delete a saved credential of one model**
+
+`model` and `model_type` are required query parameters. Answers 404
+when `credential_id` is not among the credentials this model lists.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| model | query | Model name, as in get.model | Yes | string |
+| model_type | query | Enum class for model type. | Yes | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts" |
+| credential_id | path |  | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Credential deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [PATCH] /workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}
 #### Parameters
 
@@ -1892,6 +2768,90 @@ Returns a depth- and page-size-bounded tree rooted at path, equivalent to difyct
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Credential replaced | **application/json**: [CredentialWriteResponse](#credentialwriteresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/model-providers/{provider}/models/credentials/{credential_id}:activate
+**Make a saved credential the active one for one model**
+
+Answers 404 when `credential_id` is not among the credentials this
+model lists.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| credential_id | path |  | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ModelRef](#modelref)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Credential activated | **application/json**: [CredentialWriteResponse](#credentialwriteresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/model-providers/{provider}/models/settings
+**Read a model's enabled flag and load-balancing entries**
+
+`enabled` is false while the model is disabled for this workspace.
+Load-balancing entries carry credential ids, never credential values;
+the entry with `inherit` true reuses the active credential.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| config_from | query | predefined-model: entries point at provider credentials; custom-model: at the model's own | Yes | string, <br>**Available values:** "custom-model", "predefined-model" |
+| model | query | Model name, as in get.model | Yes | string |
+| model_type | query | Enum class for model type. | Yes | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts" |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model settings | **application/json**: [ModelSettingsResponse](#modelsettingsresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /workspaces/{workspace_id}/model-providers/{provider}/models/settings
+**Replace a model's enabled flag and load-balancing entries**
+
+The list is declarative: load-balancing entries the workspace has but
+the request omits are deleted. An entry with a null `credential_id`
+reuses the active credential; at most one such entry is allowed, and
+duplicate credential ids answer 422. Load-balancing entries always
+reference saved credentials — inline credential values are not
+accepted.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ModelSettingsPutPayload](#modelsettingsputpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model settings | **application/json**: [ModelSettingsResponse](#modelsettingsresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -2138,6 +3098,27 @@ so an edit made in the same second as the export is not detected.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [DELETE] /workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}
+**Delete a saved tool provider credential**
+
+Answers 404 when `credential_id` is not among the provider's saved
+credentials in this workspace.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| credential_id | path |  | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Credential deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [PATCH] /workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}
 #### Parameters
 
@@ -2181,6 +3162,118 @@ so an edit made in the same second as the export is not detected.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [POST] /workspaces/{workspace_id}/workflow-tools
+**Publish a workflow app as a tool**
+
+`workflow_app_id` names a workflow app whose published workflow backs
+the tool. Answers 400 for a duplicate name or app id, an unknown app,
+or an app without a published workflow.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkflowToolCreatePayload](#workflowtoolcreatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Workflow tool created | **application/json**: [WorkflowToolResponse](#workflowtoolresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [DELETE] /workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}
+**Unpublish a workflow tool**
+
+Apps that used the tool lose it; the workflow app itself is
+untouched. Answers 404 when `workflow_tool_id` names no tool.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workflow_tool_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workflow tool deleted | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}
+**Read one workflow tool**
+
+`synced` is false once the app's published workflow moved past the
+version this tool captured. Answers 404 when `workflow_tool_id` names
+no tool.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workflow_tool_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workflow tool | **application/json**: [WorkflowToolResponse](#workflowtoolresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /workspaces/{workspace_id}/workflow-tools/{workflow_tool_id}
+**Replace a workflow tool**
+
+Full replace: name, label, icon, description, parameters, privacy
+policy, and labels become the request's. The tool keeps backing the
+same workflow app. Answers 404 when `workflow_tool_id` names no tool
+and 400 for a duplicate name or an app whose published workflow is
+gone.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workflow_tool_id | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [WorkflowToolSetPayload](#workflowtoolsetpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workflow tool replaced | **application/json**: [WorkflowToolResponse](#workflowtoolresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}:switch
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace detail | **application/json**: [WorkspaceDetailResponse](#workspacedetailresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ---
 ### Schemas
 
@@ -2207,7 +3300,7 @@ so an edit made in the same second as the export is not detected.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| files | object | Local file paths keyed by the file variable name (a start variable or #node.var#); each is uploaded | No |
+| files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
 | inputs | object | Overrides for what the last draft run saved, keyed by variable reference such as #llm.text# | No |
 | query | string | The user message the node sees as sys.query | No |
 
@@ -2217,10 +3310,10 @@ A chat run against an advanced-chat (chatflow) app, which can also pin a workflo
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| attachments | [ string ] | Local file paths attached to the run itself (the app's `sys.files`), not to a variable | No |
+| attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | auto_generate_name | boolean, <br>**Default:** true | Let the server name a new conversation | No |
 | conversation_id | string | Continue an existing conversation | No |
-| files | object | Local file paths keyed by the app's file variable name; each file is uploaded and becomes that variable's value. Give a list of paths for a file-list variable | No |
+| files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
 | inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | User message | Yes |
 | workflow_id | string | Pin a published workflow version | No |
@@ -2328,6 +3421,97 @@ A chat run against an advanced-chat (chatflow) app, which can also pin a workflo
 | url | string |  | No |
 | use_icon_as_answer_icon | boolean |  | No |
 
+#### AlreadySubmittedError
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AlreadySubmittedError |  |  |  |
+
+#### ApiProviderSchemaType
+
+Enum class for api provider schema type.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ApiProviderSchemaType | string | Enum class for api provider schema type. |  |
+
+#### ApiToolProviderListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| limit | integer, <br>**Default:** 20 |  | No |
+| page | integer, <br>**Default:** 1 |  | No |
+
+#### ApiToolProviderListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [ApiToolProviderRow](#apitoolproviderrow) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### ApiToolProviderPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credentials | object | Auth configuration the provider's calls send | Yes |
+| custom_disclaimer | string |  | No |
+| icon | [ToolEmojiIcon](#toolemojiicon) | Emoji tile the workspace shows for the provider | Yes |
+| labels | [ string ] |  | No |
+| name | string | Provider name; on update it may differ from the path to rename | Yes |
+| privacy_policy | string |  | No |
+| schema | string | The schema text that defines the provider's tools | Yes |
+| schema_type | [ApiProviderSchemaType](#apiproviderschematype) |  | Yes |
+
+#### ApiToolProviderResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credentials | object | Masked secret values; never the stored secrets | Yes |
+| custom_disclaimer | string |  | Yes |
+| description | string |  | No |
+| icon | [ToolEmojiIcon](#toolemojiicon) |  | Yes |
+| labels | [ string ] |  | Yes |
+| name | string |  | Yes |
+| privacy_policy | string |  | Yes |
+| schema | string |  | Yes |
+| schema_type | [ApiProviderSchemaType](#apiproviderschematype) |  | Yes |
+| tools | [ string ] | Names of the tools the schema defines | Yes |
+
+#### ApiToolProviderRow
+
+One API tool provider summary, as a workspace list shows it.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| icon | object<br>string |  | Yes |
+| labels | [ string ] |  | Yes |
+| name | string |  | Yes |
+| tools | [ string ] | Names of the tools the provider's schema defines | Yes |
+
+#### AppApiKeyListResponse
+
+Every API key of one app; unpaginated, as the console lists them.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [AppApiKeyRow](#appapikeyrow) ] |  | Yes |
+
+#### AppApiKeyRow
+
+One app API key; `token` is the full secret, as the console returns it.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | No |
+| id | string |  | Yes |
+| last_used_at | integer |  | No |
+| token | string |  | Yes |
+
 #### AppDescribeInfo
 
 | Name | Type | Description | Required |
@@ -2411,6 +3595,15 @@ Request body for POST /workspaces/<workspace_id>/apps/imports.
 | status | [ImportStatus](#importstatus) |  | Yes |
 | warnings | [ [DslImportWarning](#dslimportwarning) ] |  | No |
 
+#### AppFileMaxBytes
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| audio | integer | The largest audio file an app takes from this upload, in bytes | Yes |
+| image | integer | The largest image file an app takes from this upload, in bytes | Yes |
+| other | integer | The largest file of any other type an app takes from this upload, in bytes | Yes |
+| video | integer | The largest video file an app takes from this upload, in bytes | Yes |
+
 #### AppInfo
 
 | Name | Type | Description | Required |
@@ -2441,7 +3634,7 @@ mode is a closed enum of listable app types.
 | mode | [SupportedAppType](#supportedapptype) |  | No |
 | name | string | Filter by a name substring; an app id returns that one app and ignores `mode` | No |
 | page | integer, <br>**Default:** 1 |  | No |
-| workspace_id | string (uuid) |  | Yes |
+| workspace_id | string | Only the apps of this workspace; leave it out to list the apps of every workspace | No |
 
 #### AppListResponse
 
@@ -2460,7 +3653,7 @@ mode is a closed enum of listable app types.
 | ---- | ---- | ----------- | -------- |
 | description | string |  | No |
 | id | string |  | Yes |
-| mode | [AppMode](#appmode) |  | Yes |
+| mode | [AppMode](#appmode) | The app's mode, such as workflow, advanced-chat, chat, agent-chat or completion; it decides which operations run or test the app | Yes |
 | name | string |  | Yes |
 | updated_at | string |  | No |
 | workspace_id | string |  | No |
@@ -2488,6 +3681,14 @@ mode is a closed enum of listable app types.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | BinaryFileResponse | string |  |  |
+
+#### ButtonStyle
+
+Button styles for user actions.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ButtonStyle | string | Button styles for user actions. |  |
 
 #### ChatAppInfo
 
@@ -2517,10 +3718,10 @@ mode is a closed enum of listable app types.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| attachments | [ string ] | Local file paths attached to the run itself (the app's `sys.files`), not to a variable | No |
+| attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | auto_generate_name | boolean, <br>**Default:** true | Let the server name a new conversation | No |
 | conversation_id | string | Continue an existing conversation | No |
-| files | object | Local file paths keyed by the app's file variable name; each file is uploaded and becomes that variable's value. Give a list of paths for a file-list variable | No |
+| files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
 | inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | User message | Yes |
 | workspace_id | string | Workspace that owns the app | No |
@@ -2583,8 +3784,8 @@ mode is a closed enum of listable app types.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| attachments | [ string ] | Local file paths attached to the run itself (the app's `sys.files`), not to a variable | No |
-| files | object | Local file paths keyed by the app's file variable name; each file is uploaded and becomes that variable's value. Give a list of paths for a file-list variable | No |
+| attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
+| files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
 | inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | Prompt text; most completion apps take their input through `inputs` | No |
 | workspace_id | string | Workspace that owns the app | No |
@@ -2642,6 +3843,143 @@ mode is a closed enum of listable app types.
 | active_credential | [CredentialRef](#credentialref) |  | Yes |
 | model | string |  | Yes |
 | model_type | string |  | Yes |
+
+#### DatasetCreatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string | Knowledge base description | No |
+| embedding_model | string | Embedding model name. Use the `model` field from [Get Available Models](/api-reference/models/get-available-models) with `model_type=text-embedding`. | No |
+| embedding_model_provider | string | Embedding model provider. Use the `provider` field from [Get Available Models](/api-reference/models/get-available-models) with `model_type=text-embedding`. | No |
+| external_knowledge_api_id | string | External knowledge API id (required when `provider` is `external`). | No |
+| external_knowledge_id | string | External knowledge base id (required when `provider` is `external`). | No |
+| indexing_technique | [DatasetIndexingTechnique](#datasetindexingtechnique) | `high_quality` uses embedding models; `economy` uses keyword indexing. | No |
+| name | string | Knowledge base name | Yes |
+| permission | [DatasetPermission](#datasetpermission) | Legacy dataset permission. Only `only_me` and `all_team_members` are supported when RBAC is disabled. Ignored when RBAC is enabled. | No |
+| provider | [DatasetProvider](#datasetprovider) | `vendor` for internal knowledge bases, `external` for external ones. | No |
+| retrieval_model | object | Retrieval model configuration as a JSON object. | No |
+
+#### DatasetDetailResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | Yes |
+| description | string |  | Yes |
+| embedding_model | string |  | Yes |
+| embedding_model_provider | string |  | Yes |
+| external_knowledge_api_id | string |  | Yes |
+| external_knowledge_id | string |  | Yes |
+| id | string |  | Yes |
+| indexing_technique | string |  | Yes |
+| name | string |  | Yes |
+| partial_member_list | [ string ] | Member IDs for a legacy partial-members knowledge base; null when not applicable. | No |
+| permission | string |  | Yes |
+| provider | string |  | Yes |
+| retrieval_model | object |  | Yes |
+| updated_at | integer |  | Yes |
+
+#### DatasetIndexingTechnique
+
+How a knowledge base indexes its documents.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DatasetIndexingTechnique | string | How a knowledge base indexes its documents. |  |
+
+#### DatasetListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| limit | integer, <br>**Default:** 20 |  | No |
+| page | integer, <br>**Default:** 1 |  | No |
+| query | string | Words to match in the knowledge base name | No |
+
+#### DatasetListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [DatasetResponse](#datasetresponse) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### DatasetPartialMemberPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| user_id | string (uuid) |  | Yes |
+
+#### DatasetPermission
+
+Who can reach a knowledge base.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DatasetPermission | string | Who can reach a knowledge base. |  |
+
+#### DatasetProvider
+
+Whether the knowledge base indexes locally or proxies an external knowledge API.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DatasetProvider | string | Whether the knowledge base indexes locally or proxies an external knowledge API. |  |
+
+#### DatasetResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | Yes |
+| description | string |  | Yes |
+| embedding_model | string |  | Yes |
+| embedding_model_provider | string |  | Yes |
+| external_knowledge_api_id | string |  | Yes |
+| external_knowledge_id | string |  | Yes |
+| id | string |  | Yes |
+| indexing_technique | string |  | Yes |
+| name | string |  | Yes |
+| permission | string |  | Yes |
+| provider | string |  | Yes |
+| retrieval_model | object |  | Yes |
+| updated_at | integer |  | Yes |
+
+#### DatasetUpdatePayload
+
+Patchable knowledge-base settings.
+
+Indexing settings are fixed after creation: `indexing_technique`,
+`embedding_model`, and `embedding_model_provider` rebuild the whole index, so
+they are absent here and rejected as unknown fields.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | No |
+| external_knowledge_api_id | string | External knowledge API id. Omit to keep the current binding. | No |
+| external_knowledge_id | string | External knowledge base id. Omit to keep the current binding. | No |
+| external_retrieval_model | object | Retrieval model configuration for external knowledge bases as a JSON object. | No |
+| icon_info | object | Icon metadata as a JSON object. | No |
+| name | string | Knowledge base name. Omit to keep the current name. | No |
+| partial_member_list | [ [DatasetPartialMemberPayload](#datasetpartialmemberpayload) ] | Member ids granted access when `permission` is `partial_members`. | No |
+| permission | [DatasetPermission](#datasetpermission) |  | No |
+| retrieval_model | object | Retrieval model configuration as a JSON object. | No |
+| summary_index_setting | object | Summary index settings as a JSON object. | No |
+
+#### DefaultModelPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| model | string |  | Yes |
+| provider | string | Provider id such as langgenius/openai/openai | Yes |
+
+#### DefaultModelResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| model | string | Null when no default is set for the type | Yes |
+| model_type | string |  | Yes |
+| provider | string | Null when no default is set for the type | Yes |
 
 #### DeploymentEdition
 
@@ -2724,12 +4062,121 @@ instead of ``ErrorBody`` because device clients parse it.
 | token_id | string |  | Yes |
 | workspaces | [ [WorkspacePayload](#workspacepayload) ], <br>**Default:**  |  | No |
 
+#### DocumentAndBatchResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| batch | string |  | Yes |
+| document | [DocumentResponse](#documentresponse) |  | Yes |
+
+#### DocumentBatchItem
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| completed_segments | integer |  | Yes |
+| display_status | [DocumentDisplayStatus](#documentdisplaystatus) |  | Yes |
+| error | string |  | Yes |
+| id | string |  | Yes |
+| total_segments | integer |  | Yes |
+
+#### DocumentCreateByTextPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| doc_form | [DocumentForm](#documentform) | `text_model` for standard chunking, `hierarchical_model` for parent-child, `qa_model` for question-answer pairs. Defaults to the knowledge base's form. | No |
+| doc_language | string | Language of the document. | No |
+| embedding_model | string |  | No |
+| embedding_model_provider | string |  | No |
+| indexing_technique | [DatasetIndexingTechnique](#datasetindexingtechnique) | Required for the first document when the knowledge base has no technique; later documents inherit the knowledge base's. | No |
+| name | string | Document name. | Yes |
+| process_rule | object | Processing rules for chunking as a JSON object. | No |
+| retrieval_model | object | Retrieval model configuration. | No |
+| text | string | Document text content. | Yes |
+
+#### DocumentDisplayStatus
+
+Public document status shared with the legacy service API.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DocumentDisplayStatus | string | Public document status shared with the legacy service API. |  |
+
+#### DocumentForm
+
+Chunking shape of a document.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DocumentForm | string | Chunking shape of a document. |  |
+
+#### DocumentIndexingStatusResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| batch | string |  | Yes |
+| display_status | [DocumentDisplayStatus](#documentdisplaystatus) |  | Yes |
+| documents | [ [DocumentBatchItem](#documentbatchitem) ] |  | Yes |
+| error | string |  | Yes |
+
+#### DocumentListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| limit | integer, <br>**Default:** 20 |  | No |
+| page | integer, <br>**Default:** 1 |  | No |
+| query | string | Words to match in the document name | No |
+
+#### DocumentListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [DocumentResponse](#documentresponse) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### DocumentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| archived | boolean |  | Yes |
+| completed_at | integer |  | Yes |
+| created_at | integer |  | Yes |
+| data_source_type | string |  | Yes |
+| dataset_id | string |  | Yes |
+| display_status | [DocumentDisplayStatus](#documentdisplaystatus) |  | Yes |
+| doc_form | string |  | Yes |
+| doc_language | string |  | Yes |
+| document_process_rule | object |  | Yes |
+| enabled | boolean |  | Yes |
+| error | string |  | Yes |
+| id | string |  | Yes |
+| name | string |  | Yes |
+| updated_at | integer |  | Yes |
+
+#### DocumentUpdateByTextPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| doc_form | [DocumentForm](#documentform) | `text_model` for standard chunking, `hierarchical_model` for parent-child, `qa_model` for question-answer pairs. Defaults to the knowledge base's form. | No |
+| name | string | Document name. | No |
+| process_rule | object | Processing rules for chunking as a JSON object. | No |
+| text | string | Document text content. | No |
+
+#### DocumentUpdateResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| document | [DocumentResponse](#documentresponse) |  | Yes |
+
 #### DraftWorkflowRunPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| attachments | [ string ] | Local file paths attached to the run itself (the app's `sys.files`), not to a variable | No |
-| files | object | Local file paths keyed by the app's file variable name; each file is uploaded and becomes that variable's value. Give a list of paths for a file-list variable | No |
+| attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
+| files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
 | inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | workspace_id | string | Workspace that owns the app | No |
 
@@ -2835,6 +4282,33 @@ future server adds a code. Formatter tests pin emitted values to the enum.
 | ---- | ---- | ----------- | -------- |
 | EventStreamResponse | string |  |  |
 
+#### ExpiredError
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExpiredError |  |  |  |
+
+#### FileInputConfig
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| allowed_file_extensions | [ string ] |  | No |
+| allowed_file_types | [ [FileType](#filetype) ] |  | No |
+| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
+| output_variable_name | string |  | Yes |
+| type | string |  | No |
+
+#### FileListInputConfig
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| allowed_file_extensions | [ string ] |  | No |
+| allowed_file_types | [ [FileType](#filetype) ] |  | No |
+| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
+| number_limits | integer |  | No |
+| output_variable_name | string |  | Yes |
+| type | string |  | No |
+
 #### FileResponse
 
 | Name | Type | Description | Required |
@@ -2855,11 +4329,35 @@ future server adds a code. Formatter tests pin emitted values to the enum.
 | tenant_id | string |  | No |
 | user_id | string |  | No |
 
+#### FileResultResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| file | [TransferredFile](#transferredfile) |  | Yes |
+
+#### FileTransferMethod
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| FileTransferMethod | string |  |  |
+
+#### FileType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| FileType | string |  |  |
+
 #### FileUploadPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | file | binary | The file to upload; its id can then be used in an app run's file variables | Yes |
+
+#### FormInputConfig
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| FormInputConfig | [ParagraphInputConfig](#paragraphinputconfig)<br>[SelectInputConfig](#selectinputconfig)<br>[FileInputConfig](#fileinputconfig)<br>[FileListInputConfig](#filelistinputconfig) |  |  |
 
 #### FormSubmitResponse
 
@@ -2896,9 +4394,20 @@ A next step: the op id to call and its ready input.
 | ---- | ---- | ----------- | -------- |
 | expiration_time | integer |  | No |
 | form_content | string |  | Yes |
-| inputs | [ object ] |  | No |
+| inputs | [ [FormInputConfig](#forminputconfig) ] |  | No |
 | resolved_default_values | object |  | Yes |
-| user_actions | [ object ] |  | No |
+| user_actions | [ [UserActionConfig](#useractionconfig) ] |  | No |
+
+#### I18nObject
+
+Model class for i18n object.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| en_US | string |  | Yes |
+| ja_JP | string |  | No |
+| pt_BR | string |  | No |
+| zh_Hans | string |  | No |
 
 #### Import
 
@@ -2919,6 +4428,39 @@ A next step: the op id to call and its ready input.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ImportStatus | string |  |  |
+
+#### InvalidInputError
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InvalidInputError |  |  |  |
+
+#### JobState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| answer | string |  | No |
+| conversation_id | string |  | No |
+| error | string |  | No |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| id | string |  | Yes |
+| message_id | string |  | No |
+| note | string | A line for the human when the next step is not a call this login can make | No |
+| outputs | object |  | No |
+| run_id | string |  | No |
+| status | [JobStatus](#jobstatus) |  | Yes |
+
+#### JobStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| JobStatus | string |  |  |
+
+#### JobWaitQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| wait_seconds | integer, <br>**Default:** 10 | How long to wait for a final state, at most 10 seconds; 0 looks once and answers without waiting | No |
 
 #### JsonValue
 
@@ -3204,6 +4746,51 @@ List direct children in stable Agent Knowledge Base traversal order.
 | name | string |  | Yes |
 | provider | string |  | Yes |
 
+#### LoadBalancingEntry
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credential_id | string |  | Yes |
+| enabled | boolean |  | Yes |
+| id | string |  | Yes |
+| inherit | boolean | True for the entry that reuses the active credential | Yes |
+| name | string |  | Yes |
+
+#### LoadBalancingEntryPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credential_id | string | A saved credential's id; null names the entry that reuses the active credential | No |
+| enabled | boolean |  | Yes |
+
+#### LoadBalancingPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean |  | Yes |
+| entries | [ [LoadBalancingEntryPayload](#loadbalancingentrypayload) ] | Desired entries; unlisted ones are deleted | Yes |
+
+#### LoadBalancingSettings
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean |  | Yes |
+| entries | [ [LoadBalancingEntry](#loadbalancingentry) ] |  | Yes |
+
+#### MCPAuthentication
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_id | string |  | Yes |
+| client_secret | string |  | No |
+
+#### MCPConfiguration
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| sse_read_timeout | number, <br>**Default:** 300 |  | No |
+| timeout | number, <br>**Default:** 30 |  | No |
+
 #### MarketplacePluginListResponse
 
 | Name | Type | Description | Required |
@@ -3238,6 +4825,40 @@ List direct children in stable Agent Knowledge Base traversal order.
 | label | string |  | Yes |
 | plugin_id | string |  | Yes |
 | version | string |  | Yes |
+
+#### McpProviderPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| authentication | [MCPAuthentication](#mcpauthentication) | OAuth client configuration for servers that require it | No |
+| configuration | [MCPConfiguration](#mcpconfiguration) | Connection settings such as timeouts; defaults apply when omitted | No |
+| headers | object | Extra HTTP headers sent to the server | No |
+| icon | string |  | Yes |
+| icon_background | string |  | No |
+| icon_type | string |  | Yes |
+| name | string |  | Yes |
+| server_identifier | string |  | Yes |
+| server_url | string |  | Yes |
+
+#### McpProviderResponse
+
+An MCP provider with every secret field already masked by the service.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| authentication | [MCPAuthentication](#mcpauthentication) | Masked OAuth client config | Yes |
+| configuration | [MCPConfiguration](#mcpconfiguration) |  | Yes |
+| icon | string<br>object |  | Yes |
+| id | string |  | Yes |
+| identity_mode | string |  | Yes |
+| is_dynamic_registration | boolean |  | Yes |
+| is_team_authorization | boolean | True once the workspace authorized the provider | Yes |
+| masked_headers | object |  | Yes |
+| name | string |  | Yes |
+| server_identifier | string |  | Yes |
+| server_url | string | Masked server URL | Yes |
+| tools | [ string ] | Names of the tools the server advertised | Yes |
+| updated_at | integer |  | Yes |
 
 #### MemberActionResponse
 
@@ -3306,6 +4927,14 @@ Strict (extra='forbid').
 | ---- | ---- | ----------- | -------- |
 | retriever_resources | [ object ], <br>**Default:**  |  | No |
 | usage | [UsageInfo](#usageinfo) |  | No |
+
+#### ModelConfigFrom
+
+Which credential table a model's load-balancing entries point at, as the console's config_from.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ModelConfigFrom | string | Which credential table a model's load-balancing entries point at, as the console's config_from. |  |
 
 #### ModelCredentialCreatePayload
 
@@ -3378,6 +5007,15 @@ Strict (extra='forbid').
 | model | string | Model name, as in get.model | Yes |
 | model_type | [ModelType](#modeltype) |  | Yes |
 
+#### ModelRefQuery
+
+The model a credential or settings op addresses, as query parameters.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| model | string | Model name, as in get.model | Yes |
+| model_type | [ModelType](#modeltype) |  | Yes |
+
 #### ModelRow
 
 | Name | Type | Description | Required |
@@ -3390,6 +5028,34 @@ Strict (extra='forbid').
 | provider | string |  | Yes |
 | provider_label | string |  | Yes |
 | status | string | active means usable now; anything else needs the provider set up | Yes |
+
+#### ModelSettingsPutPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| config_from | [ModelConfigFrom](#modelconfigfrom) | predefined-model: entries point at provider credentials; custom-model: at the model's own | Yes |
+| enabled | boolean |  | Yes |
+| load_balancing | [LoadBalancingPayload](#loadbalancingpayload) | Load-balancing settings to replace the stored ones | Yes |
+| model | string | Model name, as in get.model | Yes |
+| model_type | [ModelType](#modeltype) |  | Yes |
+
+#### ModelSettingsQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| config_from | [ModelConfigFrom](#modelconfigfrom) | predefined-model: entries point at provider credentials; custom-model: at the model's own | Yes |
+| model | string | Model name, as in get.model | Yes |
+| model_type | [ModelType](#modeltype) |  | Yes |
+
+#### ModelSettingsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| config_from | [ModelConfigFrom](#modelconfigfrom) | predefined-model: entries point at provider credentials; custom-model: at the model's own | Yes |
+| enabled | boolean | False while the model is disabled for this workspace | Yes |
+| load_balancing | [LoadBalancingSettings](#loadbalancingsettings) |  | Yes |
+| model | string | Model name, as in get.model | Yes |
+| model_type | [ModelType](#modeltype) |  | Yes |
 
 #### ModelType
 
@@ -3419,7 +5085,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| files | object | Local file paths keyed by the file variable name (a start variable or #node.var#); each is uploaded | No |
+| files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
 | inputs | object | Overrides for what the last draft run saved, keyed by variable reference such as #llm.text# | No |
 
 #### NodeTypeDetailResponse
@@ -3457,8 +5123,26 @@ The console payload plus local file parts; `_files.merge_files` sets them on `in
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | action | string | ID of the action button the recipient selected. Must match one of the `id` values from the form's `user_actions` list. | Yes |
-| files | object | Local file paths keyed by the form's file input name, same convention as the run ops' `files` | No |
+| files | object | Files keyed by the form's file input name, same convention as the run ops' `files` | No |
 | inputs | object | Submitted human input values keyed by output variable name. Use a string for paragraph or select input values, a file mapping for file inputs, and a list of file mappings for file-list inputs. Local file mappings use `transfer_method=local_file` with `upload_file_id`; remote file mappings use `transfer_method=remote_url` with `url` or `remote_url`. | Yes |
+
+#### PaidPlanRequiredError
+
+This feature requires a paid plan.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PaidPlanRequiredError |  | This feature requires a paid plan. |  |
+
+#### ParagraphInputConfig
+
+Form input definition.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | [StringSource](#stringsource) | Raw default-value configuration for the paragraph input. Runtime-resolved values are exposed in the surrounding `resolved_default_values` mapping. | No |
+| output_variable_name | string |  | Yes |
+| type | string |  | No |
 
 #### PermittedExternalAppsListQuery
 
@@ -3556,6 +5240,32 @@ Strict (extra='forbid').
 | ---- | ---- | ----------- | -------- |
 | data | [ [PluginRow](#pluginrow) ] |  | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+
+#### PluginParameterAutoGenerate
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| type | [PluginParameterAutoGenerateType](#pluginparameterautogeneratetype) |  | Yes |
+
+#### PluginParameterAutoGenerateType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PluginParameterAutoGenerateType | string |  |  |
+
+#### PluginParameterOption
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| icon | string | The icon of the option, can be a url or a base64 encoded image | No |
+| label | [I18nObject](#i18nobject) | The label of the option | Yes |
+| value | string | The value of the option | Yes |
+
+#### PluginParameterTemplate
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean | Whether the parameter is jinja enabled | No |
 
 #### PluginProvides
 
@@ -3697,6 +5407,14 @@ Cursor page of runs; `hints` carries the next page.
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | limit | integer |  | Yes |
 
+#### SelectInputConfig
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| option_source | [StringListSource](#stringlistsource) | Source of options for `select` inputs. Present only when `type` is `select`. | Yes |
+| output_variable_name | string |  | Yes |
+| type | string |  | No |
+
 #### ServerVersionResponse
 
 Meta endpoint payload for `GET /openapi/v1/_version` — no auth required.
@@ -3712,6 +5430,14 @@ Meta endpoint payload for `GET /openapi/v1/_version` — no auth required.
 | ---- | ---- | ----------- | -------- |
 | base_url | string |  | Yes |
 | enabled | boolean |  | Yes |
+
+#### ServiceApiDisabledError
+
+This app's Service API is turned off.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ServiceApiDisabledError |  | This app's Service API is turned off. |  |
 
 #### ServiceApiPatch
 
@@ -3801,7 +5527,7 @@ Pagination for GET /account/sessions. Strict (extra='forbid').
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | draft_hash | string | From describe.skill; rejects the overwrite if the draft changed since | No |
-| files | object | The skill folder, one part per file; SKILL.md at its root | Yes |
+| files | object | The skill folder; SKILL.md at its root | Yes |
 | skill_id | string | Overwrite this skill's draft; omit to create a new skill | No |
 
 #### SkillImportResponse
@@ -3895,6 +5621,24 @@ Pagination for GET /account/sessions. Strict (extra='forbid').
 | version_name | string |  | Yes |
 | version_number | integer |  | Yes |
 
+#### StringListSource
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| selector | [ string ] | Variable reference path when `type` is `variable`. | No |
+| type | [ValueSourceType](#valuesourcetype) | Origin of the options. `constant` means `value` lists the options literally; `variable` means `selector` points to an `array[string]` workflow variable that provides them. | Yes |
+| value | [ string ] | Literal option list when `type` is `constant`. | No |
+
+#### StringSource
+
+Default configuration for form inputs.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| selector | [ string ] |  | No |
+| type | [ValueSourceType](#valuesourcetype) |  | Yes |
+| value | string |  | No |
+
 #### SubjectType
 
 | Name | Type | Description | Required |
@@ -3929,6 +5673,18 @@ types it as a required `'success'` rather than an optional field.
 | ---- | ---- | ----------- | -------- |
 | result | string |  | Yes |
 
+#### ToolApiEntity
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| author | string |  | Yes |
+| description | [I18nObject](#i18nobject) |  | Yes |
+| label | [I18nObject](#i18nobject) |  | Yes |
+| labels | [ string ] |  | No |
+| name | string |  | Yes |
+| output_schema | object |  | No |
+| parameters | [ [ToolParameter](#toolparameter) ] |  | No |
+
 #### ToolCredentialCreatePayload
 
 | Name | Type | Description | Required |
@@ -3942,6 +5698,13 @@ types it as a required `'success'` rather than an optional field.
 | ---- | ---- | ----------- | -------- |
 | credentials | object | Secret values, keyed by the field names in credential_form of the describe op. Send [__HIDDEN__] for a secret you keep unchanged. | Yes |
 | name | string |  | No |
+
+#### ToolEmojiIcon
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| background | string |  | Yes |
+| content | string |  | Yes |
 
 #### ToolInputType
 
@@ -3998,6 +5761,37 @@ A tool node's data with every value as {type, value}.
 | tool_parameters | object |  | Yes |
 | type | string, <br>**Default:** tool |  | No |
 
+#### ToolParameter
+
+Tool-specific parameter declaration and invocation-value normalization.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| auto_generate | [PluginParameterAutoGenerate](#pluginparameterautogenerate) |  | No |
+| default | number<br>integer<br>string<br>boolean<br>[ object ]<br>object |  | No |
+| form | [ToolParameterForm](#toolparameterform) | The form of the parameter, schema/form/llm | Yes |
+| human_description | [I18nObject](#i18nobject) | The description presented to the user | No |
+| input_schema | object |  | No |
+| label | [I18nObject](#i18nobject) | The label presented to the user | Yes |
+| llm_description | string |  | No |
+| max | number<br>integer |  | No |
+| min | number<br>integer |  | No |
+| multiple | boolean | Whether the parameter is multiple select, only valid for select or dynamic-select type | No |
+| name | string | The name of the parameter | Yes |
+| options | [ [PluginParameterOption](#pluginparameteroption) ] |  | No |
+| placeholder | [I18nObject](#i18nobject) | The placeholder presented to the user | No |
+| precision | integer |  | No |
+| required | boolean |  | No |
+| scope | string |  | No |
+| template | [PluginParameterTemplate](#pluginparametertemplate) |  | No |
+| type | [ToolParameterType](#toolparametertype) | The type of the parameter | Yes |
+
+#### ToolParameterForm
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ToolParameterForm | string |  |  |
+
 #### ToolParameterRow
 
 | Name | Type | Description | Required |
@@ -4012,6 +5806,14 @@ A tool node's data with every value as {type, value}.
 | options | [ string ] |  | Yes |
 | required | boolean |  | Yes |
 | type | string |  | Yes |
+
+#### ToolParameterType
+
+removes TOOLS_SELECTOR from PluginParameterType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ToolParameterType | string | removes TOOLS_SELECTOR from PluginParameterType |  |
 
 #### ToolProviderDetailResponse
 
@@ -4057,6 +5859,54 @@ Tool provider types a workflow tool node can call; values match the node's provi
 | ---- | ---- | ----------- | -------- |
 | ToolSource | string | Tool provider types a workflow tool node can call; values match the node's provider_type. |  |
 
+#### TransferredFile
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| download_before | string |  | Yes |
+| download_url | string | GET the file here, without a login, until download_before | Yes |
+| expires_at | string |  | Yes |
+| id | string | Pass this id to another operation's file field until expires_at | Yes |
+| name | string | The file name the operation gave its file; empty when it gave none | Yes |
+| sha256 | string |  | Yes |
+| size | integer |  | Yes |
+
+#### UploadCommands
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| powershell | string | Sends the upload from PowerShell | Yes |
+| sh | string | Sends the upload from a POSIX shell | Yes |
+
+#### UploadPreparePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| folder | boolean | Leave out for one file. true when the upload is a zip of a folder's contents; the server unpacks it. | No |
+
+#### UploadPrepared
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_file_max_bytes | [AppFileMaxBytes](#appfilemaxbytes) | The largest file an app takes by type, in bytes; each is at most max_bytes | Yes |
+| expires_at | string | When the id stops working | Yes |
+| id | string | Put this id in the file field of the operation you call next | Yes |
+| max_bytes | integer | The largest file this upload link takes, in bytes. | Yes |
+| upload_before | string | When the upload link stops accepting the file | Yes |
+| upload_commands | [UploadCommands](#uploadcommands) |  | Yes |
+| upload_url | string | Send the file here with one multipart request; it needs no login | Yes |
+
+#### UploadReceived
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| expires_at | string |  | Yes |
+| id | string |  | Yes |
+| name | string |  | Yes |
+| next | string |  | Yes |
+| sha256 | string |  | Yes |
+| size | integer |  | Yes |
+
 #### UsageInfo
 
 | Name | Type | Description | Required |
@@ -4064,6 +5914,25 @@ Tool provider types a workflow tool node can call; values match the node's provi
 | completion_tokens | integer |  | No |
 | prompt_tokens | integer |  | No |
 | total_tokens | integer |  | No |
+
+#### UserActionConfig
+
+User action configuration.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| button_style | [ButtonStyle](#buttonstyle) |  | No |
+| id | string |  | Yes |
+| title | string |  | Yes |
+
+#### ValueSourceType
+
+ValueSourceType records whether the value comes from a static setting
+in form definition, or a variable while the workflow is running.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
 
 #### VersionListQuery
 
@@ -4169,6 +6038,12 @@ Page of published versions, newest first; there is no total, `hints` carries the
 | nodes_removed | [ [NodeChange](#nodechange) ] |  | Yes |
 | published | boolean | false when the app was never published; then everything counts as added | Yes |
 
+#### WorkflowNotActiveError
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WorkflowNotActiveError |  |  |  |
+
 #### WorkflowRunData
 
 | Name | Type | Description | Required |
@@ -4259,11 +6134,62 @@ Page of published versions, newest first; there is no total, `hints` carries the
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| attachments | [ string ] | Local file paths attached to the run itself (the app's `sys.files`), not to a variable | No |
-| files | object | Local file paths keyed by the app's file variable name; each file is uploaded and becomes that variable's value. Give a list of paths for a file-list variable | No |
+| attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
+| files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
 | inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | workflow_id | string | Pin a published workflow version | No |
 | workspace_id | string | Workspace that owns the app | No |
+
+#### WorkflowToolCreatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| icon | [ToolEmojiIcon](#toolemojiicon) | Emoji tile the workspace shows for the tool | Yes |
+| label | string |  | Yes |
+| labels | [ string ] |  | No |
+| name | string |  | Yes |
+| parameters | [ [WorkflowToolParameterConfiguration](#workflowtoolparameterconfiguration) ] |  | No |
+| privacy_policy | string |  | No |
+| workflow_app_id | string | The workflow app to publish as a tool | Yes |
+
+#### WorkflowToolParameterConfiguration
+
+Workflow tool configuration
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string | The description of the parameter | Yes |
+| form | [ToolParameterForm](#toolparameterform) | The form of the parameter | Yes |
+| name | string | The name of the parameter | Yes |
+
+#### WorkflowToolResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| icon | [ToolEmojiIcon](#toolemojiicon) |  | Yes |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| output_schema | object |  | Yes |
+| parameters | [ [WorkflowToolParameterConfiguration](#workflowtoolparameterconfiguration) ] |  | Yes |
+| privacy_policy | string |  | Yes |
+| synced | boolean | False once the app's published workflow moved past this tool's version | Yes |
+| tool | [ToolApiEntity](#toolapientity) |  | Yes |
+| workflow_app_id | string |  | Yes |
+| workflow_tool_id | string |  | Yes |
+
+#### WorkflowToolSetPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| icon | [ToolEmojiIcon](#toolemojiicon) | Emoji tile the workspace shows for the tool | Yes |
+| label | string |  | Yes |
+| labels | [ string ] |  | No |
+| name | string |  | Yes |
+| parameters | [ [WorkflowToolParameterConfiguration](#workflowtoolparameterconfiguration) ] |  | No |
+| privacy_policy | string |  | No |
 
 #### WorkflowWebApp
 

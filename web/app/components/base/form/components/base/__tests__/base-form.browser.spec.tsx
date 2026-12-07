@@ -1,15 +1,18 @@
+import type { ReactElement } from 'react'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import { useForm, useSelector } from '@tanstack/react-form'
 import { createRef } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
+import { render as renderBrowser } from 'vitest-browser-react'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import BaseForm from '../base-form'
 
-vi.mock('@/service/use-triggers', () => ({
-  useTriggerPluginDynamicOptions: () => ({ data: undefined, isLoading: false, error: null }),
-}))
+const render = (ui: ReactElement) => {
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  return renderBrowser(<Providers>{ui}</Providers>)
+}
 
 const baseSchemas: FormSchema[] = [
   { type: FormTypeEnum.textInput, name: 'kind', label: 'Kind', required: false, default: 'show' },
@@ -45,6 +48,31 @@ it('omits conditional fields when supplied defaults do not match', async () => {
   await expect.element(page.getByRole('textbox', { name: 'Title' })).not.toBeInTheDocument()
 })
 
+async function applyFieldsAndVerify(
+  fields: Parameters<FormRefObject['setFields']>[0],
+  title: string,
+) {
+  const ref = createRef<FormRefObject>()
+  const saved = vi.fn()
+  await render(
+    <>
+      <BaseForm ref={ref} formSchemas={baseSchemas} />
+      <button type="button" onClick={() => ref.current?.setFields(fields)}>
+        Apply response
+      </button>
+      <button
+        type="button"
+        onClick={() => saved(ref.current?.getFormValues({ needCheckValidatedValues: false }))}
+      >
+        Read values
+      </button>
+    </>,
+  )
+  await page.getByRole('button', { name: 'Apply response' }).click()
+  await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title)
+  return { saved }
+}
+
 // setFields/getFormValues are BaseForm's public API used by credential request callers.
 it.each([
   {
@@ -77,41 +105,29 @@ it.each([
     message: 'Error only',
     title: 'Initial title',
   },
-  {
-    name: 'value without validation state',
-    fields: [{ name: 'title', value: 'Changed title' }],
-    message: undefined,
-    title: 'Changed title',
-  },
 ])(
   'applies $name through the caller and returns the displayed values',
   async ({ fields, message, title }) => {
-    const ref = createRef<FormRefObject>()
-    const saved = vi.fn()
-    await render(
-      <>
-        <BaseForm ref={ref} formSchemas={baseSchemas} />
-        <button type="button" onClick={() => ref.current?.setFields(fields)}>
-          Apply response
-        </button>
-        <button
-          type="button"
-          onClick={() => saved(ref.current?.getFormValues({ needCheckValidatedValues: false }))}
-        >
-          Read values
-        </button>
-      </>,
-    )
-    await page.getByRole('button', { name: 'Apply response' }).click()
-    await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title)
-    if (message)
-      await expect
-        .element(page.getByRole('textbox', { name: 'Title' }))
-        .toHaveAccessibleDescription(message)
+    const { saved } = await applyFieldsAndVerify(fields, title)
+    await expect
+      .element(page.getByRole('textbox', { name: 'Title' }))
+      .toHaveAccessibleDescription(message)
     await page.getByRole('button', { name: 'Read values' }).click()
     expect(saved).toHaveBeenCalledWith({ values: { kind: 'show', title }, isCheckValidated: true })
   },
 )
+
+it('applies value without validation state through the caller and returns the displayed values', async () => {
+  const { saved } = await applyFieldsAndVerify(
+    [{ name: 'title', value: 'Changed title' }],
+    'Changed title',
+  )
+  await page.getByRole('button', { name: 'Read values' }).click()
+  expect(saved).toHaveBeenCalledWith({
+    values: { kind: 'show', title: 'Changed title' },
+    isCheckValidated: true,
+  })
+})
 
 it('uses the supplied form for editing and conditional field visibility', async () => {
   function ExternalForm() {

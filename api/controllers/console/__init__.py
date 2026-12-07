@@ -14,6 +14,7 @@ from controllers.common.errors import (
     NotFoundError,
     UnauthorizedError,
     register_credential_refresh_error_handler,
+    register_moderation_error_handlers,
     register_permission_error_handler,
 )
 from controllers.console.error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
@@ -38,6 +39,7 @@ api = ExternalApi(
 )
 register_permission_error_handler(api)
 register_credential_refresh_error_handler(api)
+register_moderation_error_handlers(api)
 # Errors the Console client handles centrally (bootstrap redirects, forced logout, malformed
 # input); any operation may answer with them, so no operation lists them. The shared
 # ``not_found``, ``unauthorized`` and ``internal_server_error`` codes are the ones Werkzeug's own
@@ -141,19 +143,28 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     # Import other controllers
     from . import (
         apikey,
+        dify_builder,
+        dify_builder_policy,
+        evaluation,
         extension,
         feature,
+        file_scan,
         human_input_form,
         init_validate,
         notification,
         onboarding,
+        personal_access_token,
         resource_access_token,
         setup,
         spec,
         system,
         workflow_run_archive,
     )
+    from .agent import api_access as agent_api_access
     from .agent import composer as agent_composer
+    from .agent import external as external_agents
+    from .agent import external_observability, external_tests, external_workflow_bindings
+    from .agent import log_export as agent_log_export
     from .agent import roster as agent_roster
     from .agent import tracing as agent_tracing
     from .agent import tracing_runs as agent_tracing_runs
@@ -171,6 +182,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         audio,
         completion,
         conversation,
+        conversation_log_export,
         conversation_variables,
         generator,
         mcp_server,
@@ -184,6 +196,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_comment,
         workflow_draft_variable,
         workflow_human_input_v2,
+        workflow_log_export,
         workflow_node_output_inspector,
         workflow_run,
         workflow_statistic,
@@ -235,6 +248,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         saved_message,
         trial,
     )
+    from .explore import connections as installed_app_connections
     from .human_input_v2 import channel as human_input_channel
     from .human_input_v2 import contact as human_input_contact
     from .human_input_v2 import form as human_input_v2_form
@@ -267,7 +281,11 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     return (
         apikey,
+        dify_builder,
+        dify_builder_policy,
+        evaluation,
         extension,
+        file_scan,
         feature,
         human_input_form,
         human_input_channel,
@@ -275,12 +293,19 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         init_validate,
         notification,
         onboarding,
+        personal_access_token,
         resource_access_token,
         setup,
         spec,
         system,
         workflow_run_archive,
+        agent_api_access,
         agent_composer,
+        external_agents,
+        external_observability,
+        external_tests,
+        external_workflow_bindings,
+        agent_log_export,
         agent_roster,
         agent_tracing,
         agent_tracing_runs,
@@ -295,6 +320,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         audio,
         completion,
         conversation,
+        conversation_log_export,
         conversation_variables,
         generator,
         mcp_server,
@@ -308,6 +334,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_comment,
         workflow_draft_variable,
         workflow_human_input_v2,
+        workflow_log_export,
         workflow_node_output_inspector,
         workflow_run,
         workflow_statistic,
@@ -338,6 +365,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         rag_pipeline_import,
         rag_pipeline_workflow,
         banner,
+        installed_app_connections,
         installed_app,
         parameter,
         recommended_app,
@@ -370,7 +398,11 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 (
     apikey,
+    dify_builder,
+    dify_builder_policy,
+    evaluation,
     extension,
+    file_scan,
     feature,
     human_input_form,
     human_input_channel,
@@ -378,12 +410,19 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     init_validate,
     notification,
     onboarding,
+    personal_access_token,
     resource_access_token,
     setup,
     spec,
     system,
     workflow_run_archive,
+    agent_api_access,
     agent_composer,
+    external_agents,
+    external_observability,
+    external_tests,
+    external_workflow_bindings,
+    agent_log_export,
     agent_roster,
     agent_tracing,
     agent_tracing_runs,
@@ -398,6 +437,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     audio,
     completion,
     conversation,
+    conversation_log_export,
     conversation_variables,
     generator,
     mcp_server,
@@ -411,6 +451,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     workflow_comment,
     workflow_draft_variable,
     workflow_human_input_v2,
+    workflow_log_export,
     workflow_node_output_inspector,
     workflow_run,
     workflow_statistic,
@@ -441,6 +482,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     rag_pipeline_import,
     rag_pipeline_workflow,
     banner,
+    installed_app_connections,
     installed_app,
     parameter,
     recommended_app,
@@ -477,11 +519,13 @@ __all__ = [
     "activate",
     "advanced_prompt_template",
     "agent",
+    "agent_api_access",
     "agent_app_access",
     "agent_app_feature",
     "agent_app_sandbox",
     "agent_composer",
     "agent_config_inspector",
+    "agent_log_export",
     "agent_providers",
     "agent_roster",
     "agent_tracing",
@@ -498,6 +542,7 @@ __all__ = [
     "compliance",
     "console_ns",
     "conversation",
+    "conversation_log_export",
     "conversation_variables",
     "data_source",
     "data_source_bearer_auth",
@@ -507,11 +552,19 @@ __all__ = [
     "datasets_segments",
     "datasource_auth",
     "datasource_content_preview",
+    "dify_builder",
+    "dify_builder_policy",
     "email_register",
     "endpoint",
+    "evaluation",
     "extension",
     "external",
+    "external_agents",
+    "external_observability",
+    "external_tests",
+    "external_workflow_bindings",
     "feature",
+    "file_scan",
     "forgot_password",
     "generator",
     "hit_testing",
@@ -521,6 +574,7 @@ __all__ = [
     "human_input_v2_form",
     "init_validate",
     "installed_app",
+    "installed_app_connections",
     "knowledge_fs_features",
     "knowledge_fs_resources",
     "load_balancing_config",
@@ -539,6 +593,7 @@ __all__ = [
     "onboarding",
     "ops_trace",
     "parameter",
+    "personal_access_token",
     "plugin",
     "rag_pipeline",
     "rag_pipeline_datasets",
@@ -569,6 +624,7 @@ __all__ = [
     "workflow_comment",
     "workflow_draft_variable",
     "workflow_human_input_v2",
+    "workflow_log_export",
     "workflow_node_output_inspector",
     "workflow_run",
     "workflow_run_archive",
