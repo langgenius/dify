@@ -93,7 +93,8 @@ const VarItem = ({
             <div
               className={cn(
                 'flex items-center',
-                !readonly && 'group-focus-within/var-item:hidden group-hover/var-item:hidden',
+                !readonly &&
+                  'group-focus-within/var-item:hidden group-hover/var-item:hidden [@media(hover:none)]:hidden',
               )}
             >
               {payload.required && (
@@ -104,7 +105,7 @@ const VarItem = ({
               <InputVarTypeIcon type={payload.type} className="size-3.5 text-text-tertiary" />
             </div>
             {!readonly && (
-              <div className="sr-only flex items-center group-focus-within/var-item:not-sr-only group-hover/var-item:not-sr-only">
+              <div className="sr-only flex items-center group-focus-within/var-item:not-sr-only group-hover/var-item:not-sr-only [@media(hover:none)]:not-sr-only">
                 <button
                   type="button"
                   aria-label={t(($) => $['operation.edit'], { ns: 'common' })}

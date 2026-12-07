@@ -51,7 +51,7 @@ const AgentLogModal = ({
         }}
       >
         <DialogPortal>
-          <DialogBackdrop className="bg-transparent!" />
+          <DialogBackdrop className="bg-transparent" />
           <DialogPopup className="fixed inset-s-[max(8px,calc(100vw-1136px))] top-16 bottom-4 flex w-120 max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl">
             <div className="shrink-0 px-4 py-1">
               <DialogTitle>{t(($) => $['runDetail.workflowTitle'], { ns: 'appLog' })}</DialogTitle>
@@ -92,13 +92,9 @@ const AgentLogModal = ({
       <DialogPortal>
         <DialogPopup
           initialFocus={false}
-          className="flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
+          className="fixed top-16 bottom-4 flex w-120 flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
           style={{
-            width: 480,
-            position: 'fixed',
-            top: 56 + 8,
             left: 8 + (width - 480),
-            bottom: 16,
           }}
         >
           <div className="shrink-0 px-4 py-1">

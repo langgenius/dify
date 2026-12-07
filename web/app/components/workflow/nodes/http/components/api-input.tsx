@@ -46,22 +46,22 @@ const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }
         onChange={onMethodChange}
         options={MethodOptions}
         trigger={
-          <div
+          <span
             className={cn(
               readonly && 'cursor-pointer',
               'flex h-8 shrink-0 items-center rounded-lg border border-components-button-secondary-border bg-components-button-secondary-bg px-2.5',
             )}
           >
-            <div className="w-12 ps-0.5 text-xs leading-4.5 font-medium text-text-primary uppercase">
+            <span className="w-12 ps-0.5 text-xs leading-4.5 font-medium text-text-primary uppercase">
               {method}
-            </div>
+            </span>
             {!readonly && (
               <span
                 aria-hidden="true"
                 className="ms-1 i-ri-arrow-down-s-line size-3.5 text-text-secondary"
               />
             )}
-          </div>
+          </span>
         }
         popupClassName="w-27"
         showChecked

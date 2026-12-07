@@ -115,7 +115,7 @@ const ConfigPromptItem = ({
             </div>
           ) : (
             <TypeSelector
-              value={payload.role as string}
+              value={payload.role}
               allOptions={roleOptions}
               options={canNotChooseSystemRole ? roleOptionsWithoutSystemRole : roleOptions}
               onChange={handleChatModeMessageRoleChange}

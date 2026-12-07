@@ -1,11 +1,13 @@
 'use client'
 import {
-  Menu,
-  MenuContent,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuTrigger,
-} from '@langgenius/dify-ui/menu'
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { memo } from 'react'
 import { PromptRole } from '@/models/debug'
 
@@ -14,44 +16,41 @@ type Props = {
   onChange: (value: PromptRole) => void
 }
 
-const allTypes = [PromptRole.system, PromptRole.user, PromptRole.assistant]
+const roleItems = [
+  { label: PromptRole.system, value: PromptRole.system },
+  { label: PromptRole.user, value: PromptRole.user },
+  { label: PromptRole.assistant, value: PromptRole.assistant },
+] as const
+
 const MessageTypeSelector = ({ value, onChange }: Props) => {
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <button
-            type="button"
-            className="relative -inset-s-2 flex h-7 items-center space-x-0.5 rounded-lg ps-1.5 pe-1 text-start text-indigo-800 data-popup-open:bg-indigo-100"
+    <Select<PromptRole>
+      items={roleItems}
+      value={value}
+      onValueChange={(nextValue) => {
+        if (nextValue != null) onChange(nextValue)
+      }}
+    >
+      <SelectTrigger
+        size="small"
+        aria-label={value}
+        className="relative -inset-s-2 h-7 w-auto gap-0.5 rounded-lg bg-transparent ps-1.5 pe-1 text-indigo-800 hover:bg-indigo-50 focus-visible:bg-indigo-50 data-popup-open:bg-indigo-100"
+      >
+        <SelectValue<PromptRole> className="text-sm font-semibold uppercase" />
+      </SelectTrigger>
+      <SelectContent align="start" sideOffset={2}>
+        {roleItems.map((item) => (
+          <SelectItem<PromptRole>
+            key={item.value}
+            value={item.value}
+            className="h-9 px-3 text-sm font-medium text-text-secondary uppercase"
           >
-            <span className="text-sm font-semibold uppercase">{value}</span>
-            <span
-              aria-hidden
-              className="i-custom-vender-line-arrows-chevron-selector-vertical size-3"
-            />
-          </button>
-        }
-      />
-      <MenuContent align="start" sideOffset={2} className="min-w-11">
-        <MenuRadioGroup<PromptRole>
-          value={value}
-          onValueChange={(nextValue) => {
-            onChange(nextValue)
-          }}
-        >
-          {allTypes.map((type) => (
-            <MenuRadioItem<PromptRole>
-              key={type}
-              value={type}
-              closeOnClick
-              className="h-9 px-3 text-sm font-medium text-text-secondary uppercase"
-            >
-              {type}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuContent>
-    </Menu>
+            <SelectItemText>{item.label}</SelectItemText>
+            <SelectItemIndicator />
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 export default memo(MessageTypeSelector)

@@ -106,10 +106,9 @@ const MessageLogModal = ({
           <DialogPortal container={portalContainer} className="contents">
             <DialogPopup
               initialFocus={false}
-              className="flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl"
+              className="me-2 flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl"
               style={{
                 width,
-                marginRight: 8,
               }}
             >
               {activeLogItem?.workflow_run_id && (

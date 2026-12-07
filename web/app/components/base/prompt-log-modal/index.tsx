@@ -39,13 +39,9 @@ const PromptLogModal = ({ open, currentLogItem, width, onCancel }: PromptLogModa
       <DialogPortal>
         <DialogPopup
           initialFocus={false}
-          className="flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
+          className="fixed top-16 bottom-4 flex w-120 flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
           style={{
-            width: 480,
-            position: 'fixed',
-            top: 56 + 8,
             left: 8 + (width - 480),
-            bottom: 16,
           }}
         >
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">

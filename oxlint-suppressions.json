@@ -2276,11 +2276,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/selector.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/title-description-input.tsx": {
     "typescript/no-floating-promises": {
       "count": 1

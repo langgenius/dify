@@ -2,29 +2,30 @@
 import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Menu,
-  MenuContent,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuRadioItemIndicator,
-  MenuTrigger,
-} from '@langgenius/dify-ui/menu'
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+} from '@langgenius/dify-ui/select'
 import { memo } from 'react'
 
-type Item = {
-  value: string
+type Item<T extends string | number = string> = {
+  value: T
   label: string
 }
-type Props = {
+type Props<T extends string | number = string> = {
+  'aria-label'?: string
   className?: string
   trigger?: JSX.Element
   dropdownIconClassName?: string
   noLeft?: boolean
-  options: Item[]
-  allOptions?: Item[]
-  value: string
+  options: Item<T>[]
+  allOptions?: Item<T>[]
+  value?: T | null
   placeholder?: string
-  onChange: (value: any) => void
+  onChange: (value: T) => void
   uppercase?: boolean
   popupClassName?: string
   triggerClassName?: string
@@ -33,7 +34,8 @@ type Props = {
   showChecked?: boolean
 }
 
-const TypeSelector = ({
+const TypeSelector = <T extends string | number = string>({
+  'aria-label': ariaLabel,
   className,
   trigger,
   dropdownIconClassName = 'i-custom-vender-line-arrows-chevron-selector-vertical',
@@ -49,77 +51,73 @@ const TypeSelector = ({
   itemClassName,
   readonly,
   showChecked,
-}: Props) => {
+}: Props<T>) => {
   const noValue = value === '' || value === undefined || value === null
-  const item = allOptions
-    ? allOptions.find((item) => item.value === value)
-    : list.find((item) => item.value === value)
+  const items = allOptions ?? list
+  const item = items.find((option) => option.value === value)
+  const triggerAriaLabel = ariaLabel ?? ((!noValue ? item?.label : placeholder) || undefined)
 
   return (
-    <Menu disabled={readonly}>
-      <MenuTrigger
-        render={
-          trigger ? (
-            <button
-              type="button"
-              className={cn('relative block text-start select-none', className)}
-            >
-              {trigger}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={cn(
-                !noLeft && '-inset-s-2',
-                'relative flex h-5 items-center rounded-md ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary select-none hover:bg-state-base-hover data-popup-open:bg-state-base-hover',
-                className,
-              )}
-            >
-              <div
-                className={cn(
-                  'text-sm font-semibold',
-                  uppercase && 'uppercase',
-                  noValue && 'text-text-tertiary',
-                  triggerClassName,
-                )}
-              >
-                {!noValue ? item?.label : placeholder}
-              </div>
-              {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
-            </button>
-          )
-        }
-      />
-
-      <MenuContent
-        align="start"
-        sideOffset={4}
-        className={cn('w-30 min-w-0 select-none', popupClassName)}
-      >
-        <MenuRadioGroup
-          value={value}
-          onValueChange={(nextValue) => {
-            onChange(nextValue)
-          }}
+    <Select<T>
+      items={items}
+      value={noValue ? null : value}
+      disabled={readonly}
+      onValueChange={(nextValue) => {
+        if (nextValue != null) onChange(nextValue)
+      }}
+    >
+      {trigger ? (
+        <SelectTrigger
+          aria-label={triggerAriaLabel}
+          className={cn(
+            'relative h-auto w-auto bg-transparent p-0 text-start select-none *:last:hidden hover:bg-transparent focus-visible:bg-transparent data-disabled:cursor-default data-disabled:bg-transparent data-disabled:hover:bg-transparent data-popup-open:bg-transparent',
+            className,
+          )}
         >
-          {list.map((option) => (
-            <MenuRadioItem
-              key={option.value}
-              value={option.value}
-              closeOnClick
+          {trigger}
+        </SelectTrigger>
+      ) : (
+        <SelectTrigger
+          aria-label={triggerAriaLabel}
+          className={cn(
+            !noLeft && '-inset-s-2',
+            'relative h-5 w-auto gap-0 rounded-md bg-transparent py-0 ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary select-none *:last:hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover data-disabled:cursor-default data-disabled:bg-transparent data-disabled:text-text-secondary data-disabled:hover:bg-transparent data-popup-open:bg-state-base-hover',
+            className,
+          )}
+        >
+          <span className="inline-flex items-center">
+            <span
               className={cn(
-                'h-7.5 min-w-11 justify-between px-3 text-[13px] font-medium text-text-secondary',
-                itemClassName,
+                'text-sm font-semibold',
                 uppercase && 'uppercase',
+                noValue && 'text-text-tertiary',
+                triggerClassName,
               )}
             >
-              <div>{option.label}</div>
-              {showChecked && <MenuRadioItemIndicator className="text-text-primary" />}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuContent>
-    </Menu>
+              {!noValue ? item?.label : placeholder}
+            </span>
+            {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
+          </span>
+        </SelectTrigger>
+      )}
+
+      <SelectContent align="start" sideOffset={4} className={cn('select-none', popupClassName)}>
+        {list.map((option) => (
+          <SelectItem<T>
+            key={option.value}
+            value={option.value}
+            className={cn(
+              'h-7.5 min-w-11 justify-between px-3 text-[13px] font-medium text-text-secondary',
+              itemClassName,
+              uppercase && 'uppercase',
+            )}
+          >
+            <SelectItemText>{option.label}</SelectItemText>
+            {showChecked && <SelectItemIndicator className="text-text-primary" />}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
-export default memo(TypeSelector)
+export default memo(TypeSelector) as typeof TypeSelector

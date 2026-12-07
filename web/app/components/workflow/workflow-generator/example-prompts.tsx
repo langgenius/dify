@@ -1,10 +1,10 @@
 'use client'
 import type { WorkflowGeneratorMode } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSessionStorage } from 'foxact/use-session-storage'
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
+import { useWorkflowGeneratorSuggestions } from './storage'
 
 type Props = {
   mode: WorkflowGeneratorMode
@@ -12,7 +12,6 @@ type Props = {
 }
 
 const SUGGESTION_COUNT = 4
-const EMPTY_SUGGESTIONS: string[] = []
 // Placeholder pill widths (px) while suggestions stream in — varied so the
 // skeleton reads like a row of chips rather than a progress bar.
 const SKELETONS = [
@@ -54,10 +53,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
 
   // Cached AI suggestions keyed per mode so Workflow / Chatflow don't clobber each
   // other and reopening with the same mode skips the refetch.
-  const [cached, setCached] = useSessionStorage<string[]>(
-    `workflow-gen-suggestions-${mode}`,
-    EMPTY_SUGGESTIONS,
-  )
+  const [cached, setCached] = useWorkflowGeneratorSuggestions(mode)
   const [isLoading, setIsLoading] = useState(() => cached.length === 0)
   const abortRef = useRef<AbortController | null>(null)
   const requestIdRef = useRef(0)
