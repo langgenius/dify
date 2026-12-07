@@ -81,11 +81,12 @@ if TYPE_CHECKING:
 
 
 _RECEIPT_PREFIX = "[receipt]"
+_RECEIPT_TURN_PREFIX = f"{_RECEIPT_PREFIX} turn="
 
 
 def _is_receipt_instruction(part: InstructionPart) -> bool:
     """Return whether an instruction part is a previously injected receipt line."""
-    return part.content.startswith(f"{_RECEIPT_PREFIX} turn=")
+    return part.content.startswith(_RECEIPT_TURN_PREFIX)
 
 
 @runtime_checkable
@@ -219,14 +220,13 @@ def render_receipt(
     money, advises, warns, or tells the model what to do next.
     """
     fields = [
-        f"turn={turn}",
         _occupancy(used_tokens, window_tokens),
         f"tokens_in={prompt_tokens}",
         f"tokens_out={completion_tokens}",
     ]
     if elapsed_seconds is not None:
         fields.append(f"elapsed={elapsed_seconds:.1f}s")
-    return f"{_RECEIPT_PREFIX} " + "; ".join(fields)
+    return f"{_RECEIPT_TURN_PREFIX}{turn}; " + "; ".join(fields)
 
 
 def _occupancy(used_tokens: int, window_tokens: int | None) -> str:

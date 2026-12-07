@@ -47,6 +47,12 @@ class DifyConfigLayerConfig(BaseModel):
     files: list[DifyConfigFileConfig] = Field(default_factory=list)
     env_keys: list[str] = Field(default_factory=list)
     note: str = ""
+    note_writable: bool = False
+    """Whether the runtime may push ``note`` through ``config note push``.
+
+    The note is the agent's own memory, so normal runs advertise the push
+    command even though the config version itself is not writable.
+    """
     mentioned_skill_names: list[str] = Field(default_factory=list)
     mentioned_file_names: list[str] = Field(default_factory=list)
 

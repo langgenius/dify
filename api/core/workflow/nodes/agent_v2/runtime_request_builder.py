@@ -230,7 +230,8 @@ class WorkflowAgentRuntimeRequestBuilder:
             config_version_kind="snapshot",
             runtime_config_skills=runtime_config_skills,
             # Minimal harness layer trimming is Agent-App-only, so the workflow
-            # path never surfaces the shared agent note.
+            # path never surfaces the shared agent note. Keep ``expose_note``
+            # explicit so a future default change cannot leak it here.
             expose_note=False,
         )
         append_runtime_warnings(metadata, config_warnings)
@@ -1073,14 +1074,14 @@ def build_config_layer_config(
 
     The ``dify.config`` layer must exist for every Agent v2 runtime request so
     the backend can expose the config CLI/help surface even when the current
-    Agent Soul has no config assets, note, or prompt mentions.
+    Agent Soul has no config assets or prompt mentions.
 
     ``expose_note`` gates the agent-maintained ``config_note``. The note is
     writable by the model and shared by every end user of one Agent, so Agent
     App runs opt in with ``expose_note=True`` and the dify-agent config layer
-    labels the note as untrusted data. The workflow path leaves it ``False``.
-    The default is ``False`` so an omitted argument never leaks the note into
-    the model context.
+    labels the note as untrusted data and advertises ``config note push``. The
+    workflow path leaves it ``False``. The default is ``False`` so an omitted
+    argument never leaks the note into the model context.
     """
 
     ordered_mentions = list(
@@ -1155,6 +1156,7 @@ def build_config_layer_config(
             ],
             env_keys=_agent_soul_config_env_keys(agent_soul),
             note=agent_soul.config_note if expose_note else "",
+            note_writable=expose_note,
             mentioned_skill_names=mentioned_skill_names,
             mentioned_file_names=mentioned_file_names,
         ),

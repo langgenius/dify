@@ -2021,6 +2021,7 @@ def test_build_config_layer_config_hides_note_by_default():
 
     assert config is not None
     assert config.note == ""
+    assert config.note_writable is False
     assert warnings == []
 
 
@@ -2065,6 +2066,7 @@ def test_build_config_layer_config_returns_empty_config_for_empty_agent_soul():
         "files": [],
         "env_keys": [],
         "note": "",
+        "note_writable": False,
         "mentioned_skill_names": [],
         "mentioned_file_names": [],
         "expose_cli_help": True,
@@ -2087,6 +2089,7 @@ def test_workflow_run_request_has_config_layer_with_empty_agent_soul(monkeypatch
         "files": [],
         "env_keys": [],
         "note": "",
+        "note_writable": False,
         "mentioned_skill_names": [],
         "mentioned_file_names": [],
         "expose_cli_help": True,
@@ -2125,6 +2128,7 @@ def test_workflow_run_request_contains_config_layer():
         "files": [{"name": "sample.pdf", "size": None, "mime_type": None}],
         "env_keys": [],
         "note": "",
+        "note_writable": False,
         "mentioned_skill_names": ["tender-analyzer"],
         "mentioned_file_names": ["sample.pdf"],
         "expose_cli_help": True,

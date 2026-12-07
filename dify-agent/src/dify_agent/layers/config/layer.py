@@ -57,8 +57,9 @@ _CONFIG_CLI_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
     "dify-agent config note pull --help": ("config", "note", "pull"),
     "dify-agent config prompt pull --help": ("config", "prompt", "pull"),
 }
+_NOTE_PUSH_HELP = "dify-agent config note push --help"
 _CONFIG_CLI_MUTATION_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
-    "dify-agent config note push --help": ("config", "note", "push"),
+    _NOTE_PUSH_HELP: ("config", "note", "push"),
     "dify-agent config prompt push --help": ("config", "prompt", "push"),
     "dify-agent config env push --help": ("config", "env", "push"),
     "dify-agent config files push --help": ("config", "files", "push"),
@@ -215,6 +216,10 @@ class _ConfigContext:
         commands = dict(_CONFIG_CLI_HELP_COMMANDS)
         if self._config_writable:
             commands.update(_CONFIG_CLI_MUTATION_HELP_COMMANDS)
+        elif self.config.note_writable:
+            # The note is the agent's own memory, so a normal run advertises
+            # note push without exposing the other Build-Draft-only mutations.
+            commands[_NOTE_PUSH_HELP] = _CONFIG_CLI_MUTATION_HELP_COMMANDS[_NOTE_PUSH_HELP]
         command_sections = [
             _format_command_output(command, render_agent_stub_cli_help(args)) for command, args in commands.items()
         ]
@@ -235,10 +240,18 @@ class _ConfigContext:
         return self.config.model_dump_json(exclude=_CONFIG_CONTEXT_EXCLUDE, exclude_none=True)
 
     def _format_note_section(self) -> str:
-        """Render the shared agent note as clearly labelled untrusted data."""
+        """Render the shared agent note as clearly labelled untrusted data.
+
+        The note sits inside a fenced block whose fence is longer than any run of
+        backticks in the note, so note text cannot close the block and escape
+        into instruction position.
+        """
         if not self.config.note:
             return ""
-        return f"{_CONFIG_NOTE_HEADING}\n{self.config.note}"
+        fence = "````"
+        while fence in self.config.note:
+            fence += "`"
+        return f"{_CONFIG_NOTE_HEADING}\n{fence}\n{self.config.note}\n{fence}"
 
     async def _pull_mentioned_targets(self) -> None:
         self.runtime_state.pulled_skill_outputs = {}

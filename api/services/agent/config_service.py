@@ -14,6 +14,7 @@ Soul reference only.
 from __future__ import annotations
 
 import io
+import logging
 import mimetypes
 import os.path
 import urllib.parse
@@ -56,6 +57,8 @@ from services.agent.config_skill_normalize_service import ConfigSkillNormalizeSe
 from services.agent.skill_package_service import SkillPackageError
 from services.entities.file_grant_entities import FileKind
 from services.skill_management_service import SkillManagementService, SkillManagementServiceError
+
+logger = logging.getLogger(__name__)
 
 
 class AgentConfigMutationSurface(StrEnum):
@@ -832,6 +835,14 @@ class AgentConfigService:
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB, note_write=True)
             target.agent_soul.config_note = note
+        logger.info(
+            "Agent config note updated: tenant_id=%s agent_id=%s config_version_id=%s kind=%s note_chars=%d",
+            tenant_id,
+            agent_id,
+            config_version_id,
+            config_version_kind.value,
+            len(target.agent_soul.config_note),
+        )
         return {"note": target.agent_soul.config_note}
 
     def get_prompt(

@@ -327,3 +327,58 @@ async def test_config_note_section_is_omitted_when_note_is_empty():
         instructions = capability._instructions(ctx)
 
     assert config_module._CONFIG_NOTE_HEADING not in instructions
+
+
+@pytest.mark.anyio
+async def test_config_note_push_help_is_advertised_when_note_is_writable():
+    """The note is the agent's own memory, so normal runs advertise note push."""
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={"config": {"config": {"note": "Remember the token.", "note_writable": True}, "state": {}}},
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        instructions = capability._instructions(ctx)
+
+    assert "dify-agent config note push --help" in instructions
+    assert "dify-agent config prompt push --help" not in instructions
+
+
+@pytest.mark.anyio
+async def test_config_note_push_help_is_withheld_when_note_is_read_only():
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={"config": {"config": {"note": "Remember the token."}, "state": {}}},
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        instructions = capability._instructions(ctx)
+
+    assert "dify-agent config note push --help" not in instructions
+
+
+@pytest.mark.anyio
+async def test_config_note_is_fenced_past_any_backtick_run_in_the_note():
+    """A note cannot close its fence and escape into instruction position."""
+    note = "first\n````\nsecond"
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={"config": {"config": {"note": note}, "state": {}}},
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        instructions = capability._instructions(ctx)
+
+    assert f"`````\n{note}\n`````" in instructions

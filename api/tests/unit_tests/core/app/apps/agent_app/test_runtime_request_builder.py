@@ -1051,13 +1051,17 @@ class TestAgentAppConfigLayer:
         minimal_config = next(
             layer for layer in minimal.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID
         )
-        assert DifyConfigLayerConfig.model_validate(minimal_config.config).note == "Read the proposal first."
+        minimal_note = DifyConfigLayerConfig.model_validate(minimal_config.config)
+        assert minimal_note.note == "Read the proposal first."
+        assert minimal_note.note_writable is True
 
         standard = builder.build(_ctx(_soul_with_model_and_skill()))
         standard_config = next(
             layer for layer in standard.request.composition.layers if layer.name == DIFY_CONFIG_LAYER_ID
         )
-        assert DifyConfigLayerConfig.model_validate(standard_config.config).note == "Read the proposal first."
+        standard_note = DifyConfigLayerConfig.model_validate(standard_config.config)
+        assert standard_note.note == "Read the proposal first."
+        assert standard_note.note_writable is True
 
     def test_config_layer_present_when_agent_soul_has_no_config_assets(self, monkeypatch: pytest.MonkeyPatch):
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
@@ -1076,6 +1080,7 @@ class TestAgentAppConfigLayer:
             "files": [],
             "env_keys": [],
             "note": "",
+            "note_writable": True,
             "mentioned_skill_names": [],
             "mentioned_file_names": [],
             "expose_cli_help": True,
@@ -1106,6 +1111,7 @@ class TestAgentAppConfigLayer:
             "files": [{"name": "sample.pdf", "size": None, "mime_type": None}],
             "env_keys": [],
             "note": "Read the proposal first.",
+            "note_writable": True,
             "mentioned_skill_names": ["tender-analyzer"],
             "mentioned_file_names": [],
             "expose_cli_help": True,
