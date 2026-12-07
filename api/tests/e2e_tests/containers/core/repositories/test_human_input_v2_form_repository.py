@@ -104,8 +104,6 @@ def test_submission_rechecks_facts_and_clock_after_the_lock(db_session_with_cont
                 else sa.func.utc_timestamp()
             )
             blocker.execute(
-                sa.update(HumanInputForm)
-                .where(HumanInputForm.id == form.id)
-                .values(expiration_time=now_expr)
+                sa.update(HumanInputForm).where(HumanInputForm.id == form.id).values(expiration_time=now_expr)
             )
         assert future.result(timeout=15) == FormSubmissionFailure.FORM_EXPIRED
