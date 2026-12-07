@@ -18,6 +18,7 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
+import navigation from '@/i18n/locales/en-US/navigation.json'
 import workflowAgent from '@/i18n/locales/en-US/workflow-agent.json'
 import workflowDebug from '@/i18n/locales/en-US/workflow-debug.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
@@ -137,7 +138,9 @@ export async function renderExternalAgentWorkflow({
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { agentRoster, app, common, workflowAgent, workflowDebug, workflow } },
+    resources: {
+      'en-US': { agentRoster, app, common, navigation, workflowAgent, workflowDebug, workflow },
+    },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })

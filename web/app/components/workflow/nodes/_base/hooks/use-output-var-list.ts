@@ -31,22 +31,23 @@ function useOutputVarList<T>({
   const { handleOutVarRenameChange, isVarUsedInNodes, removeUsedVarInNodes } = useWorkflow()
 
   // record the first old name value
-  const oldNameRecord = useRef<Record<string, string>>({})
+  const oldNamesRef = useRef<Record<string, string>>({})
 
   const { run: renameInspectNameWithDebounce } = useDebounceFn(
     (id: string, newName: string) => {
-      const oldName = oldNameRecord.current[id]
+      const oldName = oldNamesRef.current[id]
       renameInspectVarName(id, oldName!, newName)
-      delete oldNameRecord.current[id]
+      delete oldNamesRef.current[id]
     },
     { wait: 500 },
   )
   const handleVarsChange = useCallback(
     (newVars: OutputVar, changedIndex?: number, newKey?: string) => {
-      // a renamed output keeps its configured fallback under the new name
+      const oldKey = changedIndex === undefined ? undefined : outputKeyOrders[changedIndex]
+      // A legacy duplicate can still use the old output and its references.
       const renamedKey =
-        changedIndex !== undefined && newKey
-          ? { from: outputKeyOrders[changedIndex]!, to: newKey }
+        oldKey !== undefined && newKey && !Object.hasOwn(newVars, oldKey)
+          ? { from: oldKey, to: newKey }
           : undefined
 
       const newInputs = produce(inputs, (draft: any) => {
@@ -72,11 +73,10 @@ function useOutputVarList<T>({
         onOutputKeyOrdersChange(newOutputKeyOrders)
       }
 
-      if (newKey) {
-        handleOutVarRenameChange(id, [id, outputKeyOrders[changedIndex!]!], [id, newKey])
-        if (!(id in oldNameRecord.current))
-          oldNameRecord.current[id] = outputKeyOrders[changedIndex!]!
-        renameInspectNameWithDebounce(id, newKey)
+      if (renamedKey) {
+        handleOutVarRenameChange(id, [id, renamedKey.from], [id, renamedKey.to])
+        if (!(id in oldNamesRef.current)) oldNamesRef.current[id] = renamedKey.from
+        renameInspectNameWithDebounce(id, renamedKey.to)
       } else if (changedIndex === undefined) {
         const previousVars = (inputs as Record<string, OutputVar>)[varKey]
         const inspectVars = nodesWithInspectVars.find((node) => node.nodeId === id)?.vars ?? []

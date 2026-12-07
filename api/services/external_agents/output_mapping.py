@@ -8,6 +8,7 @@ return value after every file has been materialized and every field validated.
 import json
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from .file_profile import DEFAULT_FILE_LIMITS, FileLimits
 from .io_contracts import (
@@ -16,11 +17,22 @@ from .io_contracts import (
     JsonObject,
     JsonValue,
     OutputField,
+    OutputFieldKind,
     OutputFileMaterializerPort,
     OutputMappingResult,
     StoredFile,
 )
 from .protocol import TRACEABILITY_URI, GatewayReceipt
+
+DEFAULT_OVERVIEW_TEST_OUTPUTS = (OutputField(name="text", kind=OutputFieldKind.STRING),)
+_OVERVIEW_TEST_OUTPUTS_WITH_FILES = (
+    replace(DEFAULT_OVERVIEW_TEST_OUTPUTS[0], required=False),
+    OutputField(
+        name="files",
+        kind=OutputFieldKind.ARRAY,
+        item=OutputField(name="file", kind=OutputFieldKind.FILE),
+    ),
+)
 
 
 def contains_file(field: OutputField) -> bool:
@@ -171,12 +183,17 @@ def map_output(
     trace_artifact_ids: frozenset[str] = frozenset(),
     limits: FileLimits = DEFAULT_FILE_LIMITS,
     max_variable_bytes: int = 200 * 1024,
+    overview_test_file_results: bool = False,
 ) -> OutputMappingResult:
     """Map a validated final receipt without any remote business-task replay.
 
     The materializer is an admitted, deletion-aware storage adapter. A failure
     returns no downstream values; any partial imported copies remain owned by
     the invocation's cleanup lease. Mapping ambiguities cannot use defaults.
+
+    The default Overview test may collect completed file Parts into a single
+    files result. That mode makes text optional only when the receipt contains
+    files. Explicit output declarations use the normal mapping rules.
     """
     validate_output_fields(fields)
     names = {field.name for field in fields}
@@ -243,6 +260,8 @@ def map_output(
                     candidates[key] = record[key]
     if not structured and plain:
         candidates["text"] = "".join(plain)
+    if overview_test_file_results and files:
+        fields = _OVERVIEW_TEST_OUTPUTS_WITH_FILES
     file_fields = {
         field.name: field
         for field in fields
@@ -252,7 +271,10 @@ def map_output(
     if len(files) > limits.max_files:
         raise ExternalIOError("too_many_files", "The response exceeds the effective file count limit.")
     for artifact_id, name, index, part in files:
-        target = name if name is not None else next(iter(file_fields)) if len(file_fields) == 1 else None
+        if overview_test_file_results:
+            target = "files"
+        else:
+            target = name if name is not None else next(iter(file_fields)) if len(file_fields) == 1 else None
         if target not in file_fields or target is None:
             raise ExternalIOError("ambiguous_output", "The file output target cannot be uniquely mapped.")
         if target in candidates:

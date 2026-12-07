@@ -102,6 +102,10 @@ function AlertDialogContent({
 
 type AlertDialogHeaderProps = React.ComponentProps<'div'>
 
+/**
+ * The top section of the alert dialog that holds its title and description.
+ * Renders a `<div>` element.
+ */
 function AlertDialogHeader({ className, ...props }: AlertDialogHeaderProps) {
   return <div className={cn('flex shrink-0 flex-col gap-2 px-6 pt-6 pb-4', className)} {...props} />
 }
@@ -135,6 +139,10 @@ function AlertDialogDescription({ className, ...props }: AlertDialogDescriptionP
 
 type AlertDialogBodyProps = React.ComponentProps<'div'>
 
+/**
+ * A section between the header and footer for additional alert dialog content.
+ * Renders a `<div>` element.
+ */
 function AlertDialogBody({ className, ...props }: AlertDialogBodyProps) {
   return <div className={cn('px-6', className)} {...props} />
 }
@@ -147,6 +155,10 @@ type AlertDialogFooterProps = React.ComponentProps<'div'> & {
   spacing?: 'default' | 'compact'
 }
 
+/**
+ * The bottom section of the alert dialog that aligns its actions to the end.
+ * Renders a `<div>` element.
+ */
 function AlertDialogFooter({ className, spacing = 'default', ...props }: AlertDialogFooterProps) {
   return (
     <div

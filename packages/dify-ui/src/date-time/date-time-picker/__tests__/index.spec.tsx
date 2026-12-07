@@ -9,6 +9,7 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '../index'
@@ -334,10 +335,10 @@ it('stages date and time edits in a controlled picker and commits them on OK', a
     return (
       <DateTimePicker timeZone="UTC" value={value} onValueChange={setValue}>
         <DateTimePickerLabel>Meeting time</DateTimePickerLabel>
-        <div className="flex items-center gap-1">
+        <DateTimePickerGroup>
           <DateTimePickerTrigger />
           <DateTimePickerClear aria-label="Clear meeting time" />
-        </div>
+        </DateTimePickerGroup>
         <DateTimePickerContent />
       </DateTimePicker>
     )
@@ -411,10 +412,10 @@ describe('accessibility', () => {
   const renderPicker = () => (
     <DateTimePicker timeZone="UTC" defaultValue={new Date('2025-01-15T13:30:00Z')}>
       <DateTimePickerLabel>Meeting time</DateTimePickerLabel>
-      <div className="flex items-center gap-1">
+      <DateTimePickerGroup>
         <DateTimePickerTrigger />
         <DateTimePickerClear aria-label="Clear meeting time" />
-      </div>
+      </DateTimePickerGroup>
       <DateTimePickerContent />
     </DateTimePicker>
   )

@@ -104,7 +104,7 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
           disabled={isInvite}
           type="email"
           required
-          autoComplete="email"
+          autoComplete="username"
           spellCheck={false}
           placeholder={t(($) => $.emailPlaceholder, { ns: 'login' })}
         />

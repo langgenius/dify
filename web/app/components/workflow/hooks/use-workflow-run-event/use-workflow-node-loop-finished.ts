@@ -2,6 +2,7 @@ import type { LoopFinishedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
+import { finishNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 
@@ -18,14 +19,7 @@ export const useWorkflowNodeLoopFinished = () => {
       const nodes = getNodes()
       setWorkflowRunningData(
         produce(workflowRunningData!, (draft) => {
-          const currentIndex = draft.tracing!.findIndex((item) => item.id === data.id)
-
-          if (currentIndex > -1) {
-            draft.tracing![currentIndex] = {
-              ...draft.tracing![currentIndex],
-              ...data,
-            }
-          }
+          finishNodeTrace(draft.tracing!, data)
         }),
       )
       const newNodes = produce(nodes, (draft) => {

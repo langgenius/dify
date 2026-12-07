@@ -9,7 +9,7 @@ type RuleEntry = OxlintRules[string]
 export const coreTypeAwareTypeScriptRules = {
   // Legacy runtime payloads rely on defensive default assignments on non-optional TS fields.
   'typescript/no-useless-default-assignment': 'off',
-  // Enforced only in strict packages (`packages/dify-ui` and `sdks/nodejs-client`).
+  // Enforced only in strict packages (Dify UI, its docs, and `sdks/nodejs-client`).
   'typescript/unbound-method': 'off',
 } satisfies OxlintRules
 
@@ -103,9 +103,13 @@ export const webSwitchExhaustivenessRule = [
   { considerDefaultExhaustiveForUnions: true },
 ] satisfies RuleEntry
 
-/** Strict unsafe TypeScript checks enforced in `packages/dify-ui` and `sdks/nodejs-client`. */
+/** Strict unsafe TypeScript checks enforced in Dify UI, its docs, and `sdks/nodejs-client`. */
 export const strictTypeScriptOverride = {
-  files: ['packages/dify-ui/**/*.{ts,cts,mts,tsx}', 'sdks/nodejs-client/**/*.{ts,cts,mts,tsx}'],
+  files: [
+    'packages/dify-ui/**/*.{ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.{ts,cts,mts,tsx}',
+    'sdks/nodejs-client/**/*.{ts,cts,mts,tsx}',
+  ],
   rules: {
     'typescript/no-unsafe-argument': 'error',
     'typescript/no-unsafe-assignment': 'error',

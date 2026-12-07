@@ -356,7 +356,6 @@ describe('PromptEditorContent', () => {
                   true,
                   nextOutputs,
                   initialOnChange,
-                  undefined,
                   false,
                   true,
                 )
