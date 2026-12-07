@@ -217,7 +217,7 @@ class TestRestrictPipelineDatasetToCreator:
 
 
 class TestDeclaredDependencies:
-    @pytest.mark.parametrize("declared", [None, [], ""])
+    @pytest.mark.parametrize("declared", [None, []])
     def test_no_declaration_is_empty(self, dependencies: _Dependencies, declared: object) -> None:
         assert dependencies.adapter.validate(declared) == ()
 
@@ -230,9 +230,10 @@ class TestDeclaredDependencies:
             },
         )
 
-    def test_a_declaration_that_is_not_a_list_is_refused(self, dependencies: _Dependencies) -> None:
+    @pytest.mark.parametrize("declared", ["text", "", 0, False, {}])
+    def test_a_declaration_that_is_not_a_list_is_refused(self, dependencies: _Dependencies, declared: object) -> None:
         with pytest.raises(InvalidPipelineDslError, match="Invalid dependencies in YAML content: must be a list"):
-            dependencies.adapter.validate("text")
+            dependencies.adapter.validate(declared)
 
     def test_an_invalid_item_is_refused_with_the_validation_text(self, dependencies: _Dependencies) -> None:
         with pytest.raises(InvalidPipelineDslError) as error:

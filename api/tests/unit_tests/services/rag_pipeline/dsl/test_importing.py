@@ -214,6 +214,12 @@ class TestRefusedDocuments:
             ),
             pytest.param("version: 0.1.0\n", "Missing rag_pipeline data in YAML content", id="no-pipeline"),
             pytest.param(_dsl(version="abc"), "Invalid DSL version: abc", id="unparseable-version"),
+            pytest.param(_dsl(version='""'), "Invalid DSL version: ", id="empty-version"),
+            pytest.param(
+                "version: 0\nrag_pipeline: {name: x}\n",
+                "Invalid version type, expected str, got <class 'int'>",
+                id="zero-version",
+            ),
             pytest.param(_dsl(extra="dependencies: text\n"), "invalid dependencies", id="dependencies"),
             pytest.param(
                 _dsl(pipeline="name: [a]"), "Invalid rag_pipeline.name in YAML content: must be text", id="name"

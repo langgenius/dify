@@ -114,6 +114,8 @@ Each use case wraps its body in one `except (PipelineDslError, PipelineDslOperat
 
 There are two error families, one per layer. `domain/rag_pipeline/errors.py` defines `PipelineDslError` for a document that breaks a rule, with `InvalidPipelineDslError`, `PipelineDslWorkflowError` and `ChunkStructureConflictError`. `services/rag_pipeline/dsl/errors.py` defines `PipelineDslOperationError` for an operation refused for a reason outside the document, with `PipelineDslSourceError`, `PipelineNotFoundError`, `PendingImportError`, `PipelineDslDependencyError` and `PipelineExportError`. Neither inherits from the other and neither module re-exports the other's names. Each error carries today's message.
 
+Wrong types are refused, never read as absent. Only an absent or null `version` is the current version, and only an absent or null `dependencies` declares none; `0`, `false`, `""`, `[]` as a version and `""`, `0`, `false`, `{}` as dependencies fail the import. A knowledge retrieval node's `dataset_ids`, when present, must be a list of text. A reference of the right type that this workspace cannot restore is still dropped, which is the rule for documents from another workspace.
+
 Adapters translate at their edge:
 
 - `fetch_yaml_url` in `services/dsl_source.py` turns `httpx.HTTPError`, `httpx.InvalidURL`, the SSRF proxy's retry and blocked-host errors, a malformed host and a body that is not UTF-8 into `YamlUrlFetchError` with the "Error fetching YAML from URL:" prefix. `YamlUrlFetchError` is not a `ValueError`. Any other exception is a fault and propagates. The fetcher adapter turns `YamlUrlFetchError` into `PipelineDslSourceError`.
@@ -121,7 +123,7 @@ Adapters translate at their edge:
 - The repository turns `VariableError` and `UploadFileReferenceNotFoundError` into `PipelineDslWorkflowError`.
 - The Redis store turns unparseable stored JSON into `PendingImportError` or `PipelineDslDependencyError`. Redis connection errors are not translated: before the commit they are server errors, after it the use case logs them.
 
-Handlers map `PipelineNotFoundError` to the existing HTTP `PipelineNotFoundError` (404, `pipeline_not_found`), and `PipelineExportError` and `PipelineDslDependencyError` to `InvalidArgumentError` (400, `invalid_param`, same message). An invalid `mode` is parsed to `ImportMode` in the handler and raises `InvalidArgumentError` with "Invalid import_mode: x", so the wire schema stays a string.
+Handlers map `PipelineNotFoundError` to the existing HTTP `PipelineNotFoundError` (404, `pipeline_not_found`), and `PipelineExportError` and `PipelineDslDependencyError` to `InvalidArgumentError` (400, `invalid_param`, same message). An invalid `mode` is parsed to `ImportMode` by the request model and raises `InvalidArgumentError` with "Invalid import_mode: x", so the wire schema stays a string.
 
 ### 6. Admission and the controller
 

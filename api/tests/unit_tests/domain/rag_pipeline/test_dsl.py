@@ -35,6 +35,17 @@ class TestEnvelope:
 
         assert PipelineDsl.parse(document).version == CURRENT_PIPELINE_DSL_VERSION
 
+    def test_a_null_version_is_the_current_version(self) -> None:
+        assert PipelineDsl.parse(_document(version=None)).version == CURRENT_PIPELINE_DSL_VERSION
+
+    def test_an_empty_version_is_kept_as_written(self) -> None:
+        assert PipelineDsl.parse(_document(version="")).version == ""
+
+    @pytest.mark.parametrize("version", [0, False, [], {}])
+    def test_a_version_that_is_not_text_is_never_read_as_missing(self, version: object) -> None:
+        with pytest.raises(InvalidPipelineDslError, match="Invalid version type, expected str"):
+            PipelineDsl.parse(_document(version=version))
+
     @pytest.mark.parametrize(
         ("document", "message"),
         [
@@ -104,6 +115,21 @@ class TestWorkflow:
                 id="node-data",
             ),
             pytest.param(
+                {"graph": {"nodes": [{"data": {"type": "knowledge-retrieval", "dataset_ids": None}}]}},
+                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text",
+                id="null-dataset-references",
+            ),
+            pytest.param(
+                {"graph": {"nodes": [{"data": {"type": "knowledge-retrieval", "dataset_ids": "ref-1"}}]}},
+                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text",
+                id="text-dataset-references",
+            ),
+            pytest.param(
+                {"graph": {"nodes": [{"data": {"type": "knowledge-retrieval", "dataset_ids": ["ref-1", 2]}}]}},
+                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text",
+                id="dataset-reference-that-is-not-text",
+            ),
+            pytest.param(
                 {"graph": {}, "environment_variables": "x"},
                 "Invalid workflow.environment_variables: must be a list",
                 id="environment-variables",
@@ -137,7 +163,7 @@ class TestWorkflow:
         given = copy.deepcopy(nodes)
         workflow = PipelineDsl.parse(_document(workflow={"graph": {"nodes": nodes}})).require_workflow()
 
-        known: dict[object, str] = {"ref-1": "dataset-1", "ref-2": "dataset-2"}
+        known = {"ref-1": "dataset-1", "ref-2": "dataset-2"}
 
         restored = workflow.with_dataset_references(known.get)
 
