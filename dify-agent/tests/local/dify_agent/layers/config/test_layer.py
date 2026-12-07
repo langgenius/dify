@@ -256,3 +256,32 @@ async def test_read_config_skill_md_is_offered_only_with_configured_skills(monke
     tool_names, instructions = seen[0]
     assert ("read_config_skill_md" in tool_names) is bool(skills)
     assert ("read_config_skill_md(name)" in instructions) is bool(skills)
+
+
+@pytest.mark.anyio
+async def test_minimal_config_harness_hides_cli_help_and_skill_tool():
+    """Minimal harness keeps only the manifest; CLI guidance and the skill tool are withheld."""
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={
+                "config": {
+                    "config": {"skills": [{"name": "alpha"}], "expose_cli_help": False},
+                    "state": {},
+                }
+            },
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        tools = await capability.get_toolset().get_tools(ctx)
+        instructions = capability._instructions(ctx)
+
+    assert "read_config_skill_md" not in tools
+    assert config_module._CONFIG_CONTEXT_HEADING in instructions
+    assert config_module._CONFIG_CLI_USAGE_PROMPT not in instructions
+    assert "Agent config CLI reference" not in instructions
+    assert "dify-agent config note pull --help" not in instructions
+    assert "read_config_skill_md(name)" not in instructions

@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from typing import cast
 
 import pytest
+from pydantic_ai import RunContext
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 
 import dify_agent.layers.shell.layer as shell_layer_module
 import dify_agent.runtime.command_runner as command_runner_module
@@ -187,6 +190,56 @@ def test_shell_prefix_prompt_describes_workspace_as_temp_space() -> None:
     assert "`TMPDIR`, `TMP`, and `TEMP`) resolve directly to `cwd`" in prompt
     assert "`$HOME` is the system space for reusable tools and state" in prompt
     assert "<cwd>/.tmp" not in prompt
+
+
+def test_shell_run_only_mode_exposes_only_shell_run_in_toolset() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(expose_shell_run_only=True))
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    async def scenario() -> set[str]:
+        toolset = shell_layer_module.Capability("shell").get_toolset()
+        return set(await toolset.get_tools(ctx))
+
+    assert asyncio.run(scenario()) == {"shell_run"}
+
+
+def test_standard_shell_toolset_keeps_all_job_tools() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands)
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    async def scenario() -> set[str]:
+        toolset = shell_layer_module.Capability("shell").get_toolset()
+        return set(await toolset.get_tools(ctx))
+
+    assert asyncio.run(scenario()) == {"shell_run", "shell_wait", "shell_input", "shell_interrupt"}
+
+
+def test_shell_run_only_instructions_skip_tool_guide_and_keep_workspace_facts() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(expose_shell_run_only=True))
+    layer.deps.resources.shells["shell"] = layer
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    instructions = shell_layer_module.Capability("shell")._instructions(ctx)
+
+    assert "Available shell tools:" not in instructions
+    assert "shell_wait" not in instructions
+    assert "Working location:" in instructions
+    assert shell_layer_module._SHELL_LAYER_SUFFIX_PROMPT in instructions
+
+
+def test_standard_instructions_include_shell_tool_guide() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands)
+    layer.deps.resources.shells["shell"] = layer
+    ctx = RunContext(deps=layer.deps, model=TestModel(), usage=RunUsage())
+
+    instructions = shell_layer_module.Capability("shell")._instructions(ctx)
+
+    assert "Available shell tools:" in instructions
+    assert shell_layer_module._SHELL_LAYER_SUFFIX_PROMPT in instructions
 
 
 def test_shell_layer_uses_sandbox_layout_for_home_and_workspace_cwd() -> None:

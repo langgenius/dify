@@ -77,6 +77,10 @@ class DifyShellLayerConfig(BaseModel):
     secret_refs: list[DifyShellSecretRefConfig] = Field(default_factory=list)
     redact_patterns: list[str] = Field(default_factory=list)
 
+    # Minimal harness profile: expose only ``shell_run`` to the model and omit
+    # the shell tool guide from instructions; workspace facts remain.
+    expose_shell_run_only: bool = False
+
 
 __all__ = [
     "DifyShellCliToolConfig",

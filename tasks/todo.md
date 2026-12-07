@@ -14,22 +14,24 @@
   - Verify: `pnpm -C packages/contracts gen-api-contract-from-openapi`
   - Files: `packages/contracts/generated/**`
   - 完成：8 个生成文件（agent/apps/snippets/trial-apps 的 types+zod），diff 仅为 harness 新增；contracts 包 type-check 通过；web type-check 受既有依赖漂移（缺 verkit/@cloudflare/vite-plugin、@tanstack/react-hotkeys 版本不匹配）阻塞，与本次变更无关
-- [ ] Task 3: profile 贯通 Agent App run 请求 + layer 裁剪（workflow 节点不动）
+- [x] Task 3: profile 贯通 Agent App run 请求 + layer 裁剪（workflow 节点不动）
   - Acceptance: minimal 仅白名单层；standard 逐层相等；workflow 路径输出不变
   - Verify: `make test TARGET_TESTS=./api/tests/unit_tests/clients/agent_backend/`
   - Files: `api/clients/agent_backend/request_builder.py`、`api/core/app/apps/agent_app/runtime_request_builder.py`、单测
+  - 完成：commit aabea1d；TDD（RED 3 failed → GREEN）；minimal 白名单 = {soul_prompt, user_prompt, execution_context, runtime, shell, config, history, llm}；early-return 跳过 tools/core_tools/knowledge/knowledge_fs/read_media/output；Agent App caller 传入 `agent_soul.harness`；贯通测试验证 plugin tools 层被裁剪；回归 3354 passed + ruff 全绿
 
 ## Checkpoint: After Tasks 1-3
 
-- [ ] 后端定向单测全绿；standard 回归零差异；minimal layer 矩阵断言通过
-- [ ] 人工评审裁剪白名单后再进入 Phase 2
+- [x] 后端定向单测全绿；standard 回归零差异；minimal layer 矩阵断言通过
+- [x] 人工评审裁剪白名单后再进入 Phase 2（用户确认："符合 FreeHand 精神，请继续"）
 
 ## Phase 2: Minimal 运行时行为
 
-- [ ] Task 4: shell 单工具模式 + 逐层指令开关（Python 侧）
+- [x] Task 4: shell 单工具模式 + 逐层指令开关（Python 侧）
   - Acceptance: minimal 仅 `shell_run`；shell guide 与 config CLI help 不注入；standard 不变
   - Verify: `make -C dify-agent test`；`make -C dify-agent check typecheck`
   - Files: `dify-agent/src/dify_agent/layers/shell/{configs.py,layer.py}`、`layers/config/layer.py`、`tests/local/`
+  - 完成：TDD（RED 5 failed → GREEN）；`DifyShellLayerConfig.expose_shell_run_only=False`：true 时 prepare 钩子隐藏 shell_wait/input/interrupt（仅 shell_run），指令跳过 `_SHELL_LAYER_PREFIX_PROMPT`（保留 working-location + 安全后缀）；`DifyConfigLayerConfig.expose_cli_help=True`：false 时仅注入 manifest（跳过 usage prompt/CLI help/skill 工具，覆盖 skills 存在的场景）；API `build_for_agent_app` 仅 minimal 时 `model_copy` 置位，workflow 路径不变；新字段随 dump 输出默认值（monorepo 同步部署，standard 行为不变仅多配置键）；5 处精确 dict 断言更新；dify-agent 全量 1630 passed + check/typecheck 绿；API 回归 3356 passed + ruff 绿
 - [ ] Task 5: 超时可配 + 硬上限放宽 ⚠️ Go/协议改动，执行前需用户确认
   - Acceptance: 上限默认 3600s 可配并贯通 shellctl schema；越界拒绝
   - Verify: `make -C dify-agent-runtime test` + `make -C dify-agent test`

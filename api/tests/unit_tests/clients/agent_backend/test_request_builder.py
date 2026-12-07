@@ -1034,3 +1034,24 @@ def test_default_harness_is_standard_and_trims_nothing() -> None:
 
     assert run_input.harness.profile is AgentHarnessProfile.STANDARD
     assert DIFY_PLUGIN_TOOLS_LAYER_ID in layer_names
+
+
+def test_minimal_profile_sets_shell_and_config_layer_instruction_flags() -> None:
+    """Minimal harness trims the model surface: single shell tool, no CLI help."""
+    run_input = _fully_loaded_agent_app_input(harness=AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL))
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    assert layers[DIFY_SHELL_LAYER_ID].config["expose_shell_run_only"] is True
+    assert layers[DIFY_CONFIG_LAYER_ID].config["expose_cli_help"] is False
+
+
+def test_standard_profile_keeps_shell_and_config_layer_instruction_defaults() -> None:
+    run_input = _fully_loaded_agent_app_input()
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    assert layers[DIFY_SHELL_LAYER_ID].config["expose_shell_run_only"] is False
+    assert layers[DIFY_CONFIG_LAYER_ID].config["expose_cli_help"] is True

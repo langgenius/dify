@@ -16,6 +16,7 @@ from pydantic_ai.capabilities import AbstractCapability, CapabilityOrdering
 from pydantic_ai.capabilities.abstract import WrapRunHandler
 from pydantic_ai.messages import ToolReturn
 from pydantic_ai.run import AgentRunResult
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 from typing_extensions import Self
 
@@ -224,6 +225,13 @@ class Capability(AbstractCapability[Deps]):
     def get_toolset(self) -> FunctionToolset[Deps]:
         toolset = FunctionToolset[Deps](id=self.name, sequential=True)
 
+        async def hide_job_tools_in_run_only_mode(
+            ctx: RunContext[Deps], tool_def: ToolDefinition
+        ) -> ToolDefinition | None:
+            """Minimal harness exposes only shell_run; job tools are not offered."""
+            config = Config.model_validate(ctx.deps.layers[self.name]["config"])
+            return None if config.expose_shell_run_only else tool_def
+
         @toolset.tool(name="shell_run")
         async def shell_run(
             ctx: RunContext[Deps], script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS
@@ -231,21 +239,21 @@ class Capability(AbstractCapability[Deps]):
             """Start a shell job and return its output and status."""
             return await ctx.deps.resources.shells[self.name]._tool_run(script, timeout)
 
-        @toolset.tool(name="shell_wait")
+        @toolset.tool(name="shell_wait", prepare=hide_job_tools_in_run_only_mode)
         async def shell_wait(
             ctx: RunContext[Deps], job_id: str, timeout: float = DEFAULT_TIMEOUT_SECONDS
         ) -> ShellRunToolResult:
             """Wait for output or completion from an existing shell job."""
             return await ctx.deps.resources.shells[self.name]._tool_wait(job_id, timeout)
 
-        @toolset.tool(name="shell_input")
+        @toolset.tool(name="shell_input", prepare=hide_job_tools_in_run_only_mode)
         async def shell_input(
             ctx: RunContext[Deps], job_id: str, text: str, timeout: float = DEFAULT_TIMEOUT_SECONDS
         ) -> ShellRunToolResult:
             """Send stdin to a shell job and wait for its next output."""
             return await ctx.deps.resources.shells[self.name]._tool_input(job_id, text, timeout)
 
-        @toolset.tool(name="shell_interrupt")
+        @toolset.tool(name="shell_interrupt", prepare=hide_job_tools_in_run_only_mode)
         async def shell_interrupt(
             ctx: RunContext[Deps], job_id: str, grace_seconds: float = DEFAULT_TERMINATE_GRACE_SECONDS
         ) -> ShellInterruptToolResult:
@@ -384,6 +392,9 @@ class ShellSession:
         context = self._resolve_execution_context()
         is_build_draft = context is not None and context.agent_config_version_kind == "build_draft"
         working = _BUILD_DRAFT_WORKING_LOCATION_PROMPT if is_build_draft else _DEFAULT_WORKING_LOCATION_PROMPT
+        if self.config.expose_shell_run_only:
+            # Minimal harness: the model owns shell strategy; keep only workspace facts.
+            return working
         return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working}"
 
     async def _tool_run(self, script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:

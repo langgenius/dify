@@ -338,7 +338,16 @@ class AgentBackendRunRequestBuilder:
             ]
         )
 
-        include_shell = run_input.include_shell or run_input.config_layer_config is not None
+        shell_config = run_input.shell_config or DifyShellLayerConfig()
+        config_layer_config = run_input.config_layer_config
+        if minimal:
+            # Minimal harness: single shell tool without the tool guide; the
+            # config layer keeps only its manifest, no CLI help or skill tool.
+            shell_config = shell_config.model_copy(update={"expose_shell_run_only": True})
+            if config_layer_config is not None:
+                config_layer_config = config_layer_config.model_copy(update={"expose_cli_help": False})
+
+        include_shell = run_input.include_shell or config_layer_config is not None
         if include_shell:
             layers.extend(
                 [
@@ -352,16 +361,16 @@ class AgentBackendRunRequestBuilder:
                     # eager pulls materialize content in the same filesystem used by model commands.
                     RunLayerSpec(
                         name=DIFY_SHELL_LAYER_ID,
-                        config=(run_input.shell_config or DifyShellLayerConfig()).model_dump(mode="json"),
+                        config=shell_config.model_dump(mode="json"),
                     ),
                 ]
             )
 
-        if run_input.config_layer_config is not None:
+        if config_layer_config is not None:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_CONFIG_LAYER_ID,
-                    config=(run_input.config_layer_config).model_dump(mode="json"),
+                    config=config_layer_config.model_dump(mode="json"),
                 )
             )
 

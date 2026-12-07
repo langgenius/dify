@@ -1058,6 +1058,7 @@ class TestAgentAppConfigLayer:
             "note": "",
             "mentioned_skill_names": [],
             "mentioned_file_names": [],
+            "expose_cli_help": True,
         }
         assert layers[DIFY_SHELL_LAYER_ID].config["execution_context"] == "execution_context"
         assert layers[DIFY_SHELL_LAYER_ID].config["runtime"] == "runtime"
@@ -1087,6 +1088,7 @@ class TestAgentAppConfigLayer:
             "note": "Read the proposal first.",
             "mentioned_skill_names": ["tender-analyzer"],
             "mentioned_file_names": [],
+            "expose_cli_help": True,
         }
 
     def test_config_layer_includes_bound_workspace_skills(self, monkeypatch: pytest.MonkeyPatch):
