@@ -5,6 +5,7 @@ from pathlib import Path
 from alembic.script import ScriptDirectory
 
 from tests.helpers.builder_migration import (
+    ARCHIVE_SUPPLEMENT_REVISION,
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
@@ -44,10 +45,13 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
-    head = scripts.get_revision(FINAL_MERGE_REVISION)
+    assert scripts.get_heads() == [ARCHIVE_SUPPLEMENT_REVISION]
+    head = scripts.get_revision(ARCHIVE_SUPPLEMENT_REVISION)
     assert head is not None
-    assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
+    assert head.down_revision == FINAL_MERGE_REVISION
+    final_merge = scripts.get_revision(FINAL_MERGE_REVISION)
+    assert final_merge is not None
+    assert final_merge.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
     file_transfer = scripts.get_revision(FILE_TRANSFER_REVISION)
     assert file_transfer is not None
     assert file_transfer.down_revision == EXTERNAL_AGENT_REVISION

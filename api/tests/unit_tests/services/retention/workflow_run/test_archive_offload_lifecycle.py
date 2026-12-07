@@ -26,12 +26,15 @@ from models.workflow import (
     WorkflowNodeExecutionStatus,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowRun,
+    WorkflowRunArchiveBundle,
 )
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from services.retention.workflow_run import bundle_archive_maintenance
+from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
+from services.retention.workflow_run import bundle_archive_maintenance, offload_archive
 from services.retention.workflow_run.archive_bundle_index import (
+    WorkflowRunArchiveBundleIndexBackfill,
     decode_archive_bundle_manifest,
     upsert_archive_bundle_index_from_manifest,
 )
@@ -145,17 +148,19 @@ class Archives:
                 session.commit()
         return prefix
 
-    def delete_online(self) -> None:
+    def delete_online(self, *, expected_error: str | None = None) -> None:
         result = self.maintenance.delete_batch(
             tenant_ids=[TENANT_ID], target_year=2025, target_month=3, after_catalog_id=None, limit=10
         )
-        assert result.bundles_succeeded == 1, result.results
+        assert [bundle.error for bundle in result.results] == [expected_error]
+        assert result.bundles_succeeded == int(expected_error is None)
 
-    def restore(self) -> None:
+    def restore(self, *, expected_error: str | None = None) -> None:
         result = self.maintenance.restore_batch(
             tenant_ids=[TENANT_ID], target_year=2025, target_month=3, after_catalog_id=None, limit=10
         )
-        assert result.bundles_succeeded == 1, result.results
+        assert [bundle.error for bundle in result.results] == [expected_error]
+        assert result.bundles_succeeded == int(expected_error is None)
 
 
 @pytest.fixture
@@ -215,3 +220,196 @@ def test_cleanup_preserves_last_live_copy_when_archived_file_is_lost(archives: A
     with pytest.raises(FileNotFoundError, match=OFFLOAD_FILES_TABLE):
         remove_orphaned_files_on_storage.main(["--force", "--writers-stopped"], standalone_mode=False)
     assert hashlib.sha3_256(storage.load(output.upload.key)).hexdigest() == output.upload.hash
+
+
+def test_restore_repairs_missing_file_while_node_is_still_live(archives: Archives) -> None:
+    """A retry with live node references must recover the original output from the archive."""
+    output = OffloadedRun.create(archives.sessions, "missing live file")
+    archives.write(output)
+    storage.delete(output.upload.key)
+
+    archives.restore()
+    output.assert_restored(archives.sessions)
+    archives.restore()
+    output.assert_restored(archives.sessions)
+
+
+def test_restore_preserves_conflicting_live_content(archives: Archives) -> None:
+    """A conflicting object must survive a failed restore without resurrecting the deleted run."""
+    output = OffloadedRun.create(archives.sessions, "archived")
+    archives.write(output)
+    archives.delete_online()
+    _clean_orphans()
+    storage.save(output.upload.key, b'{"text":"new live value"}')
+
+    archives.restore(expected_error=f"Live offload file content differs from archive for {output.upload.id}")
+
+    assert storage.load(output.upload.key) == b'{"text":"new live value"}'
+    with archives.sessions() as session:
+        assert session.get(UploadFile, output.upload.id) is None
+        assert session.get(WorkflowRun, output.run.id) is None
+
+
+def test_cleanup_keeps_unmapped_legacy_json_only_for_affected_tenant(archives: Archives) -> None:
+    """When upload metadata is lost, cleanup must preserve the tenant's last possible copy."""
+    output = OffloadedRun.create(archives.sessions, "legacy output")
+    archives.write(output, legacy=True)
+    with archives.sessions.begin() as session:
+        upload = session.get(UploadFile, output.upload.id)
+        assert upload is not None
+        session.delete(upload)
+    other_key = f"upload_files/{uuid4()}/{uuid4()}.json"
+    storage.save(other_key, b"{}")
+
+    with pytest.raises(click.ClickException, match="Retained 1 objects"):
+        remove_orphaned_files_on_storage.main(["--force", "--writers-stopped"], standalone_mode=False)
+
+    assert hashlib.sha3_256(storage.load(output.upload.key)).hexdigest() == output.upload.hash
+    assert not storage.exists(other_key)
+
+
+@pytest.mark.parametrize(("replacement", "mismatch"), [(b"modified", "SHA3-256"), (b"short", "size")])
+def test_legacy_delete_requires_original_offload_bytes(archives: Archives, replacement: bytes, mismatch: str) -> None:
+    """Changed or truncated source data must fail validation before live rows can be deleted."""
+    output = OffloadedRun.create(archives.sessions, "original")
+    archives.write(output, legacy=True)
+    replaced = storage.load(output.upload.key).replace(b"original", replacement)
+    storage.save(output.upload.key, replaced)
+
+    archives.delete_online(expected_error=f"Archived content {mismatch} mismatch for upload {output.upload.id}")
+    with archives.sessions() as session:
+        assert session.get(WorkflowRun, output.run.id) is not None
+        assert session.get(WorkflowNodeExecutionModel, output.node.id) is not None
+    assert storage.load(output.upload.key) == replaced
+
+
+def test_rebuilt_catalog_counts_legacy_supplement_once(archives: Archives) -> None:
+    """Rebuild a lost catalog and retry it, preserving both manifest size and the supplemental payload size."""
+    output = OffloadedRun.create(archives.sessions, "supplement")
+    prefix = archives.write(output, legacy=True)
+    archives.delete_online()
+    supplement_size = len(archives.store.get_object(f"{prefix}/{OFFLOAD_FILES_TABLE}.parquet"))
+    with archives.sessions.begin() as session:
+        bundle = session.scalars(select(WorkflowRunArchiveBundle)).one()
+        manifest_archive_size = bundle.archive_bytes
+        assert bundle.supplement_bytes == supplement_size
+        session.delete(bundle)
+
+    backfill = WorkflowRunArchiveBundleIndexBackfill(storage=archives.store, session_factory=archives.sessions)
+    repository = WorkflowRunArchiveBundleQueryRepository(session_factory=archives.sessions)
+    for _ in range(2):
+        summary = backfill.run(tenant_ids=[TENANT_ID], year=2025, month=3)
+        assert summary.bundles_upserted == 1
+        assert summary.archive_bytes == manifest_archive_size + supplement_size
+        (listed,) = repository.list_for_tenant(TENANT_ID)
+        assert listed.archive_bytes == summary.archive_bytes
+
+
+def test_preview_does_not_publish_legacy_supplement_or_recreate_live_data(archives: Archives) -> None:
+    """Both previews must validate recoverability without mutating storage or the catalog."""
+    output = OffloadedRun.create(archives.sessions, "preview")
+    archives.write(output, legacy=True)
+    original = archives.store.objects.copy()
+    archives.maintenance.dry_run = True
+    archives.delete_online()
+    archives.restore()
+    assert archives.store.objects == original
+    output.assert_restored(archives.sessions)
+    with archives.sessions() as session:
+        assert session.scalars(select(WorkflowRunArchiveBundle.supplement_bytes)).one() == 0
+
+    archives.maintenance.dry_run = False
+    archives.delete_online()
+    _clean_orphans()
+    deleted = archives.store.objects.copy()
+    archives.maintenance.dry_run = True
+    archives.restore()
+    assert archives.store.objects == deleted
+    assert not storage.exists(output.upload.key)
+    with archives.sessions() as session:
+        assert session.get(WorkflowRun, output.run.id) is None
+        assert session.get(UploadFile, output.upload.id) is None
+
+
+@pytest.mark.parametrize("missing", ["metadata", "object"])
+def test_legacy_restore_requires_both_live_metadata_and_bytes(archives: Archives, missing: str) -> None:
+    """A reference-only bundle reports the specific lost component when its live copy is incomplete."""
+    output = OffloadedRun.create(archives.sessions, "only live copy")
+    archives.write(output, legacy=True)
+    if missing == "metadata":
+        with archives.sessions.begin() as session:
+            upload = session.get(UploadFile, output.upload.id)
+            assert upload is not None
+            session.delete(upload)
+        error = f"Missing workflow node offload uploads: {[output.upload.id]}"
+    else:
+        storage.delete(output.upload.key)
+        error = f"Missing workflow node offload {output.upload.id} at {output.upload.key}"
+
+    archives.restore(expected_error=error)
+
+
+@pytest.mark.parametrize("extra_bytes", [False, True], ids=["truncated", "oversized"])
+def test_delete_rejects_corrupt_offload_parquet(archives: Archives, extra_bytes: bool) -> None:
+    """A size mismatch in the archived payload must leave the live node and its output readable."""
+    output = OffloadedRun.create(archives.sessions, "intact")
+    prefix = archives.write(output)
+    key = f"{prefix}/{OFFLOAD_FILES_TABLE}.parquet"
+    data = archives.store.get_object(key)
+    archives.store.put_object(key, data + b"!" if extra_bytes else data[:-1])
+
+    archives.delete_online(expected_error=f"archive object size mismatch for {key}")
+    output.assert_restored(archives.sessions)
+
+
+def test_multiple_offload_row_groups_restore_all_outputs(archives: Archives, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Files that do not fit in one row group must both survive deletion and restore."""
+    monkeypatch.setattr(offload_archive, "_ROW_GROUP_BYTES", 32)
+    first = OffloadedRun.create(archives.sessions, "a" * 32)
+    second = OffloadedRun.create(archives.sessions, "b" * 32)
+    archives.write(first, second)
+    archives.delete_online()
+    _clean_orphans()
+    archives.restore()
+    first.assert_restored(archives.sessions)
+    second.assert_restored(archives.sessions)
+
+
+def test_delete_preserves_changed_live_file_without_upload_hash(archives: Archives) -> None:
+    """For an upload without a stored hash, deletion must compare the live bytes with the archive."""
+    output = OffloadedRun.create(archives.sessions, "archived")
+    with archives.sessions.begin() as session:
+        upload = session.get(UploadFile, output.upload.id)
+        assert upload is not None
+        upload.hash = None
+    archives.write(output)
+    storage.save(output.upload.key, b'{"text":"changed"}')
+
+    archives.delete_online(expected_error=f"Live offload file content differs from archive for {output.upload.id}")
+    with archives.sessions() as session:
+        assert session.get(WorkflowNodeExecutionModel, output.node.id) is not None
+    assert storage.load(output.upload.key) == b'{"text":"changed"}'
+
+
+@pytest.mark.parametrize("wrong_key", [True, False], ids=["other-bundle", "wrong-file-count"])
+def test_restore_rejects_legacy_supplement_for_different_bundle(archives: Archives, wrong_key: bool) -> None:
+    """A stale supplement descriptor must fail validation before any deleted rows are restored."""
+    output = OffloadedRun.create(archives.sessions, "legacy supplement")
+    prefix = archives.write(output, legacy=True)
+    archives.delete_online()
+    _clean_orphans()
+    marker = f"{prefix}/{OFFLOAD_FILES_TABLE}.json"
+    entry = json.loads(archives.store.get_object(marker))
+    if wrong_key:
+        entry["object_key"] = f"other-bundle/{OFFLOAD_FILES_TABLE}.parquet"
+        error = f"Invalid offload supplement key for {prefix}"
+    else:
+        entry["row_count"] += 1
+        error = "Offload archive entry does not match the bundle"
+    archives.store.put_object(marker, json.dumps(entry).encode())
+
+    archives.restore(expected_error=error)
+    assert not storage.exists(output.upload.key)
+    with archives.sessions() as session:
+        assert session.get(WorkflowRun, output.run.id) is None
+        assert session.get(UploadFile, output.upload.id) is None

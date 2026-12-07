@@ -37,7 +37,11 @@ from services.retention.workflow_run.archive_download_task import (
 )
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveBundleRecord
 from services.retention.workflow_run.archive_month_lock import WorkflowRunArchiveMonthLease, WorkflowRunArchiveMonthLock
-from services.retention.workflow_run.constants import ARCHIVE_BUNDLE_FORMAT, ARCHIVE_BUNDLE_SCHEMA_VERSION
+from services.retention.workflow_run.constants import (
+    ARCHIVE_BUNDLE_FORMAT,
+    ARCHIVE_BUNDLE_SCHEMA_VERSION,
+    OFFLOAD_FILES_TABLE,
+)
 
 TENANT_ID = "1251fe32-c0c7-4fe2-a7bd-a8105267faf5"
 BUNDLE_ID = "bundle-a"
@@ -56,6 +60,9 @@ class FakeArchiveStorage:
     def __init__(self, objects: dict[str, bytes]) -> None:
         self.objects = dict(objects)
         self.put_objects = {}
+
+    def object_exists(self, key: str) -> bool:
+        return key in self.objects
 
     def get_object(self, key: str) -> bytes:
         return self.objects[key]
@@ -677,3 +684,38 @@ def test_empty_parquet_preserves_header_only_or_missing_csv(
             assert archive.read("workflow-run-logs-2025-03/workflow_runs.csv") == b'"id"\n'
         else:
             assert not archive.namelist()
+
+
+@pytest.mark.parametrize("supplemented", [True, False])
+def test_download_legacy_offload_with_or_without_supplement(
+    month_lease: WorkflowRunArchiveMonthLease, supplemented: bool
+) -> None:
+    """A legacy download must retain its references and include the original JSON when a supplement exists."""
+    refs = "workflow_node_execution_offload"
+    references = _parquet_bytes([{"file_id": "file-a"}])
+    storage = FakeArchiveStorage(
+        {MANIFEST_KEY: _manifest_bytes({refs: references}), f"{OBJECT_PREFIX}/{refs}.parquet": references}
+    )
+    original = '{"text":"full output"}'
+    if supplemented:
+        payload = _parquet_bytes([{"id": "file-a", "content": original}])
+        entry = json.loads(_manifest_bytes({OFFLOAD_FILES_TABLE: payload}))["tables"][OFFLOAD_FILES_TABLE]
+        storage.objects[entry["object_key"]] = payload
+        storage.objects[f"{OBJECT_PREFIX}/{OFFLOAD_FILES_TABLE}.json"] = json.dumps(entry).encode()
+
+    task = _task()
+    preparer = _preparer(storage=storage, cache=FakeTaskCache(task), lease=month_lease)
+    result = preparer.prepare(tenant_id=TENANT_ID, download_id=task.download_id, celery_task_id="celery-task-1")
+
+    assert result is not None
+    assert result.status == WorkflowRunArchiveDownloadStatus.READY
+    assert result.storage_key is not None
+    with zipfile.ZipFile(io.BytesIO(storage.put_objects[result.storage_key])) as archive:
+        prefix = "workflow-run-logs-2025-03"
+        assert f"{prefix}/{refs}.csv" in archive.namelist()
+        files_csv = f"{prefix}/{OFFLOAD_FILES_TABLE}.csv"
+        assert (files_csv in archive.namelist()) == supplemented
+        if supplemented:
+            assert list(csv.DictReader(io.StringIO(archive.read(files_csv).decode()))) == [
+                {"id": "file-a", "content": original}
+            ]
