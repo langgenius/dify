@@ -4,8 +4,7 @@ import type { AdvancedOptionsType } from './advanced-options'
 import type { TypeItem } from './type-selector'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useUnmount } from 'ahooks'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { ArrayType, Type } from '../../../../types'
@@ -221,10 +220,16 @@ const EditCard = ({ fields, depth, path, parentPath }: EditCardProps) => {
     setAdvancedEditing(false)
   }, [isAddingNewField, emit, setIsAddingNewField, setAdvancedEditing, backupFields])
 
-  useUnmount(() => {
+  const onUnmount = useEffectEvent(() => {
     if (isAdvancedEditing || blurWithActions.current) return
     emitFieldChange()
   })
+
+  useEffect(() => {
+    return () => {
+      onUnmount()
+    }
+  }, [])
 
   return (
     <div

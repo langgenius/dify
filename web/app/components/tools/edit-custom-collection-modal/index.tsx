@@ -15,7 +15,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useDebounce, useGetState } from 'ahooks'
+import { useDebounce } from 'ahooks'
 import { produce } from 'immer'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -112,25 +112,24 @@ function EditCustomCollectionModalContent({
   const lastParsedSchemaRef = useRef<string | undefined>(isEdit ? payload.schema : undefined)
   const [paramsSchemas, setParamsSchemas] = useState<CustomParamSchema[]>(payload?.tools || [])
   const [labels, setLabels] = useState<string[]>(payload?.labels || [])
-  const [customCollection, setCustomCollection, getCustomCollection] =
-    useGetState<CustomCollectionBackend>(
-      isAdd
-        ? {
-            provider: '',
-            credentials: {
-              auth_type: AuthType.none,
-              api_key_header: 'Authorization',
-              api_key_header_prefix: AuthHeaderPrefix.basic,
-            },
-            icon: {
-              content: '🕵️',
-              background: '#FEF7C3',
-            },
-            schema_type: '',
-            schema: '',
-          }
-        : payload,
-    )
+  const [customCollection, setCustomCollection] = useState<CustomCollectionBackend>(
+    isAdd
+      ? {
+          provider: '',
+          credentials: {
+            auth_type: AuthType.none,
+            api_key_header: 'Authorization',
+            api_key_header_prefix: AuthHeaderPrefix.basic,
+          },
+          icon: {
+            content: '🕵️',
+            background: '#FEF7C3',
+          },
+          schema_type: '',
+          schema: '',
+        }
+      : payload,
+  )
 
   const originalProvider = isEdit ? payload.provider : ''
   const [prevPayload, setPrevPayload] = useState(payload)
@@ -166,23 +165,23 @@ function EditCustomCollectionModalContent({
     ;(async () => {
       try {
         const { parameters_schema, schema_type } = await parseParamsSchema(debouncedSchema)
-        const customCollection = getCustomCollection()
-        const newCollection = produce(customCollection, (draft) => {
-          draft.schema_type = schema_type
-        })
-        setCustomCollection(newCollection)
+        setCustomCollection((prev) =>
+          produce(prev, (draft) => {
+            draft.schema_type = schema_type
+          }),
+        )
         setParamsSchemas(parameters_schema)
       } catch (error) {
         reportRequestError(error)
-        const customCollection = getCustomCollection()
-        const newCollection = produce(customCollection, (draft) => {
-          draft.schema_type = ''
-        })
-        setCustomCollection(newCollection)
+        setCustomCollection((prev) =>
+          produce(prev, (draft) => {
+            draft.schema_type = ''
+          }),
+        )
         setParamsSchemas([])
       }
     })()
-  }, [debouncedSchema, getCustomCollection, setCustomCollection])
+  }, [debouncedSchema])
 
   const [credentialsModalShow, setCredentialsModalShow] = useState(false)
   const credential = customCollection.credentials
