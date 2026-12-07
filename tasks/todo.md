@@ -1,0 +1,87 @@
+# Task List: Agent V2 Minimal Harness
+
+> 计划详见 `tasks/plan.md`｜规格 `/SPEC.md`｜分支 `feat/agent-v2-minimal-harness`
+
+## Phase 1: Foundation
+
+- [x] Task 1: `AgentSoulHarnessConfig` 配置实体 + 校验 + schema_version 迁移默认
+  - Acceptance: minimal 档字段可设、standard 档强制默认、旧快照兜底为 standard、schema_version==2
+  - Verify: `make test TARGET_TESTS=./api/tests/unit_tests/models/test_agent_config_entities.py`
+  - Files: `api/models/agent_config_entities.py`、单测
+  - 完成：commit d5c17b6；TDD（RED→GREEN）；额外耦合修复：`roster_package_entities.py` 版本校验放宽为 {1,2}（原硬编码拒 2），耦合测试改用版本 3 断言拒绝；`shell_timeout_ceiling_seconds` 用 `strict=True` 拒 bool 强转；回归 3240 passed（59 个引用 AgentSoulConfig 的测试文件）+ ruff 全绿
+- [x] Task 2: 契约重生成与前端类型对齐
+  - Acceptance: generated types 含 harness；web 类型检查通过
+  - Verify: `pnpm -C packages/contracts gen-api-contract-from-openapi`
+  - Files: `packages/contracts/generated/**`
+  - 完成：8 个生成文件（agent/apps/snippets/trial-apps 的 types+zod），diff 仅为 harness 新增；contracts 包 type-check 通过；web type-check 受既有依赖漂移（缺 verkit/@cloudflare/vite-plugin、@tanstack/react-hotkeys 版本不匹配）阻塞，与本次变更无关
+- [ ] Task 3: profile 贯通 Agent App run 请求 + layer 裁剪（workflow 节点不动）
+  - Acceptance: minimal 仅白名单层；standard 逐层相等；workflow 路径输出不变
+  - Verify: `make test TARGET_TESTS=./api/tests/unit_tests/clients/agent_backend/`
+  - Files: `api/clients/agent_backend/request_builder.py`、`api/core/app/apps/agent_app/runtime_request_builder.py`、单测
+
+## Checkpoint: After Tasks 1-3
+
+- [ ] 后端定向单测全绿；standard 回归零差异；minimal layer 矩阵断言通过
+- [ ] 人工评审裁剪白名单后再进入 Phase 2
+
+## Phase 2: Minimal 运行时行为
+
+- [ ] Task 4: shell 单工具模式 + 逐层指令开关（Python 侧）
+  - Acceptance: minimal 仅 `shell_run`；shell guide 与 config CLI help 不注入；standard 不变
+  - Verify: `make -C dify-agent test`；`make -C dify-agent check typecheck`
+  - Files: `dify-agent/src/dify_agent/layers/shell/{configs.py,layer.py}`、`layers/config/layer.py`、`tests/local/`
+- [ ] Task 5: 超时可配 + 硬上限放宽 ⚠️ Go/协议改动，执行前需用户确认
+  - Acceptance: 上限默认 3600s 可配并贯通 shellctl schema；越界拒绝
+  - Verify: `make -C dify-agent-runtime test` + `make -C dify-agent test`
+  - Files: `dify-agent-runtime/src/shellctl/shared/{constants.py,schemas.py}`、`dify-agent/src/dify_agent/layers/shell/layer.py`
+- [ ] Task 6: 压缩显式关闭 + 警告/硬截断兜底（6a 开关 → 6b 兜底）
+  - Acceptance: off 时不挂 TieredCompaction；90% 警告事件、溢出截断事件可观测；auto 与现状一致
+  - Verify: `make -C dify-agent test tests/local/test_runtime/`；假后端冒烟
+  - Files: `dify-agent/src/dify_agent/runtime/{compaction.py,runner.py}`、兜底新文件、`tests/local/`
+- [ ] Task 9: `config_note` 正常 run 可写（本人 Agent；他人/已发布仍不可写）
+  - Acceptance: note pull/push 在正常 run 可用；写权限矩阵单测全枚举；Build Draft 不变
+  - Verify: `make test TARGET_TESTS=./api/tests/unit_tests/services/agent/`
+  - Files: `api/services/agent/config_service.py`、`api/controllers/inner_api/agent/agent_stub*.py`、单测
+
+## Checkpoint: After Tasks 4-6, 9
+
+- [ ] dify-agent `make check/typecheck/test` 全绿；api 定向单测全绿
+- [ ] 假后端 minimal 冒烟：工具面仅 shell_run、无压缩事件、兜底事件可观测、note 可写
+- [ ] 人工评审兜底阈值与 note 写权限矩阵
+
+## Phase 3: usage-dashboard
+
+- [ ] Task 7: 上下文占用率测量（启用 vendored `ReportContextUsage`）
+  - Acceptance: 每轮产生 ContextUsageMeasuredEvent；与 provider usage 可对账
+  - Verify: `make -C dify-agent test tests/local/`
+  - Files: `dify-agent/src/dify_agent/runtime/`、`adapters/llm/model.py`、`tests/local/`
+- [ ] Task 8: 每轮小票回喂模型（轮次/占用/累计成本/耗时；仅状态不给建议）
+  - Acceptance: 小票出现在每轮模型输入；system_reminders 通道（冲突则 user 前缀）；不破坏首条 system 约束
+  - Verify: 假后端断言 + provider 兼容性用例
+  - Files: `dify-agent/src/dify_agent/runtime/`、`layers/`、`tests/local/`
+
+## Checkpoint: After Tasks 7-8
+
+- [ ] 小票与 `AgentRunUsage` 对账一致
+- [ ] 人工评审小票文案与注入通道定稿
+
+## Phase 4: UI 与验证
+
+- [ ] Task 10: Agent 编辑器 harness 档位选择器 + "仅推荐前沿模型"警示
+  - Acceptance: 可切换、保存含 harness 段、默认 standard
+  - Verify: `pnpm -C web` 相关 Vitest + 手动检查
+  - Files: `web/features/agent-v2/agent-editor/configuration/`、`agent-composer/store-modules/`、i18n
+- [ ] Task 11: e2e minimal 档场景（`@agent-backend-runtime`）
+  - Acceptance: 创建→切档→run→断言工具面与事件
+  - Verify: `E2E_START_AGENT_BACKEND=1` 或 CI
+  - Files: `e2e/features/agent-v2/`
+- [ ] Task 12: validation A/B 评测脚本（standard vs minimal × 模型档位）
+  - Acceptance: 产出对比报告；弱档 minimal 不劣于 standard 超约定阈值
+  - Verify: 本地运行产出报告
+  - Files: 评测脚本目录（实现时定）
+
+## Checkpoint: Complete
+
+- [ ] SPEC.md Success Criteria 1-7 逐条核验
+- [ ] 全量回归（限资源）：现有 Agent App / agent_v2 节点测试全绿
+- [ ] 人工评审后合并
