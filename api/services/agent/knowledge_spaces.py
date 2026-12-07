@@ -1,111 +1,124 @@
-"""KnowledgeFS configuration authorization and published binding ownership.
+"""KnowledgeFS authoring authorization for Agent configuration.
 
-Agent Soul references are not grants. Author validation uses current local and
-enterprise permissions; published app grants remain owned by KnowledgeFS's
-binding manager. Workflow grants are the union of published consumers, while
-the command gateway additionally checks one Agent's immutable configuration.
+Agent Soul references are not grants. Author validation combines local roles
+with enterprise permissions; published app grants remain owned by KnowledgeFS's
+binding manager.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from collections.abc import Mapping
+from typing import Protocol
 
-from core.db.session_factory import session_factory
-from models.agent import Agent, AgentConfigSnapshot, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig
-from models.knowledge_fs import (
-    AppKnowledgeFSSpaceJoin,
-    KnowledgeFSAppSpaceJoinType,
-    KnowledgeFSControlSpace,
-    KnowledgeFSControlSpacePermissionRole,
-    KnowledgeFSControlSpaceState,
-)
-from models.workflow import Workflow
+from models.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from services.agent.errors import InvalidComposerConfigError
-from services.agent.knowledge_datasets import list_missing_tenant_knowledge_dataset_ids
-from services.knowledge_fs.product_authorization import (
-    DifyKnowledgeFSProductRBACPort,
-    effective_product_permissions,
-    resolve_local_roles,
-)
+from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
+from services.knowledge_fs.product_authorization import KnowledgeFSProductRBACPort, effective_product_permissions
 from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
+
+
+class AgentKnowledgeSpaceRoleReader(Protocol):
+    def __call__(
+        self, *, tenant_id: str, account_id: str, ids: list[str]
+    ) -> dict[str, KnowledgeFSControlSpacePermissionRole | None]:
+        """Read local roles for active spaces within the tenant."""
+        ...
+
+
+class AgentKnowledgeBindingAuthorizer(Protocol):
+    def __call__(self, *, tenant_id: str, actor_account_id: str, control_space_ids: list[str]) -> None:
+        """Authorize the requested KnowledgeFS publication bindings without writing grants."""
+        ...
+
+
+class AgentKnowledgeAuthorization:
+    """Authorize the selected Agent knowledge references before configuration writes."""
+
+    def __init__(
+        self,
+        *,
+        store: AgentKnowledgeAuthoringStore,
+        rbac: KnowledgeFSProductRBACPort,
+        authorize_bindings: AgentKnowledgeBindingAuthorizer,
+    ) -> None:
+        """Accept detached tenant-scoped knowledge reads and enterprise authorization."""
+        self._store = store
+        self._rbac = rbac
+        self._authorize_bindings = authorize_bindings
+
+    def authorize(
+        self, *, tenant_id: str, account_id: str, soul: AgentSoulConfig, check_datasets: bool = False
+    ) -> None:
+        """Require access to each selected space after the store closes its read session.
+
+        Apply checks that Classic Knowledge datasets exist first. Draft saves
+        allow incomplete dataset selections. No grants or configuration writes
+        are made by this check.
+        """
+        ids = _selected_space_ids(soul)
+        dataset_ids = soul.knowledge.dataset_ids() if check_datasets else []
+        if not ids and not dataset_ids:
+            return
+        facts = self._store.read_authoring_facts(
+            tenant_id=tenant_id, account_id=account_id, space_ids=ids, dataset_ids=dataset_ids
+        )
+        if facts.missing_dataset_ids:
+            raise InvalidComposerConfigError(
+                "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: "
+                + ", ".join(facts.missing_dataset_ids)
+            )
+        if ids:
+            _require_agent_knowledge_space_access(
+                rbac=self._rbac, tenant_id=tenant_id, account_id=account_id, ids=ids, roles=facts.roles
+            )
+
+    def authorize_publication(self, *, tenant_id: str, account_id: str, soul: AgentSoulConfig) -> None:
+        """Require authoring access and publication-binding authorization before writing."""
+        self.authorize(tenant_id=tenant_id, account_id=account_id, soul=soul)
+        if soul.knowledge.spaces:
+            self._authorize_bindings(
+                tenant_id=tenant_id,
+                actor_account_id=account_id,
+                control_space_ids=[binding.control_space_id for binding in soul.knowledge.spaces],
+            )
 
 
 def validate_agent_knowledge_spaces(
     *,
-    session: Session,
+    read_roles: AgentKnowledgeSpaceRoleReader,
+    rbac: KnowledgeFSProductRBACPort,
     tenant_id: str,
     account_id: str,
     agent_soul: AgentSoulConfig,
 ) -> None:
-    """Authorize selected spaces before authoring/publish, without issuing grants."""
-    bindings = [binding for binding in agent_soul.knowledge.spaces if not binding.is_missing]
-    if not bindings:
-        return
-    ids = [binding.control_space_id for binding in bindings]
-    roles = read_agent_knowledge_space_roles(session, tenant_id=tenant_id, account_id=account_id, ids=ids)
-    require_agent_knowledge_space_access(tenant_id=tenant_id, account_id=account_id, ids=ids, roles=roles)
+    """Apply the shared authoring policy to legacy callers' local role reads.
 
-
-def authorize_composer_knowledge(
-    *,
-    session_factory: sessionmaker[Session],
-    tenant_id: str,
-    account_id: str,
-    soul: AgentSoulConfig,
-    check_datasets: bool = False,
-) -> None:
-    """Authorize a Soul's spaces after the read session closes.
-
-    Apply checks that Classic Knowledge datasets exist first. Draft saves allow incomplete dataset selections.
+    Legacy configuration writers can supply reads within their own transaction.
+    No grants are issued. Missing or unauthorized selected spaces are rejected.
     """
-    ids = [binding.control_space_id for binding in soul.knowledge.spaces if not binding.is_missing]
-    if check_datasets or ids:
-        with session_factory() as session:
-            if check_datasets:
-                missing = list_missing_tenant_knowledge_dataset_ids(
-                    session=session, tenant_id=tenant_id, agent_soul=soul
-                )
-                if missing:
-                    raise InvalidComposerConfigError(
-                        "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: "
-                        + ", ".join(missing)
-                    )
-            roles = (
-                read_agent_knowledge_space_roles(session, tenant_id=tenant_id, account_id=account_id, ids=ids)
-                if ids
-                else {}
-            )
-        if ids:
-            require_agent_knowledge_space_access(tenant_id=tenant_id, account_id=account_id, ids=ids, roles=roles)
+    ids = _selected_space_ids(agent_soul)
+    if not ids:
+        return
+    roles = read_roles(tenant_id=tenant_id, account_id=account_id, ids=ids)
+    _require_agent_knowledge_space_access(rbac=rbac, tenant_id=tenant_id, account_id=account_id, ids=ids, roles=roles)
 
 
-def read_agent_knowledge_space_roles(
-    session: Session, *, tenant_id: str, account_id: str, ids: list[str]
-) -> dict[str, KnowledgeFSControlSpacePermissionRole | None]:
-    """Read local roles for active spaces within the tenant, returning no ORM rows."""
-    spaces = list(
-        session.scalars(
-            select(KnowledgeFSControlSpace).where(
-                KnowledgeFSControlSpace.tenant_id == tenant_id,
-                KnowledgeFSControlSpace.id.in_(ids),
-                KnowledgeFSControlSpace.state == KnowledgeFSControlSpaceState.ACTIVE,
-            )
-        )
-    )
-    return resolve_local_roles(session, control_spaces=spaces, account_id=account_id)
+def _selected_space_ids(soul: AgentSoulConfig) -> list[str]:
+    """Return the ordered selected space IDs, excluding missing references."""
+    return [binding.control_space_id for binding in soul.knowledge.spaces if not binding.is_missing]
 
 
-def require_agent_knowledge_space_access(
+def _require_agent_knowledge_space_access(
     *,
+    rbac: KnowledgeFSProductRBACPort,
     tenant_id: str,
     account_id: str,
     ids: list[str],
-    roles: dict[str, KnowledgeFSControlSpacePermissionRole | None],
+    roles: Mapping[str, KnowledgeFSControlSpacePermissionRole | None],
 ) -> None:
     """Require local and enterprise read/query permission for every requested space."""
-    permissions = DifyKnowledgeFSProductRBACPort().permission_keys_by_control_space(
+    permissions = rbac.permission_keys_by_control_space(
         tenant_id=tenant_id,
         account_id=account_id,
         control_space_ids=ids,
@@ -122,74 +135,3 @@ def require_agent_knowledge_space_access(
         raise InvalidComposerConfigError(
             "knowledge_fs_space_unavailable: one or more selected Agent Knowledge Bases are unavailable or unauthorized"
         )
-
-
-def sync_agent_app_knowledge_bindings(
-    *,
-    session: Session,
-    tenant_id: str,
-    account_id: str,
-    agent: Agent,
-    agent_soul: AgentSoulConfig,
-) -> None:
-    """Reconcile only the Agent channel when its published snapshot changes."""
-    from services.knowledge_fs.runtime import get_knowledge_fs_runtime
-
-    app_id = agent.backing_app_id or agent.app_id
-    if not app_id:
-        if agent_soul.knowledge.spaces:
-            raise InvalidComposerConfigError(
-                "knowledge_fs_app_required: Agent Knowledge Base access requires an app-backed Agent"
-            )
-        return
-    ids = [binding.control_space_id for binding in agent_soul.knowledge.spaces]
-    if (
-        not ids
-        and session.scalar(
-            select(AppKnowledgeFSSpaceJoin.id)
-            .where(
-                AppKnowledgeFSSpaceJoin.tenant_id == tenant_id,
-                AppKnowledgeFSSpaceJoin.app_id == app_id,
-                AppKnowledgeFSSpaceJoin.join_type == KnowledgeFSAppSpaceJoinType.AGENT,
-            )
-            .limit(1)
-        )
-        is None
-    ):
-        return
-    get_knowledge_fs_runtime(session_factory.get_session_maker()).app_bindings.sync_agent_bindings(
-        tenant_id=tenant_id,
-        actor_account_id=account_id,
-        app_id=app_id,
-        control_space_ids=ids,
-        session=session,
-    )
-
-
-def collect_workflow_agent_knowledge_space_ids(*, session: Session, workflow: Workflow) -> tuple[str, ...]:
-    """Read frozen, tenant/app/workflow-scoped Agent snapshots, never graph-supplied Soul JSON."""
-    snapshots = session.scalars(
-        select(AgentConfigSnapshot)
-        .join(
-            WorkflowAgentNodeBinding,
-            (
-                (WorkflowAgentNodeBinding.tenant_id == AgentConfigSnapshot.tenant_id)
-                & (WorkflowAgentNodeBinding.agent_id == AgentConfigSnapshot.agent_id)
-                & (WorkflowAgentNodeBinding.current_snapshot_id == AgentConfigSnapshot.id)
-            ),
-        )
-        .where(
-            WorkflowAgentNodeBinding.tenant_id == workflow.tenant_id,
-            WorkflowAgentNodeBinding.app_id == workflow.app_id,
-            WorkflowAgentNodeBinding.workflow_id == workflow.id,
-            WorkflowAgentNodeBinding.workflow_version == workflow.version,
-        )
-        .order_by(WorkflowAgentNodeBinding.node_id)
-    )
-    return tuple(
-        dict.fromkeys(
-            binding.control_space_id
-            for snapshot in snapshots
-            for binding in AgentSoulConfig.model_validate(snapshot.config_snapshot_dict).knowledge.spaces
-        )
-    )

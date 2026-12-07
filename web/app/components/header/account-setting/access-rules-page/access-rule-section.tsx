@@ -72,8 +72,9 @@ const AccessRuleSection = ({
 
       observer = new IntersectionObserver(
         (entries) => {
+          // A callback can batch multiple transitions for the same pagination anchor.
           if (
-            entries[0]!.isIntersecting &&
+            entries.at(-1)?.isIntersecting &&
             !isLoadingRules &&
             !isFetchingNextPage &&
             !error &&

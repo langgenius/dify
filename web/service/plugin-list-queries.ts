@@ -63,6 +63,9 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
   show_on: [],
 })
 
+export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toDynamicOption)
+
 export function pluginDynamicOptionsMutationOptions(
   plugin_id: string,
   provider: string,
@@ -123,13 +126,14 @@ export function marketplacePluginsByInfoQueryOptions(infos: MarketplacePluginInf
 export function marketplacePluginManifestQueryOptions(pluginUID: string) {
   const separatorIndex = pluginUID.indexOf('/')
   return marketplaceQuery.pluginDetail.queryOptions({
-    input: {
-      params: {
-        organization: separatorIndex === -1 ? pluginUID : pluginUID.slice(0, separatorIndex),
-        pluginName: separatorIndex === -1 ? '' : pluginUID.slice(separatorIndex + 1),
-      },
-    },
-    enabled: !!pluginUID,
+    input: pluginUID
+      ? {
+          params: {
+            organization: separatorIndex === -1 ? pluginUID : pluginUID.slice(0, separatorIndex),
+            pluginName: separatorIndex === -1 ? '' : pluginUID.slice(separatorIndex + 1),
+          },
+        }
+      : skipToken,
     retry: 0,
   })
 }

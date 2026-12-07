@@ -14,7 +14,7 @@ vi.mock('@/features/agent-v2/permissions', () => ({
   useCanImportAgents: () => permissions.canImport,
 }))
 
-vi.mock('@/app/components/app/create-from-dsl-modal', () => ({
+vi.mock('@/features/app-creation/dsl-dialog', () => ({
   default: ({ show, onSuccess }: { show: boolean; onSuccess?: () => void }) =>
     show ? (
       <div role="dialog" aria-label="agentRoster.roster.importDSL">
@@ -165,8 +165,7 @@ describe('RosterToolbar', () => {
 
   it('opens the shared create menu for blank Agent creation and App import', async () => {
     const user = userEvent.setup()
-    const { queryClient } = renderToolbar()
-    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+    renderToolbar()
 
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
@@ -179,11 +178,8 @@ describe('RosterToolbar', () => {
       await screen.findByRole('dialog', { name: 'agentRoster.roster.importDSL' }),
     ).toBeInTheDocument()
 
+    // The import's own policy refreshes the roster; the dialog closes on completion.
     await user.click(screen.getByRole('button', { name: 'Complete agent import' }))
-
-    expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({
-      queryKey: consoleQuery.agent.get.key(),
-    })
   })
 
   it('enables roster filters and emits the selected filter', async () => {

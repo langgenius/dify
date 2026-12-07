@@ -2,9 +2,10 @@
 
 import type { KnowledgeFsDocumentMultimodalItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImageList from '@/app/components/datasets/common/image-list'
+import { useObjectUrl } from '@/hooks/use-object-url'
 import { consoleClient } from '@/service/console'
 
 const CONSOLE_API_PATH = '/console/api'
@@ -49,7 +50,7 @@ function protectedDocumentAssetQueryOptions(sources: string[]) {
           const blob: Blob =
             await consoleClient.knowledgeFs.spaces.byControlSpaceId.documents.byDocumentId.multimodal.byItemId.asset.get(
               input,
-              { signal, context: { silent: true } },
+              { signal },
             )
           return { blob, rawSource }
         } catch (error) {
@@ -58,6 +59,7 @@ function protectedDocumentAssetQueryOptions(sources: string[]) {
       }
       throw new Error('Document multimodal asset is unavailable')
     },
+    meta: { errorToast: false },
     queryKey: ['knowledge-fs', 'document-multimodal-asset', sources],
     retry: false,
   })
@@ -78,27 +80,12 @@ export function DocumentMultimodalAsset({
   const assetQuery = useQuery(protectedDocumentAssetQueryOptions(sources))
   const resolvedRawSource = protectedSource ? assetQuery.data?.rawSource : firstSource
   const resolvedBlob = protectedSource ? assetQuery.data?.blob : undefined
-  const [loadedAsset, setLoadedAsset] = useState<{ objectUrl: string; rawSource: string }>()
-  const source = resolvedBlob
-    ? loadedAsset && loadedAsset.rawSource === resolvedRawSource
-      ? loadedAsset.objectUrl
-      : undefined
-    : resolvedRawSource
+  const objectUrl = useObjectUrl(resolvedRawSource ? resolvedBlob : undefined)
+  const source = resolvedBlob ? objectUrl : resolvedRawSource
   const rawLabel =
     item.caption?.trim() || item.title?.trim() || item.text_preview?.trim() || item.ocr_text?.trim()
   const label = rawLabel && rawLabel.length > 500 ? `${rawLabel.slice(0, 497)}...` : rawLabel
   const imageName = label || t(($) => $.documentImageAlt, { ns: 'knowledgeDocuments' })
-
-  useEffect(() => {
-    if (!resolvedBlob || !resolvedRawSource) return
-    const objectUrl = URL.createObjectURL(resolvedBlob)
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Browser object URLs are external resources created and revoked with this effect lifecycle.
-    setLoadedAsset({ objectUrl, rawSource: resolvedRawSource })
-
-    return () => {
-      URL.revokeObjectURL(objectUrl)
-    }
-  }, [resolvedBlob, resolvedRawSource])
 
   const handleError = () => {
     if (!resolvedRawSource) return

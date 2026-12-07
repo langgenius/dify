@@ -6,7 +6,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
@@ -16,6 +16,7 @@ import NoiseTop from './assets/noise-top'
 import SelfHosted from './assets/self-hosted'
 import { PricingFooter } from './footer'
 import Header from './header'
+import { PlanUpdateNotice } from './plan-update-notice'
 import { CloudPlanItem } from './plans/cloud-plan-item'
 import { SelfHostedPlanItem } from './plans/self-hosted-plan-item'
 
@@ -40,8 +41,8 @@ export function PricingContent() {
     (educationEnabled && educationQuery.data === undefined && educationQuery.isError)
   const defaultBillingInterval: BillingInterval =
     canManageBilling && isEducationDiscountEligible ? 'year' : 'month'
-  const [activeCategory, setActiveCategory] = React.useState<'cloud' | 'self-hosted'>('cloud')
-  const [selectedBillingInterval, setSelectedBillingInterval] = React.useState<BillingInterval>()
+  const [activeCategory, setActiveCategory] = useState<'cloud' | 'self-hosted'>('cloud')
+  const [selectedBillingInterval, setSelectedBillingInterval] = useState<BillingInterval>()
   const billingInterval = selectedBillingInterval ?? defaultBillingInterval
   const isCloud = activeCategory === 'cloud'
   const currentCloudPlan = features?.billing.subscription.plan
@@ -58,13 +59,15 @@ export function PricingContent() {
     <Tabs
       value={activeCategory}
       onValueChange={setActiveCategory}
-      className="relative grid min-h-full grid-rows-[1fr_auto_auto_1fr] overflow-clip"
+      className="relative grid min-h-full grid-rows-[1fr_auto_auto_auto_1fr] overflow-clip"
     >
       <div className="absolute inset-x-0 -top-12 -z-10">
         <NoiseTop />
       </div>
 
       <Header />
+
+      <PlanUpdateNotice />
 
       <div className="flex w-full justify-center border-t border-divider-accent px-3 xl:px-10">
         <div className="flex max-w-[1680px] min-w-0 grow flex-col items-start justify-between gap-3 border-x border-divider-accent p-1 xl:flex-row xl:items-center xl:gap-0">
@@ -74,7 +77,7 @@ export function PricingContent() {
           >
             <TabsTab
               value="cloud"
-              className="min-w-0 flex-1 appearance-none justify-center gap-x-2 border-b-0 px-2 py-3 system-xl-semibold whitespace-normal text-text-secondary hover:text-saas-dify-blue-accessible data-active:border-transparent data-active:text-saas-dify-blue-accessible xl:flex-none xl:px-5 xl:whitespace-nowrap"
+              className="min-w-0 flex-1 appearance-none justify-center gap-x-2 border-b-0 px-2 py-3 system-xl-semibold whitespace-normal text-text-secondary hover:text-saas-dify-blue-accessible data-active:text-saas-dify-blue-accessible xl:flex-none xl:px-5 xl:whitespace-nowrap"
             >
               <Cloud />
               {t(($) => $['plansCommon.cloud'], { ns: 'billing' })}
@@ -86,7 +89,7 @@ export function PricingContent() {
             />
             <TabsTab
               value="self-hosted"
-              className="min-w-0 flex-1 appearance-none justify-center gap-x-2 border-b-0 px-2 py-3 system-xl-semibold whitespace-normal text-text-secondary hover:text-saas-dify-blue-accessible data-active:border-transparent data-active:text-saas-dify-blue-accessible xl:flex-none xl:px-5 xl:whitespace-nowrap"
+              className="min-w-0 flex-1 appearance-none justify-center gap-x-2 border-b-0 px-2 py-3 system-xl-semibold whitespace-normal text-text-secondary hover:text-saas-dify-blue-accessible data-active:text-saas-dify-blue-accessible xl:flex-none xl:px-5 xl:whitespace-nowrap"
             >
               <SelfHosted />
               {t(($) => $['plansCommon.self'], { ns: 'billing' })}

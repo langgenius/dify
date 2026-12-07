@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import CandidateNodeMain from './candidate-node-main'
-import { useStore } from './store'
+import { useStore } from './store/workflow'
 
 const CandidateNode = () => {
   const candidateNode = useStore((s) => s.candidateNode)

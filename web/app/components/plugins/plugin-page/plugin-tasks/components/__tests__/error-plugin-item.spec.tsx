@@ -8,6 +8,8 @@ import {
   PluginSource,
   TaskStatus,
 } from '@/app/components/plugins/types'
+import { toast } from '@/app/notifications'
+import { createHttpError } from '@/service/http-error'
 import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
@@ -77,7 +79,7 @@ const createPlugin = (overrides: Partial<PluginStatus> = {}): PluginStatus => ({
   status: TaskStatus.failed,
   message: '',
   icon: 'icon.png',
-  labels: { en_US: 'Test Plugin' } as PluginStatus['labels'],
+  labels: { en_US: 'Test Plugin' },
   taskId: 'task-1',
   ...overrides,
 })
@@ -113,19 +115,28 @@ describe('ErrorPluginItem', () => {
       'github',
       'plugin.task.installFromGithub',
     ],
-    [PluginSource.local, 'my-github-plugin', 'unknown', null],
-    [PluginSource.debugging, 'remote-plugin', 'unknown', null],
   ] as const)(
     'derives the error and retry action from %s, not the id %s',
     (source, plugin_id, message, action) => {
       renderError({ source, plugin_id })
       expect(screen.getByText('Test Plugin')).toBeInTheDocument()
       expect(screen.getByText(`plugin.task.errorMsg.${message}`)).toBeInTheDocument()
-      if (action) expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
-      else
-        expect(
-          screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
-        ).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
+    },
+  )
+
+  it.each([
+    [PluginSource.local, 'my-github-plugin'],
+    [PluginSource.debugging, 'remote-plugin'],
+  ] as const)(
+    'shows the unknown error without a retry action for %s, not the id %s',
+    (source, plugin_id) => {
+      renderError({ source, plugin_id })
+      expect(screen.getByText('Test Plugin')).toBeInTheDocument()
+      expect(screen.getByText('plugin.task.errorMsg.unknown')).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
+      ).not.toBeInTheDocument()
     },
   )
 
@@ -166,12 +177,19 @@ describe('ErrorPluginItem', () => {
     expect(onClear).toHaveBeenCalledOnce()
   })
 
-  it('keeps the failed task retryable after a marketplace lookup failure', async () => {
+  it('reports a marketplace lookup failure and keeps the failed task retryable', async () => {
     const user = userEvent.setup()
-    mockFetch.mockRejectedValueOnce(new Error('Network error'))
+    const errorToast = vi.spyOn(toast, 'error')
+    mockFetch.mockRejectedValueOnce(
+      createHttpError(
+        { status: 503, statusText: '', headers: new Headers() },
+        { message: 'Marketplace unavailable' },
+      ),
+    )
     const { onClear } = renderError()
     await user.click(retry())
     await waitFor(() => expect(retry()).toBeEnabled())
+    expect(errorToast).toHaveBeenCalledExactlyOnceWith('Marketplace unavailable')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(onClear).not.toHaveBeenCalled()
     await user.click(retry())

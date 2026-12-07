@@ -10,6 +10,7 @@ import {
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { updateDatasetSetting } from '@/service/datasets'
@@ -87,7 +88,8 @@ function renderDatasetConfig(overrides: Partial<Configuration> = {}) {
     }, [])
     const [rerankSettingModalOpen, setRerankSettingModalOpen] = useState(false)
     return (
-      <DebugConfigurationContext.Provider
+      <ContextSelectorProvider
+        context={DebugConfigurationContext}
         value={{
           ...initial,
           dataSets,
@@ -105,7 +107,7 @@ function renderDatasetConfig(overrides: Partial<Configuration> = {}) {
         <output aria-label="Saved configuration">
           {JSON.stringify({ dataSets, modelConfig, datasetConfigs })}
         </output>
-      </DebugConfigurationContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return {
@@ -123,7 +125,7 @@ function renderDatasetConfig(overrides: Partial<Configuration> = {}) {
 }
 
 const savedConfiguration = (): Pick<Configuration, 'dataSets' | 'datasetConfigs' | 'modelConfig'> =>
-  JSON.parse(screen.getByLabelText('Saved configuration').textContent!)
+  JSON.parse(screen.getByLabelText('Saved configuration').textContent)
 const manualConfig = () =>
   createDatasetConfigsFixture({ metadata_filtering_mode: MetadataFilteringModeEnum.manual })
 const openConditions = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -223,7 +225,6 @@ describe('DatasetConfig', () => {
         datasetId: 'dataset-1',
         body: expect.objectContaining({ name: 'Updated dataset' }),
       }),
-      { silent: true },
     )
   })
 

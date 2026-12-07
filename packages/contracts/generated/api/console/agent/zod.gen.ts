@@ -479,6 +479,115 @@ export const zMessageFeedbackRatingRequiredError = zErrorResponse.and(
 )
 
 /**
+ * AgentLogExportTaskResponse
+ */
+export const zAgentLogExportTaskResponse = z.object({
+  estimated_rows: z.int().gte(0).nullish(),
+  status: z.literal('pending'),
+  task_id: z.string(),
+})
+
+/**
+ * ForbiddenError
+ *
+ * You don't have the permission to access the requested resource.
+ */
+export const zForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * PaidPlanRequiredError
+ *
+ * This feature requires a paid plan.
+ */
+export const zPaidPlanRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('paid_plan_required'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * LogExportLimitReachedError
+ *
+ * There is already an active log export for this requester and app.
+ */
+export const zLogExportLimitReachedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_limit_reached'),
+    status: z.literal(429),
+  }),
+)
+
+/**
+ * AgentLogExportTaskNotFoundError
+ *
+ * Agent log export task not found.
+ */
+export const zAgentLogExportTaskNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_log_export_task_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportEmailNotificationPayload
+ *
+ * Set the requester's mail preference for a single export.
+ */
+export const zLogExportEmailNotificationPayload = z.object({
+  enabled: z.boolean(),
+})
+
+/**
+ * LogExportTaskNotCancelableError
+ *
+ * Only queued log export tasks can be canceled.
+ */
+export const zLogExportTaskNotCancelableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_task_not_cancelable'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
+
+/**
+ * AgentLogExportFileNotFoundError
+ *
+ * Agent log export file not found.
+ */
+export const zAgentLogExportFileNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_log_export_file_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * AgentLogExportTaskNotReadyError
+ *
+ * The Agent log export is not ready for download.
+ */
+export const zAgentLogExportTaskNotReadyError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_log_export_task_not_ready'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * AgentPublishPayload
  */
 export const zAgentPublishPayload = z.object({
@@ -869,6 +978,8 @@ export const zAgentPublicationCountsResponse = z.object({
 
 /**
  * IconType
+ *
+ * Supported App and Site icon representations.
  */
 export const zIconType = z.enum(['emoji', 'image', 'link'])
 
@@ -1227,6 +1338,42 @@ export const zAgentTextToSpeechFeatureConfig = z.object({
 })
 
 /**
+ * AgentLogExportCountsResponse
+ */
+export const zAgentLogExportCountsResponse = z.object({
+  log_count: z.int(),
+  row_count: z.int(),
+})
+
+/**
+ * AgentLogExportPreviewResponse
+ */
+export const zAgentLogExportPreviewResponse = z.object({
+  counts: zAgentLogExportCountsResponse.nullable(),
+})
+
+/**
+ * LogExportEmailState
+ *
+ * The public opt-in state for a task with a live download.
+ */
+export const zLogExportEmailState = z.enum(['off', 'queued', 'waiting'])
+
+/**
+ * LogExportEmailNotificationResponse
+ *
+ * Return the stored preference or that a mail job has been queued.
+ */
+export const zLogExportEmailNotificationResponse = z.object({
+  email_notification: zLogExportEmailState,
+})
+
+/**
+ * LogExportStatus
+ */
+export const zLogExportStatus = z.enum(['canceled', 'failed', 'pending', 'processing', 'ready'])
+
+/**
  * AgentLogSourceResponse
  */
 export const zAgentLogSourceResponse = z.object({
@@ -1263,6 +1410,7 @@ export const zAgentLogSourceListResponse = z.object({
  * AgentLogConversationItemResponse
  */
 export const zAgentLogConversationItemResponse = z.object({
+  account_id: z.string().nullish(),
   conversation_id: z.string(),
   created_at: z.int().nullish(),
   end_user_id: z.string().nullish(),
@@ -1289,24 +1437,6 @@ export const zAgentLogListResponse = z.object({
 })
 
 export const zAnyJsonValue = z.unknown()
-
-/**
- * AgentThought
- */
-export const zAgentThought = z.object({
-  answer: z.string().nullish(),
-  chain_id: z.string().nullish(),
-  created_at: z.int().nullish(),
-  files: z.array(z.string()),
-  id: z.string(),
-  message_id: z.string(),
-  observation: z.string().nullish(),
-  position: z.int(),
-  thought: z.string().nullish(),
-  tool: z.string().nullish(),
-  tool_input: z.string().nullish(),
-  tool_labels: zAnyJsonValue,
-})
 
 /**
  * MessageFile
@@ -1534,7 +1664,7 @@ export const zAppDetailSiteResponse = z.object({
  * This leaves room for future non-Dify agent implementations while keeping
  * the current roster/workflow APIs scoped to Dify Agent.
  */
-export const zAgentKind = z.enum(['dify_agent'])
+export const zAgentKind = z.enum(['dify_agent', 'external_a2a'])
 
 /**
  * AgentPublishedReferenceResponse
@@ -1819,48 +1949,116 @@ export const zAgentSuggestedQuestionsAfterAnswerFeatureConfig = z.object({
 })
 
 /**
+ * ConsoleLogIdentitySource
+ */
+export const zConsoleLogIdentitySource = z.enum(['account', 'end-user'])
+
+/**
+ * LogExportIdentityLabel
+ *
+ * A display label captured by the requester for an identity in the export filters.
+ */
+export const zLogExportIdentityLabel = z.object({
+  id: z.uuid(),
+  label: z.string().max(255),
+  source: zConsoleLogIdentitySource,
+})
+
+/**
+ * AgentLogExportCreatePayload
+ *
+ * Submit unpaginated preview filters and their display labels for the export.
+ */
+export const zAgentLogExportCreatePayload = z.object({
+  account_ids: z.array(z.uuid()).max(100).optional(),
+  end: z.string().nullish(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
+  estimated_rows: z.int().gte(0).nullish(),
+  identity_labels: z.array(zLogExportIdentityLabel).max(200).optional().default([]),
+  sources: z.array(z.string()).max(100).optional(),
+  start: z.string().nullish(),
+})
+
+/**
+ * AgentLogIdentityOptionResponse
+ */
+export const zAgentLogIdentityOptionResponse = z.object({
+  id: z.string(),
+  label: z.string(),
+  source: zConsoleLogIdentitySource,
+})
+
+/**
+ * AgentLogIdentitySearchResponse
+ */
+export const zAgentLogIdentitySearchResponse = z.object({
+  data: z.array(zAgentLogIdentityOptionResponse),
+})
+
+/**
+ * AgentLogExportFilters
+ */
+export const zAgentLogExportFilters = z.object({
+  account_ids: z.array(z.string()).optional().default([]),
+  end: z.iso.datetime().nullable(),
+  end_user_ids: z.array(z.string()),
+  sources: z.array(z.string()),
+  start: z.iso.datetime().nullable(),
+})
+
+/**
+ * LogExportStage
+ */
+export const zLogExportStage = z.enum(['preparing', 'uploading', 'writing'])
+
+/**
+ * LogExportProgressResponse
+ *
+ * The last reported stage and CSV data-row count for the current attempt.
+ */
+export const zLogExportProgressResponse = z.object({
+  rows_written: z.int().gte(0),
+  stage: zLogExportStage,
+})
+
+/**
+ * AgentLogExportStatusResponse
+ */
+export const zAgentLogExportStatusResponse = z.object({
+  email_notification: zLogExportEmailState.nullish(),
+  estimated_rows: z.int().gte(0).nullish(),
+  progress: zLogExportProgressResponse.nullish(),
+  status: zLogExportStatus,
+  task_id: z.string(),
+})
+
+/**
+ * AgentLogExportLatestTaskResponse
+ */
+export const zAgentLogExportLatestTaskResponse = z.object({
+  estimated_rows: z.int().gte(0).nullish(),
+  expires_at: z.iso.datetime().nullish(),
+  filters: zAgentLogExportFilters,
+  identity_labels: z.array(zLogExportIdentityLabel).optional().default([]),
+  progress: zLogExportProgressResponse.nullish(),
+  status: zLogExportStatus,
+  task_id: z.string(),
+})
+
+/**
+ * AgentLogExportLatestResponse
+ */
+export const zAgentLogExportLatestResponse = z.object({
+  task: zAgentLogExportLatestTaskResponse.nullable(),
+})
+
+/**
  * AgentLogFeedbackResponse
  */
 export const zAgentLogFeedbackResponse = z.object({
   content: z.string().nullish(),
   from_source: z.enum(['admin', 'user']),
   rating: z.enum(['dislike', 'like']),
-})
-
-/**
- * AgentLogMessageItemResponse
- */
-export const zAgentLogMessageItemResponse = z.object({
-  answer: z.string(),
-  answer_tokens: z.int(),
-  conversation_id: z.string(),
-  created_at: z.int().nullish(),
-  currency: z.string(),
-  error: z.string().nullish(),
-  feedback_enabled: z.boolean().optional().default(false),
-  feedbacks: z.array(zAgentLogFeedbackResponse).optional(),
-  from_account_id: z.string().nullish(),
-  from_end_user_id: z.string().nullish(),
-  id: z.string(),
-  latency: z.number(),
-  message_id: z.string(),
-  message_tokens: z.int(),
-  query: z.string(),
-  status: z.string(),
-  total_price: z.string(),
-  total_tokens: z.int(),
-  updated_at: z.int().nullish(),
-})
-
-/**
- * AgentLogMessageListResponse
- */
-export const zAgentLogMessageListResponse = z.object({
-  data: z.array(zAgentLogMessageItemResponse),
-  has_more: z.boolean(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
 })
 
 /**
@@ -1908,6 +2106,70 @@ export const zFeedback = z.object({
  */
 export const zExecutionContentType = z.enum(['human_input'])
 
+export const zJsonValue = z.unknown()
+
+/**
+ * AppEnabledExternalDataToolResponse
+ */
+export const zAppEnabledExternalDataToolResponse = z.object({
+  config: z.record(z.string(), zJsonValue),
+  enabled: z.literal(true),
+  icon: z.string().optional(),
+  icon_background: z.string().optional(),
+  label: z.string().optional(),
+  type: z.string(),
+  variable: z.string(),
+})
+
+/**
+ * AppDisabledExternalDataToolResponse
+ */
+export const zAppDisabledExternalDataToolResponse = z.object({
+  config: z.record(z.string(), zJsonValue).optional(),
+  enabled: z.literal(false),
+  icon: z.string().optional(),
+  icon_background: z.string().optional(),
+  label: z.string().optional(),
+  type: z.string().optional(),
+  variable: z.string().optional(),
+})
+
+/**
+ * AppSensitiveWordAvoidanceResponse
+ */
+export const zAppSensitiveWordAvoidanceResponse = z.object({
+  config: z.record(z.string(), zJsonValue).optional(),
+  configs: z.array(zJsonValue).optional(),
+  enabled: z.boolean(),
+  type: z.string().optional(),
+})
+
+/**
+ * HumanInputFormSubmissionData
+ */
+export const zHumanInputFormSubmissionData = z.object({
+  action_id: z.string(),
+  action_text: z.string(),
+  node_id: z.string(),
+  node_title: z.string(),
+  rendered_content: z.string(),
+  submitted_data: z.record(z.string(), zJsonValue).nullish(),
+})
+
+/**
+ * AttachmentInfoDict
+ *
+ * Published attachment metadata; MIME type may be null for legacy uploads.
+ */
+export const zAttachmentInfoDict = z.object({
+  extension: z.string(),
+  id: z.string(),
+  mime_type: z.string().nullable(),
+  name: z.string(),
+  size: z.int(),
+  source_url: z.string(),
+})
+
 /**
  * KnowledgeFsCitation
  *
@@ -1937,13 +2199,13 @@ export const zRetrievalSourceMetadata = z.object({
   data_source_type: z.string().nullish(),
   dataset_id: z.string().nullish(),
   dataset_name: z.string().nullish(),
-  doc_metadata: z.record(z.string(), z.unknown()).nullish(),
+  doc_metadata: z.record(z.string(), zJsonValue).nullish(),
   document_asset_id: z.string().nullish(),
   document_id: z.string().nullish(),
   document_name: z.string().nullish(),
   document_revision: z.int().nullish(),
   document_version: z.int().nullish(),
-  files: z.array(z.record(z.string(), z.unknown())).nullish(),
+  files: z.array(zAttachmentInfoDict).nullish(),
   hit_count: z.int().nullish(),
   index_node_hash: z.string().nullish(),
   knowledge_fs_citation: zKnowledgeFsCitation.nullish(),
@@ -2094,6 +2356,34 @@ export const zAppAgentPromptResponse = z.object({
 export const zPlanningStrategy = z.enum(['function_call', 'react', 'react_router', 'router'])
 
 /**
+ * AppLegacyGoogleSearchToolResponse
+ */
+export const zAppLegacyGoogleSearchToolResponse = z.object({
+  google_search: z.record(z.string(), zJsonValue),
+})
+
+/**
+ * AppLegacyWebReaderToolResponse
+ */
+export const zAppLegacyWebReaderToolResponse = z.object({
+  web_reader: z.record(z.string(), zJsonValue),
+})
+
+/**
+ * AppLegacyWikipediaToolResponse
+ */
+export const zAppLegacyWikipediaToolResponse = z.object({
+  wikipedia: z.record(z.string(), zJsonValue),
+})
+
+/**
+ * AppLegacyCurrentDatetimeToolResponse
+ */
+export const zAppLegacyCurrentDatetimeToolResponse = z.object({
+  current_datetime: z.record(z.string(), zJsonValue),
+})
+
+/**
  * AppEmbeddingModelResponse
  */
 export const zAppEmbeddingModelResponse = z.object({
@@ -2160,84 +2450,6 @@ export const zRerankMode = z.enum(['reranking_model', 'weighted_score'])
 export const zAppRerankingModelResponse = z.object({
   reranking_model_name: z.string().optional(),
   reranking_provider_name: z.string().optional(),
-})
-
-export const zJsonValue = z.unknown()
-
-/**
- * AppEnabledExternalDataToolResponse
- */
-export const zAppEnabledExternalDataToolResponse = z.object({
-  config: z.record(z.string(), zJsonValue),
-  enabled: z.literal(true),
-  icon: z.string().optional(),
-  icon_background: z.string().optional(),
-  label: z.string().optional(),
-  type: z.string(),
-  variable: z.string(),
-})
-
-/**
- * AppDisabledExternalDataToolResponse
- */
-export const zAppDisabledExternalDataToolResponse = z.object({
-  config: z.record(z.string(), zJsonValue).optional(),
-  enabled: z.literal(false),
-  icon: z.string().optional(),
-  icon_background: z.string().optional(),
-  label: z.string().optional(),
-  type: z.string().optional(),
-  variable: z.string().optional(),
-})
-
-/**
- * AppSensitiveWordAvoidanceResponse
- */
-export const zAppSensitiveWordAvoidanceResponse = z.object({
-  config: z.record(z.string(), zJsonValue).optional(),
-  configs: z.array(zJsonValue).optional(),
-  enabled: z.boolean(),
-  type: z.string().optional(),
-})
-
-/**
- * HumanInputFormSubmissionData
- */
-export const zHumanInputFormSubmissionData = z.object({
-  action_id: z.string(),
-  action_text: z.string(),
-  node_id: z.string(),
-  node_title: z.string(),
-  rendered_content: z.string(),
-  submitted_data: z.record(z.string(), zJsonValue).nullish(),
-})
-
-/**
- * AppLegacyGoogleSearchToolResponse
- */
-export const zAppLegacyGoogleSearchToolResponse = z.object({
-  google_search: z.record(z.string(), zJsonValue),
-})
-
-/**
- * AppLegacyWebReaderToolResponse
- */
-export const zAppLegacyWebReaderToolResponse = z.object({
-  web_reader: z.record(z.string(), zJsonValue),
-})
-
-/**
- * AppLegacyWikipediaToolResponse
- */
-export const zAppLegacyWikipediaToolResponse = z.object({
-  wikipedia: z.record(z.string(), zJsonValue),
-})
-
-/**
- * AppLegacyCurrentDatetimeToolResponse
- */
-export const zAppLegacyCurrentDatetimeToolResponse = z.object({
-  current_datetime: z.record(z.string(), zJsonValue),
 })
 
 /**
@@ -2855,6 +3067,95 @@ export const zAgentAppFeaturesPayload = z.object({
 })
 
 /**
+ * ToolCallLimitMetadata
+ *
+ * Usage at this call's dispatch boundary and its authoritative disposition.
+ */
+export const zToolCallLimitMetadata = z.object({
+  execution_status: z.enum(['executed', 'not_executed', 'unconfirmed']),
+  limit: z.int().gt(0),
+  reason: z.enum(['call_limit_reached', 'duplicate_tool_call']).nullish(),
+  tool_identity: z.string().min(1),
+  used: z.int().gte(0),
+})
+
+/**
+ * AgentToolActivity
+ *
+ * One native tool call's application-owned, persistable display metadata.
+ *
+ * Native call identity is independent of its display name and the SQL thought
+ * row. Tool inputs, credentials and successful observations remain outside
+ * this sidecar; ``error`` is a bounded failure description for display.
+ * Missing metadata on older thoughts conveys no execution or quota claim.
+ */
+export const zAgentToolActivity = z.object({
+  call_limit: zToolCallLimitMetadata.nullish(),
+  error: z.string().nullish(),
+  id: z.string().min(1),
+  run_id: z.string().min(1),
+  status: z.enum(['cancelled', 'failed', 'not_executed', 'running', 'started', 'succeeded']),
+  tool_call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+})
+
+/**
+ * AgentThought
+ */
+export const zAgentThought = z.object({
+  answer: z.string().nullish(),
+  chain_id: z.string().nullish(),
+  created_at: z.int().nullish(),
+  files: z.array(z.string()),
+  id: z.string(),
+  message_id: z.string(),
+  observation: z.string().nullish(),
+  position: z.int(),
+  thought: z.string().nullish(),
+  tool: z.string().nullish(),
+  tool_activity: zAgentToolActivity.nullish(),
+  tool_input: z.string().nullish(),
+  tool_labels: zAnyJsonValue,
+})
+
+/**
+ * AgentLogMessageItemResponse
+ */
+export const zAgentLogMessageItemResponse = z.object({
+  agent_thoughts: z.array(zAgentThought).optional(),
+  answer: z.string(),
+  answer_tokens: z.int(),
+  conversation_id: z.string(),
+  created_at: z.int().nullish(),
+  currency: z.string(),
+  error: z.string().nullish(),
+  feedback_enabled: z.boolean().optional().default(false),
+  feedbacks: z.array(zAgentLogFeedbackResponse).optional(),
+  from_account_id: z.string().nullish(),
+  from_end_user_id: z.string().nullish(),
+  id: z.string(),
+  latency: z.number(),
+  message_id: z.string(),
+  message_tokens: z.int(),
+  query: z.string(),
+  status: z.string(),
+  total_price: z.string(),
+  total_tokens: z.int(),
+  updated_at: z.int().nullish(),
+})
+
+/**
+ * AgentLogMessageListResponse
+ */
+export const zAgentLogMessageListResponse = z.object({
+  data: z.array(zAgentLogMessageItemResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
  * ToolProviderType
  *
  * Enum class for tool provider
@@ -3250,13 +3551,17 @@ export const zAgentSoulDifyToolCredentialRef = z.object({
  * ``dify.plugin.tools`` transport; ``builtin`` / ``api`` / ``workflow`` /
  * ``mcp`` providers are prepared for ``dify.core.tools``. ``provider_id``
  * keeps compatibility with existing Agent tool config payloads; new callers
- * should send ``plugin_id`` + ``provider`` when available.
+ * should send ``plugin_id`` + ``provider`` when available. A per-run call
+ * limit is either absent/unlimited or a strict positive integer for one
+ * concrete operation; provider-wide entries cannot define a call limit.
  */
 export const zAgentSoulDifyToolConfig = z.object({
   credential_ref: zAgentSoulDifyToolCredentialRef.nullish(),
   credential_type: z.enum(['api-key', 'oauth2', 'unauthorized']).optional().default('api-key'),
   description: z.string().nullish(),
   enabled: z.boolean().optional().default(true),
+  last_max_calls_per_run: z.int().gt(0).nullish(),
+  max_calls_per_run: z.int().gt(0).nullish(),
   name: z.string().max(255).nullish(),
   plugin_id: z.string().max(255).nullish(),
   provider: z.string().max(255).nullish(),
@@ -4518,6 +4823,89 @@ export const zPostAgentByAgentIdFeedbacksPath = z.object({
  */
 export const zPostAgentByAgentIdFeedbacksResponse = zSimpleResultResponse
 
+export const zPostAgentByAgentIdLogExportsBody = zAgentLogExportCreatePayload
+
+export const zPostAgentByAgentIdLogExportsPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Export task created
+ */
+export const zPostAgentByAgentIdLogExportsResponse = zAgentLogExportTaskResponse
+
+export const zGetAgentByAgentIdLogExportsLatestPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Latest export
+ */
+export const zGetAgentByAgentIdLogExportsLatestResponse = zAgentLogExportLatestResponse
+
+export const zGetAgentByAgentIdLogExportsPreviewPath = z.object({
+  agent_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdLogExportsPreviewQuery = z.object({
+  account_ids: z.array(z.uuid()).max(100).optional(),
+  end: z.string().optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
+  sources: z.array(z.string()).max(100).optional(),
+  start: z.string().optional(),
+})
+
+/**
+ * Export preview
+ */
+export const zGetAgentByAgentIdLogExportsPreviewResponse = zAgentLogExportPreviewResponse
+
+export const zGetAgentByAgentIdLogExportsByTaskIdPath = z.object({
+  agent_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+/**
+ * Export task status
+ */
+export const zGetAgentByAgentIdLogExportsByTaskIdResponse = zAgentLogExportStatusResponse
+
+export const zPutAgentByAgentIdLogExportsByTaskIdBody = zLogExportEmailNotificationPayload
+
+export const zPutAgentByAgentIdLogExportsByTaskIdPath = z.object({
+  agent_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+/**
+ * Email notification preference
+ */
+export const zPutAgentByAgentIdLogExportsByTaskIdResponse = zLogExportEmailNotificationResponse
+
+export const zPostAgentByAgentIdLogExportsByTaskIdCancelPath = z.object({
+  agent_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+/**
+ * Export canceled
+ */
+export const zPostAgentByAgentIdLogExportsByTaskIdCancelResponse = zAgentLogExportStatusResponse
+
+export const zGetAgentByAgentIdLogExportsByTaskIdFilePath = z.object({
+  agent_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdLogExportsByTaskIdFileQuery = z.object({
+  workspace_id: z.uuid().optional(),
+})
+
+/**
+ * CSV attachment
+ */
+export const zGetAgentByAgentIdLogExportsByTaskIdFileResponse = zBinaryFileResponse
+
 export const zGetAgentByAgentIdLogSourcesPath = z.object({
   agent_id: z.uuid(),
 })
@@ -4532,7 +4920,9 @@ export const zGetAgentByAgentIdLogsPath = z.object({
 })
 
 export const zGetAgentByAgentIdLogsQuery = z.object({
+  account_ids: z.array(z.uuid()).max(100).optional(),
   end: z.string().optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   keyword: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).optional().default(1),
@@ -4549,6 +4939,19 @@ export const zGetAgentByAgentIdLogsQuery = z.object({
  * Agent logs
  */
 export const zGetAgentByAgentIdLogsResponse = zAgentLogListResponse
+
+export const zGetAgentByAgentIdLogsIdentityOptionsPath = z.object({
+  agent_id: z.uuid(),
+})
+
+export const zGetAgentByAgentIdLogsIdentityOptionsQuery = z.object({
+  keyword: z.string().min(1).max(255),
+})
+
+/**
+ * Matching identities
+ */
+export const zGetAgentByAgentIdLogsIdentityOptionsResponse = zAgentLogIdentitySearchResponse
 
 export const zGetAgentByAgentIdLogsByConversationIdMessagesPath = z.object({
   agent_id: z.uuid(),

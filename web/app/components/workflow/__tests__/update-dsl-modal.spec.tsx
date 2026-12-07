@@ -6,6 +6,7 @@ import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-l
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { EventEmitterContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
 import UpdateDSLModal from '../update-dsl-modal'
@@ -59,7 +60,8 @@ vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
   }),
 }))
 
-vi.mock('@/app/components/app/create-from-dsl-modal/uploader', () => ({
+// boundary: File selection is covered by the shared uploader spec.
+vi.mock('@/features/dsl-import/uploader', () => ({
   Uploader: ({ updateFile }: { updateFile: (file?: File) => void }) => (
     <input
       data-testid="dsl-file-input"
@@ -113,9 +115,9 @@ describe('UpdateDSLModal', () => {
     const eventEmitter = { emit: mockEmit } as unknown as EventEmitter<EventEmitterValue>
 
     return render(
-      <EventEmitterContext.Provider value={{ eventEmitter }}>
+      <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
         <UpdateDSLModal {...props} />
-      </EventEmitterContext.Provider>,
+      </ContextSelectorProvider>,
     )
   }
 

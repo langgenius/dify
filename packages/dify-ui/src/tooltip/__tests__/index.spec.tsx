@@ -1,6 +1,9 @@
 import type * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import { Tooltip, TooltipContent, TooltipTrigger } from '../index'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { IconButton } from '../../icon-button'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../index'
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -61,6 +64,32 @@ describe('TooltipContent', () => {
       await expect.element(popup).toHaveAttribute('id', 'tooltip-popup-id')
       await expect.element(popup).toHaveAttribute('data-track-id', 'tooltip-track')
       expect(onMouseEnter).toHaveBeenCalled()
+    })
+  })
+
+  describe('accessibility', () => {
+    it('should have no violations in light and dark themes when open', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <div className="p-16">
+            <TooltipProvider>
+              <Tooltip open>
+                <TooltipTrigger
+                  render={
+                    <IconButton aria-label="Edit" size="lg" variant="secondary">
+                      <span aria-hidden className="i-ri-pencil-line size-4" />
+                    </IconButton>
+                  }
+                />
+                <TooltipContent>Edit</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+        ),
+        play: async ({ screen }) => {
+          await expect.element(screen.getByText('Edit')).toBeVisible()
+        },
+      })
     })
   })
 })

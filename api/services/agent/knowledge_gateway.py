@@ -7,6 +7,7 @@ crosses this boundary. A prepared capability is private server-to-server data.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Literal, cast
 from urllib.parse import quote, urlsplit
 from uuid import uuid4, uuid5
@@ -20,21 +21,16 @@ from dify_agent.protocol.knowledge_fs import (
 )
 from dify_agent.protocol.knowledge_investigation import KnowledgeInvestigationPayload
 from pydantic import JsonValue
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
-from core.db.session_factory import session_factory
 from factories.file_factory.builders import build_from_mapping
-from models.account import TenantAccountJoin
-from models.agent import Agent, AgentStatus, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import AppStatus
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
-from models.model import App, AppMode, EndUser
-from services.agent_config_service import AgentConfigService, AgentConfigVersionKind
+from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
+from services.agent.config_assets_store import AgentConfigReader
+from services.agent.knowledge_store import AgentKnowledgeContextError, AgentKnowledgeExecutionStore
 from services.knowledge_fs.app_execution_capability import _move_query_image_grants_to_internal_header
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import KnowledgeFSRetrievalQueryImageReference, KnowledgeFSRetrievalTestPayload
@@ -44,7 +40,7 @@ from services.knowledge_fs.query_images import (
     issue_workflow_query_image_reference,
     validate_query_image_references,
 )
-from services.knowledge_fs.runtime import KnowledgeFSRuntime, get_knowledge_fs_runtime
+from services.knowledge_fs.runtime import KnowledgeFSRuntime
 
 _OPERATIONS = {
     "capabilities": "getSettings",
@@ -63,8 +59,17 @@ _OPERATIONS = {
 
 
 class AgentKnowledgeGateway:
-    def __init__(self, runtime: KnowledgeFSRuntime | None = None) -> None:
-        self._runtime = runtime
+    def __init__(
+        self,
+        *,
+        contexts: AgentKnowledgeExecutionStore,
+        configs: AgentConfigReader,
+        load_runtime: Callable[[], KnowledgeFSRuntime],
+    ) -> None:
+        """Use detached execution admission and config reads, loading KnowledgeFS only when needed."""
+        self._contexts = contexts
+        self._configs = configs
+        self._load_runtime = load_runtime
 
     def _authorized_bindings(self, request: KnowledgeFsPrepareRequest) -> list[KnowledgeFsBinding]:
         soul = self._authorize_context(request)
@@ -98,7 +103,7 @@ class AgentKnowledgeGateway:
         binding = next((b for b in request.bindings if b.control_space_id == control_space_id), None)
         if binding is None:
             raise KnowledgeFsError("KNOWLEDGE_SCOPE_MISMATCH", "Investigation space is not bound.", 403)
-        runtime = self._runtime or get_knowledge_fs_runtime(session_factory.get_session_maker())
+        runtime = self._load_runtime()
         issued = self._issue(runtime, request, binding, "captureAgentKnowledgeInvestigation")
         scoped_attempts = [a for a in report.attempts if str(a.control_space_id) == control_space_id]
         if any(
@@ -124,7 +129,7 @@ class AgentKnowledgeGateway:
         if not get_knowledge_fs_features().enabled:
             raise KnowledgeFsError("KNOWLEDGE_UNAVAILABLE", "Agent Knowledge Base is disabled.", 503)
         expected = self._authorized_bindings(request)
-        runtime = self._runtime or get_knowledge_fs_runtime(session_factory.get_session_maker())
+        runtime = self._load_runtime()
         command = request.command
         if command.command == "spaces":
             # Availability is checked per space; one revoked space must not hide
@@ -243,8 +248,12 @@ class AgentKnowledgeGateway:
             max_response_bytes=min(operation.max_response_bytes, 4 * 1024 * 1024),
         )
 
-    @staticmethod
-    def _authorize_context(request: KnowledgeFsPrepareRequest) -> AgentSoulConfig:
+    def _authorize_context(self, request: KnowledgeFsPrepareRequest) -> AgentSoulConfig:
+        """Validate the execution owner chain before loading its exact config version.
+
+        Close the admission session before invoking the configuration reader.
+        Unavailable or mismatched execution owners are denied before any config read.
+        """
         context = request.execution_context
         if not (
             context.app_id
@@ -255,71 +264,19 @@ class AgentKnowledgeGateway:
             and context.agent_config_version_kind
         ):
             raise KnowledgeFsError("KNOWLEDGE_CONTEXT_INVALID", "Complete Agent execution context is required.", 403)
-        with session_factory.create_session() as session:
-            app = session.scalar(
-                select(App).where(
-                    App.id == context.app_id,
-                    App.tenant_id == context.tenant_id,
-                    App.status == AppStatus.NORMAL,
-                )
-            )
-            agent = session.scalar(
-                select(Agent).where(
-                    Agent.id == context.agent_id,
-                    Agent.tenant_id == context.tenant_id,
-                    Agent.status == AgentStatus.ACTIVE,
-                )
-            )
-            if app is None or agent is None:
-                raise KnowledgeFsError("KNOWLEDGE_CONTEXT_INVALID", "Agent application is unavailable.", 403)
-            if context.user_from == "account":
-                if not _account_belongs_to_tenant(session, context.user_id, context.tenant_id):
-                    raise KnowledgeFsError("KNOWLEDGE_CONTEXT_INVALID", "Workspace membership is unavailable.", 403)
-            elif (
-                session.scalar(
-                    select(EndUser.id).where(
-                        EndUser.id == context.user_id,
-                        EndUser.tenant_id == context.tenant_id,
-                        EndUser.app_id == context.app_id,
-                    )
-                )
-                is None
-            ):
-                raise KnowledgeFsError("KNOWLEDGE_CONTEXT_INVALID", "Application user is unavailable.", 403)
-            if context.agent_mode == "agent_app":
-                if app.mode != AppMode.AGENT or context.app_id not in {agent.app_id, agent.backing_app_id}:
-                    raise KnowledgeFsError(
-                        "KNOWLEDGE_CONTEXT_INVALID", "Agent does not belong to this application.", 403
-                    )
-            elif context.agent_mode in {"workflow_run", "single_step"}:
-                if (
-                    not (context.workflow_id and context.node_id)
-                    or session.scalar(
-                        select(WorkflowAgentNodeBinding.id).where(
-                            WorkflowAgentNodeBinding.tenant_id == context.tenant_id,
-                            WorkflowAgentNodeBinding.app_id == context.app_id,
-                            WorkflowAgentNodeBinding.workflow_id == context.workflow_id,
-                            WorkflowAgentNodeBinding.node_id == context.node_id,
-                            WorkflowAgentNodeBinding.agent_id == context.agent_id,
-                            WorkflowAgentNodeBinding.current_snapshot_id == context.agent_config_version_id,
-                        )
-                    )
-                    is None
-                ):
-                    raise KnowledgeFsError("KNOWLEDGE_CONTEXT_INVALID", "Workflow Agent binding changed.", 403)
-            else:
-                raise KnowledgeFsError("KNOWLEDGE_CONTEXT_INVALID", "Unsupported Agent execution mode.", 403)
-        return (
-            AgentConfigService()
-            .resolve_target(
+        try:
+            self._contexts.require_execution_context(context)
+        except AgentKnowledgeContextError as exc:
+            raise KnowledgeFsError("KNOWLEDGE_CONTEXT_INVALID", str(exc), 403) from exc
+        return self._configs.get_config_target(
+            AgentConfigSelection(
                 tenant_id=context.tenant_id,
                 agent_id=context.agent_id,
-                user_id=context.user_id,
-                config_version_id=context.agent_config_version_id,
-                config_version_kind=AgentConfigVersionKind(context.agent_config_version_kind),
+                account_id=context.user_id,
+                version_id=context.agent_config_version_id,
+                version_kind=AgentConfigVersionKind(context.agent_config_version_kind),
             )
-            .agent_soul
-        )
+        ).agent_soul
 
     @staticmethod
     def _issue(runtime, request, binding, operation_id, resource_id=None):
@@ -389,16 +346,3 @@ class AgentKnowledgeGateway:
         if total > QUERY_IMAGE_MAX_TOTAL_BYTES:
             raise KnowledgeFsError("QUERY_IMAGE_TOTAL_TOO_LARGE", "Query images exceed the aggregate byte budget.")
         return result
-
-
-def _account_belongs_to_tenant(session: Session, account_id: str | None, tenant_id: str) -> bool:
-    if not account_id:
-        return False
-    return (
-        session.scalar(
-            select(TenantAccountJoin.id)
-            .where(TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.account_id == account_id)
-            .limit(1)
-        )
-        is not None
-    )

@@ -178,10 +178,7 @@ const ConditionOperatorSelect = ({
   const { t: tEvaluation } = useTranslation(['evaluation'])
 
   return (
-    <Select
-      value={operator}
-      onValueChange={(value) => value && onChange(value as ComparisonOperator)}
-    >
+    <Select value={operator} onValueChange={(value) => value && onChange(value)}>
       <SelectTrigger
         aria-label={tEvaluation(($) => $['conditions.operator'])}
         className="h-8 w-auto min-w-14 shrink-0 gap-1 rounded-md bg-transparent px-3 py-0 hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt"
@@ -300,7 +297,7 @@ const ConditionGroup = ({ resourceType, resourceId }: ConditionGroupProps) => {
             <button
               type="button"
               aria-label={logicalLabels[logicalOperator]}
-              className="absolute inset-e-1 top-1/2 flex h-[21px] -translate-y-1/2 cursor-pointer items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-[10px] font-semibold text-text-accent-secondary shadow-xs select-none"
+              className="absolute inset-e-1 top-1/2 flex h-[21px] -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-[10px] font-semibold text-text-accent-secondary shadow-xs select-none"
               onClick={toggleLogicalOperator}
             >
               {logicalLabels[logicalOperator]}

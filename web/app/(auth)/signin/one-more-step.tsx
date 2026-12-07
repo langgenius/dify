@@ -15,17 +15,18 @@ import {
   SelectLabel,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { isDefinedError, ORPCError } from '@orpc/client'
+import { useMutation } from '@tanstack/react-query'
 import { useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
-import { resolvePostLoginRedirect } from '@/app/(auth)/signin/utils/post-login-redirect'
+import { resolvePostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { LICENSE_LINK } from '@/constants/link'
 import { languages } from '@/i18n/language'
-import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getHttpErrorStatus } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { timezones } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
@@ -67,8 +68,8 @@ const TIMEZONE_OPTIONS: SelectOption[] = timezones.map((item) => ({
 
 const OneMoreStep = () => {
   const { t } = useTranslation(['common', 'login'])
+  const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
-  const queryClient = useQueryClient()
   const searchParams = useSearchParams()
 
   const [state, dispatch] = useReducer(reducer, {
@@ -77,7 +78,9 @@ const OneMoreStep = () => {
     timezone: 'Asia/Shanghai',
   })
   const { mutateAsync: submitOneMoreStep, isPending } = useMutation(
-    consoleQuery.account.init.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.account.init.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const selectedLanguage = LANGUAGE_OPTIONS.find((item) => item.value === state.interface_language)
   const selectedTimezone = TIMEZONE_OPTIONS.find((item) => item.value === state.timezone)
@@ -102,12 +105,21 @@ const OneMoreStep = () => {
           timezone: state.timezone,
         },
       })
-      await queryClient.resetQueries({ queryKey: consoleQuery.account.profile.get.key() })
       replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
     } catch (error: unknown) {
-      if (getHttpErrorStatus(error) === 400)
+      if (
+        error instanceof ORPCError &&
+        isDefinedError(error) &&
+        error.code === 'invalid_invitation_code'
+      )
         toast.error(t(($) => $.invalidInvitationCode, { ns: 'login' }))
-      else if (error instanceof Error) toast.error(error.message)
+      else
+        toast.error(
+          describeRequestError(
+            error,
+            t(($) => $['api.actionFailed'], { ns: 'common' }),
+          ),
+        )
     }
   }
 
@@ -136,10 +148,7 @@ const OneMoreStep = () => {
                 <PopoverTrigger
                   openOnHover
                   render={
-                    <button
-                      type="button"
-                      className="cursor-pointer rounded-sm text-text-accent-secondary"
-                    >
+                    <button type="button" className="rounded-sm text-text-accent-secondary">
                       {t(($) => $.dontHave, { ns: 'login' })}
                     </button>
                   }
@@ -150,10 +159,10 @@ const OneMoreStep = () => {
                 >
                   <div>
                     <div className="font-medium">{t(($) => $.sendUsMail, { ns: 'login' })}</div>
-                    <div className="cursor-pointer text-xs font-medium text-text-accent-secondary">
-                      <a href="mailto:request-invitation@langgenius.ai">
+                    <div className="text-xs font-medium">
+                      <TextLink href="mailto:request-invitation@langgenius.ai">
                         request-invitation@langgenius.ai
-                      </a>
+                      </TextLink>
                     </div>
                   </div>
                 </PopoverContent>
@@ -204,14 +213,9 @@ const OneMoreStep = () => {
           <div className="mt-2 block w-full system-xs-regular text-text-tertiary">
             {t(($) => $['license.tip'], { ns: 'login' })}
             &nbsp;
-            <Link
-              className="system-xs-medium text-text-accent-secondary"
-              target="_blank"
-              rel="noopener noreferrer"
-              href={LICENSE_LINK}
-            >
+            <TextLink className="system-xs-medium" target="_blank" href={LICENSE_LINK}>
               {t(($) => $['license.link'], { ns: 'login' })}
-            </Link>
+            </TextLink>
           </div>
         </Form>
       </div>

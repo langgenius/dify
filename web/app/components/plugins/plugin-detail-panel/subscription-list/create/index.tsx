@@ -1,4 +1,5 @@
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -15,7 +16,6 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
@@ -23,6 +23,7 @@ import {
   triggerOAuthConfigQueryOptions,
   triggerProviderInfoQueryOptions,
 } from '@/service/trigger-queries'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { SupportedCreationMethods } from '../../../types'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
@@ -31,11 +32,11 @@ import styles from './index.module.css'
 import { OAuthClientSettingsModal } from './oauth-client'
 import { CreateButtonType, DEFAULT_METHOD } from './types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   buttonType?: CreateButtonType
   shape?: 'square' | 'circle'
-}>
+}
 
 const MAX_COUNT = 10
 
@@ -52,6 +53,7 @@ export const CreateSubscriptionButton = ({
   shape = 'square',
 }: Props) => {
   const { t } = useTranslation(['plugin', 'pluginTrigger'])
+  const describeRequestError = useRequestErrorDescriber()
   const { subscriptions } = useSubscriptionList()
   const subscriptionCount = subscriptions?.length || 0
   const [selectedCreateInfo, setSelectedCreateInfo] = useState<{
@@ -242,9 +244,12 @@ export const CreateSubscriptionButton = ({
               }
             })
           },
-          onError: () => {
+          onError: (error) => {
             toast.error(
-              t(($) => $['modal.oauth.authorization.authFailed'], { ns: 'pluginTrigger' }),
+              describeRequestError(
+                error,
+                t(($) => $['modal.oauth.authorization.authFailed'], { ns: 'pluginTrigger' }),
+              ),
             )
           },
         })
@@ -302,35 +307,49 @@ export const CreateSubscriptionButton = ({
           )}
         >
           {buttonType === CreateButtonType.FULL_BUTTON ? (
-            <Button
-              variant="primary"
-              size="medium"
-              className="flex w-full items-center justify-between px-0"
-              onClick={onClickCreate}
-            >
-              <div className="flex flex-1 items-center justify-center">
+            <div className="flex h-8 w-full items-center rounded-lg bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border">
+              <Button
+                variant="primary"
+                size="medium"
+                className={cn(
+                  'h-full min-w-0 flex-1 rounded-lg px-0 shadow-none inset-ring-0',
+                  methodType === SupportedCreationMethods.OAUTH && 'rounded-e-none',
+                )}
+                onClick={onClickCreate}
+              >
                 <span aria-hidden className="me-2 i-ri-add-line size-4" />
                 {buttonTextMap[methodType!]}
                 {methodType === SupportedCreationMethods.OAUTH &&
                   oauthConfig?.custom_enabled &&
                   oauthConfig?.custom_configured && (
-                    <Badge className="ms-1 me-0.5 border-text-primary-on-surface bg-components-badge-bg-dimm text-text-primary-on-surface">
+                    <Badge tone="on-surface" className="ms-1 me-0.5">
                       {t(($) => $['auth.custom'], { ns: 'plugin' })}
                     </Badge>
                   )}
-              </div>
+              </Button>
               {methodType === SupportedCreationMethods.OAUTH && (
-                <div className="ms-auto flex items-center">
-                  <div className="h-4 w-px bg-text-primary-on-surface opacity-15" />
+                <>
+                  <div className="h-4 w-px shrink-0 bg-text-primary-on-surface opacity-15" />
                   <Tooltip>
                     <TooltipTrigger
                       render={
-                        <div onClick={onClickClientSettings} className="p-2">
+                        <Button
+                          variant="primary"
+                          size="medium"
+                          aria-label={t(
+                            ($) => $['subscription.addType.options.oauth.clientSettings'],
+                            {
+                              ns: 'pluginTrigger',
+                            },
+                          )}
+                          className="h-full shrink-0 rounded-s-none rounded-e-lg px-2 shadow-none inset-ring-0"
+                          onClick={onClickClientSettings}
+                        >
                           <span
                             aria-hidden
                             className="i-ri-equalizer-2-line size-4 text-components-button-primary-text"
                           />
-                        </div>
+                        </Button>
                       }
                     />
                     <TooltipContent>
@@ -339,9 +358,9 @@ export const CreateSubscriptionButton = ({
                       })}
                     </TooltipContent>
                   </Tooltip>
-                </div>
+                </>
               )}
-            </Button>
+            </div>
           ) : (
             <Tooltip>
               <TooltipTrigger

@@ -1,5 +1,5 @@
 'use client'
-import type { ComponentPropsWithRef, ReactElement } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
@@ -10,7 +10,7 @@ type FileUploadSettingsProps = {
   onOpen: (state: boolean) => void
   onChange?: OnFeaturesChange
   disabled?: boolean
-  children: ReactElement<ComponentPropsWithRef<'button'>>
+  children: ReactElement<ComponentProps<'button'>>
   imageUpload?: boolean
 }
 const FileUploadSettings = ({

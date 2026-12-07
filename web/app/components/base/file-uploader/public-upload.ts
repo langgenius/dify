@@ -6,9 +6,6 @@ export const uploadPublicFile = async (
   file: File,
   onUploadProgress: (progress: { loaded: number; total: number }) => void,
 ) => {
-  const { webAppClient } = await import('@/service/webapp-client')
-  return webAppClient.files.upload.post(
-    { body: { file } },
-    { context: { silent: true, onUploadProgress } },
-  )
+  const { webAppClient } = await import('@/service/webapp')
+  return webAppClient.files.upload.post({ body: { file } }, { context: { onUploadProgress } })
 }

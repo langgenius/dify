@@ -1,7 +1,7 @@
 'use client'
 
-import type { FC } from 'react'
 import type { InputVar } from '@/app/components/workflow/types'
+import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
 import {
   AlertDialog,
@@ -18,15 +18,13 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
-import { useContext } from 'use-context-selector'
 import { toast } from '@/app/components/app/configuration/toast'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { InputVarType } from '@/app/components/workflow/types'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { getNewVar, hasDuplicateStr } from '@/utils/var'
 import Panel from '../base/feature-panel'
@@ -84,11 +82,11 @@ export type IConfigVarProps = {
   onPromptVariablesChange?: (promptVariables: PromptVariable[]) => void
 }
 
-const ConfigVar: FC<IConfigVarProps> = ({ promptVariables, readonly, onPromptVariablesChange }) => {
-  const titleId = React.useId()
+const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConfigVarProps) => {
+  const titleId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])
-  const { mode, dataSets } = useContext(ConfigContext)
+  const { mode, dataSets } = useDebugConfigurationContext()
   const { eventEmitter } = useEventEmitterContextContext()
 
   const hasVar = promptVariables.length > 0
@@ -133,17 +131,17 @@ const ConfigVar: FC<IConfigVarProps> = ({ promptVariables, readonly, onPromptVar
     [toolDialog, onPromptVariablesChange, promptVariables],
   )
 
-  // oxlint-disable-next-line typescript/no-explicit-any
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === ADD_EXTERNAL_DATA_TOOL) {
-      const payload = v.payload
+  eventEmitter?.useSubscription((v) => {
+    if (typeof v === 'object' && v !== null && v.type === ADD_EXTERNAL_DATA_TOOL) {
+      const payload = v.payload as ExternalDataTool | undefined
+      if (!payload) return
       onPromptVariablesChange?.([
         ...promptVariables,
         {
-          key: payload.variable as string,
-          name: payload.label as string,
+          key: payload.variable ?? '',
+          name: payload.label ?? '',
           enabled: payload.enabled,
-          type: payload.type as string,
+          type: payload.type ?? '',
           config: payload.config,
           required: true,
           icon: payload.icon,
@@ -385,4 +383,4 @@ const ConfigVar: FC<IConfigVarProps> = ({ promptVariables, readonly, onPromptVar
     </>
   )
 }
-export default React.memo(ConfigVar)
+export default memo(ConfigVar)

@@ -19,25 +19,24 @@ import { useTranslation } from 'react-i18next'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
 import { getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
+import styles from './chat-layout.module.css'
 
 const Chat = dynamic(() => import('@/app/components/base/chat/chat'), { ssr: false })
 
 const stopAgentChatMessageResponding = (agentId: string, taskId: string) => {
-  return consoleClient.agent.byAgentId.chatMessages.byTaskId.stop.post(
-    {
-      params: {
-        agent_id: agentId,
-        task_id: taskId,
-      },
+  return consoleClient.agent.byAgentId.chatMessages.byTaskId.stop.post({
+    params: {
+      agent_id: agentId,
+      task_id: taskId,
     },
-    { context: { silent: true } },
-  )
+  })
 }
 
 const fetchAgentSuggestedQuestions = (agentId: string, messageId: string) => {
@@ -78,6 +77,7 @@ export function AgentPreviewChatConversation({
   agentId,
   answerActionPosition,
   agentSoulConfig,
+  chatContentClassName,
   clearChatList,
   config,
   conversationId,
@@ -102,6 +102,7 @@ export function AgentPreviewChatConversation({
   agentId: string
   answerActionPosition?: AnswerActionPosition
   agentSoulConfig?: AgentSoulConfig
+  chatContentClassName: string
   clearChatList: boolean
   config: AgentPreviewChatConfig
   conversationId?: string | null
@@ -189,6 +190,9 @@ export function AgentPreviewChatConversation({
 
         if (files?.length) data.files = files
 
+        // Continuing a loaded conversation makes it this session's, so refreshing its history
+        // after the answer must not remount the conversation and drop the completion.
+        if (conversationId) onCurrentSessionConversationIdChange(conversationId)
         sendMessage({
           agentId,
           data: data as Parameters<typeof handleSend>[1],
@@ -223,14 +227,12 @@ export function AgentPreviewChatConversation({
                   : t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
                 toast.error(errorMessage, {
                   description: (
-                    <a
+                    <TextLink
                       href={docLink('/use-dify/build/new-agent/build#publish')}
                       target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-text-accent hover:underline"
                     >
                       {t(($) => $['agentDetail.configure.rightPanel.learnMore'])}
-                    </a>
+                    </TextLink>
                   ),
                   timeout: 0,
                 })
@@ -288,7 +290,7 @@ export function AgentPreviewChatConversation({
       if (!question) return
 
       const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      doSend(
+      void doSend(
         editedQuestion ? editedQuestion.message : question.content,
         editedQuestion ? editedQuestion.files : question.message_files,
         true,
@@ -321,8 +323,16 @@ export function AgentPreviewChatConversation({
       isResponding={isResponding}
       sendButtonLabel={isEmptyChat ? sendButtonLabel : undefined}
       sendButtonLoading={sendButtonLoading}
-      chatContainerClassName={cn('pt-6', isEmptyChat ? 'px-12 pt-2 pb-22!' : 'px-3')}
-      chatFooterClassName={isEmptyChat ? 'hidden' : 'px-3 pb-0 pt-10'}
+      chatContainerClassName={isEmptyChat ? 'pt-2 pb-22!' : 'scrollbar-gutter-both pt-6'}
+      chatContainerInnerClassName={cn(
+        'mx-auto',
+        chatContentClassName,
+        isEmptyChat ? 'px-12' : cn('px-3', styles.transcript),
+      )}
+      chatFooterClassName={
+        isEmptyChat ? 'hidden' : cn('inset-x-0 mx-auto px-3 pt-10', chatContentClassName)
+      }
+      chatFooterInnerClassName="max-w-full"
       suggestedQuestions={suggestedQuestions}
       onSend={doSend}
       inputs={inputs}

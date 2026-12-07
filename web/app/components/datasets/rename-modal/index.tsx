@@ -132,13 +132,10 @@ function RenameDatasetForm({
         body.external_knowledge_id = externalKnowledgeId
         body.external_knowledge_api_id = externalKnowledgeApiId
       }
-      await updateDatasetSetting(
-        {
-          datasetId: dataset.id,
-          body,
-        },
-        { silent: true },
-      )
+      await updateDatasetSetting({
+        datasetId: dataset.id,
+        body,
+      })
       if (onSuccess) onSuccess()
       onClose()
     } catch (error) {
@@ -185,7 +182,7 @@ function RenameDatasetForm({
             <div className="flex items-center gap-x-2">
               <IconPickerTrigger
                 aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['form.nameAndIcon'], { ns: 'datasetSettings' })}`}
-                className="group/edit-icon relative shrink-0 cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
+                className="group/edit-icon relative shrink-0 rounded-[10px] border-0 bg-transparent p-0"
               >
                 <IconPickerIcon size="medium" />
                 <span

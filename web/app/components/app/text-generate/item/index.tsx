@@ -1,19 +1,18 @@
 'use client'
-import type { FC } from 'react'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayList2Line, RiSparklingFill } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
+import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useParams } from '@/next/navigation'
 import { fetchTextGenerationMessage } from '@/service/debug'
 import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
@@ -65,7 +64,7 @@ type IGenerationItemProps = {
   inSidePanel?: boolean
 }
 
-const GenerationItem: FC<IGenerationItemProps> = ({
+const GenerationItem = ({
   isWorkflow,
   workflowProcessData,
   className,
@@ -93,9 +92,11 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   hideProcessDetail,
   siteInfo,
   inSidePanel,
-}) => {
+}: IGenerationItemProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'share'])
   const params = useParams()
+  const connections = useOptionalWebAppConnections()
+  const connectionsReady = appSourceType !== AppSourceType.webApp || (connections?.canRun ?? true)
   const isTop = depth === 1
   const [completionRes, setCompletionRes] = useState('')
   const [childMessageId, setChildMessageId] = useState<string | null>(null)
@@ -106,11 +107,16 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleFeedback = async (childFeedback: FeedbackType) => {
     if (!childMessageId) return
-    await updateFeedback(
-      { messageId: childMessageId, body: { rating: childFeedback.rating } },
-      appSourceType,
-      installedAppId,
-    )
+    try {
+      await updateFeedback(
+        { messageId: childMessageId, body: { rating: childFeedback.rating } },
+        appSourceType,
+        installedAppId,
+      )
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     setChildFeedback(childFeedback)
   }
 
@@ -143,37 +149,48 @@ const GenerationItem: FC<IGenerationItemProps> = ({
       return
     }
     startQuerying()
-    const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
-    setCompletionRes(res.answer)
-    setChildFeedback({
-      rating: null,
-    })
-    setChildMessageId(res.id)
-    stopQuerying()
+    try {
+      const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
+      setCompletionRes(res.answer)
+      setChildFeedback({
+        rating: null,
+      })
+      setChildMessageId(res.id)
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
+      stopQuerying()
+    }
   }
 
-  useEffect(() => {
+  const [prevControlClearMoreLikeThis, setPrevControlClearMoreLikeThis] =
+    useState(controlClearMoreLikeThis)
+  if (prevControlClearMoreLikeThis !== controlClearMoreLikeThis) {
+    setPrevControlClearMoreLikeThis(controlClearMoreLikeThis)
     if (controlClearMoreLikeThis) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
       setChildMessageId(null)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
       setCompletionRes('')
     }
-  }, [controlClearMoreLikeThis])
+  }
 
-  // regeneration clear child
-  useEffect(() => {
-    if (isLoading)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
-      setChildMessageId(null)
-  }, [isLoading])
+  const [prevIsLoading, setPrevIsLoading] = useState(isLoading)
+  if (prevIsLoading !== isLoading) {
+    setPrevIsLoading(isLoading)
+    if (isLoading) setChildMessageId(null)
+  }
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    const data = await fetchTextGenerationMessage({
-      appId: params.appId as string,
-      messageId: messageId!,
-    })
+    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    try {
+      data = await fetchTextGenerationMessage({
+        appId: params.appId as string,
+        messageId: messageId!,
+      })
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     const promptLog = buildPromptLogItem(data)
     onOpenLog({
       id: promptLog.id,
@@ -184,27 +201,40 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     })
   }
 
-  const [currentTab, setCurrentTab] = useState<string>('DETAIL')
+  const defaultTab = getDefaultGenerationTab(workflowProcessData)
+  const [prevWorkflowProcessData, setPrevWorkflowProcessData] = useState(workflowProcessData)
+  const [currentTab, setCurrentTab] = useState<string>(defaultTab)
+  if (prevWorkflowProcessData !== workflowProcessData) {
+    setPrevWorkflowProcessData(workflowProcessData)
+    setCurrentTab(defaultTab)
+  }
   const showResultTabs = shouldShowWorkflowResultTabs(workflowProcessData)
   const switchTab = async (tab: string) => {
     setCurrentTab(tab)
   }
-  useEffect(() => {
-    // oxlint-disable-next-line eslint-react/set-state-in-effect
-    setCurrentTab(getDefaultGenerationTab(workflowProcessData))
-  }, [workflowProcessData])
   const handleSubmitHumanInputForm = useCallback(
     async (formToken: string, formData: HumanInputFormSubmitData) => {
+      if (!connectionsReady) return
       const { form_version: formVersion, ...submission } = formData
       if (appSourceType === AppSourceType.installedApp) {
-        await submitHumanInputFormService(formToken, submission, formVersion)
+        try {
+          await submitHumanInputFormService(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
       } else {
-        if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
-          await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
-        await submitHumanInputForm(formToken, submission, formVersion)
+        try {
+          if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
+            await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
+          await submitHumanInputForm(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
       }
     },
-    [appSourceType, prepareHumanInputSubmission],
+    [appSourceType, connectionsReady, prepareHumanInputSubmission],
   )
 
   return (
@@ -235,6 +265,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                 depth={depth}
                 hideProcessDetail={hideProcessDetail}
                 isError={isError}
+                humanInputFormDisabled={!connectionsReady}
                 onSubmitHumanInputForm={handleSubmitHumanInputForm}
                 onSwitchTab={switchTab}
                 showResultTabs={showResultTabs}
@@ -249,7 +280,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isError && 'text-text-destructive',
                   )}
                 >
-                  <RiPlayList2Line className="me-1 size-3" />
+                  <span aria-hidden="true" className="me-1 i-ri-play-list-2-line size-3" />
                   <span>{t(($) => $['generation.execution'], { ns: 'share' })}</span>
                   <span className="px-1">·</span>
                   <span>{getGenerationTaskLabel(taskId, depth)}</span>
@@ -322,7 +353,10 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isBelowMd ? 'top-[3.5px]' : 'top-2',
                   )}
                 >
-                  <RiSparklingFill className="size-3 text-text-primary-on-surface" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-sparkling-fill size-3 text-text-primary-on-surface"
+                  />
                 </div>
               </div>
             )}
@@ -335,4 +369,4 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     </>
   )
 }
-export default React.memo(GenerationItem)
+export default memo(GenerationItem)

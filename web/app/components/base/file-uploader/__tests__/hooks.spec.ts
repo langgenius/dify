@@ -7,7 +7,8 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { createElement } from 'react'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
-import { uploadPublicRemoteFileInfo } from '@/service/common'
+import { createHttpError } from '@/service/http-error'
+import { webAppClient } from '@/service/webapp'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
@@ -28,7 +29,9 @@ vi.mock('../utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils')>()),
   fileUpload: vi.fn(),
 }))
-vi.mock('@/service/common', () => ({ uploadPublicRemoteFileInfo: vi.fn() }))
+vi.mock('@/service/webapp', () => ({
+  webAppClient: { remoteFiles: { upload: { post: vi.fn() } } },
+}))
 
 const config: FileUpload = {
   enabled: true,
@@ -104,7 +107,7 @@ beforeEach(() => {
   navigation.params = {}
   navigation.pathname = '/chat'
   vi.spyOn(toast, 'error').mockReturnValue('toast-id')
-  vi.mocked(uploadPublicRemoteFileInfo).mockResolvedValue(uploadResponse)
+  vi.mocked(webAppClient.remoteFiles.upload.post).mockResolvedValue(uploadResponse)
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -182,6 +185,25 @@ it('writes consecutive file edits to the real store and notifies subscribers', (
   expect(onChange).toHaveBeenLastCalledWith([])
 })
 
+it('shows the validation reason of a rejected upload instead of the generic failure', async () => {
+  const { result } = setup()
+  act(() => {
+    result.current.handleLocalFileUpload(new File(['a'], 'bad\\name.txt', { type: 'text/plain' }))
+  })
+  await waitFor(() => expect(fileUpload).toHaveBeenCalledOnce())
+
+  act(() =>
+    vi.mocked(fileUpload).mock.calls[0]![0].onErrorCallback(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'invalid_param',
+        message: 'Filename contains invalid characters',
+      }),
+    ),
+  )
+
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith('Filename contains invalid characters')
+})
+
 it('keeps concurrent local uploads separate while progress, failure and retry update the store', async () => {
   const { result } = setup()
   act(() => {
@@ -200,9 +222,13 @@ it('keeps concurrent local uploads separate while progress, failure and retry up
   expect(result.current.files.find((file) => file.name === second.file.name)?.uploadedId).toBe(
     'second',
   )
-  act(() => first.onErrorCallback(new ORPCError('file_extension_blocked')))
+  act(() =>
+    first.onErrorCallback(
+      createHttpError(new Response(null, { status: 400 }), { code: 'unsupported_file_type' }),
+    ),
+  )
   expect(result.current.files.find((file) => file.id === firstId)?.progress).toBe(-1)
-  expect(toast.error).toHaveBeenCalledWith('common.fileUploader.fileExtensionBlocked')
+  expect(toast.error).toHaveBeenCalledWith('requestErrors.code.unsupported_file_type')
   act(() => result.current.handleReUploadFile(firstId))
   expect(result.current.files.find((file) => file.id === firstId)?.progress).toBe(0)
   act(() => vi.mocked(fileUpload).mock.calls[2]![0].onSuccessCallback(uploadResponse))
@@ -358,7 +384,7 @@ it('prioritizes the injected remote strategy over trial and public upload fallba
     url: uploadResponse.url,
   })
   expect(uploadLocal).not.toHaveBeenCalled()
-  expect(uploadPublicRemoteFileInfo).not.toHaveBeenCalled()
+  expect(webAppClient.remoteFiles.upload.post).not.toHaveBeenCalled()
   expect(request).not.toHaveBeenCalled()
 })
 
@@ -371,8 +397,8 @@ it('keeps public chat tokens on the normal upload transport', async () => {
   )
   await waitFor(() => expect(fileUpload).toHaveBeenCalledWith(expect.any(Object), true, undefined))
   await act(async () => result.current.handleLoadFileFromLink('https://example.com/report.pdf'))
-  expect(uploadPublicRemoteFileInfo).toHaveBeenCalledWith('https://example.com/report.pdf', {
-    silent: true,
+  expect(webAppClient.remoteFiles.upload.post).toHaveBeenCalledWith({
+    body: { url: 'https://example.com/report.pdf' },
   })
 })
 
@@ -414,39 +440,53 @@ it('advances pending remote progress only to 80 percent and completes from the r
   )
 })
 
-it.each(['local', 'retry', 'remote'] as const)(
-  'settles a denied or cancelled %s upload without duplicate error feedback',
-  async (uploadKind) => {
-    for (const cancelled of [false, true]) {
-      const error = cancelled
-        ? new DOMException('Upload cancelled', 'AbortError')
-        : new ORPCError('ip_access_denied', { status: 403 })
-      if (!cancelled) {
-        window.history.replaceState({}, '', '/chat/restricted-app')
-        handleAppAccessError(403, { code: 'ip_access_denied' }, captureAppAccessScope(), error)
-      }
-      const { result, unmount } = setup({ files: uploadKind === 'retry' ? [entity('retry')] : [] })
-      if (uploadKind === 'remote') {
-        request.mockRejectedValueOnce(error)
-        await act(async () => result.current.handleLoadFileFromLink('https://example.com/file'))
-        await waitFor(() => expect(result.current.files).toEqual([]))
-      } else {
-        if (uploadKind === 'retry') act(() => result.current.handleReUploadFile('retry'))
-        else {
-          act(() =>
-            result.current.handleLocalFileUpload(
-              new File(['a'], 'one.txt', { type: 'text/plain' }),
-            ),
-          )
-          await waitFor(() => expect(fileUpload).toHaveBeenCalled())
-        }
-        act(() => vi.mocked(fileUpload).mock.calls.at(-1)![0].onErrorCallback(error))
-        expect(result.current.files[0]?.progress).toBe(-1)
-      }
-      expect(toast.error).not.toHaveBeenCalled()
-      unmount()
-      vi.mocked(fileUpload).mockClear()
-    }
+function createSettledUploadError(cancelled: boolean) {
+  const error = cancelled
+    ? new DOMException('Upload cancelled', 'AbortError')
+    : new ORPCError('ip_access_denied', { status: 403 })
+  if (!cancelled) {
+    window.history.replaceState({}, '', '/chat/restricted-app')
+    handleAppAccessError(403, { code: 'ip_access_denied' }, captureAppAccessScope(), error)
+  }
+  return error
+}
+
+it.each([false, true])(
+  'settles a denied or cancelled local upload without duplicate error feedback (cancelled=%s)',
+  async (cancelled) => {
+    const error = createSettledUploadError(cancelled)
+    const { result } = setup({ files: [] })
+    act(() =>
+      result.current.handleLocalFileUpload(new File(['a'], 'one.txt', { type: 'text/plain' })),
+    )
+    await waitFor(() => expect(fileUpload).toHaveBeenCalled())
+    act(() => vi.mocked(fileUpload).mock.calls.at(-1)![0].onErrorCallback(error))
+    expect(result.current.files[0]?.progress).toBe(-1)
+    expect(toast.error).not.toHaveBeenCalled()
+  },
+)
+
+it.each([false, true])(
+  'settles a denied or cancelled retry upload without duplicate error feedback (cancelled=%s)',
+  (cancelled) => {
+    const error = createSettledUploadError(cancelled)
+    const { result } = setup({ files: [entity('retry')] })
+    act(() => result.current.handleReUploadFile('retry'))
+    act(() => vi.mocked(fileUpload).mock.calls.at(-1)![0].onErrorCallback(error))
+    expect(result.current.files[0]?.progress).toBe(-1)
+    expect(toast.error).not.toHaveBeenCalled()
+  },
+)
+
+it.each([false, true])(
+  'settles a denied or cancelled remote upload without duplicate error feedback (cancelled=%s)',
+  async (cancelled) => {
+    const error = createSettledUploadError(cancelled)
+    const { result } = setup({ files: [] })
+    request.mockRejectedValueOnce(error)
+    await act(async () => result.current.handleLoadFileFromLink('https://example.com/file'))
+    await waitFor(() => expect(result.current.files).toEqual([]))
+    expect(toast.error).not.toHaveBeenCalled()
   },
 )
 
@@ -486,5 +526,5 @@ it('keeps the original URL and infers the file type when remote metadata is null
     uploadedId: 'uploaded-file',
   })
   expect(new URL(request.mock.calls[0]![0]).pathname).toBe('/console/api/remote-files/upload')
-  expect(uploadPublicRemoteFileInfo).not.toHaveBeenCalled()
+  expect(webAppClient.remoteFiles.upload.post).not.toHaveBeenCalled()
 })

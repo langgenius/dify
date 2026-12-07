@@ -15,6 +15,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -75,16 +76,19 @@ vi.mock('@/service/debug', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.agent.logs.get': (input) => api.agentLog(input),
+    }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'files.upload.post': api.upload,
       'apps.byAppId.chatMessages.get': (input) => api.messages(input),
       'apps.byAppId.chatMessages.byMessageId.suggestedQuestions.get': (input) =>
         api.suggestions(input),
       'apps.byAppId.messages.byMessageId.get': (input) => api.message(input),
-      'apps.byAppId.agent.logs.get': (input) => api.agentLog(input),
     }),
   }
 })
@@ -167,8 +171,8 @@ function setup({
     const [configs, setConfigs] = useState(models)
     return (
       <NuqsTestingAdapter>
-        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider. */}
-        <ConfigContext.Provider
+        <ContextSelectorProvider
+          context={ConfigContext}
           value={{ ...initial, inputs, setInputs, formattingChanged, setFormattingChanged }}
         >
           <FeaturesProvider
@@ -197,7 +201,7 @@ function setup({
               <AppToaster manager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
-        </ConfigContext.Provider>
+        </ContextSelectorProvider>
       </NuqsTestingAdapter>
     )
   }
@@ -216,7 +220,7 @@ async function sendChat(user: ReturnType<typeof userEvent.setup>, query = 'Test 
 const run = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: 'appDebug.inputs.run' }))
 async function deliver(index = 0, answer = 'Generated answer') {
-  const handlers = api.stream.mock.calls[index]![2]!
+  const handlers = api.stream.mock.calls[index]![2]
   await act(async () => {
     handlers.onData?.(answer, true, {
       messageId: `answer-${index}`,
@@ -318,24 +322,32 @@ it('hides refresh and disables sending without test permission', () => {
   expect(screen.queryByRole('button', { name: 'common.operation.refresh' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'common.operation.send' })).toBeDisabled()
 })
-it.each([false, true])(
-  'retains or resets the conversation after formatting changes (confirm=%s)',
-  async (confirm) => {
-    const { user } = setup()
-    await sendChat(user)
-    await deliver()
-    await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
-    expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
-    if (confirm)
-      await user.click(screen.getAllByRole('button', { name: 'common.operation.refresh' })[1]!)
-    else await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
-    expect(screen.queryByText('appDebug.formattingChangedTitle')).not.toBeInTheDocument()
-    if (confirm) expect(screen.queryByText('Generated answer')).not.toBeInTheDocument()
-    else expect(screen.getByText('Generated answer')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
-    expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
-  },
-)
+async function openFormattingChangeConfirmation() {
+  const { user } = setup()
+  await sendChat(user)
+  await deliver()
+  await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
+  expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
+  return { user }
+}
+
+it('retains the conversation when formatting change reset is cancelled', async () => {
+  const { user } = await openFormattingChangeConfirmation()
+  await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+  expect(screen.queryByText('appDebug.formattingChangedTitle')).not.toBeInTheDocument()
+  expect(screen.getByText('Generated answer')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
+  expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
+})
+
+it('resets the conversation when formatting change reset is confirmed', async () => {
+  const { user } = await openFormattingChangeConfirmation()
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.refresh' })[1]!)
+  expect(screen.queryByText('appDebug.formattingChangedTitle')).not.toBeInTheDocument()
+  expect(screen.queryByText('Generated answer')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Change prompt configuration' }))
+  expect(await screen.findByText('appDebug.formattingChangedTitle')).toBeVisible()
+})
 it.each([
   [{ context: false, history: false, query: true }, 'historyNoBeEmpty'],
   [{ context: false, history: true, query: false }, 'queryNoBeEmpty'],
@@ -446,7 +458,7 @@ it('validates a required completion input and sends the corrected value', async 
       model: { provider: 'openai', name: 'gpt-4' },
     },
   })
-  const handlers = api.stream.mock.lastCall![2]!
+  const handlers = api.stream.mock.lastCall![2]
   await act(async () => {
     handlers.onData?.('First ', true, { messageId: 'answer-0' })
     handlers.onData?.('draft', false, { messageId: 'answer-0' })
@@ -626,24 +638,23 @@ it('switches to the selected comparison model and its parameters', async () => {
   await sendChat(user)
   expect(api.stream).toHaveBeenCalledTimes(1)
 })
-it.each([true, false])(
-  'offers image upload only when a comparison model supports vision (%s)',
-  (vision) => {
-    setup({
-      multiple: true,
-      context: { mode: 'completion', modelConfig: variableModel() },
-      models: vision
-        ? comparisonModels
-        : comparisonModels.map((model) => ({ ...model, model: 'gpt-3.5-turbo' })),
-    })
-    if (vision)
-      expect(screen.getByLabelText('common.imageUploader.uploadFromComputer')).toBeEnabled()
-    else
-      expect(
-        screen.queryByLabelText('common.imageUploader.uploadFromComputer'),
-      ).not.toBeInTheDocument()
-  },
-)
+it('offers image upload when a comparison model supports vision', () => {
+  setup({
+    multiple: true,
+    context: { mode: 'completion', modelConfig: variableModel() },
+    models: comparisonModels,
+  })
+  expect(screen.getByLabelText('common.imageUploader.uploadFromComputer')).toBeEnabled()
+})
+
+it('hides image upload when no comparison model supports vision', () => {
+  setup({
+    multiple: true,
+    context: { mode: 'completion', modelConfig: variableModel() },
+    models: comparisonModels.map((model) => ({ ...model, model: 'gpt-3.5-turbo' })),
+  })
+  expect(screen.queryByLabelText('common.imageUploader.uploadFromComputer')).not.toBeInTheDocument()
+})
 it('keeps completion logs within their mounted debug session and clears them on remount', async () => {
   const first = setup({ context: { mode: 'completion' } })
   const second = setup({ context: { mode: 'completion' } })
@@ -651,11 +662,12 @@ it('keeps completion logs within their mounted debug session and clears them on 
   await second.user.click(secondView.getByRole('button', { name: 'appDebug.inputs.run' }))
   await deliver()
   await second.user.click(secondView.getByRole('button', { name: 'common.operation.log' }))
-  expect(await secondView.findByText('Prompt for answer-0')).toBeVisible()
-  expect(within(first.container).queryByText('PROMPT LOG')).not.toBeInTheDocument()
+  expect(await screen.findByText('Prompt for answer-0')).toBeVisible()
+  expect(screen.getAllByText('PROMPT LOG')).toHaveLength(1)
   first.unmount()
-  expect(secondView.getByText('Prompt for answer-0')).toBeVisible()
+  expect(screen.getByText('Prompt for answer-0')).toBeVisible()
   second.unmount()
+  expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
   setup({ context: { mode: 'completion' } })
   expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
 })

@@ -1,0 +1,48 @@
+name: Dify UI Docs Tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dify-ui-docs-tests-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: dify-ui Docs Tests and Build
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ./packages/dify-ui-docs
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-web
+        with:
+          cache-save: 'false'
+
+      - name: Install Chromium for Browser Mode
+        timeout-minutes: 15
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      - name: Run docs tests
+        run: vp test run
+
+      - name: Build docs
+        run: vp build
+
+      - name: Verify static output
+        run: vp run test:static
+
+      - name: Export and verify packaged docs
+        run: vp run export:package-docs

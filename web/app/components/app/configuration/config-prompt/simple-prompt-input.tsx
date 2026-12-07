@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
@@ -11,17 +10,15 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { ADD_EXTERNAL_DATA_TOOL } from '@/app/components/app/configuration/config-var'
 import AutomaticBtn from '@/app/components/app/configuration/config/automatic/automatic-btn'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '@/app/components/base/prompt-editor/plugins/update-block'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { getNewVar, getVars } from '@/utils/var'
 import { ExternalDataToolDialogContent } from '../tools/external-data-tool-dialog-content'
@@ -40,7 +37,7 @@ type ISimplePromptInput = {
   noResize?: boolean
 }
 
-const Prompt: FC<ISimplePromptInput> = ({
+const Prompt = ({
   mode,
   promptTemplate,
   promptVariables,
@@ -49,7 +46,7 @@ const Prompt: FC<ISimplePromptInput> = ({
   noTitle,
   editorHeight: initEditorHeight,
   noResize,
-}) => {
+}: ISimplePromptInput) => {
   const { t } = useTranslation(['appDebug'])
   const titleId = useId()
   const title =
@@ -71,12 +68,11 @@ const Prompt: FC<ISimplePromptInput> = ({
     hasSetBlockStatus,
     showSelectDataSet,
     externalDataToolsConfig,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
   const [toolDialog] = useState(() => createDialogHandle<(name: string) => void>())
 
-  const [newPromptVariables, setNewPromptVariables] =
-    React.useState<PromptVariable[]>(promptVariables)
-  const [newTemplates, setNewTemplates] = React.useState('')
+  const [newPromptVariables, setNewPromptVariables] = useState<PromptVariable[]>(promptVariables)
+  const [newTemplates, setNewTemplates] = useState('')
   const [isShowConfirmAddVar, { setTrue: showConfirmAddVar, setFalse: hideConfirmAddVar }] =
     useBoolean(false)
 
@@ -130,7 +126,7 @@ const Prompt: FC<ISimplePromptInput> = ({
     eventEmitter?.emit({
       type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
       payload: res.modified,
-    } as any)
+    })
     const newModelConfig = produce(modelConfig, (draft) => {
       draft.configs.prompt_template = res.modified
       draft.configs.prompt_variables = (res.variables || []).map((key) => ({
@@ -307,4 +303,4 @@ const Prompt: FC<ISimplePromptInput> = ({
   )
 }
 
-export default React.memo(Prompt)
+export default memo(Prompt)

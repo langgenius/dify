@@ -7,11 +7,6 @@ const { mockUninstallPost, mockUploadBundle, mockUploadPkg } = vi.hoisted(() => 
   mockUploadPkg: vi.fn(),
 }))
 
-vi.mock('./base', () => ({
-  get: vi.fn(),
-  post: vi.fn(),
-}))
-
 vi.mock('@/service/console', () => ({
   consoleClient: {
     workspaces: {
@@ -59,7 +54,7 @@ describe('uninstallPlugin', () => {
 })
 
 describe('uploadFile', () => {
-  const options = { context: { silent: true, onUploadProgress: expect.any(Function) } }
+  const options = { context: { onUploadProgress: expect.any(Function) } }
 
   it('uploads a plugin package as the pkg field', async () => {
     const file = new File(['pkg'], 'tool.difypkg')

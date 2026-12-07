@@ -1,36 +1,31 @@
 import type { DocumentStatusResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
 import type { DataSourceNotionPage } from '@/models/common'
+import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import {
-  RiAedFill,
-  RiArrowRightLine,
-  RiCheckboxCircleFill,
-  RiErrorWarningFill,
-  RiLoader2Fill,
-  RiTerminalBoxLine,
-} from '@remixicon/react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionIcon from '@/app/components/base/notion-icon'
 import PriorityLabel from '@/app/components/billing/priority-label'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import VectorSpaceAdmissionAlert from '@/app/components/datasets/common/vector-space-admission-alert'
+import { indexingStatusBatchQueryOptions } from '@/app/components/datasets/create/embedding-process/use-indexing-status-polling'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { DatasourceType } from '@/models/pipeline'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import RuleDetail from './rule-detail'
+
+const EMPTY_STATUS_LIST: DocumentStatusResponse[] = []
 
 const isNotionPageIcon = (value: unknown): value is DataSourceNotionPage['page_icon'] =>
   typeof value === 'object' && value !== null && 'type' in value
@@ -58,42 +53,10 @@ const EmbeddingProcess = ({
       select: (data) => data.billing.subscription.plan,
     }),
   )
-  const [indexingStatusBatchDetail, setIndexingStatusDetail] = useState<DocumentStatusResponse[]>(
-    [],
-  )
-  const [shouldPoll, setShouldPoll] = useState(true)
-  const { mutateAsync: fetchIndexingStatus } = useMutation(
-    consoleQuery.datasets.byDatasetId.batch.byBatch.indexingStatus.get.mutationOptions(),
-  )
-
-  useEffect(() => {
-    let timeoutId: ReturnType<typeof setTimeout>
-
-    const fetchData = async () => {
-      await fetchIndexingStatus(
-        { params: { dataset_id: datasetId, batch: batchId } },
-        {
-          onSuccess: (res) => {
-            const indexingStatusDetailList = res.data
-            setIndexingStatusDetail(indexingStatusDetailList)
-            const isCompleted = indexingStatusDetailList.every((indexingStatusDetail) =>
-              ['completed', 'error', 'paused'].includes(indexingStatusDetail.indexing_status),
-            )
-            if (isCompleted) setShouldPoll(false)
-          },
-          onSettled: () => {
-            if (shouldPoll) timeoutId = setTimeout(fetchData, 2500)
-          },
-        },
-      )
-    }
-
-    fetchData()
-
-    return () => {
-      clearTimeout(timeoutId)
-    }
-  }, [shouldPoll])
+  const { data: indexingStatusBatchDetail = EMPTY_STATUS_LIST } = useQuery({
+    ...indexingStatusBatchQueryOptions({ datasetId, batchId }),
+    select: (response) => response.data,
+  })
 
   // get rule
   const firstDocument = documents[0]
@@ -106,9 +69,7 @@ const EmbeddingProcess = ({
 
   const queryClient = useQueryClient()
   const invalidDocumentList = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.get.key(),
-    })
+    invalidateQueryKeys(queryClient, [consoleQuery.datasets.byDatasetId.documents.get.key()])
   const documentsHref = `/datasets/${datasetId}/documents`
   const apiReferenceUrl = useDatasetApiAccessUrl()
 
@@ -175,7 +136,7 @@ const EmbeddingProcess = ({
         <div className="flex items-center gap-x-1 system-md-semibold-uppercase text-text-secondary">
           {(isEmbeddingWaiting || isEmbedding) && (
             <>
-              <RiLoader2Fill className="size-4 animate-spin" />
+              <span aria-hidden="true" className="i-ri-loader-2-fill size-4 animate-spin" />
               <span>
                 {isEmbeddingWaiting
                   ? t(($) => $['embedding.waiting'], { ns: 'datasetDocuments' })
@@ -196,7 +157,10 @@ const EmbeddingProcess = ({
         {deploymentEdition === 'CLOUD' && (plan === 'sandbox' || plan === 'professional') && (
           <div className="flex h-13 items-center gap-x-2 rounded-xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-2.5 ps-3 shadow-xs shadow-shadow-shadow-3">
             <div className="flex shrink-0 items-center justify-center rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-blue-brand-blue-brand-500 shadow-md shadow-shadow-shadow-5">
-              <RiAedFill className="size-4 text-text-primary-on-surface" />
+              <span
+                aria-hidden="true"
+                className="i-ri-aed-fill size-4 text-text-primary-on-surface"
+              />
             </div>
             <div className="grow system-md-medium text-text-primary">
               {t(($) => $['plansCommon.documentProcessingPriorityUpgrade'], { ns: 'billing' })}
@@ -255,7 +219,10 @@ const EmbeddingProcess = ({
                       aria-label={indexingStatusDetail.error ?? undefined}
                       className="inline-flex border-0 bg-transparent p-0"
                     >
-                      <RiErrorWarningFill className="size-4 shrink-0 text-text-destructive" />
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-error-warning-fill size-4 shrink-0 text-text-destructive"
+                      />
                     </PopoverTrigger>
                     <PopoverContent className="max-w-60 rounded-xl border-[0.5px] border-components-panel-border px-4 py-3.5 body-xs-regular text-text-secondary">
                       {indexingStatusDetail.error}
@@ -263,7 +230,10 @@ const EmbeddingProcess = ({
                   </Popover>
                 )}
                 {indexingStatusDetail.indexing_status === 'completed' && (
-                  <RiCheckboxCircleFill className="size-4 shrink-0 text-text-success" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-checkbox-circle-fill size-4 shrink-0 text-text-success"
+                  />
                 )}
               </div>
             </div>
@@ -283,7 +253,7 @@ const EmbeddingProcess = ({
           rel="noopener noreferrer"
           className={cn(buttonVariants(), 'w-fit')}
         >
-          <RiTerminalBoxLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-terminal-box-line size-4" />
           <span>Access the API</span>
         </Link>
         <Link
@@ -292,7 +262,10 @@ const EmbeddingProcess = ({
           onClick={invalidDocumentList}
         >
           <span>{t(($) => $['stepThree.navTo'], { ns: 'datasetCreation' })}</span>
-          <RiArrowRightLine className="size-4 stroke-current stroke-1" />
+          <span
+            aria-hidden="true"
+            className="i-ri-arrow-right-line size-4 stroke-current stroke-1"
+          />
         </Link>
       </div>
     </>

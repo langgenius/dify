@@ -1,6 +1,7 @@
 'use client'
 
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, RefObject } from 'react'
 import {
   AlertDialog,
@@ -16,6 +17,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
@@ -23,21 +25,21 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import AppIcon from '@/app/components/base/app-icon'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
-import { TagSelector } from '@/features/tag-management/tag-selector'
 import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { AgentRosterSkeleton } from './agent-roster-skeleton'
+import { AgentRosterTags } from './agent-roster-tags'
 import { AgentWorkflowReferencesMenu } from './agent-workflow-references-menu'
-import { DuplicateAgentDialog } from './duplicate-agent-dialog'
-import { EditAgentDialog } from './edit-agent-dialog'
-import { ReadOnlyAgentTags } from './read-only-agent-tags'
+import { DuplicateAgentDialogContent } from './duplicate-agent-dialog'
+import { EditAgentDialogContent } from './edit-agent-dialog'
 
 type AgentRosterListFooterState =
   | { status: 'none' }
@@ -65,55 +67,11 @@ type DeleteAgentDialogPayload = Pick<AgentAppPartial, 'id' | 'name'> & {
   adjacentFocusTargets: HTMLElement[]
 }
 
-const skeletonCardIds = Array.from(
-  { length: 6 },
-  (_, index) => `agent-roster-skeleton-card-${index}`,
-)
 const AGENT_ROSTER_GRID_CLASS_NAME = cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
 const emptyPlaceholderCardIds = Array.from(
   { length: 16 },
   (_, index) => `agent-roster-placeholder-card-${index}`,
 )
-
-function AgentRosterSkeleton() {
-  const { t } = useTranslation(['common'])
-
-  return (
-    <>
-      <span role="status" className="sr-only col-span-full">
-        {t(($) => $.loading)}
-      </span>
-      {skeletonCardIds.map((id) => (
-        <div
-          key={id}
-          className="relative h-43 rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3"
-        >
-          <div className="flex items-center gap-3 ps-3.5 pe-4 pt-3.5 pb-2">
-            <SkeletonRectangle className="my-0 size-12 shrink-0 rounded-full opacity-20" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-1">
-              <SkeletonRectangle className="my-0 h-3 w-36 max-w-full rounded-md opacity-20" />
-              <SkeletonRectangle className="my-0 h-2 w-20 max-w-full rounded-md opacity-12" />
-            </div>
-          </div>
-          <div className="px-4 py-1">
-            <div className="flex min-h-8 flex-col gap-2 py-0.5">
-              <SkeletonRectangle className="my-0 h-2 w-full rounded-md opacity-12" />
-              <SkeletonRectangle className="my-0 h-2 w-3/4 rounded-md opacity-10" />
-            </div>
-          </div>
-          <div className="flex h-6.5 items-center gap-1 px-4">
-            <SkeletonRectangle className="my-0 h-4 w-14 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 h-4 w-20 rounded-md opacity-12" />
-          </div>
-          <div className="flex items-center ps-4 pe-3 pt-2 pb-3">
-            <SkeletonRectangle className="my-0 h-3 w-6 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 ms-2.5 h-3 w-28 rounded-md opacity-10" />
-          </div>
-        </div>
-      ))}
-    </>
-  )
-}
 
 function AgentRosterPlaceholderState({
   action,
@@ -222,10 +180,14 @@ function AgentCardActionMenuItems({
 
 function AgentRosterItem({
   agent,
+  duplicateDialog,
+  editDialog,
   onDelete,
   onOpenTagManagement,
 }: {
   agent: AgentAppPartial
+  duplicateDialog: DialogHandle<AgentAppPartial>
+  editDialog: DialogHandle<AgentAppPartial>
   onDelete: (item: HTMLLIElement | null) => void
   onOpenTagManagement: () => void
 }) {
@@ -236,7 +198,6 @@ function AgentRosterItem({
   const nameId = useId()
   const descriptionId = useId()
   const draftStatusId = useId()
-  const [activeDialog, setActiveDialog] = useState<'duplicate' | 'edit' | null>(null)
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const capabilities = getAgentACLCapabilities(agent.permission_keys)
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
@@ -265,20 +226,7 @@ function AgentRosterItem({
     .filter(Boolean)
     .join(' ')
 
-  const handleEditOpen = () => {
-    setActiveDialog('edit')
-  }
-
-  const handleDuplicateOpen = () => {
-    setActiveDialog('duplicate')
-  }
-
-  const handleDialogOpenChange = (open: boolean) => {
-    if (!open) setActiveDialog(null)
-  }
-
   const handleExport = () => {
-    if (!capabilities.canImportExportDSL) return
     if (!agent.app_id) {
       toast.error(tApp(($) => $.exportFailed))
       return
@@ -334,7 +282,7 @@ function AgentRosterItem({
       aria-labelledby={nameId}
       aria-describedby={defaultSection ? undefined : accessibleDescriptionIds || undefined}
       className={cn(
-        "group relative isolate col-span-1 h-43 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid has-[>button:focus-visible]:after:inset-ring-2 has-[>button:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
+        "group relative isolate col-span-1 h-43 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
         isPreviewOnly
           ? 'opacity-60'
           : 'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
@@ -348,7 +296,7 @@ function AgentRosterItem({
                 href={`/agents/${agent.id}/${defaultSection}`}
                 aria-labelledby={nameId}
                 aria-describedby={accessibleDescriptionIds || undefined}
-                className={cn(cardClassName, 'cursor-pointer touch-manipulation')}
+                className={cn(cardClassName, 'touch-manipulation')}
               >
                 {cardContent}
               </Link>
@@ -372,8 +320,8 @@ function AgentRosterItem({
             <AgentCardActionMenuItems
               kind="context"
               isExporting={isExporting}
-              onEdit={capabilities.canEdit ? handleEditOpen : undefined}
-              onDuplicate={canDuplicate ? handleDuplicateOpen : undefined}
+              onEdit={capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined}
+              onDuplicate={canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined}
               onExport={capabilities.canImportExportDSL ? handleExport : undefined}
               onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
             />
@@ -402,8 +350,12 @@ function AgentRosterItem({
                 <AgentCardActionMenuItems
                   kind="menu"
                   isExporting={isExporting}
-                  onEdit={capabilities.canEdit ? handleEditOpen : undefined}
-                  onDuplicate={canDuplicate ? handleDuplicateOpen : undefined}
+                  onEdit={
+                    capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined
+                  }
+                  onDuplicate={
+                    canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined
+                  }
                   onExport={capabilities.canImportExportDSL ? handleExport : undefined}
                   onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
                 />
@@ -418,18 +370,13 @@ function AgentRosterItem({
           !capabilities.canEdit && 'pointer-events-none',
         )}
       >
-        {capabilities.canEdit ? (
-          <TagSelector
-            type="agent"
-            targetId={agent.id}
-            contextLabel={agent.name}
-            value={agent.tags ?? []}
-            canBindOrUnbindTags
-            onOpenTagManagement={onOpenTagManagement}
-          />
-        ) : (
-          <ReadOnlyAgentTags agent={agent} />
-        )}
+        <AgentRosterTags
+          id={agent.id}
+          name={agent.name}
+          tags={agent.tags}
+          canEdit={capabilities.canEdit}
+          onOpenTagManagement={onOpenTagManagement}
+        />
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 items-center ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -462,20 +409,6 @@ function AgentRosterItem({
           )}
         </div>
       </div>
-      {capabilities.canEdit && (
-        <EditAgentDialog
-          agent={agent}
-          open={activeDialog === 'edit'}
-          onOpenChange={handleDialogOpenChange}
-        />
-      )}
-      {canDuplicate && (
-        <DuplicateAgentDialog
-          agent={agent}
-          open={activeDialog === 'duplicate'}
-          onOpenChange={handleDialogOpenChange}
-        />
-      )}
     </li>
   )
 }
@@ -487,11 +420,18 @@ export function AgentRosterList({
 }: AgentRosterListProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const isBusy = state.status === 'pending' || (state.status === 'ready' && state.isFetching)
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAgentDialogPayload>())
+  const [editDialog] = useState(() => createDialogHandle<AgentAppPartial>())
+  const [duplicateDialog] = useState(() => createDialogHandle<AgentAppPartial>())
+  const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
+  const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
   const regionRef = useRef<HTMLDivElement>(null)
   const deletion = useMutation(
-    consoleQuery.agent.byAgentId.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.agent.byAgentId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
 
   return (
@@ -504,11 +444,7 @@ export function AgentRosterList({
         tabIndex={-1}
         className="min-w-0 px-2 pt-2 pb-8 outline-hidden sm:px-8"
       >
-        {state.status === 'pending' && (
-          <div className={AGENT_ROSTER_GRID_CLASS_NAME}>
-            <AgentRosterSkeleton />
-          </div>
-        )}
+        {state.status === 'pending' && <AgentRosterSkeleton showTagPlaceholder />}
         {state.status === 'error' && (
           <AgentRosterPlaceholderState
             action={{ label: tCommon(($) => $['operation.retry']), onClick: state.onRetry }}
@@ -534,7 +470,6 @@ export function AgentRosterList({
         {state.status === 'ready' && state.agents.length > 0 && (
           <ul
             // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-            // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
             role="list"
             aria-label={t(($) => $['roster.listLabel'])}
             className={AGENT_ROSTER_GRID_CLASS_NAME}
@@ -543,6 +478,8 @@ export function AgentRosterList({
               <AgentRosterItem
                 key={agent.id}
                 agent={agent}
+                duplicateDialog={duplicateDialog}
+                editDialog={editDialog}
                 onOpenTagManagement={onOpenTagManagement}
                 onDelete={(item) => {
                   deleteDialog.openWithPayload({
@@ -577,6 +514,60 @@ export function AgentRosterList({
           </div>
         )}
       </div>
+      <Dialog
+        handle={editDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && agentUpdate.isPending && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) agentUpdate.reset()
+        }}
+      >
+        {({ payload }) =>
+          payload && (
+            <EditAgentDialogContent
+              agent={payload}
+              pending={agentUpdate.isPending}
+              onSubmit={(body) => {
+                if (agentUpdate.isPending) return
+                agentUpdate.mutate(
+                  { params: { agent_id: payload.id }, body },
+                  { onSuccess: () => editDialog.close() },
+                )
+              }}
+            />
+          )
+        }
+      </Dialog>
+      <Dialog
+        handle={duplicateDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && agentCopy.isPending && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) agentCopy.reset()
+        }}
+      >
+        {({ payload }) =>
+          payload && (
+            <DuplicateAgentDialogContent
+              agent={payload}
+              pending={agentCopy.isPending}
+              onSubmit={(body) => {
+                if (agentCopy.isPending) return
+                agentCopy.mutate(
+                  { params: { agent_id: payload.id }, body },
+                  { onSuccess: () => duplicateDialog.close() },
+                )
+              }}
+            />
+          )
+        }
+      </Dialog>
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {
@@ -602,7 +593,14 @@ export function AgentRosterList({
               <DeleteAgentForm
                 agentName={payload.name}
                 isPending={deletion.isPending}
-                error={deletion.isError ? t(($) => $['roster.deleteFailed']) : undefined}
+                error={
+                  deletion.isError
+                    ? describeRequestError(
+                        deletion.error,
+                        t(($) => $['roster.deleteFailed']),
+                      )
+                    : undefined
+                }
                 onSubmit={() => {
                   if (deletion.isPending) return
                   deletion.mutate(

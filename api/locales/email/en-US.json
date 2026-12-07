@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} Login Code",
+    "logo_alt": "Dify Logo",
+    "title": "Your login code for {application_title}",
+    "description": "Copy and paste this code, this code will only be valid for the next 5 minutes.",
+    "tips": "If you didn't request a login, don't worry. You can safely ignore this email."
+  },
+  "invite_member": {
+    "subject": "Join {application_title} Workspace Now",
+    "logo_alt": "Dify Logo",
+    "greeting": "Dear {to},",
+    "invitation": "{inviter_name} is pleased to invite you to join our workspace on {application_title}, a platform specifically designed for LLM application development. On {application_title}, you can explore, create, and collaborate to build and operate AI applications.",
+    "instructions": "Click the button below to log in to {application_title} and join the workspace.",
+    "button": "Login Here",
+    "fallback": "If the button doesn't work, copy and paste this link into your browser:",
+    "signoff": "Best regards,",
+    "team": "{application_title} Team"
+  },
+  "reset_password": {
+    "subject": "Set Your {application_title} Password",
+    "logo_alt": "Dify Logo",
+    "title": "Set your {application_title} password",
+    "description": "Copy and paste this code, this code will only be valid for the next 5 minutes.",
+    "tips": "If you didn't request, don't worry. You can safely ignore this email."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Reset Your {application_title} Password",
+    "logo_alt": "Dify Logo",
+    "title": "It looks like you’re resetting a password with an unregistered email",
+    "greeting": "Hi,",
+    "description": "We noticed you tried to reset your password, but this email is not associated with any account.",
+    "sign_up_prompt": "Please sign up here:",
+    "sign_up_button": "Sign Up",
+    "tips": "If you didn’t request this action, you can safely ignore this email.",
+    "footer": "Please do not reply directly to this email, it is automatically sent by the system."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Reset Your {application_title} Password",
+    "logo_alt": "Dify Logo",
+    "title": "It looks like you’re resetting a password with an unregistered email",
+    "greeting": "Hi,",
+    "description": "We noticed you tried to reset your password, but this email is not associated with any account.",
+    "tips": "If you didn’t request this action, you can safely ignore this email.",
+    "footer": "Please do not reply directly to this email, it is automatically sent by the system."
+  },
+  "email_register": {
+    "subject": "Register Your {application_title} Account",
+    "logo_alt": "Dify Logo",
+    "title": "{application_title} Sign-up Code",
+    "description": "Your sign-up code for {application_title}",
+    "branded_description": "Your sign-up code",
+    "validity": "Copy and paste this code, this code will only be valid for the next 5 minutes.",
+    "tips": "If you didn't request this code, don't worry. You can safely ignore this email.",
+    "branded_tips": "If you didn't request this code, don't worry. You can safely ignore this email."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Register Your {application_title} Account",
+    "logo_alt": "Dify Logo",
+    "title": "It looks like you’re signing up with an existing account",
+    "greeting": "Hi, {account_name}",
+    "description": "We noticed you tried to sign up, but this email is already registered with an existing account. Please log in here:",
+    "button": "Log In",
+    "fallback": "If the button doesn't work, copy and paste this link into your browser:",
+    "reset_prompt": "If you forgot your password, you can reset it here:",
+    "reset_button": "Reset Password",
+    "tips": "If you didn’t request this action, you can safely ignore this email.",
+    "footer": "Please do not reply directly to this email, it is automatically sent by the system."
+  },
+  "change_email_old": {
+    "subject": "Check your current email",
+    "logo_alt": "Dify Logo",
+    "title": "Verify Your Request to Change Email",
+    "details": "We received a request to change the email address associated with your {application_title} account.\nTo confirm this action, please use the verification code below.",
+    "branded_details": "We received a request to change the email address associated with your account.\nTo confirm this action, please use the verification code below.",
+    "validity": "This code will only be valid for the next 5 minutes:",
+    "tips": "If you didn’t make this request, please ignore this email or contact support immediately."
+  },
+  "change_email_new": {
+    "subject": "Confirm your new email address",
+    "logo_alt": "Dify Logo",
+    "title": "Confirm Your New Email Address",
+    "details": "You’re updating the email address linked to your {application_title} account.\nTo confirm this action, please use the verification code below.",
+    "branded_details": "You're updating the email address linked to your account.\nTo confirm this action, please use the verification code below.",
+    "validity": "This code will only be valid for the next 5 minutes:",
+    "tips": "If you didn’t make this request, please ignore this email or contact support immediately."
+  },
+  "change_email_completed": {
+    "subject": "Your login email has been changed",
+    "logo_alt": "Dify Logo",
+    "title": "Your login email has been changed",
+    "description": "You can now log into {application_title} with your new email address:",
+    "support_prefix": "If you did not make this change, email ",
+    "support_suffix": ".",
+    "branded_tips": "If you did not make this change, please ignore this email or contact support immediately."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Verify Your Request to Transfer Workspace Ownership",
+    "title": "Verify Your Request to Transfer Workspace Ownership",
+    "logo_alt": "Dify Logo",
+    "request": "We received a request to transfer ownership of your workspace “{WorkspaceName}”.",
+    "instructions": "To confirm this action, please use the verification code below.",
+    "expiration": "This code will only be valid for the next 5 minutes:",
+    "warning": "Please note:",
+    "immediate": "The ownership transfer will take effect immediately once confirmed and cannot be undone.",
+    "permissions": "After the transfer, you will lose owner privileges for this workspace. The recipient will become the new owner.",
+    "unexpected_request": "If you didn’t make this request, please ignore this email or contact support immediately."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Workspace ownership has been transferred",
+    "logo_alt": "Dify Logo",
+    "ownership": "You have successfully transferred ownership of the workspace \"{WorkspaceName}\" to {NewOwnerEmail}.",
+    "permissions": "You no longer have owner privileges for this workspace.",
+    "support": "If you did not initiate this transfer or have concerns about this change, please contact support@dify.ai immediately.",
+    "branded_support": "If you did not initiate this transfer or have concerns about this change, please contact support immediately."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "You are now the owner of {WorkspaceName}",
+    "logo_alt": "Dify Logo",
+    "ownership": "You have been assigned as the new owner of the workspace \"{WorkspaceName}\".",
+    "permissions": "As the new owner, you now have full administrative privileges for this workspace.",
+    "support": "If you have any questions, please contact support@dify.ai.",
+    "branded_support": "If you have any questions, please contact support."
+  },
+  "account_deletion_success": {
+    "subject": "Your Dify.AI Account Has Been Successfully Deleted",
+    "logo_alt": "Dify Logo",
+    "confirmation": "We're writing to confirm that your Dify.AI account has been successfully deleted as per your request. Your account is no longer accessible, and you can't log in using your previous credentials. If you decide to use Dify.AI services in the future, you'll need to create a new account after 30 days. We appreciate the time you spent with Dify.AI and are sorry to see you go. If you have any questions or concerns about the deletion process, please don't hesitate to reach out to our support team.",
+    "thanks": "Thank you for being a part of the Dify.AI community.",
+    "signoff": "Best regards,",
+    "team": "Dify.AI Team"
+  },
+  "account_deletion_verification": {
+    "subject": "Dify.AI Account Deletion and Verification",
+    "logo_alt": "Dify Logo",
+    "instructions": "We received a request to delete your Dify account. To ensure the security of your account and confirm this action, please use the verification code below:",
+    "steps_title": "To complete the account deletion process:",
+    "step_return": "Return to the account deletion page on our website",
+    "step_enter": "Enter the verification code above",
+    "step_confirm": "Click \"Confirm Deletion\"",
+    "warning": "Please note:",
+    "expiration": "This code is valid for 5 minutes",
+    "workspaces": "As the Owner of any Workspaces, your workspaces will be scheduled in a queue for permanent deletion.",
+    "user_data": "All your user data will be queued for permanent deletion."
+  },
+  "workflow_comment_mention": {
+    "subject": "You were mentioned in a workflow comment",
+    "logo_alt": "Dify Logo",
+    "greeting": "Hi {mentioned_name},",
+    "mention": "{commenter_name} mentioned you in {app_name}.",
+    "reply": "[link]Open {application_title}[/link] to reply to the comment."
+  },
+  "log_export_ready": {
+    "subject": "Your log export is ready",
+    "logo_alt": "Dify Logo",
+    "ready": "Your CSV export is ready to download.",
+    "app_ready": "Your CSV export for {app_name} is ready to download.",
+    "button": "Download CSV",
+    "expiration": "Available until {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Dify Knowledge base auto disable notification",
+    "logo_alt": "Dify Logo",
+    "document_title": "Documents Disabled Notification",
+    "heading": "Some Documents in Your Knowledge Base Have Been Disabled",
+    "greeting": "Dear {userName},",
+    "reason": "We're sorry for the inconvenience. To ensure optimal performance, documents that haven’t been updated or accessed in the past 30 days have been disabled in your knowledge bases:",
+    "knowledge_detail": "Knowledge base {{dataset_name}}: {{document_count}} documents",
+    "reenable_hint": "You can re-enable them anytime.",
+    "button": "Re-enable in Dify",
+    "signoff": "Best regards,",
+    "team": "Dify Team"
+  },
+  "queue_monitor_alert": {
+    "subject": "Alert: Dataset Queue pending tasks exceeded the limit",
+    "logo_alt": "Dify Logo",
+    "title": "Queue Monitoring Alert",
+    "summary": "Our system has detected an abnormal queue status that requires your attention:",
+    "alert_title": "Queue Task Alert",
+    "alert_detail": "Queue \"{queue_name}\" has {queue_length} pending tasks (Threshold: {threshold})",
+    "steps_title": "Recommended actions:",
+    "step_check": "Check the queue processing status in the system dashboard",
+    "step_verify": "Verify if there are any processing bottlenecks",
+    "step_scale": "Consider scaling up workers if needed",
+    "additional": "Additional Information:",
+    "timestamp": "Alert triggered at: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Verify your approval form submission",
+    "instructions": "Use this verification code to submit your approval form:",
+    "expiration": "This code expires in 10 minutes."
+  }
+}

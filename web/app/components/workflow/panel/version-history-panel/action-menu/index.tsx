@@ -1,10 +1,10 @@
+import type { Dispatch, SetStateAction } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useMemo, useRef } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -18,7 +18,7 @@ type ActionMenuProps = {
   isNamedVersion: boolean
   canImportExportDSL: boolean
   open: boolean
-  setOpen: React.Dispatch<React.SetStateAction<boolean>>
+  setOpen: Dispatch<SetStateAction<boolean>>
   handleClickActionMenuItem: (operation: VersionHistoryContextMenuOptions) => void
 }
 
@@ -214,4 +214,4 @@ function ActionMenu(props: ActionMenuProps) {
   )
 }
 
-export default React.memo(ActionMenu)
+export default memo(ActionMenu)

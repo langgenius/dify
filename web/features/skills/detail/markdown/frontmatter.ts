@@ -61,16 +61,7 @@ function unquoteYamlValue(value: string) {
 function isSimpleYamlKey(key: string) {
   if (!key) return false
 
-  return [...key].every((char) => {
-    const code = char.charCodeAt(0)
-    return (
-      (code >= 48 && code <= 57) ||
-      (code >= 65 && code <= 90) ||
-      (code >= 97 && code <= 122) ||
-      char === '_' ||
-      char === '-'
-    )
-  })
+  return /^[\w-]+$/.test(key)
 }
 
 function isDisplayNameMetadataKey(key: string) {
@@ -88,7 +79,7 @@ export function isEditableMetadataKey(key: string) {
   const trimmedKey = key.trim()
   if (!trimmedKey) return false
 
-  return ![...trimmedKey].some((char) => char === ':' || char === '\n' || char === '\r')
+  return !/[:\n\r]/.test(trimmedKey)
 }
 
 export function parseMarkdownContent(content: string): ParsedMarkdownContent {
@@ -235,7 +226,10 @@ function stringifyYamlValue(value: string) {
     '@',
     '`',
   ])
-  if ([...value].some((char) => charactersRequiringQuotes.has(char)) || value !== value.trim()) {
+  if (
+    Array.from(value).some((char) => charactersRequiringQuotes.has(char)) ||
+    value !== value.trim()
+  ) {
     return JSON.stringify(value)
   }
 

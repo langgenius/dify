@@ -5,6 +5,7 @@ import { useReactFlow } from 'reactflow'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent as render } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { ExportImage } from '../export-image'
 
@@ -122,6 +123,32 @@ describe('ExportImage', () => {
     )
     expect(mockToPng).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('waits for a slow workflow icon and provides a decodable fallback for inaccessible images', async () => {
+    const user = userEvent.setup()
+    renderExport()
+    const image = document.createElement('img')
+    const decoded = createDeferred()
+    const decode = vi.fn(() => decoded.promise)
+    Object.defineProperties(image, { complete: { value: false }, decode: { value: decode } })
+    document.querySelector('.react-flow__viewport')!.append(image)
+    await user.click(screen.getByRole('button', { name: 'workflow.common.exportImage' }))
+    await user.click(
+      within(screen.getByRole('group', { name: 'workflow.common.currentView' })).getByRole(
+        'menuitem',
+        { name: 'workflow.common.exportPNG' },
+      ),
+    )
+    expect(decode).toHaveBeenCalled()
+    expect(mockToPng).not.toHaveBeenCalled()
+    decoded.resolve()
+    await waitFor(() =>
+      expect(mockToPng).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ imagePlaceholder: expect.stringMatching(/^data:image\//) }),
+      ),
+    )
   })
 
   it('does not open the menu when the workflow is read only', async () => {

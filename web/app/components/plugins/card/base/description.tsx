@@ -1,15 +1,13 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useMemo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   text: string
   descriptionLineRows: number
-}>
+}
 
-const Description: FC<Props> = ({ className, text, descriptionLineRows }) => {
+const Description = ({ className, text, descriptionLineRows }: Props) => {
   const lineClassName = useMemo(() => {
     if (descriptionLineRows === 1) return 'h-4 truncate'
     else if (descriptionLineRows === 2) return 'h-8 line-clamp-2'

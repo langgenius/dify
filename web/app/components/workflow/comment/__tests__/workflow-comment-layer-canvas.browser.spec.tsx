@@ -54,9 +54,7 @@ describe('markers and the composer', () => {
     expect(closedOnTheWay).toBe(false)
   })
 
-  // Skipped: flaky in CI. The rejected move (`networkError()`) sometimes surfaces as an unhandled
-  // rejection, which Vitest reports as a run error. Re-enable once the rejection is always handled.
-  it.skip('returns a marker to its place when moving it fails, keeping its thread', async () => {
+  it('returns a marker to its place when moving it fails, keeping its thread', async () => {
     saveReplyOnServer('first', 'Written meanwhile')
     const move = deferred<never>()
     api.update.mockReturnValueOnce(move.promise)
@@ -73,6 +71,9 @@ describe('markers and the composer', () => {
     await userEvent.keyboard('{Tab}')
     await expect.poll(() => marker.element().getBoundingClientRect().x).toBe(before.x + 5)
 
+    await expect
+      .poll(() => api.update.mock.calls[0]?.[0])
+      .toMatchObject({ params: { comment_id: 'first' } })
     move.reject(networkError())
     await expect.poll(() => marker.element().getBoundingClientRect().x).toBe(before.x)
     await openThread(screen)
@@ -107,7 +108,7 @@ describe('markers and the composer', () => {
         sourcePosition: { x: 10, y: 10 },
         targetPosition: { x: 600, y: 300 },
         steps: 6,
-      } as Parameters<typeof userEvent.dragAndDrop>[2],
+      },
     )
     await expect.poll(() => api.update.mock.calls.length).toBe(1)
     await expect.poll(() => marker.element().getBoundingClientRect().x).toBeGreaterThan(start + 200)
@@ -203,7 +204,7 @@ describe('markers and the composer', () => {
         sourcePosition: { x: 5, y: 5 },
         targetPosition: { x: 700, y: 500 },
         steps: 6,
-      } as Parameters<typeof userEvent.dragAndDrop>[2],
+      },
     )
 
     const end = handle.element().getBoundingClientRect()

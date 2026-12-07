@@ -99,7 +99,7 @@ describe('EducationApplyPage billing boundary', () => {
     vi.stubGlobal('location', {
       href: 'https://console.example.com/education/apply?token=education-token',
       reload: vi.fn(),
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {
@@ -115,10 +115,9 @@ describe('EducationApplyPage billing boundary', () => {
     await user.click(screen.getByRole('button', { name: 'education.useEducationDiscount' }))
 
     await waitFor(() => {
-      expect(mockGetSubscription).toHaveBeenCalledWith(
-        { query: { plan: 'professional', interval: 'year' } },
-        { context: { silent: true } },
-      )
+      expect(mockGetSubscription).toHaveBeenCalledWith({
+        query: { plan: 'professional', interval: 'year' },
+      })
     })
   })
 
