@@ -2697,6 +2697,22 @@ export const zExternalTraceRawResponse = z.object({
 })
 
 /**
+ * AgentCallUsageSummary
+ *
+ * Count distinct executions visible from the admitted branch.
+ */
+export const zAgentCallUsageSummary = z.object({
+  external_reported_tokens: z.int().nullish(),
+  native_cost_by_currency: z
+    .record(z.string(), z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/))
+    .optional(),
+  native_tokens: z.int().nullish(),
+  reported_executions: z.int(),
+  unconfirmed_calls: z.int(),
+  unknown_executions: z.int(),
+})
+
+/**
  * WorkflowCallSource
  */
 export const zWorkflowCallSource = z.object({
@@ -4456,6 +4472,32 @@ export const zCallLogStatus = z.enum([
 export const zTargetKind = z.enum(['dify', 'external', 'temporary'])
 
 /**
+ * AgentCallTraceLink
+ */
+export const zAgentCallTraceLink = z.object({
+  span_id: z.string(),
+  url: z.string(),
+})
+
+/**
+ * AgentCallUsageView
+ *
+ * Use opaque identity to deduplicate one actual execution across permitted views.
+ */
+export const zAgentCallUsageView = z.object({
+  completion_tokens: z.int().nullish(),
+  cost: z
+    .string()
+    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
+    .nullish(),
+  currency: z.string().nullish(),
+  prompt_tokens: z.int().nullish(),
+  source: zTargetKind,
+  total_tokens: z.int(),
+  usage_id: z.string(),
+})
+
+/**
  * CallStatus
  */
 export const zCallStatus = z.enum([
@@ -4481,6 +4523,7 @@ export const zNativeCallLogResponse = z.object({
   execution_id: z.string(),
   message_id: z.string(),
   status: zCallStatus,
+  usage: zAgentCallUsageView.nullish(),
 })
 
 /**
@@ -5860,6 +5903,8 @@ export const zConsoleCallLogDetail = z.object({
   target_execution: zNativeCallLogResponse.nullish(),
   target_id: z.string(),
   target_kind: zTargetKind,
+  third_party_trace: zAgentCallTraceLink.nullish(),
+  usage: zAgentCallUsageView.nullish(),
 })
 
 /**
@@ -5895,6 +5940,7 @@ export const zConsoleCallLogsResponse = z.object({
   raw: zExternalTraceRawResponse.nullish(),
   target_execution: zNativeCallLogResponse.nullish(),
   trace: zExternalTraceResponse.nullish(),
+  usage_summary: zAgentCallUsageSummary.nullish(),
   workflow: zWorkflowCallSource.nullish(),
 })
 
@@ -9469,7 +9515,10 @@ export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeEx
     offset: z.int().gte(0).lte(100000).optional().default(0),
     revision: z.int().gte(0).optional(),
     step_key: z.string().min(1).max(2048).optional(),
-    view: z.enum(['handoff', 'internal_trace', 'internal_trace_raw']).optional().default('handoff'),
+    view: z
+      .enum(['handoff', 'internal_trace', 'internal_trace_raw', 'usage_summary'])
+      .optional()
+      .default('handoff'),
   })
 
 /**
@@ -10266,7 +10315,10 @@ export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdA
     offset: z.int().gte(0).lte(100000).optional().default(0),
     revision: z.int().gte(0).optional(),
     step_key: z.string().min(1).max(2048).optional(),
-    view: z.enum(['handoff', 'internal_trace', 'internal_trace_raw']).optional().default('handoff'),
+    view: z
+      .enum(['handoff', 'internal_trace', 'internal_trace_raw', 'usage_summary'])
+      .optional()
+      .default('handoff'),
   })
 
 /**

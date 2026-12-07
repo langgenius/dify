@@ -1251,6 +1251,7 @@ export type ConsoleCallLogsResponse = {
   raw?: ExternalTraceRawResponse | null
   target_execution?: NativeCallLogResponse | null
   trace?: ExternalTraceResponse | null
+  usage_summary?: AgentCallUsageSummary | null
   workflow?: WorkflowCallSource | null
 }
 
@@ -2780,6 +2781,8 @@ export type ConsoleCallLogDetail = {
   target_execution?: NativeCallLogResponse | null
   target_id: string
   target_kind: TargetKind
+  third_party_trace?: AgentCallTraceLink | null
+  usage?: AgentCallUsageView | null
 }
 
 export type CallLogPage = {
@@ -2799,6 +2802,7 @@ export type NativeCallLogResponse = {
   execution_id: string
   message_id: string
   status: CallStatus
+  usage?: AgentCallUsageView | null
 }
 
 export type ExternalTraceResponse = {
@@ -2809,6 +2813,17 @@ export type ExternalTraceResponse = {
   revision: number
   state: string
   steps: Array<ExternalTraceStepResponse>
+}
+
+export type AgentCallUsageSummary = {
+  external_reported_tokens?: number | null
+  native_cost_by_currency?: {
+    [key: string]: string
+  }
+  native_tokens?: number | null
+  reported_executions: number
+  unconfirmed_calls: number
+  unknown_executions: number
 }
 
 export type WorkflowCallSource = {
@@ -4048,6 +4063,21 @@ export type CallLogStatusDetails = {
 }
 
 export type TargetKind = 'dify' | 'external' | 'temporary'
+
+export type AgentCallTraceLink = {
+  span_id: string
+  url: string
+}
+
+export type AgentCallUsageView = {
+  completion_tokens?: number | null
+  cost?: string | null
+  currency?: string | null
+  prompt_tokens?: number | null
+  source: TargetKind
+  total_tokens: number
+  usage_id: string
+}
 
 export type CallLogSummary = {
   call_id: string
@@ -8952,7 +8982,7 @@ export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExec
       offset?: number
       revision?: number
       step_key?: string
-      view?: 'handoff' | 'internal_trace' | 'internal_trace_raw'
+      view?: 'handoff' | 'internal_trace' | 'internal_trace_raw' | 'usage_summary'
     }
     url: '/apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls'
   }
@@ -10602,7 +10632,7 @@ export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAge
     offset?: number
     revision?: number
     step_key?: string
-    view?: 'handoff' | 'internal_trace' | 'internal_trace_raw'
+    view?: 'handoff' | 'internal_trace' | 'internal_trace_raw' | 'usage_summary'
   }
   url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls'
 }

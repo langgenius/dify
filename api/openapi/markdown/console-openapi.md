@@ -1635,7 +1635,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | offset | query |  | No | integer |
 | revision | query |  | No | integer |
 | step_key | query |  | No | string |
-| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
 | agent_id | path |  | Yes | string (uuid) |
 | source_call_id | path |  | Yes | string (uuid) |
 
@@ -1726,7 +1726,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | offset | query |  | No | integer |
 | revision | query |  | No | integer |
 | step_key | query |  | No | string |
-| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
 | agent_id | path |  | Yes | string (uuid) |
 | conversation_id | path |  | Yes | string (uuid) |
 | message_id | path |  | Yes | string (uuid) |
@@ -4962,7 +4962,7 @@ Search identities in the visible logs of a Workflow app
 | offset | query |  | No | integer |
 | revision | query |  | No | integer |
 | step_key | query |  | No | string |
-| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
 | app_id | path |  | Yes | string (uuid) |
 | node_execution_id | path |  | Yes | string (uuid) |
 | workflow_run_id | path |  | Yes | string (uuid) |
@@ -6304,7 +6304,7 @@ Get last run result for draft workflow node
 | offset | query |  | No | integer |
 | revision | query |  | No | integer |
 | step_key | query |  | No | string |
-| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", <br>**Default:** handoff |
+| view | query |  | No | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary", <br>**Default:** handoff |
 | app_id | path |  | Yes | string (uuid) |
 | node_execution_id | path |  | Yes | string (uuid) |
 | node_id | path |  | Yes | string |
@@ -22936,6 +22936,40 @@ A stable candidate reference inside one Agent configuration.
 | agent_id | string |  | Yes |
 | kind | [AgentCallCandidateKind](#agentcallcandidatekind) |  | Yes |
 
+#### AgentCallTraceLink
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| span_id | string |  | Yes |
+| url | string |  | Yes |
+
+#### AgentCallUsageSummary
+
+Count distinct executions visible from the admitted branch.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| external_reported_tokens | integer |  | No |
+| native_cost_by_currency | object |  | No |
+| native_tokens | integer |  | No |
+| reported_executions | integer |  | Yes |
+| unconfirmed_calls | integer |  | Yes |
+| unknown_executions | integer |  | Yes |
+
+#### AgentCallUsageView
+
+Use opaque identity to deduplicate one actual execution across permitted views.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| completion_tokens | integer |  | No |
+| cost | string |  | No |
+| currency | string |  | No |
+| prompt_tokens | integer |  | No |
+| source | [TargetKind](#targetkind) |  | Yes |
+| total_tokens | integer |  | Yes |
+| usage_id | string |  | Yes |
+
 #### AgentCliToolAuthorizationStatus
 
 Authorization state for Agent-scoped CLI tools.
@@ -27857,6 +27891,8 @@ The connection requirements changed. Refresh and confirm again.
 | target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
 | target_id | string |  | Yes |
 | target_kind | [TargetKind](#targetkind) |  | Yes |
+| third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
+| usage | [AgentCallUsageView](#agentcallusageview) |  | No |
 
 #### ConsoleCallLogsResponse
 
@@ -27867,6 +27903,7 @@ The connection requirements changed. Refresh and confirm again.
 | raw | [ExternalTraceRawResponse](#externaltracerawresponse) |  | No |
 | target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
 | trace | [ExternalTraceResponse](#externaltraceresponse) |  | No |
+| usage_summary | [AgentCallUsageSummary](#agentcallusagesummary) |  | No |
 | workflow | [WorkflowCallSource](#workflowcallsource) |  | No |
 
 #### ConsoleDatasetListQuery
@@ -38324,6 +38361,7 @@ The exact target's recorded execution, without the caller's internal state.
 | execution_id | string |  | Yes |
 | message_id | string |  | Yes |
 | status | [CallStatus](#callstatus) |  | Yes |
+| usage | [AgentCallUsageView](#agentcallusageview) |  | No |
 
 #### NativeCanvasEdge
 
