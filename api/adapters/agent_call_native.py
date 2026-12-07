@@ -23,6 +23,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from adapters.agent_call_material_access import material_files, material_grants
+from adapters.agent_call_native_observability import (
+    PrepareNativeTrace,
+    RecordNativeUsage,
+    prepare_native_call_trace,
+    record_native_call_usage,
+)
 from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
 from core.agent.workspace import AgentWorkspaceError, WorkspaceOwnerScope
@@ -115,6 +121,8 @@ class NativeAgentCallAdapter:
         policy: AgentCallPolicy,
         calls: AgentCallService,
         request_builder: AgentAppRuntimeRequestBuilder | None = None,
+        prepare_native_trace: PrepareNativeTrace | None = None,
+        record_native_usage: RecordNativeUsage | None = None,
     ) -> None:
         """Borrow trusted transports; an injected request builder must have root delegation disabled."""
         self._sessions = session_factory
@@ -124,6 +132,8 @@ class NativeAgentCallAdapter:
         self._policy = policy
         self._calls = calls
         self._builder = request_builder or AgentAppRuntimeRequestBuilder()
+        self._prepare_native_trace = prepare_native_trace
+        self._record_native_usage = record_native_usage
 
     def _fresh(self, attempt: DispatchInput) -> DispatchInput:
         """Reject stopped, changed or already-submitted attempts before any native create."""
@@ -171,6 +181,7 @@ class NativeAgentCallAdapter:
         self._ensure_runtime_app(attempt)
         child = self._prepare_session(attempt)
         grants = material_grants(child.files, FileTransferMethod.LOCAL_FILE)
+        tracing = prepare_native_call_trace(attempt, self._prepare_native_trace)
 
         def prepare_child_delegation(capture: TemporaryCallConfiguration | None) -> AgentCallLaunch | None:
             try:
@@ -197,6 +208,7 @@ class NativeAgentCallAdapter:
                 invoke_from=InvokeFrom.DEBUGGER
                 if attempt.scope.principal_kind == PrincipalKind.ACCOUNT
                 else InvokeFrom.SERVICE_API,
+                trace_session_id=tracing.session_id if tracing is not None else None,
             ),
             agent_id=child.agent_id,
             agent_config_snapshot_id=child.snapshot_id,
@@ -210,6 +222,7 @@ class NativeAgentCallAdapter:
             files=child.files,
             inputs=attempt.input_data if isinstance(attempt.input_data, dict) else {},
             prepare_child_delegation=prepare_child_delegation,
+            child_tracing=tracing,
         )
         file_scope = FileAccessScope(
             tenant_id=child.tenant_id,
@@ -532,3 +545,4 @@ class NativeAgentCallAdapter:
                 )
                 session.add(message)
         self._launches.settle_child(attempt.permit.call_id, event.run_id, snapshot)
+        record_native_call_usage(attempt, event, self._record_native_usage)

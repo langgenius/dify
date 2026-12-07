@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 from dify_agent.layers.execution_context import (
+    ApplicationTracingContext,
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
     DifyExecutionContextUserFrom,
@@ -103,6 +104,7 @@ class AgentAppRuntimeBuildContext:
     prepare_child_delegation: Callable[[TemporaryCallConfiguration | None], AgentCallLaunch | None] | None = field(
         default=None, repr=False
     )
+    child_tracing: ApplicationTracingContext | None = field(default=None, repr=False)
     app_task_id: str | None = None
 
 
@@ -210,7 +212,6 @@ class AgentAppRuntimeRequestBuilder:
             include_image_references=knowledge_fs_config is not None,
         )
 
-        tracing_hooks = application_tracing_hooks()
         shell_config = build_shell_layer_config(agent_soul)
         model_config = AgentBackendModelConfig(
             plugin_id=model_plugin_id,
@@ -252,6 +253,13 @@ class AgentAppRuntimeRequestBuilder:
             )
         if delegation is not None:
             soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
+        if context.prepare_child_delegation is not None:
+            tracing = context.child_tracing
+        else:
+            tracing_hooks = application_tracing_hooks()
+            tracing = tracing_hooks.prepare_agent_app(context) if tracing_hooks is not None else None
+        if delegation is not None:
+            delegation.bind_tracing(tracing)
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
                 model=model_config,
@@ -268,7 +276,7 @@ class AgentAppRuntimeRequestBuilder:
                     invoke_from=cast(DifyExecutionContextInvokeFrom, context.dify_context.invoke_from.value),
                     agent_mode="agent_app",
                     trace_id=context.dify_context.trace_session_id,
-                    tracing=tracing_hooks.prepare_agent_app(context) if tracing_hooks is not None else None,
+                    tracing=tracing,
                 ),
                 backend_binding_ref=context.backend_binding_ref,
                 # ENG-616: expand slash-menu mention tokens to canonical names so

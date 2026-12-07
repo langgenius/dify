@@ -3,7 +3,7 @@
 import json
 
 from dify_agent.layers.config import DifyConfigLayerConfig
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from dify_agent.layers.execution_context import ApplicationTracingContext, DifyExecutionContextLayerConfig
 from dify_agent.protocol import CreateRunRequest, RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
 
@@ -33,6 +33,7 @@ def prepare_temporary_run(
     output_directory: str,
     files: tuple[File, ...],
     secret: bytes,
+    tracing: ApplicationTracingContext | None = None,
 ) -> CreateRunRequest:
     """Reauthorize captured capabilities and build one isolated run from an exact TEMP permit.
 
@@ -127,6 +128,8 @@ def prepare_temporary_run(
                         "workflow_run_id": attempt.scope.workflow_run_id,
                         "node_id": plan.node_id,
                         "node_execution_id": attempt.scope.parent_node_execution_id,
+                        "trace_id": tracing.session_id if tracing is not None else None,
+                        "tracing": tracing,
                         "temporary_call": {
                             "call_id": attempt.permit.call_id,
                             "dispatch_token": attempt.permit.dispatch_token,

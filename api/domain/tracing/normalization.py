@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -20,8 +21,19 @@ _SECRET_KEYS = frozenset(
         "access_token",
         "refresh_token",
         "credentials",
+        "x_api_key",
+        "x_inner_api_key",
+        "client_secret",
+        "dispatch_token",
+        "cookie",
+        "set_cookie",
+        "bearer",
+        "token",
     }
 )
+_BEARER = re.compile(r"(?i)\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/%=-]+")
+_KEY_VALUE = re.compile(r"(?i)(\b(?:api[-_]?key|access[-_]?token|password|signature|ticket)=)[^\s&#<>]+")
+
 _CONTENT_ATTRIBUTES = frozenset(
     {
         "gen_ai.input.messages",
@@ -46,7 +58,7 @@ def sanitize(value: Any, *, depth: int = 0) -> Any:
         return "[truncated]"
     if isinstance(value, Mapping):
         return {
-            str(k): "[redacted]" if str(k).lower() in _SECRET_KEYS else sanitize(v, depth=depth + 1)
+            str(k): "[redacted]" if str(k).lower().replace("-", "_") in _SECRET_KEYS else sanitize(v, depth=depth + 1)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
@@ -60,7 +72,9 @@ def sanitize(value: Any, *, depth: int = 0) -> Any:
             else:
                 if isinstance(decoded, (dict, list)):
                     return sanitize(decoded, depth=depth + 1)
-        return value[:MAX_VALUE_CHARS] + ("[truncated]" if len(value) > MAX_VALUE_CHARS else "")
+        bounded = value[:MAX_VALUE_CHARS]
+        result = _KEY_VALUE.sub(r"\1[redacted]", _BEARER.sub(r"\1 [redacted]", bounded))
+        return result + ("[truncated]" if len(value) > MAX_VALUE_CHARS else "")
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
     if value is None or isinstance(value, (int, float, bool)):
@@ -86,6 +100,10 @@ def safe_attributes(attributes: Mapping[str, Any], *, capture_content: bool) -> 
         "dify.llm.total_price",
         "dify.llm.currency",
         "dify.agent.execution_state",
+        "dify.external.reported_total_tokens",
+        "dify.external.parent_resolved",
+        "dify.external.step_key",
+        "dify.external.invocation_id",
         "gen_ai.response.time_to_first_token",
         "dify.llm.time_to_first_token_unit",
         "dify.llm.time_to_first_token_source",
@@ -305,7 +323,8 @@ def remap_outer_trace(
                     "inputs": sanitize(original.inputs) if capture_content else None,
                     "outputs": sanitize(original.outputs) if capture_content else None,
                     "attributes": sanitize(attributes),
-                    "error": original.error
+                    "name": sanitize(original.name),
+                    "error": sanitize(original.error)
                     if capture_content or not original.error
                     else "Application execution failed",
                 }

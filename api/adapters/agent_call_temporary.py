@@ -12,6 +12,7 @@ from hashlib import sha256
 from typing import Protocol
 from uuid import UUID
 
+from dify_agent.layers.execution_context import ApplicationTracingContext
 from dify_agent.protocol import (
     CreateExecutionBindingRequest,
     CreateExecutionBindingResponse,
@@ -22,6 +23,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_material_access import material_files
+from adapters.agent_call_native_observability import (
+    PrepareNativeTrace,
+    RecordNativeUsage,
+    prepare_native_call_trace,
+    record_native_call_usage,
+)
 from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
 from core.agent.workspace import AgentWorkspaceError, AgentWorkspaceNotFoundError, WorkspaceOwnerScope
@@ -64,6 +71,7 @@ class TemporaryRunPreparer(Protocol):
         session_snapshot: SessionSnapshot | None,
         output_directory: str,
         files: tuple[File, ...],
+        tracing: ApplicationTracingContext | None = None,
     ) -> CreateRunRequest: ...
 
 
@@ -108,6 +116,8 @@ class TemporaryAgentCallAdapter:
         prepare: TemporaryRunPreparer,
         policy: AgentCallPolicy,
         calls: AgentCallService,
+        prepare_native_trace: PrepareNativeTrace | None = None,
+        record_native_usage: RecordNativeUsage | None = None,
     ) -> None:
         """Receive trusted transports and an API-owned preparer; no model chooses configuration or URLs."""
         self._sessions = session_factory
@@ -116,6 +126,8 @@ class TemporaryAgentCallAdapter:
         self._prepare = prepare
         self._policy = policy
         self._calls = calls
+        self._prepare_native_trace = prepare_native_trace
+        self._record_native_usage = record_native_usage
 
     def _fresh(self, attempt: DispatchInput) -> DispatchInput:
         """Reject changed worker inputs or inactive ownership before backend submission."""
@@ -168,6 +180,7 @@ class TemporaryAgentCallAdapter:
         workspace = self._workspace(attempt)
         with self._sessions() as session:
             files = material_files(session, attempt)
+        tracing = prepare_native_call_trace(attempt, self._prepare_native_trace)
         try:
             request = self._prepare(
                 attempt,
@@ -176,6 +189,7 @@ class TemporaryAgentCallAdapter:
                 session_snapshot=workspace.history,
                 output_directory=workspace.output_directory,
                 files=files,
+                tracing=tracing,
             )
         except (AgentBackendRequestBuildError, ValueError) as exc:
             raise NativeChildUnavailableError("temporary_request_unavailable") from exc
@@ -387,3 +401,4 @@ class TemporaryAgentCallAdapter:
                             # preserve the actual Call terminal without reopening it.
                     context.last_checkpoint_call_id = attempt.permit.call_id
                     context.native_checkpoint_fingerprint = fingerprint
+        record_native_call_usage(attempt, event, self._record_native_usage)

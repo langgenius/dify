@@ -8,6 +8,7 @@ unique intent keys protect repeated workers. No network I/O occurs in a session.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -16,7 +17,7 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 from sqlalchemy import or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
@@ -35,8 +36,9 @@ from models.external_agent import (
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import App, Conversation, EndUser
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowPause, WorkflowRun
-from repositories.agent_calls.repository import _scope_filters
+from repositories.agent_calls.repository import _root_parent, _scope_filters
 from repositories.app.tracing_config_repository import trace_settings_from_column
+from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from services.agent_calls.contracts import CallStatus, DispatchInput, ParentScope, TargetKind
 from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState
 from services.external_agents.agent_call_trace import CALL_TRACE_CONTENT_KEY
@@ -44,6 +46,7 @@ from services.external_agents.context_service import context_key
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg, remote_state
 from services.external_agents.io_contracts import ExternalActorRole, JsonObject, JsonValue
+from services.external_agents.observability import ExternalObservabilityError
 from services.external_agents.protocol import (
     PROFILE_VERSION,
     TRACEABILITY_URI,
@@ -71,6 +74,9 @@ from services.external_agents.runtime_contracts import (
     SubmissionState,
     WaitPolicy,
 )
+from services.external_agents.traceability import ReportedCallUsage
+
+logger = logging.getLogger(__name__)
 
 _INVOCATION = TypeAdapter(Invocation)
 _CALL_OBSERVATION = TypeAdapter(ExternalCallSnapshot)
@@ -1193,6 +1199,29 @@ class ExternalRuntimeRepository:
             raise RuntimeError("credential_unavailable", "The pinned external connection is unavailable.")
         return row
 
+    @staticmethod
+    def _agent_call_trace_policy(session: Session, scope: ParentScope) -> tuple[bool, bool]:
+        """Read frozen Parent consent through the actual rooted Call ancestry."""
+        parent = session.scalar(select(AgentCallParentRun).where(*_scope_filters(scope)))
+        if parent is None:
+            return False, False
+        root = parent if parent.parent_call_id is None else _root_parent(session, scope)
+        if root is None:
+            return False, False
+        owners = (parent,) if root.id == parent.id else (parent, root)
+        frozen = tuple(owner for owner in owners if owner.trace_capture_agent is not None)
+        if frozen:
+            collect = all(owner.trace_capture_agent is True for owner in frozen)
+            return collect, collect and all(owner.trace_capture_content is True for owner in frozen)
+
+        # Older Parents have no launch snapshot. Keep their previous BYOA Internal
+        # Trace behavior while using the verified root App as the policy source.
+        tracing = trace_settings_from_column(
+            session.scalar(select(App.tracing).where(App.id == root.app_id, App.tenant_id == root.tenant_id))
+        )
+        collect = tracing.enabled and tracing.capture_agent
+        return collect, collect and tracing.capture_content
+
     def begin_agent_call(
         self, attempt: DispatchInput, parts: tuple[JsonObject, ...], *, now: datetime
     ) -> AgentCallInvocation | None:
@@ -1230,10 +1259,7 @@ class ExternalRuntimeRepository:
                 raise RuntimeError("external_revision_changed", "The external connection has changed.")
             self._agent_call_revision(session, call)
             carried_context = self._agent_call_continuation(session, scope, call)
-            tracing = trace_settings_from_column(
-                session.scalar(select(App.tracing).where(App.id == scope.app_id, App.tenant_id == scope.tenant_id))
-            )
-            collect_trace = tracing.enabled and tracing.capture_agent
+            collect_trace, capture_content = self._agent_call_trace_policy(session, scope)
             value = Invocation(
                 id=call.id,
                 scope=_call_runtime_scope(scope),
@@ -1258,7 +1284,7 @@ class ExternalRuntimeRepository:
                 carried_context_id=carried_context,
                 submission_state=SubmissionState.SEND_STARTED,
                 tracing_enabled=collect_trace,
-                job={CALL_TRACE_CONTENT_KEY: collect_trace and tracing.capture_content},
+                job={CALL_TRACE_CONTENT_KEY: capture_content},
                 version=1,
             )
             row = ExternalAgentInvocation(
@@ -1368,8 +1394,9 @@ class ExternalRuntimeRepository:
         observation: ExternalCallSnapshot,
         *,
         now: datetime,
+        reported_usage: tuple[ReportedCallUsage, int] | None = None,
     ) -> ExternalCallSnapshot:
-        """Store sanitized status and output once, fencing stale workers and preserving actionable versions."""
+        """Persist a fenced observation and any final reported usage before returning the receipt."""
         scope, permit = attempt.scope, attempt.permit
         with self._sessions.begin() as session:
             call = self._agent_call_owner(session, scope, permit.call_id, lock=True)
@@ -1401,6 +1428,7 @@ class ExternalRuntimeRepository:
             ):
                 raise RuntimeError("task_correlation_failed", "The observation belongs to another external Task.")
             if binding_new_task and self._task_already_owned(session, row, observation.task_id):
+                reported_usage = None
                 observation = replace(
                     current.observation, state=ExternalCallState.UNKNOWN, reason="task_correlation_failed"
                 )
@@ -1444,6 +1472,15 @@ class ExternalRuntimeRepository:
             )
             row.response_payload = _CALL_OBSERVATION.dump_python(observation, mode="json")
             self._write(row, value)
+            if reported_usage is not None:
+                usage, revision = reported_usage
+                try:
+                    with session.begin_nested():
+                        ExternalObservabilityRepository.record_agent_call_receipt_usage(
+                            session, invocation=row, usage=usage, revision=revision, now=now
+                        )
+                except (ExternalObservabilityError, SQLAlchemyError):
+                    logger.warning("External Call reported usage was not recorded: call_id=%s", call.id)
             return observation
 
     def complete_agent_call_file_delivery(

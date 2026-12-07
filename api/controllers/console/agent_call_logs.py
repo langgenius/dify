@@ -1,5 +1,7 @@
 """Admit each Console log resource before projecting a Call branch."""
 
+from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
@@ -17,8 +19,10 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from machinery.context import RequestContext
 from repositories.agent_calls.log_sources import NativeLogTarget
+from repositories.agent_calls.tracing import usage_id
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, InvalidAgentCallError, ParentScope, TargetKind
 from services.agent_calls.logs import CallLogDetail, CallLogPage
+from services.agent_calls.trace_facts import AgentCallTraceLink, AgentCallUsageSummary, AgentCallUsageView
 from services.app.console_service import ConsoleAppNotFoundError
 from services.external_agents.observability import (
     ObservationAccessDeniedError,
@@ -38,6 +42,7 @@ class CallLogView(StrEnum):
     HANDOFF = "handoff"
     INTERNAL_TRACE = "internal_trace"
     INTERNAL_TRACE_RAW = "internal_trace_raw"
+    USAGE_SUMMARY = "usage_summary"
 
 
 class CallLogSurface(StrEnum):
@@ -84,6 +89,7 @@ class NativeCallLogResponse(ResponseModel):
     message_id: str
     execution_id: str
     status: CallStatus
+    usage: AgentCallUsageView | None = None
 
 
 class CallLogTraceResponse(ResponseModel):
@@ -92,6 +98,8 @@ class CallLogTraceResponse(ResponseModel):
 
 
 class ConsoleCallLogDetail(CallLogDetail, ResponseModel):
+    usage: AgentCallUsageView | None = None
+    third_party_trace: AgentCallTraceLink | None = Field(default=None, exclude_if=lambda value: value is None)
     target_execution: NativeCallLogResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     previous_location: CallLogLocation | None = Field(default=None, exclude_if=lambda value: value is None)
     internal_trace: CallLogTraceResponse | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -109,6 +117,7 @@ class ConsoleCallLogsResponse(ResponseModel):
     workflow: WorkflowCallSource | None = Field(default=None, exclude_if=lambda value: value is None)
     trace: ExternalTraceResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     raw: ExternalTraceRawResponse | None = Field(default=None, exclude_if=lambda value: value is None)
+    usage_summary: AgentCallUsageSummary | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 register_schema_models(console_ns, CallLogQuery)
@@ -122,6 +131,7 @@ def _native_response(target: NativeLogTarget) -> NativeCallLogResponse:
         message_id=target.message_id,
         execution_id=target.execution_id,
         status=target.status,
+        usage=target.usage,
     )
 
 
@@ -213,6 +223,106 @@ def _previous_location(
     return None
 
 
+def _authorized_trace_link(
+    context: RequestContext, scope: ParentScope, detail: ConsoleCallLogDetail
+) -> AgentCallTraceLink | None:
+    """Check current root and target permissions before returning the accepted span URL."""
+    try:
+        if detail.target_kind == TargetKind.DIFY and detail.target_execution is None:
+            return None
+        if detail.target_kind == TargetKind.EXTERNAL:
+            _check(context, _AGENT_LOG, agent_id=detail.target_id)
+        bound = application_services().agent_call_trace_repository.link(scope, detail.call_id)
+        if bound is None:
+            return None
+        if bound.root_agent_id is None:
+            _check(context, _WORKFLOW_LOG, app_id=bound.root_app_id)
+        else:
+            _check(context, _AGENT_LOG, agent_id=bound.root_agent_id)
+        return bound.link
+    except (Forbidden, NotFound, CallNotFoundError):
+        return None
+
+
+def _call_usage(scope: ParentScope, call_id: str, kind: TargetKind) -> AgentCallUsageView | None:
+    """Use the original execution's one fact for its authorized handoff."""
+    services = application_services()
+    if kind != TargetKind.EXTERNAL:
+        return services.agent_call_trace_repository.native_usage(scope, call_id)
+    facts = services.external_agents.call_facts.call_execution_facts(scope, call_id, now=datetime.now(UTC))
+    if facts is None or facts.reported_total_tokens is None:
+        return None
+    return AgentCallUsageView(
+        usage_id=usage_id(scope.tenant_id, kind, facts.execution_id),
+        source=kind,
+        total_tokens=facts.reported_total_tokens,
+    )
+
+
+def _usage_summary(context: RequestContext, scopes: tuple[ParentScope, ...]) -> AgentCallUsageSummary:
+    """Aggregate the admitted branch once per execution, without traversing hidden children."""
+    services = application_services()
+    pending = [scopes] if scopes else []
+    visited: set[str] = set()
+    reported: dict[str, AgentCallUsageView] = {}
+    unknown: set[str] = set()
+    unconfirmed = 0
+    while pending:
+        owners = pending.pop()
+        page = services.agent_call_logs.list_direct_scopes(owners, limit=100, historical=False)
+        tail = (
+            services.agent_call_logs.list_direct_scopes(
+                owners, limit=100, after_call_id=page.next_call_id, historical=False
+            ).items
+            if page.next_call_id is not None
+            else []
+        )
+        for call in (*page.items, *tail):
+            if call.call_id not in visited:
+                visited.add(call.call_id)
+                scope = services.agent_call_log_sources.call_owner(owners, call.call_id)
+                fact = _call_usage(scope, call.call_id, call.target_kind)
+                if fact is not None:
+                    reported[fact.usage_id] = fact
+                elif key := services.agent_call_trace_repository.execution_key(scope, call.call_id):
+                    unknown.add(key)
+                elif call.status_details.lifecycle_status in (CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED):
+                    unconfirmed += 1
+                if call.target_kind == TargetKind.DIFY:
+                    nested = _usage_child_scope(context, call.target_id, call.call_id)
+                    if nested is not None:
+                        pending.append((nested,))
+    native = [fact for fact in reported.values() if fact.source != TargetKind.EXTERNAL]
+    external = [fact for fact in reported.values() if fact.source == TargetKind.EXTERNAL]
+    costs: dict[str, Decimal] = {}
+    for fact in native:
+        if fact.cost is not None and fact.currency is not None:
+            costs[fact.currency] = costs.get(fact.currency, Decimal(0)) + fact.cost
+    return AgentCallUsageSummary(
+        reported_executions=len(reported),
+        unknown_executions=len(unknown - reported.keys()),
+        unconfirmed_calls=unconfirmed,
+        native_tokens=sum(fact.total_tokens for fact in native) if native else None,
+        external_reported_tokens=sum(fact.total_tokens for fact in external) if external else None,
+        native_cost_by_currency=costs,
+    )
+
+
+def _usage_child_scope(context: RequestContext, agent_id: str, call_id: str) -> ParentScope | None:
+    """Descend only through current target log permission and its real recorded execution."""
+    try:
+        _check(context, _AGENT_LOG, agent_id=agent_id)
+        return (
+            application_services()
+            .agent_call_log_sources.native_target(
+                tenant_id=context.active_workspace_id, agent_id=agent_id, call_id=call_id
+            )
+            .scope
+        )
+    except (Forbidden, NotFound, CallNotFoundError):
+        return None
+
+
 def _read_log(
     context: RequestContext,
     origin: CallLogLocation,
@@ -229,7 +339,11 @@ def _read_log(
         target_execution=_native_response(target) if target else None, workflow=_full_workflow(context, origin)
     )
     try:
-        if query.call_id is None:
+        if query.view == CallLogView.USAGE_SUMMARY:
+            if query.call_id is not None:
+                raise BadRequest("Use the Parent address for the usage summary.")
+            response.usage_summary = _usage_summary(context, scopes)
+        elif query.call_id is None:
             if query.view != CallLogView.HANDOFF:
                 raise BadRequest("A Call is required for Internal trace.")
             response.page = services.agent_call_logs.list_direct_scopes(
@@ -265,6 +379,8 @@ def _read_log(
                 if detail.target_kind == TargetKind.EXTERNAL:
                     capability = services.external_agents.call_internal_trace.status(context, scope, call_id)
                     enriched.internal_trace = CallLogTraceResponse(state=capability.state, reason=capability.reason)
+                enriched.usage = _call_usage(scope, call_id, detail.target_kind)
+                enriched.third_party_trace = _authorized_trace_link(context, scope, enriched)
                 response.detail = enriched
     except (ObservationNotFoundError, CallNotFoundError) as exc:
         raise NotFound() from exc

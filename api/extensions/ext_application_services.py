@@ -22,6 +22,7 @@ from adapters.agent_call_material_access import RuntimeCallMaterialAccess
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from adapters.agent_call_runtime_access import RuntimeAgentCallAccess
 from adapters.agent_call_target_access import ConsoleAgentCallTargetAccess
+from adapters.agent_call_tracing import AgentCallTracing
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
@@ -96,6 +97,7 @@ from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
+from repositories.agent_calls.tracing import AgentCallTraceRepository
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -166,7 +168,8 @@ from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_call_targets.service import CallTargetCatalog, RuntimeTargetResolver
-from services.agent_calls.contracts import TargetKind
+from services.agent_calls.contracts import DispatchInput, TargetKind
+from services.agent_calls.external_contracts import ExternalCallSnapshot
 from services.agent_calls.external_execution import ExternalAgentCallWorker
 from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.native_execution import NativeAgentCallWorker
@@ -446,6 +449,7 @@ class ApplicationServices:
     agent_call_launch: AgentCallLaunchGateway
     agent_call_files: AgentCallFiles
     agent_call_logs: AgentCallLogs
+    agent_call_trace_repository: AgentCallTraceRepository
     agent_call_log_sources: AgentCallLogSources
     native_agent_calls: NativeAgentCallWorker | None
     external_agent_calls: ExternalAgentCallWorker | None
@@ -818,6 +822,8 @@ def build_application_services(
     call_parents = AgentCallParentRuntime(agent_calls)
     call_registrations = AgentCallRuntimeRegistration(database_client)
     call_logs = AgentCallLogs(SQLAlchemyAgentCallLogs(database_client))
+    call_trace_repository = AgentCallTraceRepository(database_client)
+    call_tracing = AgentCallTracing(repository=call_trace_repository, traces=tracing.agent_traces)
     call_launch = AgentCallLaunchGateway(
         calls=agent_calls,
         parents=call_parents,
@@ -828,6 +834,7 @@ def build_application_services(
         app_timeout=60 * 60,
         workflow_timeout=dify_config.WORKFLOW_MAX_EXECUTION_TIME,
         logs=call_logs,
+        tracing=call_tracing,
     )
     call_files = AgentCallFiles(
         repository=AgentCallFileRepository(database_client),
@@ -845,6 +852,8 @@ def build_application_services(
             launches=call_launch,
             policy=call_policy,
             backend_url=native_backend,
+            prepare_native_trace=call_tracing.prepare_native,
+            record_native_usage=call_tracing.record_native_usage,
         )
         if native_backend
         else None
@@ -1011,11 +1020,25 @@ def build_application_services(
         files=file_service,
         call_files=call_files,
     )
+
+    def retain_external_trace(attempt: DispatchInput, snapshot: ExternalCallSnapshot) -> None:
+        """Attach normalized facts to the frozen root without affecting the business terminal."""
+        try:
+            facts = external_agents.call_facts.call_execution_facts(
+                attempt.scope, attempt.permit.call_id, now=datetime.now(UTC)
+            )
+            if facts is not None:
+                call_tracing.finish_external(attempt, snapshot, facts)
+        except Exception:
+            logger.warning("Could not read External trace facts for Call %s", attempt.permit.call_id)
+
     external_agent_calls = (
         ExternalAgentCallWorker(
             calls=agent_calls,
             work=call_registrations,
             transport=external_agents.call_transport,
+            trace_start=call_tracing.prepare_native,
+            trace_terminal=retain_external_trace,
             scheduling=SqlAlchemyNativeCallScheduling(
                 database_client,
                 submission_lease=timedelta(seconds=dify_config.AGENT_CALL_DISPATCH_LEASE_SECONDS),
@@ -1122,6 +1145,7 @@ def build_application_services(
         agent_call_launch=call_launch,
         agent_call_files=call_files,
         agent_call_logs=call_logs,
+        agent_call_trace_repository=call_trace_repository,
         agent_call_log_sources=AgentCallLogSources(database_client),
         native_agent_calls=native_agent_calls,
         external_agent_calls=external_agent_calls,

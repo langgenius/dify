@@ -41,12 +41,16 @@ class ExternalAgentCallWorker:
         transport: ExternalCallTransport,
         scheduling: NativeCallScheduling,
         clock: Callable[[], datetime] = naive_utc_now,
+        trace_start: Callable[[DispatchInput], object] | None = None,
+        trace_terminal: Callable[[DispatchInput, ExternalCallSnapshot], None] | None = None,
     ) -> None:
         self._calls = calls
         self._work = work
         self._transport = transport
         self._scheduling = scheduling
         self._clock = clock
+        self._trace_start = trace_start
+        self._trace_terminal = trace_terminal
 
     def due_recovery(self) -> tuple[str, ...]:
         """Find work without relying on a previous Celery delivery."""
@@ -75,6 +79,8 @@ class ExternalAgentCallWorker:
         except AgentCallError:
             self._calls.reject_dispatch(work.scope, call_id, permit.dispatch_token, "parent_not_active")
             return False
+        if self._trace_start is not None:
+            self._trace_start(attempt)
         try:
             snapshot = self._transport.submit(attempt)
         except ExternalCallUnavailableError as exc:
@@ -175,6 +181,8 @@ class ExternalAgentCallWorker:
         self._calls.record_external_state(scope, permit.call_id, permit.dispatch_token, snapshot.invocation_id)
         terminal = _TERMINALS.get(snapshot.state)
         if terminal is not None:
+            if self._trace_terminal is not None:
+                self._trace_terminal(attempt, snapshot)
             self._calls.finish_call(
                 scope,
                 permit.call_id,

@@ -93,6 +93,7 @@ class ExternalAgentServices:
     repository: ExternalRuntimeRepository
     call_transport: ExternalCallTransport
     call_internal_trace: ExternalCallInternalTrace
+    call_facts: ExternalObservabilityRepository
     execution_usage: ExternalExecutionUsageQuery
     clock: RuntimeClock
     observability: ExternalObservabilityService
@@ -325,6 +326,7 @@ def build_external_agent_services(
         repository=repository,
         call_transport=call_transport,
         call_internal_trace=ExternalCallInternalTrace(store=observations, access=observation_access),
+        call_facts=observations,
         execution_usage=observations,
         clock=clock,
         observability=observation_service,

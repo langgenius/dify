@@ -10,6 +10,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
+from dify_agent.layers.execution_context import ApplicationTracingContext
 from dify_agent.protocol import RunLayerSpec
 from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, Field, JsonValue
@@ -17,6 +18,7 @@ from pydantic import BaseModel, Field, JsonValue
 from adapters.agent_call_parent import parent_call_config_from_soul
 from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from adapters.agent_call_temporary_plan import seal_temporary_configuration
+from adapters.agent_call_tracing import AgentCallTracing
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent_calls.runtime_registration import (
@@ -69,6 +71,12 @@ class AgentCallLaunch:
     layer: RunLayerSpec = field(repr=False)
     names: dict[str, str] = field(repr=False)
     logs: AgentCallLogs | None = field(default=None, repr=False)
+    tracing: AgentCallTracing | None = field(default=None, repr=False)
+
+    def bind_tracing(self, context: ApplicationTracingContext | None) -> None:
+        """Retain the admitted Parent's final tracing decision before Native execution."""
+        if self.tracing is not None:
+            self.tracing.bind_parent(self.scope, context)
 
     def thinking(self) -> AgentCallThinking | None:
         """Create an isolated live observer for the actual Parent scope."""
@@ -116,6 +124,7 @@ class AgentCallLaunchGateway:
         app_timeout: float,
         workflow_timeout: float,
         logs: AgentCallLogs | None = None,
+        tracing: AgentCallTracing | None = None,
     ) -> None:
         self._calls = calls
         self._parents = parents
@@ -126,6 +135,7 @@ class AgentCallLaunchGateway:
         self._app_timeout = app_timeout
         self._workflow_timeout = workflow_timeout
         self._logs = logs
+        self._tracing = tracing
 
     def agent_app(
         self,
@@ -340,6 +350,7 @@ class AgentCallLaunchGateway:
             ),
             names,
             self._logs,
+            self._tracing,
         )
 
     def open(self, capability: str, run_id: str) -> ParentScope:

@@ -7,6 +7,7 @@ be used to infer whether a Call has reached a terminal state.
 """
 
 from datetime import datetime
+from decimal import Decimal
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -49,6 +50,10 @@ class AgentCallParentRun(TypeBase, kw_only=True):
     native_run_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     app_task_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     source_message_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    trace_run_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    trace_invocation_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
+    trace_capture_agent: Mapped[bool | None] = mapped_column(sa.Boolean, default=None)
+    trace_capture_content: Mapped[bool | None] = mapped_column(sa.Boolean, default=None)
 
 
 class AgentCallContext(TypeBase, kw_only=True):
@@ -183,3 +188,18 @@ class AgentCallFile(TypeBase, kw_only=True):
     size: Mapped[int] = mapped_column(sa.Integer)
     source_url: Mapped[str | None] = mapped_column(sa.String(2048), default=None)
     created_at: Mapped[datetime] = mapped_column(_CALL_DATETIME, default_factory=naive_utc_now)
+
+
+class AgentCallExecutionUsage(TypeBase, kw_only=True):
+    """Observed Native usage for one underlying execution, independent of charging."""
+
+    __tablename__ = "agent_call_execution_usage"
+
+    tenant_id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    execution_id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    call_id: Mapped[str] = mapped_column(StringUUID)
+    prompt_tokens: Mapped[int] = mapped_column(sa.BigInteger)
+    completion_tokens: Mapped[int] = mapped_column(sa.BigInteger)
+    total_tokens: Mapped[int] = mapped_column(sa.BigInteger)
+    cost: Mapped[Decimal | None] = mapped_column(sa.Numeric(38, 18), default=None)
+    currency: Mapped[str | None] = mapped_column(sa.String(16), default=None)

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import JsonValue
 
+from adapters.external_agents.call_usage import MetadataCallUsageProof
 from adapters.external_agents.gateway import A2AGateway, checked_url
 from adapters.external_agents.transport import BoundedTransport, TransportError
 from repositories.external_agents.runtime_repository import (
@@ -239,6 +240,7 @@ class ExternalAgentCallAdapter:
         self._file_transport = file_transport
         self._file_limits = file_limits
         self._observations = observations
+        self._usage_proof = MetadataCallUsageProof()
 
     def _parts(self, value: JsonValue) -> tuple[JsonObject, ...]:
         if _contains_file(value):
@@ -470,13 +472,22 @@ class ExternalAgentCallAdapter:
             if writer is not None and wire is not None and snapshot.state == ExternalCallState.SUCCEEDED
             else ()
         )
+        reported_usage = (
+            self._usage_proof.prove(wire)
+            if wire is not None and (snapshot.task_id, snapshot.context_id) == (wire.task_id, wire.context_id)
+            else None
+        )
         if not files or writer is None or connection is None:
-            saved = self._repository.save_agent_call_observation(attempt, owned, snapshot, now=self._now())
+            saved = self._repository.save_agent_call_observation(
+                attempt, owned, snapshot, now=self._now(), reported_usage=reported_usage
+            )
             self._capture_internal_trace(attempt, owned, saved, wire)
             return saved
 
         pending = replace(snapshot, reason=CALL_FILES_PENDING)
-        saved = self._repository.save_agent_call_observation(attempt, owned, pending, now=self._now())
+        saved = self._repository.save_agent_call_observation(
+            attempt, owned, pending, now=self._now(), reported_usage=reported_usage
+        )
         self._capture_internal_trace(attempt, owned, saved, wire)
         if saved != replace(pending, version=saved.version):
             return self._visible_observation(self._existing(attempt)) if saved.reason == CALL_FILES_PENDING else saved

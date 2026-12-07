@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
-from models.agent_call import AgentCall, AgentCallParentRun
+from models.agent_call import AgentCall, AgentCallExecutionUsage, AgentCallParentRun
 from models.model import Conversation, Message
 from models.workflow import (
     Workflow,
@@ -18,7 +18,9 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.agent.agent_runtime_app import find_existing_agent_runtime_app
+from repositories.agent_calls.tracing import native_usage_view
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, ParentScope, ParentSurface, TargetKind
+from services.agent_calls.trace_facts import AgentCallUsageView
 
 from .repository import _scope_from_row
 from .runtime_registration import agent_app_call_root_id
@@ -32,6 +34,7 @@ class NativeLogTarget:
     execution_id: str
     status: CallStatus
     scope: ParentScope | None
+    usage: AgentCallUsageView | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +212,7 @@ class AgentCallLogSources:
                 )
             )
             assert call.context_id is not None
+            fact = session.get(AgentCallExecutionUsage, (tenant_id, execution_id))
             return NativeLogTarget(
                 agent_id,
                 call.context_id,
@@ -216,6 +220,7 @@ class AgentCallLogSources:
                 execution_id,
                 CallStatus(call.status),
                 _scope_from_row(parent) if parent is not None else None,
+                native_usage_view(fact, TargetKind.DIFY) if fact is not None and fact.call_id == call.id else None,
             )
 
     def call_owner(self, scopes: tuple[ParentScope, ...], call_id: str) -> ParentScope:

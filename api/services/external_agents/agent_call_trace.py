@@ -20,7 +20,7 @@ from .observability import (
     TraceQuery,
     TraceSnapshot,
 )
-from .traceability import TraceState
+from .traceability import ExternalTraceStep, TraceState
 
 CALL_TRACE_CONTENT_KEY = "agent_call_trace_capture_content"
 
@@ -42,6 +42,18 @@ class InternalTraceCapability:
 class CallTraceAnchor:
     owner: InvocationObservationOwner
     capture_content: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalCallExecutionFacts:
+    """Read-only, original Invocation facts usable by the root execution projector."""
+
+    execution_id: str
+    reported_total_tokens: int | None
+    steps: tuple[ExternalTraceStep, ...]
+    capture_enabled: bool
+    capture_content: bool
+    ended_at: datetime | None = None
 
 
 class CallTraceStore(Protocol):

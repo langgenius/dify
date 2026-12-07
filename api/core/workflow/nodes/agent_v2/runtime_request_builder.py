@@ -306,6 +306,15 @@ class WorkflowAgentRuntimeRequestBuilder:
             soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
         soul_prompt = expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
         tracing_hooks = application_tracing_hooks()
+        tracing = (
+            tracing_hooks.prepare_workflow_agent(
+                context, get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID)
+            )
+            if tracing_hooks is not None
+            else None
+        )
+        if delegation is not None:
+            delegation.bind_tracing(tracing)
         request = self._request_builder.build_for_workflow_node(
             AgentBackendWorkflowNodeRunInput(
                 model=model_config,
@@ -331,13 +340,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                     agent_mode=agent_mode,
                     invoke_from=cast(DifyExecutionContextInvokeFrom, context.dify_context.invoke_from.value),
                     trace_id=context.dify_context.trace_session_id,
-                    tracing=(
-                        tracing_hooks.prepare_workflow_agent(
-                            context, get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID)
-                        )
-                        if tracing_hooks is not None
-                        else None
-                    ),
+                    tracing=tracing,
                 ),
                 backend_binding_ref=context.backend_binding_ref,
                 agent_soul_prompt=soul_prompt or None,

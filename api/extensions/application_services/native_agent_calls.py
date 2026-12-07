@@ -7,6 +7,7 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.agent_call_launch import AgentCallLaunchGateway
+from adapters.agent_call_native_observability import PrepareNativeTrace, RecordNativeUsage
 from clients.agent_backend.client import DifyAgentBackendRunClient
 from clients.agent_backend.factory import allocate_execution_binding, create_agent_backend_client
 from clients.agent_backend.native_events import NativeAgentBackendEvents
@@ -43,6 +44,8 @@ def build_native_agent_calls(
     launches: AgentCallLaunchGateway,
     policy: RuntimeAgentCallPolicy,
     backend_url: str,
+    prepare_native_trace: PrepareNativeTrace | None = None,
+    record_native_usage: RecordNativeUsage | None = None,
 ) -> NativeAgentCallWorker:
     """Use the same configured backend as Agent App and Workflow runtime requests."""
     from adapters.agent_call_native import NativeAgentCallAdapter
@@ -62,6 +65,8 @@ def build_native_agent_calls(
         launches=launches,
         policy=policy,
         calls=calls,
+        prepare_native_trace=prepare_native_trace,
+        record_native_usage=record_native_usage,
     )
     temporary = TemporaryAgentCallAdapter(
         session_factory=database_client,
@@ -70,6 +75,8 @@ def build_native_agent_calls(
         prepare=partial(prepare_temporary_run, secret=dify_config.SECRET_KEY.encode()),
         policy=policy,
         calls=calls,
+        prepare_native_trace=prepare_native_trace,
+        record_native_usage=record_native_usage,
     )
     events = NativeAgentBackendEvents(sdk)
     scheduling = SqlAlchemyNativeCallScheduling(
