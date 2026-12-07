@@ -14,12 +14,12 @@
       "count": 2
     }
   },
-  "web/app/(auth)/device/components/authorize-account.tsx": {
+  "web/app/(auth)/device/_components/authorize-account.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
-  "web/app/(auth)/device/components/authorize-sso.tsx": {
+  "web/app/(auth)/device/_components/authorize-sso.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -47,32 +47,37 @@
       "count": 1
     }
   },
-  "web/app/(shareLayout)/components/__tests__/account-login-callback.spec.tsx": {
+  "web/app/(webapp)/_components/__tests__/account-login-callback.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/components/authenticated-layout.tsx": {
+  "web/app/(webapp)/_components/authenticated-layout.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/components/splash.tsx": {
+  "web/app/(webapp)/_components/splash.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/webapp-reset-password/check-code/page.tsx": {
+  "web/app/(webapp)/webapp-reset-password/check-code/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
-  "web/app/(shareLayout)/webapp-reset-password/page.tsx": {
+  "web/app/(webapp)/webapp-reset-password/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/webapp-signin/check-code/page.tsx": {
+  "web/app/(webapp)/webapp-signin/_components/external-member-sso-auth.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "web/app/(webapp)/webapp-signin/check-code/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -80,17 +85,12 @@
       "count": 1
     }
   },
-  "web/app/(shareLayout)/webapp-signin/components/external-member-sso-auth.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(shareLayout)/webapp-signin/page.tsx": {
+  "web/app/(webapp)/webapp-signin/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/AvatarWithEdit.tsx": {
+  "web/app/account/account-page/AvatarWithEdit.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -98,7 +98,7 @@
       "count": 2
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/index.tsx": {
+  "web/app/account/account-page/personal-access-tokens/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -106,27 +106,27 @@
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/saved-token-form.tsx": {
+  "web/app/account/account-page/personal-access-tokens/saved-token-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/scope-details.tsx": {
+  "web/app/account/account-page/personal-access-tokens/scope-details.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/token-form.tsx": {
+  "web/app/account/account-page/personal-access-tokens/token-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
-  "web/app/account/(commonLayout)/delete-account/components/feed-back.tsx": {
+  "web/app/account/delete-account/_components/feed-back.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/delete-account/index.tsx": {
+  "web/app/account/delete-account/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }

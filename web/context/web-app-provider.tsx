@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import {
   isWebAppSigninPath,
   resolveWebAppLoginRedirect,
-} from '@/app/(shareLayout)/webapp-signin/login-redirect'
+} from '@/app/(webapp)/webapp-signin/login-redirect'
 import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'

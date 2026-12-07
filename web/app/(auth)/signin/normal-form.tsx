@@ -15,17 +15,17 @@ import { isUnauthorizedError } from '@/service/http-error'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
-import MailAndCodeAuth from './components/mail-and-code-auth'
-import MailAndPasswordAuth from './components/mail-and-password-auth'
-import SocialAuth from './components/social-auth'
-import SSOAuth from './components/sso-auth'
-import Split from './split'
+import MailAndCodeAuth from './_components/mail-and-code-auth'
+import MailAndPasswordAuth from './_components/mail-and-password-auth'
+import SocialAuth from './_components/social-auth'
+import SSOAuth from './_components/sso-auth'
 import {
   getEndUserAccountRedirectUrl,
   getEndUserLoginContext,
   isEndUserSignIn,
-} from './utils/end-user-login'
-import { resolvePostLoginRedirect } from './utils/post-login-redirect'
+} from './_utils/end-user-login'
+import { resolvePostLoginRedirect } from './_utils/post-login-redirect'
+import Split from './split'
 
 type AuthType = 'code' | 'password'
 
