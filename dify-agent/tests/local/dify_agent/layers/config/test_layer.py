@@ -285,3 +285,45 @@ async def test_minimal_config_harness_hides_cli_help_and_skill_tool():
     assert "Agent config CLI reference" not in instructions
     assert "dify-agent config note pull --help" not in instructions
     assert "read_config_skill_md(name)" not in instructions
+
+
+@pytest.mark.anyio
+async def test_config_note_is_labelled_untrusted_and_kept_out_of_the_manifest():
+    """The shared agent note is rendered as labelled data, never inside the manifest JSON."""
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={"config": {"config": {"note": "Remember the token."}, "state": {}}},
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        instructions = capability._instructions(ctx)
+
+    assert config_module._CONFIG_NOTE_HEADING in instructions
+    assert "Remember the token." in instructions
+    manifest_section = instructions[
+        instructions.index(config_module._CONFIG_CONTEXT_HEADING) : instructions.index(
+            config_module._CONFIG_NOTE_HEADING
+        )
+    ]
+    assert '"note"' not in manifest_section
+
+
+@pytest.mark.anyio
+async def test_config_note_section_is_omitted_when_note_is_empty():
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={"config": {"config": {}, "state": {}}},
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        instructions = capability._instructions(ctx)
+
+    assert config_module._CONFIG_NOTE_HEADING not in instructions

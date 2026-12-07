@@ -2113,7 +2113,7 @@ def test_workflow_run_request_contains_config_layer():
         ],
         "files": [{"name": "sample.pdf", "size": None, "mime_type": None}],
         "env_keys": [],
-        "note": "Read the proposal first.",
+        "note": "",
         "mentioned_skill_names": ["tender-analyzer"],
         "mentioned_file_names": ["sample.pdf"],
         "expose_cli_help": True,

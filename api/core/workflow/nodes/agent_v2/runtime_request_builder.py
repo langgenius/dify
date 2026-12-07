@@ -229,6 +229,9 @@ class WorkflowAgentRuntimeRequestBuilder:
             config_version_id=context.snapshot.id,
             config_version_kind="snapshot",
             runtime_config_skills=runtime_config_skills,
+            # Minimal harness layer trimming is Agent-App-only, so the workflow
+            # path never surfaces the shared agent note.
+            expose_note=False,
         )
         append_runtime_warnings(metadata, config_warnings)
         soul_prompt_resolver = build_config_aware_soul_mention_resolver(
@@ -1064,12 +1067,19 @@ def build_config_layer_config(
     config_version_id: str | None = None,
     config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot",
     runtime_config_skills: Sequence[DifyConfigSkillConfig] = (),
+    expose_note: bool = True,
 ) -> tuple[DifyConfigLayerConfig, list[dict[str, str]]]:
     """Build the always-present Agent config layer from Agent Soul state.
 
     The ``dify.config`` layer must exist for every Agent v2 runtime request so
     the backend can expose the config CLI/help surface even when the current
     Agent Soul has no config assets, note, or prompt mentions.
+
+    ``expose_note`` gates the agent-maintained ``config_note``. The note is
+    writable by the model and shared by every end user of one Agent, so only
+    the minimal harness (Agent App) surfaces it; the workflow path and the
+    standard profile pass ``expose_note=False`` to keep it out of the model
+    context.
     """
 
     ordered_mentions = list(
@@ -1143,7 +1153,7 @@ def build_config_layer_config(
                 for file_ref in available_files
             ],
             env_keys=_agent_soul_config_env_keys(agent_soul),
-            note=agent_soul.config_note,
+            note=agent_soul.config_note if expose_note else "",
             mentioned_skill_names=mentioned_skill_names,
             mentioned_file_names=mentioned_file_names,
         ),
