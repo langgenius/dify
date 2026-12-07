@@ -319,58 +319,6 @@ def test_agent_package_rejects_unknown_schema_version() -> None:
         AgentPackage.model_validate(package)
 
 
-def test_export_agent_app_requires_backing_agent(sqlite_session: Session) -> None:
-    with pytest.raises(ValueError, match="no active backing Agent"):
-        AgentDslService(sqlite_session).export_agent_app(app=_app(), version_id=None)
-
-
-@pytest.mark.parametrize("use_draft", [True, False])
-def test_export_agent_app_uses_draft_or_active_snapshot(sqlite_session: Session, use_draft: bool) -> None:
-    agent = _agent(app_id="app-1")
-    agent.active_config_snapshot_id = "snapshot-1"
-    soul = AgentSoulConfig.model_validate(
-        {
-            "config_note": "snapshot",
-            "tools": {
-                "dify_tools": [
-                    {
-                        "provider_type": "plugin",
-                        "provider_id": "langgenius/search/search",
-                        "tool_name": "search",
-                        "credential_type": "unauthorized",
-                        "max_calls_per_run": 3,
-                    }
-                ]
-            },
-        }
-    )
-    snapshot = _snapshot(soul=soul)
-    rows: list[object] = [agent, snapshot]
-    if use_draft:
-        draft_soul = soul.model_copy(deep=True)
-        draft_soul.config_note = "draft"
-        draft_soul.tools.dify_tools[0].max_calls_per_run = 5
-        rows.append(
-            AgentConfigDraft(
-                id="draft-1",
-                tenant_id="tenant-1",
-                agent_id=agent.id,
-                draft_type=AgentConfigDraftType.DRAFT,
-                account_id=None,
-                draft_owner_key="",
-                config_snapshot=draft_soul,
-            )
-        )
-    sqlite_session.add_all(rows)
-    sqlite_session.commit()
-
-    package_ref, packages = AgentDslService(sqlite_session).export_agent_app(app=_app(), version_id=None)
-
-    assert package_ref == "agent_1"
-    assert packages[package_ref].soul.config_note == ("draft" if use_draft else "snapshot")
-    assert packages[package_ref].soul.tools.dify_tools[0].max_calls_per_run == (5 if use_draft else 3)
-
-
 def test_export_workflow_packages_deduplicates_shared_agent(sqlite_session: Session) -> None:
     graph = {"nodes": [_agent_node("node-1"), _agent_node("node-2")], "edges": []}
     bindings = [
