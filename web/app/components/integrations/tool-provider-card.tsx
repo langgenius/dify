@@ -2,7 +2,6 @@
 
 import type { Collection } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLoginCircleLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
@@ -156,7 +155,10 @@ function IntegrationsToolProviderCard({
           <>
             <div className="shrink-0 system-xs-regular text-text-quaternary">·</div>
             <div className="flex shrink-0 items-center gap-1">
-              <RiLoginCircleLine className="size-3 shrink-0 text-text-tertiary" />
+              <span
+                aria-hidden="true"
+                className="i-ri-login-circle-line size-3 shrink-0 text-text-tertiary"
+              />
               <div className="system-xs-regular text-text-tertiary">
                 {t(($) => $['mcp.toolsCount'], { ns: 'tools', count: toolsCount })}
               </div>
