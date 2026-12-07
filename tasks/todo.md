@@ -94,6 +94,8 @@
 
 ## Checkpoint: Complete
 
-- [ ] SPEC.md Success Criteria 1-7 逐条核验
-- [ ] 全量回归（限资源）：现有 Agent App / agent_v2 节点测试全绿
+- [x] SPEC.md Success Criteria 1-7 逐条核验
+  - 完成：①harness 落库并契约生成，`AgentSoulConfig.harness` 默认 factory=standard，旧快照无 harness 段解码为 standard（`test_harness_defaults_to_standard_profile_with_safe_ceiling`、`test_historical_snapshot_without_harness_section_decodes_as_standard`）；②UI 切档 + 后端仅白名单层（`test_minimal_profile_keeps_only_core_layers`/`..._drops_every_optional_layer_even_when_configured`）；③仅 shell_run、超时上限、无自动压缩但警告+截断可观测（`test_shell_run_only_mode_exposes_only_shell_run_in_toolset`、`test_shell_run_rejects_timeout_above_configured_ceiling`、`test_build_compaction_fallback_warns_and_hard_truncates_without_summarizing`、`test_compaction_fallback_overflow_drops_oldest_with_observable_warning_and_receipt`）；④正常 run 读写 config_note（`update_note` + `note_write` 放行本人任意 kind，repository 仅 note 可写 snapshot，config 层 note pull/push）；⑤每轮小票（`test_render_receipt_reports_status_only`、`test_receipt_reaches_every_models_input_including_tool_return_turns`、`test_receipt_does_not_break_the_first_system_message_constraint`、`test_receipt_token_counts_reconcile_with_terminal_accumulated_usage`、`test_receipt_reports_context_occupancy_against_the_configured_window`；累计成本按用户指示改为 token-only）；⑥validation 对比报告 + 弱档守卫（minimal_harness_ab 22 passed，CLI 守卫 PASS）；⑦回归见下
+- [x] 全量回归（限资源）：现有 Agent App / agent_v2 节点测试全绿
+  - 完成：API 定向（agent_app + workflow/nodes/agent_v2 + services/agent + clients/agent_backend + controllers/inner_api/plugin + models/test_agent_config_entities + core/evaluation/minimal_harness_ab）**1782 passed**；dify-agent 定向（runtime + layers/shell + layers/config）**251 passed, 4 skipped**；警告均为既有项
 - [ ] 人工评审后合并
