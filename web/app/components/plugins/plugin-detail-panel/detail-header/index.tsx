@@ -2,6 +2,7 @@
 
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { PluginDetail } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -18,7 +19,6 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import Badge from '@/app/components/base/badge'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import PluginAuth from '@/app/components/plugins/plugin-auth/plugin-auth'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
@@ -242,9 +242,7 @@ const DetailHeader = ({
                         onClick={() => handleVersionSelect(item)}
                       >
                         <span>{item.version}</span>
-                        {version === item.version && (
-                          <Badge className="shrink-0" variant="dimm" text="CURRENT" />
-                        )}
+                        {version === item.version && <Badge>CURRENT</Badge>}
                         <span className="ms-auto text-text-tertiary">
                           {formatDate(item.created_at, dateFormat)}
                         </span>
@@ -270,14 +268,18 @@ const DetailHeader = ({
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <div>
-                      <Badge className="me-1 cursor-pointer px-1">
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['autoUpdate.autoUpdate'], { ns: 'plugin' })}
+                      className="me-1 inline-flex items-center rounded-[5px] border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-state-accent-solid"
+                    >
+                      <Badge size="xs">
                         <span
                           aria-hidden
                           className="i-custom-vender-system-auto-update-line size-3"
                         />
                       </Badge>
-                    </div>
+                    </button>
                   }
                 />
                 <TooltipContent>

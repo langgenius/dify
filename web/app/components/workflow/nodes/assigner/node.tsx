@@ -1,10 +1,10 @@
 import type { AssignerNodeType } from './types'
 import type { OperationName } from './utils'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
-import Badge from '@/app/components/base/badge'
 import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -51,12 +51,11 @@ const NodeComponent = ({ data }: NodeProps<AssignerNodeType>) => {
               nodeTitle={node?.data.title}
               rightSlot={
                 !!value.operation && (
-                  <Badge
-                    className="ms-auto! shrink-0"
-                    text={t(($) => $[`${i18nPrefix}.operations.${value.operation}`], {
+                  <Badge className="ms-auto!">
+                    {t(($) => $[`${i18nPrefix}.operations.${value.operation}`], {
                       ns: 'workflowLogic',
                     })}
-                  />
+                  </Badge>
                 )
               }
             />
@@ -84,10 +83,9 @@ const NodeComponent = ({ data }: NodeProps<AssignerNodeType>) => {
         nodeTitle={node?.data.title}
         rightSlot={
           writeMode && (
-            <Badge
-              className="ms-auto! shrink-0"
-              text={t(($) => $[`nodes.assigner.operations.${writeMode}`], { ns: 'workflowLogic' })}
-            />
+            <Badge className="ms-auto!">
+              {t(($) => $[`nodes.assigner.operations.${writeMode}`], { ns: 'workflowLogic' })}
+            </Badge>
           )
         }
       />

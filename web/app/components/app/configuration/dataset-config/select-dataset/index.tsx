@@ -1,5 +1,6 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -16,7 +17,6 @@ import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
@@ -173,19 +173,15 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                       </div>
                     )}
                     {!!item.indexing_technique && (
-                      <Badge
-                        className="shrink-0"
-                        text={formatIndexingTechniqueAndMethod(
+                      <Badge>
+                        {formatIndexingTechniqueAndMethod(
                           item.indexing_technique,
                           item.retrieval_model_dict?.search_method,
                         )}
-                      />
+                      </Badge>
                     )}
                     {item.provider === 'external' && (
-                      <Badge
-                        className="shrink-0"
-                        text={t(($) => $.externalTag, { ns: 'dataset' })}
-                      />
+                      <Badge>{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
                     )}
                   </button>
                 ))}

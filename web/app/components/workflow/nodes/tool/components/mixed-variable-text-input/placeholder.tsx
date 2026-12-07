@@ -1,10 +1,10 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd } from '@langgenius/dify-ui/kbd'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $insertNodes, FOCUS_COMMAND } from 'lexical'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { CustomTextNode } from '@/app/components/base/prompt-editor/plugins/custom-text/node'
 
 type PlaceholderProps = {
@@ -62,7 +62,7 @@ const Placeholder = ({ disableVariableInsertion = false, hideBadge = false }: Pl
           </>
         )}
       </div>
-      {!hideBadge && <Badge className="shrink-0" text="String" uppercase={false} />}
+      {!hideBadge && <Badge>String</Badge>}
     </div>
   )
 }

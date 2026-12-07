@@ -5,6 +5,7 @@ import type { AccessMode } from '@/models/access-control'
 import type { PromptConfig, SavedMessage, TextToSpeechConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
@@ -12,7 +13,6 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SavedItems from '@/app/components/app/text-generate/saved-items'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import {
   InstalledConnectionControls,
@@ -237,7 +237,9 @@ const TextGenerationSidebar = ({
                 <span className="ms-2">
                   {t(($) => $['generation.tabs.saved'], { ns: 'share' })}
                 </span>
-                {savedMessages.length > 0 && <Badge className="ms-1">{savedMessages.length}</Badge>}
+                {savedMessages.length > 0 && (
+                  <Badge className="ms-1 tabular-nums">{savedMessages.length}</Badge>
+                )}
               </TabsTab>
             )}
             <TabsIndicator />
