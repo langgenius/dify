@@ -64,7 +64,6 @@ from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from models.agent_config_entities import (
-    AgentHarnessProfile,
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
     AgentSoulToolsConfig,
@@ -178,9 +177,11 @@ class AgentAppRuntimeRequestBuilder:
             config_version_id=context.agent_config_snapshot_id,
             config_version_kind=context.agent_config_version_kind,
             runtime_config_skills=runtime_config_skills,
-            # The agent-maintained note is shared across end users and writable
-            # by the model, so only the minimal harness surfaces it.
-            expose_note=agent_soul.harness.profile is AgentHarnessProfile.MINIMAL,
+            # The agent-maintained note is writable by the model and shared across
+            # end users. Every Agent App run surfaces it (the dify-agent config
+            # layer labels it as untrusted data); the workflow path still keeps it
+            # out of the model context.
+            expose_note=True,
         )
         append_runtime_warnings(metadata, config_warnings)
         soul_prompt_resolver = build_config_aware_soul_mention_resolver(

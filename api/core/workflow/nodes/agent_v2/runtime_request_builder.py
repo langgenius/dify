@@ -1076,10 +1076,11 @@ def build_config_layer_config(
     Agent Soul has no config assets, note, or prompt mentions.
 
     ``expose_note`` gates the agent-maintained ``config_note``. The note is
-    writable by the model and shared by every end user of one Agent, so only
-    the minimal harness (Agent App) opts in with ``expose_note=True``. The
-    default is ``False`` so an omitted argument never leaks the note into the
-    model context.
+    writable by the model and shared by every end user of one Agent, so Agent
+    App runs opt in with ``expose_note=True`` and the dify-agent config layer
+    labels the note as untrusted data. The workflow path leaves it ``False``.
+    The default is ``False`` so an omitted argument never leaks the note into
+    the model context.
     """
 
     ordered_mentions = list(
