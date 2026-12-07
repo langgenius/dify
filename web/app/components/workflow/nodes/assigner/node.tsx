@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { AssignerNodeType } from './types'
 import type { OperationName } from './utils'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import Badge from '@/app/components/base/badge'
@@ -12,7 +11,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 
 const i18nPrefix = 'nodes.assigner'
 
-const NodeComponent: FC<NodeProps<AssignerNodeType>> = ({ data }) => {
+const NodeComponent = ({ data }: NodeProps<AssignerNodeType>) => {
   const { t } = useTranslation(['workflowLogic'])
   const nodes: Node[] = useNodes()
   if (data.version === '2') {
@@ -96,4 +95,4 @@ const NodeComponent: FC<NodeProps<AssignerNodeType>> = ({ data }) => {
   )
 }
 
-export default React.memo(NodeComponent)
+export default memo(NodeComponent)

@@ -1,5 +1,5 @@
 'use client'
-import type { FC, RefObject } from 'react'
+import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
 import type { Field, StructuredOutput } from '../../../llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -8,8 +8,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useHover } from 'ahooks'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PickerStructurePanel from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker'
 import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
@@ -86,7 +85,7 @@ type ItemProps = {
   filterVar?: (payload: Var, selector: ValueSelector) => boolean
 }
 
-const Item: FC<ItemProps> = ({
+const Item = ({
   nodeId,
   title,
   objPath,
@@ -103,7 +102,7 @@ const Item: FC<ItemProps> = ({
   isSelected,
   onActivate,
   filterVar,
-}) => {
+}: ItemProps) => {
   const nestedVariableTypes: readonly VarType[] = [VarType.object, VarType.file]
 
   const isStructureOutput =
@@ -200,7 +199,7 @@ const Item: FC<ItemProps> = ({
   useEffect(() => {
     onHovering?.(isHovering)
   }, [isHovering, onHovering])
-  const handleChosen = (e: React.MouseEvent) => {
+  const handleChosen = (e: MouseEvent) => {
     e.stopPropagation()
     e.nativeEvent.stopImmediatePropagation()
     const valueSelector = resolveValueSelector({
@@ -336,7 +335,7 @@ const Item: FC<ItemProps> = ({
   )
 }
 
-type Props = Readonly<{
+type Props = {
   searchText?: string
   searchBoxClassName?: string
   vars: NodeOutPutVar[]
@@ -352,15 +351,14 @@ type Props = Readonly<{
   searchInputRef?: RefObject<HTMLInputElement | null>
   preferSchemaType?: boolean
   filterVar?: (payload: Var, selector: ValueSelector) => boolean
-}> &
-  (
-    | { hideSearch: true; keyboardTarget: HTMLElement | RefObject<HTMLElement | null> | null }
-    | {
-        hideSearch?: false
-        keyboardTarget?: HTMLElement | RefObject<HTMLElement | null> | null
-      }
-  )
-const VarReferenceVars: FC<Props> = ({
+} & (
+  | { hideSearch: true; keyboardTarget: HTMLElement | RefObject<HTMLElement | null> | null }
+  | {
+      hideSearch?: false
+      keyboardTarget?: HTMLElement | RefObject<HTMLElement | null> | null
+    }
+)
+const VarReferenceVars = ({
   hideSearch,
   keyboardTarget,
   searchText,
@@ -378,7 +376,7 @@ const VarReferenceVars: FC<Props> = ({
   searchInputRef: externalSearchInputRef,
   preferSchemaType,
   filterVar,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
   const [internalSearchValue, setInternalSearchValue] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
@@ -481,7 +479,7 @@ const VarReferenceVars: FC<Props> = ({
   )
 
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
+    (e: ReactKeyboardEvent<HTMLInputElement>) => {
       if (e.defaultPrevented || e.nativeEvent.isComposing) return
       handleKeyboardEvent(e)
     },
@@ -633,4 +631,4 @@ const VarReferenceVars: FC<Props> = ({
   )
 }
 
-export default React.memo(VarReferenceVars)
+export default memo(VarReferenceVars)

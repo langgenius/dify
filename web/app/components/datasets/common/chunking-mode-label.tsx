@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 
-type Props = Readonly<{
+type Props = {
   isGeneralMode: boolean
   isQAMode: boolean
-}>
+}
 
-const ChunkingModeLabel: FC<Props> = ({ isGeneralMode, isQAMode }) => {
+const ChunkingModeLabel = ({ isGeneralMode, isQAMode }: Props) => {
   const { t } = useTranslation(['dataset'])
   const iconClassName = isGeneralMode
     ? 'i-custom-vender-knowledge-general-chunk'
@@ -30,4 +29,4 @@ const ChunkingModeLabel: FC<Props> = ({ isGeneralMode, isQAMode }) => {
     </Badge>
   )
 }
-export default React.memo(ChunkingModeLabel)
+export default memo(ChunkingModeLabel)

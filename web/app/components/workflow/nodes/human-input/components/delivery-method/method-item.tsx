@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { DeliveryMethod, EmailConfig, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -30,7 +29,7 @@ type DeliveryMethodItemProps = {
   readonly?: boolean
 }
 
-const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
+const DeliveryMethodItem = ({
   nodeId,
   method,
   nodesOutputVars,
@@ -40,7 +39,7 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
   onChange,
   onDelete,
   readonly,
-}) => {
+}: DeliveryMethodItemProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowHumanInput'])
   const { data: email } = useSuspenseQuery({
     ...userProfileQueryOptions(),

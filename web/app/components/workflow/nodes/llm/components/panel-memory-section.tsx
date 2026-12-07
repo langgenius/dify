@@ -1,14 +1,13 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from '../types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import MemoryConfig from '@/app/components/workflow/nodes/_base/components/memory-config'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   isChatflow: boolean
   isChatModel: boolean
@@ -24,7 +23,7 @@ type Props = Readonly<{
   resourceKind?: EditorResource['kind']
   handleSyeQueryChange: (query: string) => void
   handleMemoryChange: (memory?: Memory) => void
-}>
+}
 
 const i18nPrefix = 'nodes.llm'
 const DEFAULT_MEMORY: Memory = {
@@ -42,7 +41,7 @@ const SNIPPET_DEFAULT_MEMORY: Memory = {
   query_prompt_template: '',
 }
 
-const PanelMemorySection: FC<Props> = ({
+const PanelMemorySection = ({
   readOnly,
   isChatflow,
   isChatModel,
@@ -54,9 +53,9 @@ const PanelMemorySection: FC<Props> = ({
   resourceKind,
   handleSyeQueryChange,
   handleMemoryChange,
-}) => {
-  const userLabelId = React.useId()
-  const memoryLabelId = React.useId()
+}: Props) => {
+  const userLabelId = useId()
+  const memoryLabelId = useId()
 
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const isSnippetFlow = resourceKind === 'snippet'
@@ -140,4 +139,4 @@ const PanelMemorySection: FC<Props> = ({
   )
 }
 
-export default React.memo(PanelMemorySection)
+export default memo(PanelMemorySection)

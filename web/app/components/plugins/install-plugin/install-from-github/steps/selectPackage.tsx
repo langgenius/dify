@@ -12,7 +12,7 @@ import {
   SelectLabel,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import { handleUpload } from '../../hooks'
@@ -38,7 +38,7 @@ type SelectPackageProps = {
   onBack: () => void
 }
 
-const SelectPackage: React.FC<SelectPackageProps> = ({
+const SelectPackage = ({
   updatePayload,
   repoUrl,
   selectedVersion,
@@ -50,10 +50,10 @@ const SelectPackage: React.FC<SelectPackageProps> = ({
   onUploaded,
   onFailed,
   onBack,
-}) => {
+}: SelectPackageProps) => {
   const { t } = useTranslation(['plugin'])
   const isEdit = Boolean(updatePayload)
-  const [isUploading, setIsUploading] = React.useState(false)
+  const [isUploading, setIsUploading] = useState(false)
   const selectedVersionOption = versions.find((item) => item.value === selectedVersion) ?? null
   const selectedPackageOption = packages.find((item) => item.value === selectedPackage) ?? null
 

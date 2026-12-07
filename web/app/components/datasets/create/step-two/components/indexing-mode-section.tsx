@@ -1,6 +1,5 @@
 'use client'
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { RetrievalConfig } from '@/types/app'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -56,7 +55,7 @@ type IndexingModeSectionProps = {
   onQAConfirmDialogConfirm: () => void
 }
 
-export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
+export const IndexingModeSection = ({
   indexType,
   hasSetIndexType,
   docForm,
@@ -72,7 +71,7 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
   onRetrievalConfigChange,
   onQAConfirmDialogClose,
   onQAConfirmDialogConfirm,
-}) => {
+}: IndexingModeSectionProps) => {
   const { t } = useTranslation(['datasetCreation', 'datasetSettings'])
   const docLink = useDocLink()
 

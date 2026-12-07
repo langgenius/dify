@@ -1,7 +1,5 @@
-import type { FC } from 'react'
 import type { WorkflowVersionFilterOptions } from '../../../types'
-import { RiCheckLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 
 type FilterItemProps = {
   item: {
@@ -12,7 +10,7 @@ type FilterItemProps = {
   onClick: (value: WorkflowVersionFilterOptions) => void
 }
 
-const FilterItem: FC<FilterItemProps> = ({ item, isSelected = false, onClick }) => {
+const FilterItem = ({ item, isSelected = false, onClick }: FilterItemProps) => {
   return (
     <button
       type="button"
@@ -23,9 +21,11 @@ const FilterItem: FC<FilterItemProps> = ({ item, isSelected = false, onClick }) 
       }}
     >
       <span className="flex-1 system-md-regular text-text-primary">{item.name}</span>
-      {isSelected && <RiCheckLine aria-hidden className="size-4 shrink-0 text-text-accent" />}
+      {isSelected && (
+        <span aria-hidden="true" className="i-ri-check-line size-4 shrink-0 text-text-accent" />
+      )}
     </button>
   )
 }
 
-export default React.memo(FilterItem)
+export default memo(FilterItem)

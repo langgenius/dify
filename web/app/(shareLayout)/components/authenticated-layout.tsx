@@ -1,9 +1,9 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useEffect } from 'react'
+import { memo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -27,7 +27,7 @@ const AuthenticatedApp = ({
   children,
 }: {
   address: WebAppAddress
-  children: React.ReactNode
+  children: ReactNode
 }) => {
   const { t } = useTranslation(['common'])
   const updateAppInfo = useWebAppStore((s) => s.updateAppInfo)
@@ -169,7 +169,7 @@ const AuthenticatedApp = ({
   )
 }
 
-const AuthenticatedLayout = ({ children }: { children: React.ReactNode }) => {
+const AuthenticatedLayout = ({ children }: { children: ReactNode }) => {
   const address = resolveWebAppAddress()
   if (!address) return <LoadingPlaceholder />
 
@@ -180,4 +180,4 @@ const AuthenticatedLayout = ({ children }: { children: React.ReactNode }) => {
   )
 }
 
-export default React.memo(AuthenticatedLayout)
+export default memo(AuthenticatedLayout)

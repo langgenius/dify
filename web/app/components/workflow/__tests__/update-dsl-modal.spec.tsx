@@ -6,6 +6,7 @@ import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-l
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { EventEmitterContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
 import UpdateDSLModal from '../update-dsl-modal'
@@ -114,9 +115,9 @@ describe('UpdateDSLModal', () => {
     const eventEmitter = { emit: mockEmit } as unknown as EventEmitter<EventEmitterValue>
 
     return render(
-      <EventEmitterContext.Provider value={{ eventEmitter }}>
+      <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
         <UpdateDSLModal {...props} />
-      </EventEmitterContext.Provider>,
+      </ContextSelectorProvider>,
     )
   }
 

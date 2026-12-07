@@ -11,7 +11,7 @@ import { useRender } from '../use-render'
 const FileTreeLevelContext = React.createContext(1)
 
 function useFileTreeLevel() {
-  return React.useContext(FileTreeLevelContext)
+  return React.use(FileTreeLevelContext)
 }
 
 function renderGuides(level: number) {
@@ -49,7 +49,7 @@ type FileTreeProps = useRender.ComponentProps<'section'>
 function FileTree({ render, className, children, ...props }: FileTreeProps) {
   const defaultProps: useRender.ElementProps<'section'> = {
     className: cn('flex min-w-0 flex-col gap-px p-1', className),
-    children: <FileTreeLevelContext.Provider value={1}>{children}</FileTreeLevelContext.Provider>,
+    children: <FileTreeLevelContext value={1}>{children}</FileTreeLevelContext>,
   }
 
   return useRender({
@@ -137,7 +137,7 @@ function FileTreeFolderPanel({
       }
       {...props}
     >
-      <FileTreeLevelContext.Provider value={level + 1}>{children}</FileTreeLevelContext.Provider>
+      <FileTreeLevelContext value={level + 1}>{children}</FileTreeLevelContext>
     </BaseCollapsible.Panel>
   )
 }

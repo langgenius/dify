@@ -7,15 +7,13 @@ import { useClipboard } from 'foxact/use-clipboard'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type CopyFeedbackProps = Readonly<
-  Pick<IconButtonProps, 'ref'> & {
-    content: string
-    className?: string
-    copiedLabel?: string
-    copyLabel?: string
-    onCopyError?: () => void
-  }
->
+type CopyFeedbackProps = Pick<IconButtonProps, 'ref'> & {
+  content: string
+  className?: string
+  copiedLabel?: string
+  copyLabel?: string
+  onCopyError?: () => void
+}
 
 export function CopyFeedback({
   ref,

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -8,28 +7,27 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiCloseLine } from '@remixicon/react'
 import { useClickAway } from 'ahooks'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AgentLogDetail from './detail'
 
-type AgentLogModalProps = Readonly<{
+type AgentLogModalProps = {
   open?: boolean
   appId: string
   currentLogItem?: IChatItem
   width: number
   floating?: boolean
   onCancel: () => void
-}>
-const AgentLogModal: FC<AgentLogModalProps> = ({
+}
+const AgentLogModal = ({
   open,
   appId,
   currentLogItem,
   width,
   floating,
   onCancel,
-}) => {
+}: AgentLogModalProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
   const mountedRef = useRef(false)
@@ -84,7 +82,7 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
               className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
               onClick={onCancel}
             >
-              <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
             </button>
             {activeLogItem?.conversationId && (
               <AgentLogDetail
@@ -136,7 +134,7 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
         className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={onCancel}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       {detailContent}
     </div>

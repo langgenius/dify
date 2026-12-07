@@ -2,7 +2,7 @@
 
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { QueryKey } from '@tanstack/react-query'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -58,7 +58,7 @@ type SwitchPluginVersionProps = {
   className?: string
 }
 
-export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
+export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
   const { uniqueIdentifier, tooltip, className } = props
 
   const [pluginId] = uniqueIdentifier.split(':')

@@ -4,14 +4,14 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useId } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   isChecked: boolean
   onChange: (isChecked: boolean) => void
   label: string
   labelClassName?: string
   tooltip?: string
-}>
+}
 
 export default function CheckboxWithLabel({
   className = '',

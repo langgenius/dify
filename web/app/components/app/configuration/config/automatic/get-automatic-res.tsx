@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 // type
 import type { GenRes } from '@/service/debug'
@@ -9,8 +8,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useBoolean, useSessionStorageState } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -44,11 +42,15 @@ type IGetAutomaticResProps = {
   isBasicMode?: boolean
 }
 
-const TryLabel: FC<{
+const TryLabel = ({
+  iconClassName,
+  text,
+  onClick,
+}: {
   iconClassName: string
   text: string
   onClick: () => void
-}> = ({ iconClassName, text, onClick }) => {
+}) => {
   return (
     <button
       type="button"
@@ -61,7 +63,7 @@ const TryLabel: FC<{
   )
 }
 
-const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
+const GetAutomaticRes = ({
   modelMode,
   isShow,
   onClose,
@@ -71,11 +73,11 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
   currentPrompt,
   isBasicMode,
   onFinished,
-}) => {
+}: IGetAutomaticResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const instructionLabelId = useId()
   const [storedModel, setStoredModel] = useAutoGenModel()
-  const [selectedModel, setSelectedModel] = React.useState<Model>()
+  const [selectedModel, setSelectedModel] = useState<Model>()
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -403,4 +405,4 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
     </Dialog>
   )
 }
-export default React.memo(GetAutomaticRes)
+export default memo(GetAutomaticRes)

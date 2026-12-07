@@ -1,5 +1,5 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ComponentType, FC } from 'react'
+import type { ComponentType } from 'react'
 import type { Credential, ModelItem, ModelProvider } from '../declarations'
 import type { ModelLoadBalancingModalProps } from './model-load-balancing-modal'
 import {
@@ -74,7 +74,7 @@ const loadModelLoadBalancingModal = () => {
   return modelLoadBalancingModalPromise
 }
 
-const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange }) => {
+const ModelList = ({ provider, models, onCollapse, onChange }: ModelListProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const configurativeMethods = provider.configurate_methods.filter(
     (method) => method !== ConfigurationMethodEnum.fetchFromRemote,

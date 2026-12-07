@@ -2,8 +2,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VarInInspect } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { getProcessedFiles } from '@/app/components/base/file-uploader/utils'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import BoolValue from '../panel/chat-variable-panel/components/bool-value'
@@ -21,11 +20,11 @@ import {
   validateInspectJsonValue,
 } from './value-content.helpers'
 
-type Props = Readonly<{
+type Props = {
   currentVar: VarInInspect
   handleValueChange: (varId: string, value: unknown) => void
   isTruncated: boolean
-}>
+}
 
 type DraftSource = {
   id: string
@@ -240,4 +239,4 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
   )
 }
 
-export default React.memo(ValueContent)
+export default memo(ValueContent)

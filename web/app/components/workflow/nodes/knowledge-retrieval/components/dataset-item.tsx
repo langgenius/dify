@@ -1,7 +1,7 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
-import type { FC } from 'react'
+import type { MouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -13,8 +13,7 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SettingsModal from '@/app/components/app/configuration/dataset-config/settings-modal'
 import AppIcon from '@/app/components/base/app-icon'
@@ -23,7 +22,7 @@ import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { useKnowledge } from '@/hooks/use-knowledge'
 
-type Props = Readonly<{
+type Props = {
   payload: DatasetDetailWithPartialMembersResponse
   onRemove: () => void
   onChange: (dataSet: DatasetDetailWithPartialMembersResponse) => void
@@ -33,9 +32,9 @@ type Props = Readonly<{
   settingsDrawerBackdropForceRender?: boolean
   settingsDrawerPopupClassName?: string
   settingsModalHeight?: string
-}>
+}
 
-const DatasetItem: FC<Props> = ({
+const DatasetItem = ({
   payload,
   onRemove,
   onChange,
@@ -45,7 +44,7 @@ const DatasetItem: FC<Props> = ({
   settingsDrawerBackdropForceRender,
   settingsDrawerPopupClassName,
   settingsModalHeight,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const [isDeleteHovered, setIsDeleteHovered] = useState(false)
@@ -61,7 +60,7 @@ const DatasetItem: FC<Props> = ({
   )
 
   const handleRemove = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       onRemove()
     },
@@ -167,4 +166,4 @@ const DatasetItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(DatasetItem)
+export default memo(DatasetItem)

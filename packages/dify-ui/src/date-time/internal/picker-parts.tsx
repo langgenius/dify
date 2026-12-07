@@ -122,7 +122,7 @@ type PickerContextValue = Omit<PickerFieldProps, 'children'> & {
 const PickerContext = React.createContext<PickerContextValue | null>(null)
 
 function usePickerContext() {
-  const context = React.useContext(PickerContext)
+  const context = React.use(PickerContext)
   if (!context) throw new Error('Picker parts must be inside their picker root.')
   return context
 }
@@ -332,7 +332,7 @@ function PickerRoot({
   }, [props.form, formElementRef, resetPicker, resetTimeout])
 
   return (
-    <PickerContext.Provider
+    <PickerContext
       value={{
         ...props,
         disabled,
@@ -445,7 +445,7 @@ function PickerRoot({
           {errorMessage}
         </span>
       )}
-    </PickerContext.Provider>
+    </PickerContext>
   )
 }
 

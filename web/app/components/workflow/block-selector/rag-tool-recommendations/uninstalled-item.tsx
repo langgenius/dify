@@ -2,7 +2,7 @@
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
@@ -69,4 +69,4 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
     </div>
   )
 }
-export default React.memo(UninstalledItem)
+export default memo(UninstalledItem)

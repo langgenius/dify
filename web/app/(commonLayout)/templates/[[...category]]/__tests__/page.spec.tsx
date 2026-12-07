@@ -1,4 +1,4 @@
-import type { FunctionComponent, ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { render, screen } from '@testing-library/react'
 import { createElement } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -14,7 +14,9 @@ const resolveTemplatesPage = async (props: TemplatesPageProps) => {
     id: string
   }>
   const child = tree.props.children
-  const content = await (child.type as FunctionComponent<typeof child.props>)(child.props)
+  const content = await (
+    child.type as (props: typeof child.props) => Promise<ReactNode> | ReactNode
+  )(child.props)
   return createElement(tree.type, tree.props, content)
 }
 

@@ -41,6 +41,8 @@ export const testAllowedInlineDisableRules = [
 
 /** Actionable remediation hints emitted when a disallowed inline suppression comment is flagged. */
 export const restrictedDisableHints: Record<string, string> = {
+  'dify/prefer-tailwind-icons':
+    'Replace icon library components with Tailwind CSS icon classes (i-ri-* or i-custom-* from @dify/iconify-collections).',
   'react/exhaustive-deps':
     'Fix the dependency array, derive values during render, or extract a non-reactive callback with useEffectEvent.',
   'react/rules-of-hooks':

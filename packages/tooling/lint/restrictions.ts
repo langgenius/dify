@@ -70,6 +70,12 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message: 'Import Next APIs from the corresponding @/next module instead of next.',
     },
     {
+      name: 'react',
+      importNames: ['FC', 'FunctionComponent', 'VFC', 'SFC'],
+      message:
+        'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.',
+    },
+    {
       name: 'ahooks',
       importNames: ['useLocalStorageState'],
       message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
@@ -111,6 +117,11 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       group: ['@floating-ui/*'],
       message:
         'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
+    },
+    {
+      group: ['@heroicons/react', '@heroicons/react/*'],
+      message:
+        'Do not import @heroicons/react. Use Remixicon Tailwind CSS icon classes (i-ri-*) instead.',
     },
     {
       group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],

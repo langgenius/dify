@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
-import * as React from 'react'
+import { memo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title: string
   errorMsg?: string
-}>
+}
 
-const ErrorMessage: FC<Props> = ({ className, title, errorMsg }) => {
+const ErrorMessage = ({ className, title, errorMsg }: Props) => {
   return (
     <Alert type="error" className={className}>
       <AlertTitle>{title}</AlertTitle>
@@ -17,4 +16,4 @@ const ErrorMessage: FC<Props> = ({ className, title, errorMsg }) => {
     </Alert>
   )
 }
-export default React.memo(ErrorMessage)
+export default memo(ErrorMessage)

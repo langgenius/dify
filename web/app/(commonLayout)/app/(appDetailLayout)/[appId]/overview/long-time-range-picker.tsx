@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PeriodParams } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import {
@@ -11,7 +10,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import dayjs from 'dayjs'
-import * as React from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TimePeriodName = I18nKeysByPrefix<'appLog', 'filter.period.'>
@@ -20,26 +19,26 @@ type TimePeriodOption = {
   name: string
 }
 
-type Props = Readonly<{
+type Props = {
   periodMapping: { [key: string]: { value: number; name: TimePeriodName } }
   onSelect: (payload: PeriodParams) => void
   queryDateFormat: string
-}>
+}
 
-const LongTimeRangePicker: FC<Props> = ({ periodMapping, onSelect, queryDateFormat }) => {
+const LongTimeRangePicker = ({ periodMapping, onSelect, queryDateFormat }: Props) => {
   const { t } = useTranslation(['appLog', 'common'])
-  const items = React.useMemo<TimePeriodOption[]>(() => {
+  const items = useMemo<TimePeriodOption[]>(() => {
     return Object.entries(periodMapping).map(([key, period]) => ({
       value: key,
       name: t(($) => $[`filter.period.${period.name}`], { ns: 'appLog' }),
     }))
   }, [periodMapping, t])
-  const [value, setValue] = React.useState('2')
-  const selectedItem = React.useMemo(() => {
+  const [value, setValue] = useState('2')
+  const selectedItem = useMemo(() => {
     return items.find((item) => item.value === value) ?? null
   }, [items, value])
 
-  const handleSelect = React.useCallback(
+  const handleSelect = useCallback(
     (item: TimePeriodOption) => {
       const id = item.value
       const value = periodMapping[id]?.value ?? '-1'
@@ -98,4 +97,4 @@ const LongTimeRangePicker: FC<Props> = ({ periodMapping, onSelect, queryDateForm
     </Select>
   )
 }
-export default React.memo(LongTimeRangePicker)
+export default memo(LongTimeRangePicker)

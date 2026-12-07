@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ChatConfig, ChatItem } from '../../types'
 import type { HumanInputFormSubmitData } from './human-input-content/type'
 import type { AnswerActionPosition } from './operation'
@@ -50,7 +50,7 @@ type AnswerProps = {
   humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
 }
-const Answer: FC<AnswerProps> = ({
+const Answer = ({
   footer,
   renderMessageFooter,
   answerActionPosition,
@@ -69,7 +69,7 @@ const Answer: FC<AnswerProps> = ({
   renderAgentContent,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
-}) => {
+}: AnswerProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const {
     content,

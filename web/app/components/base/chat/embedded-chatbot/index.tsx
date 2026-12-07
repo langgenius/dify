@@ -10,6 +10,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import LogoHeader from '@/app/components/base/logo/logo-embedded-chat-header'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { AppSourceType } from '@/service/share'
@@ -147,7 +148,8 @@ const EmbeddedChatbotWrapper = () => {
   const supportsConnections = appData?.mode === 'advanced-chat' && address?.kind === 'default'
 
   return (
-    <EmbeddedChatbotContext.Provider
+    <ContextSelectorProvider
+      context={EmbeddedChatbotContext}
       value={{
         appSourceType: AppSourceType.webApp,
         appData: (appData as AppData) || null,
@@ -197,7 +199,7 @@ const EmbeddedChatbotWrapper = () => {
       ) : (
         chat
       )}
-    </EmbeddedChatbotContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

@@ -1,4 +1,4 @@
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { Node } from '@/app/components/workflow/types'
 import { useEventListener } from 'ahooks'
 import { produce } from 'immer'
@@ -20,10 +20,10 @@ import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
 import { getIterationStartNode, getLoopStartNode } from './utils/node'
 
-type Props = Readonly<{
+type Props = {
   candidateNode: Node
-}>
-const CandidateNodeMain: FC<Props> = ({ candidateNode }) => {
+}
+const CandidateNodeMain = ({ candidateNode }: Props) => {
   const reactflow = useReactFlow()
   const workflowStore = useWorkflowStore()
   const mousePosition = useStore((s) => s.mousePosition)
