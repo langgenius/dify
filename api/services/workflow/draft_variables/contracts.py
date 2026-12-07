@@ -62,14 +62,9 @@ class OffloadedContent:
 
 @dataclass(frozen=True, slots=True)
 class DraftVariableDetail(DraftVariableSummary):
-    """A variable with its decoded value.
-
-    ``stored_value_type`` is the persisted type the value was decoded for; an edit sends it back
-    so a concurrent type change is detected. ``full_content`` is None unless the value is truncated.
-    """
+    """A variable with its decoded value. ``full_content`` is None unless the value is truncated."""
 
     value: DraftVariableJson
-    stored_value_type: str
     full_content: OffloadedContent | None
 
 
@@ -113,17 +108,15 @@ class DraftVariableStore(Protocol):
         """Raise ``DraftVariableNotFoundError`` outside the scope."""
         ...
 
-    def update(
-        self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch, *, expected_value_type: str
-    ) -> DraftVariableDetail:
-        """Apply an edit under the row lock.
+    def update(self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch) -> DraftVariableDetail:
+        """Apply an edit without reading the value it replaces.
 
-        Raises ``DraftVariableNotFoundError`` when the row is gone, ``DraftVariableTypeChangedError``
-        when a value is sent and the stored type is no longer ``expected_value_type``,
-        ``DraftVariableNotEditableError`` for a read-only variable, and
-        ``InvalidDraftVariableValueError`` when the value does not fit the stored type or names
-        files the scope's workspace does not own. Newly referenced files are share-locked and
-        validated in the same transaction.
+        The submitted value is built for the stored type before the row is locked. Raises
+        ``DraftVariableNotFoundError`` when the row is gone, ``DraftVariableNotEditableError`` for a
+        read-only variable, ``InvalidDraftVariableValueError`` when the value does not fit the
+        stored type or names files the scope's workspace does not own, and
+        ``DraftVariableTypeChangedError`` when the stored type changed while the value was built.
+        Newly referenced files are share-locked and validated in the writing transaction.
         """
         ...
 
@@ -148,15 +141,23 @@ class DraftVariableStore(Protocol):
         """Delete every variable of the member and owner, hidden groups included."""
         ...
 
-    def environment_variables(self, *, workspace_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
-        """Raise ``DraftWorkflowMissingError`` when the draft no longer exists."""
+    def environment_variables(
+        self, *, workspace_id: str, workflow_id: str, stored_number_types: bool
+    ) -> tuple[EnvironmentVariableView, ...]:
+        """List the draft's environment variables.
+
+        With ``stored_number_types`` a numeric variable reports ``integer`` or ``float`` instead of
+        ``number``. Raise ``DraftWorkflowMissingError`` when the draft no longer exists.
+        """
         ...
 
-    def fill_conversation_defaults(self, scope: DraftVariableScope, *, workflow_id: str) -> None:
-        """Give every conversation variable defined on the owner's draft a draft value.
+    def list_conversation_with_defaults(
+        self, scope: DraftVariableScope, *, workflow_id: str
+    ) -> tuple[DraftVariableDetail, ...]:
+        """Give every conversation variable defined on the owner's draft a draft value, then list them.
 
-        Existing draft values are kept. Raise ``DraftWorkflowMissingError`` when the draft no
-        longer exists for the owner.
+        One transaction: a failed listing leaves no new draft values. Existing draft values are
+        kept. Raise ``DraftWorkflowMissingError`` when the draft no longer exists for the owner.
         """
         ...
 

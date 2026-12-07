@@ -13,7 +13,7 @@ from sqlalchemy import ColumnElement, delete, func, orm, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import FileAccessControllerProtocol
-from core.workflow.llm_environment_variable import environment_variable_value_type
+from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
 from domain.workflow.draft_variables import DraftVariableGroup
 from enums import WorkflowKind
 from extensions.ext_storage import Storage
@@ -21,6 +21,7 @@ from factories.file_factory import build_from_mapping, build_from_mappings
 from factories.variable_factory import TypeMismatchError, UnsupportedSegmentTypeError, build_segment_with_type
 from graphon.file import File
 from graphon.nodes import BuiltinNodeTypes
+from graphon.variables import VariableBase
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment
 from graphon.variables.types import SegmentType
 from libs.datetime_utils import naive_utc_now
@@ -100,13 +101,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
     @override
     def list_node(self, scope: DraftVariableScope, node_id: str) -> tuple[DraftVariableDetail, ...]:
         with self._session_factory() as session:
-            variables = session.scalars(
-                select(WorkflowDraftVariable)
-                .options(orm.selectinload(WorkflowDraftVariable.variable_file))
-                .where(*_scope_criteria(scope), WorkflowDraftVariable.node_id == node_id)
-                .order_by(WorkflowDraftVariable.created_at.desc())
-            ).all()
-            return tuple(_detail(variable, session) for variable in variables)
+            return _list_node(session, scope, node_id)
 
     @override
     def get(self, scope: DraftVariableScope, variable_id: str) -> DraftVariableDetail:
@@ -114,20 +109,25 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
             return _detail(_require(session, scope, variable_id), session)
 
     @override
-    def update(
-        self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch, *, expected_value_type: str
-    ) -> DraftVariableDetail:
+    def update(self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch) -> DraftVariableDetail:
+        with self._session_factory() as session:
+            variable = _require(session, scope, variable_id)
+            if not variable.editable:
+                raise DraftVariableNotEditableError(variable.id)
+            value_type = variable.value_type
+        # Built before the row is locked: resolving files reads other tables and signs URLs.
+        value = None if patch.value is None else self._parse(scope.workspace_id, value_type, patch.value)
         with self._session_factory.begin() as session:
             variable = _require(session, scope, variable_id, for_update=True)
             previous = _StoredValue.of(variable)
-            if patch.value is not None and str(variable.value_type) != expected_value_type:
+            if value is not None and variable.value_type != value_type:
                 raise DraftVariableTypeChangedError
             if not variable.editable:
                 raise DraftVariableNotEditableError(variable.id)
             if patch.name is not None:
                 variable.set_name(patch.name)
-            if patch.value is not None:
-                variable.set_value(self._parse(scope.workspace_id, variable.value_type, patch.value))
+            if value is not None:
+                variable.set_value(value)
             variable.last_edited_at = naive_utc_now()
             session.flush()
             _lock_introduced_upload_files(session, scope.workspace_id, variable, previous)
@@ -186,7 +186,9 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
             )
 
     @override
-    def fill_conversation_defaults(self, scope: DraftVariableScope, *, workflow_id: str) -> None:
+    def list_conversation_with_defaults(
+        self, scope: DraftVariableScope, *, workflow_id: str
+    ) -> tuple[DraftVariableDetail, ...]:
         with self._session_factory.begin() as session:
             workflow = _require_workflow(session, tenant_id=scope.workspace_id, workflow_id=workflow_id)
             if workflow.app_id != scope.owner_id:
@@ -195,9 +197,12 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
             WorkflowDraftVariableService(session).prefill_conversation_variable_default_values(
                 workflow, user_id=scope.user_id
             )
+            return _list_node(session, scope, DraftVariableGroup.CONVERSATION.value)
 
     @override
-    def environment_variables(self, *, workspace_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
+    def environment_variables(
+        self, *, workspace_id: str, workflow_id: str, stored_number_types: bool
+    ) -> tuple[EnvironmentVariableView, ...]:
         with self._session_factory() as session:
             workflow = _require_workflow(session, tenant_id=workspace_id, workflow_id=workflow_id)
             return tuple(
@@ -207,7 +212,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
                     name=variable.name,
                     description=variable.description,
                     selector=tuple(variable.selector),
-                    value_type=environment_variable_value_type(variable),
+                    value_type=_environment_value_type(variable, stored_number_types=stored_number_types),
                     value=variable.value,
                     # Environment variables are definitions of the draft, not tracked debug values.
                     edited=False,
@@ -311,6 +316,22 @@ def _scope_criteria(scope: DraftVariableScope) -> list[ColumnElement[bool]]:
     if hidden_node_ids:
         criteria.append(WorkflowDraftVariable.node_id.notin_(hidden_node_ids))
     return criteria
+
+
+def _environment_value_type(variable: VariableBase, *, stored_number_types: bool) -> str:
+    if stored_number_types and not isinstance(variable, LLMEnvironmentVariable):
+        return str(variable.value_type.value)
+    return environment_variable_value_type(variable)
+
+
+def _list_node(session: Session, scope: DraftVariableScope, node_id: str) -> tuple[DraftVariableDetail, ...]:
+    variables = session.scalars(
+        select(WorkflowDraftVariable)
+        .options(orm.selectinload(WorkflowDraftVariable.variable_file))
+        .where(*_scope_criteria(scope), WorkflowDraftVariable.node_id == node_id)
+        .order_by(WorkflowDraftVariable.created_at.desc())
+    ).all()
+    return tuple(_detail(variable, session) for variable in variables)
 
 
 def _require(
@@ -417,7 +438,6 @@ def _detail(variable: WorkflowDraftVariable, session: Session) -> DraftVariableD
         visible=summary.visible,
         is_truncated=summary.is_truncated,
         value=_decoded_value(variable, session),
-        stored_value_type=str(variable.value_type),
         full_content=_offloaded_content(variable),
     )
 

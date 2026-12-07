@@ -50,16 +50,16 @@ class DraftVariableService:
         if not self._owner_kind.lists_defined_conversation_variables:
             return self._list_group(self._owned_scope(context, owner_id), DraftVariableGroup.CONVERSATION)
         workflow_id = self._require_draft_workflow(context, owner_id)
-        scope = self._scope(context, owner_id)
-        self._variables.fill_conversation_defaults(scope, workflow_id=workflow_id)
-        return self._list_group(scope, DraftVariableGroup.CONVERSATION)
+        return self._variables.list_conversation_with_defaults(self._scope(context, owner_id), workflow_id=workflow_id)
 
     def list_system(self, context: RequestContext, owner_id: str) -> tuple[DraftVariableDetail, ...]:
         return self._list_group(self._owned_scope(context, owner_id), DraftVariableGroup.SYSTEM)
 
     def environment_variables(self, context: RequestContext, owner_id: str) -> tuple[EnvironmentVariableView, ...]:
         return self._variables.environment_variables(
-            workspace_id=context.active_workspace_id, workflow_id=self._require_draft_workflow(context, owner_id)
+            workspace_id=context.active_workspace_id,
+            workflow_id=self._require_draft_workflow(context, owner_id),
+            stored_number_types=self._owner_kind.reports_stored_number_types,
         )
 
     def get(self, context: RequestContext, owner_id: str, variable_id: str) -> DraftVariableDetail:
@@ -70,10 +70,9 @@ class DraftVariableService:
     ) -> DraftVariableDetail:
         """Apply an edit; a patch without a name and a value returns the variable unchanged."""
         scope = self._owned_scope(context, owner_id)
-        current = self._variables.get(scope, variable_id)
         if patch.name is None and patch.value is None:
-            return current
-        return self._variables.update(scope, variable_id, patch, expected_value_type=current.stored_value_type)
+            return self._variables.get(scope, variable_id)
+        return self._variables.update(scope, variable_id, patch)
 
     def delete(self, context: RequestContext, owner_id: str, variable_id: str) -> None:
         self._variables.delete(self._owned_scope(context, owner_id), variable_id)

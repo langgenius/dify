@@ -1,24 +1,22 @@
 """Admission shared by the draft-variable endpoints of apps, snippets and knowledge pipelines.
 
-Holds only protocol concerns: the editor admission with the translation of the draft-variable
-capability's errors into HTTP errors, the request models, and response serialization. Each
-owner's controller supplies its own RBAC checks and its own owner-not-found translation.
+Holds only protocol concerns: the editor roles, the translation of the draft-variable
+capability's errors into HTTP errors, and the request models. Each
+handler writes its own admission; each owner's controller translates its owner-not-found error.
 """
 
-from collections.abc import Callable, Sequence
-from functools import wraps
+from collections.abc import Generator
+from contextlib import contextmanager
 from http import HTTPStatus
-from typing import Any, Concatenate
+from typing import Any
 
 from flask import Response
 from pydantic import BaseModel, Field
 
 from controllers.common.errors import ConflictError, InvalidArgumentError, NotFoundError
-from controllers.common.rbac import RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import DraftWorkflowNotExist, SecretVariableResetUnsupportedHTTPError
-from controllers.console.flask_admission import console_account_admission
 from enums.account import TenantAccountRole
 from fields.workflow_draft_variable_fields import (
     EnvironmentVariableListResponse,
@@ -28,15 +26,8 @@ from fields.workflow_draft_variable_fields import (
     WorkflowDraftVariableResponse,
     WorkflowDraftVariableWithoutValueResponse,
 )
-from libs.exception import BaseHTTPException
-from libs.external_api import document_errors
-from libs.helper import dump_response
-from machinery.context import RequestContext
 from services.workflow.draft_variables.contracts import (
-    DraftVariableDetail,
-    DraftVariablePage,
     DraftVariablePatch,
-    EnvironmentVariableView,
 )
 from services.workflow.draft_variables.errors import (
     DraftVariableNotEditableError,
@@ -78,70 +69,32 @@ register_response_schema_models(
 )
 
 
-def draft_variable_admission[T, **P, R](
-    *,
-    rbac_checks: Sequence[RBACCheck] | None,
-    owner_not_found: type[Exception],
-    owner_http_error: Callable[[Exception], BaseHTTPException],
-    documented_owner_error: type[BaseHTTPException],
-) -> Callable[[Callable[Concatenate[T, RequestContext, P], R]], Callable[Concatenate[T, P], R | Response]]:
-    """Admit a workspace editor, then translate owner and draft-variable failures into HTTP errors.
+@contextmanager
+def draft_variable_errors() -> Generator[None]:
+    """Translate the draft-variable capability's failures into HTTP errors.
 
     A missing draft workflow is reported as ``DraftWorkflowNotExist``; handlers whose route
-    answers it differently translate ``DraftWorkflowMissingError`` themselves.
+    answers it differently translate ``DraftWorkflowMissingError`` themselves. Each owner's
+    controller translates its own owner-not-found error around this.
     """
-
-    def decorator(
-        view: Callable[Concatenate[T, RequestContext, P], R],
-    ) -> Callable[Concatenate[T, P], R | Response]:
-        @wraps(view)
-        def translated(self: T, request_context: RequestContext, /, *args: P.args, **kwargs: P.kwargs) -> R:
-            try:
-                return view(self, request_context, *args, **kwargs)
-            except owner_not_found as error:
-                raise owner_http_error(error) from error
-            except DraftWorkflowMissingError as error:
-                raise DraftWorkflowNotExist() from error
-            except DraftVariableNotFoundError as error:
-                raise NotFoundError(description=str(error)) from error
-            except DraftVariableTypeChangedError as error:
-                raise ConflictError(description=str(error)) from error
-            except SecretDraftVariableResetError as error:
-                raise SecretVariableResetUnsupportedHTTPError() from error
-            except (
-                ReservedNodeIdError,
-                InvalidDraftVariableValueError,
-                DraftVariableNotEditableError,
-                DraftVariableResetError,
-                UnreadableDraftVariableError,
-            ) as error:
-                raise InvalidArgumentError(description=str(error)) from error
-
-        admitted = console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES, rbac_checks=rbac_checks)(translated)
-        return document_errors(admitted, documented_owner_error)
-
-    return decorator
-
-
-def dump_page(page: DraftVariablePage) -> dict[str, Any]:
-    return dump_response(WorkflowDraftVariableListWithoutValueResponse, page)
-
-
-def dump_variables(variables: Sequence[DraftVariableDetail]) -> dict[str, Any]:
-    return dump_response(WorkflowDraftVariableListResponse, {"items": variables})
-
-
-def dump_variable(variable: DraftVariableDetail) -> dict[str, Any]:
-    return dump_response(WorkflowDraftVariableResponse, variable)
-
-
-def dump_reset(variable: DraftVariableDetail | None) -> dict[str, Any] | Response:
-    """A reset that removed the variable has no body."""
-    return no_content() if variable is None else dump_variable(variable)
-
-
-def dump_environment_variables(variables: Sequence[EnvironmentVariableView]) -> dict[str, Any]:
-    return dump_response(EnvironmentVariableListResponse, {"items": variables})
+    try:
+        yield
+    except DraftWorkflowMissingError as error:
+        raise DraftWorkflowNotExist() from error
+    except DraftVariableNotFoundError as error:
+        raise NotFoundError(description=str(error)) from error
+    except DraftVariableTypeChangedError as error:
+        raise ConflictError(description=str(error)) from error
+    except SecretDraftVariableResetError as error:
+        raise SecretVariableResetUnsupportedHTTPError() from error
+    except (
+        ReservedNodeIdError,
+        InvalidDraftVariableValueError,
+        DraftVariableNotEditableError,
+        DraftVariableResetError,
+        UnreadableDraftVariableError,
+    ) as error:
+        raise InvalidArgumentError(description=str(error)) from error
 
 
 def no_content() -> Response:

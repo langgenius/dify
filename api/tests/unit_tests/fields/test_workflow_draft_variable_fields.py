@@ -31,7 +31,6 @@ def _detail(*, full_content: OffloadedContent | None = None) -> DraftVariableDet
         visible=True,
         is_truncated=full_content is not None,
         value={"nested": [1, "two", None]},
-        stored_value_type="object",
         full_content=full_content,
     )
 

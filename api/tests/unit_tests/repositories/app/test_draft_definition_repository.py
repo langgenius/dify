@@ -1,15 +1,25 @@
 """Definition edits of an app draft on SQLite."""
 
+import base64
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import override
+
 import pytest
-from sqlalchemy import select
+from Crypto.PublicKey import RSA
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.ext_key_provider import key_provider_manager
 from factories import variable_factory
+from libs import gmpy2_pkcs10aep_cipher
+from libs.key_providers.rsa_key_provider import RSAKeyProvider, _TenantPublicKey
 from models.workflow import Workflow
 from repositories.app.draft_definition_repository import SQLAlchemyAppDraftDefinitionRepository
 from services.app.draft_definition_contracts import DraftDefinitionTarget, VariableDefinition
 from services.app.draft_definition_errors import AppDraftMissingError, InvalidVariableDefinitionError
-from tests.helpers.unit.model_factories import make_workflow
+from tests.helpers.unit.model_factories import make_tenant, make_workflow
 
 TARGET = DraftDefinitionTarget(workspace_id="tenant-1", app_id="app-1", editor_id="editor-1")
 
@@ -147,3 +157,100 @@ def test_a_published_version_is_never_edited(
 
     with pytest.raises(AppDraftMissingError):
         repository.replace_environment_variables(TARGET, [_definition("d", "D")])
+
+
+@dataclass
+class _Connections:
+    """How many database connections are checked out, and the most that were out at once."""
+
+    current: int = 0
+    peak: int = 0
+
+    def checked_out(self, *_: object) -> None:
+        self.current += 1
+        self.peak = max(self.peak, self.current)
+
+    def checked_in(self, *_: object) -> None:
+        self.current -= 1
+
+
+class _RecordingRSAKeyProvider(RSAKeyProvider):
+    """The default key provider, recording each key lookup made ahead of a write."""
+
+    def __init__(self) -> None:
+        self.lookups: list[str] = []
+
+    @override
+    def get_encrypt_encoding(self, tenant_id: str) -> _TenantPublicKey:
+        self.lookups.append(tenant_id)
+        return super().get_encrypt_encoding(tenant_id)
+
+
+@dataclass(frozen=True)
+class _SecretWorkspace:
+    """A workspace encrypted by the default key provider, with the key that reads its secrets."""
+
+    private_key: RSA.RsaKey
+    connections: _Connections
+    key_lookups: list[str]
+
+    def stored_names(self, session_factory: sessionmaker[Session]) -> list[str]:
+        return list(json.loads(_stored(session_factory)._environment_variables))
+
+    def stored_secret(self, session_factory: sessionmaker[Session], name: str) -> str:
+        stored = json.loads(_stored(session_factory)._environment_variables)
+        encrypted = base64.b64decode(stored[name]["value"])
+        decoding = (self.private_key, gmpy2_pkcs10aep_cipher.new(self.private_key))
+        return RSAKeyProvider().decrypt_with_decoding(encrypted, decoding)
+
+
+@pytest.fixture
+def secret_workspace(
+    draft: sessionmaker[Session], sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[_SecretWorkspace]:
+    private_key = RSA.generate(2048)
+    with draft.begin() as session:
+        session.add(
+            make_tenant(tenant_id=TARGET.workspace_id, encrypt_public_key=private_key.publickey().export_key().decode())
+        )
+    provider = _RecordingRSAKeyProvider()
+    monkeypatch.setattr(key_provider_manager, "_provider", provider)
+    connections = _Connections()
+    event.listen(sqlite_engine, "checkout", connections.checked_out)
+    event.listen(sqlite_engine, "checkin", connections.checked_in)
+    yield _SecretWorkspace(private_key=private_key, connections=connections, key_lookups=provider.lookups)
+    event.remove(sqlite_engine, "checkout", connections.checked_out)
+    event.remove(sqlite_engine, "checkin", connections.checked_in)
+
+
+def _secret(variable_id: str, name: str, value: str) -> VariableDefinition:
+    return {"id": variable_id, "name": name, "value_type": "secret", "value": value}
+
+
+def test_replacing_with_a_secret_encrypts_it_on_one_database_connection(
+    repository: SQLAlchemyAppDraftDefinitionRepository, draft: sessionmaker[Session], secret_workspace: _SecretWorkspace
+) -> None:
+    repository.replace_environment_variables(TARGET, [_secret("s", "TOKEN", "hunter2")])
+
+    assert secret_workspace.connections.peak == 1
+    assert secret_workspace.stored_secret(draft, "TOKEN") == "hunter2"
+
+
+def test_patching_in_a_secret_encrypts_it_on_one_database_connection(
+    repository: SQLAlchemyAppDraftDefinitionRepository, draft: sessionmaker[Session], secret_workspace: _SecretWorkspace
+) -> None:
+    repository.patch_environment_variables(TARGET, [_secret("s", "TOKEN", "hunter2")], [])
+
+    assert secret_workspace.connections.peak == 1
+    assert secret_workspace.stored_secret(draft, "TOKEN") == "hunter2"
+    assert secret_workspace.stored_names(draft) == ["A", "B", "C", "TOKEN"]
+
+
+def test_replacing_without_a_secret_looks_no_key_up(
+    repository: SQLAlchemyAppDraftDefinitionRepository, secret_workspace: _SecretWorkspace
+) -> None:
+    repository.replace_environment_variables(TARGET, [_definition("d", "D", "new")])
+    assert secret_workspace.key_lookups == []
+
+    repository.replace_environment_variables(TARGET, [_secret("s", "TOKEN", "hunter2")])
+    assert secret_workspace.key_lookups == [TARGET.workspace_id]

@@ -52,3 +52,12 @@ class DraftOwnerKind(StrEnum):
         variable the member has not run yet still needs a draft value.
         """
         return self is DraftOwnerKind.APP
+
+    @property
+    def reports_stored_number_types(self) -> bool:
+        """Whether a numeric environment variable reports its stored type instead of ``number``.
+
+        A knowledge pipeline's editor distinguishes ``integer`` from ``float``; apps and snippets
+        show both as ``number``.
+        """
+        return self is DraftOwnerKind.PIPELINE

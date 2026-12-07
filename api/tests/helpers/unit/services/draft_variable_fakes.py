@@ -4,6 +4,7 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass, field, replace
 from typing import override
 
+from domain.workflow.draft_variables import DraftVariableGroup
 from extensions.ext_storage import Storage
 from extensions.storage.base_storage import BaseStorage
 from services.workflow.draft_variables.contracts import (
@@ -52,7 +53,8 @@ class InMemoryDraftVariables(DraftVariableStore):
     variables: dict[tuple[DraftVariableScope, str], DraftVariableDetail] = field(default_factory=dict)
     environment: dict[tuple[str, str], tuple[EnvironmentVariableView, ...]] = field(default_factory=dict)
     paged: list[tuple[DraftVariableScope, int, int]] = field(default_factory=list)
-    updates: list[tuple[str, DraftVariablePatch, str]] = field(default_factory=list)
+    updates: list[tuple[str, DraftVariablePatch]] = field(default_factory=list)
+    environment_reads: list[tuple[str, str, bool]] = field(default_factory=list)
     resets: list[tuple[DraftVariableScope, str, str]] = field(default_factory=list)
     filled: list[tuple[DraftVariableScope, str]] = field(default_factory=list)
     deleted_nodes: list[tuple[DraftVariableScope, str]] = field(default_factory=list)
@@ -85,11 +87,9 @@ class InMemoryDraftVariables(DraftVariableStore):
         return variable
 
     @override
-    def update(
-        self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch, *, expected_value_type: str
-    ) -> DraftVariableDetail:
-        self.updates.append((variable_id, patch, expected_value_type))
+    def update(self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch) -> DraftVariableDetail:
         current = self.get(scope, variable_id)
+        self.updates.append((variable_id, patch))
         updated = replace(current, name=patch.name or current.name, edited=True)
         self.variables[(scope, variable_id)] = updated
         return updated
@@ -113,12 +113,18 @@ class InMemoryDraftVariables(DraftVariableStore):
         self.deleted_scopes.append(scope)
 
     @override
-    def environment_variables(self, *, workspace_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
+    def environment_variables(
+        self, *, workspace_id: str, workflow_id: str, stored_number_types: bool
+    ) -> tuple[EnvironmentVariableView, ...]:
+        self.environment_reads.append((workspace_id, workflow_id, stored_number_types))
         return self.environment.get((workspace_id, workflow_id), ())
 
     @override
-    def fill_conversation_defaults(self, scope: DraftVariableScope, *, workflow_id: str) -> None:
+    def list_conversation_with_defaults(
+        self, scope: DraftVariableScope, *, workflow_id: str
+    ) -> tuple[DraftVariableDetail, ...]:
         self.filled.append((scope, workflow_id))
+        return self.list_node(scope, DraftVariableGroup.CONVERSATION.value)
 
 
 class RecordingObjectStorage(BaseStorage):

@@ -45,7 +45,6 @@ def _variable(variable_id: str, group: DraftVariableGroup = DraftVariableGroup.N
         visible=True,
         is_truncated=False,
         value="value",
-        stored_value_type="string",
         full_content=None,
     )
 
@@ -188,9 +187,22 @@ def test_environment_variables_come_from_the_owner_draft_in_the_workspace() -> N
     variables.environment[("workspace-1", "workflow-1")] = (view,)
 
     assert service.environment_variables(CONTEXT, "owner-1") == (view,)
+    assert variables.environment_reads == [("workspace-1", "workflow-1", False)]
 
 
-def test_an_update_sends_the_type_the_member_read() -> None:
+@pytest.mark.parametrize(
+    ("kind", "stored_number_types"),
+    [(DraftOwnerKind.APP, False), (DraftOwnerKind.SNIPPET, False), (DraftOwnerKind.PIPELINE, True)],
+)
+def test_only_a_pipeline_asks_for_stored_number_types(kind: DraftOwnerKind, stored_number_types: bool) -> None:
+    service, variables = _service(kind)
+
+    service.environment_variables(CONTEXT, "owner-1")
+
+    assert variables.environment_reads == [("workspace-1", "workflow-1", stored_number_types)]
+
+
+def test_an_update_edits_without_reading_the_variable_first() -> None:
     service, variables = _service()
     variables.add(SCOPE, _variable("variable-1"), node_id="llm")
     patch = DraftVariablePatch(name="renamed", value=None)
@@ -198,7 +210,7 @@ def test_an_update_sends_the_type_the_member_read() -> None:
     updated = service.update(CONTEXT, "owner-1", "variable-1", patch)
 
     assert updated.name == "renamed"
-    assert variables.updates == [("variable-1", patch, "string")]
+    assert variables.updates == [("variable-1", patch)]
 
 
 @pytest.mark.parametrize("patch", [DraftVariablePatch(name=None, value=0), DraftVariablePatch(name=None, value="")])
@@ -208,7 +220,7 @@ def test_a_falsy_value_is_still_an_edit(patch: DraftVariablePatch) -> None:
 
     service.update(CONTEXT, "owner-1", "variable-1", patch)
 
-    assert variables.updates == [("variable-1", patch, "string")]
+    assert variables.updates == [("variable-1", patch)]
 
 
 def test_a_patch_that_changes_nothing_returns_the_variable_without_writing() -> None:

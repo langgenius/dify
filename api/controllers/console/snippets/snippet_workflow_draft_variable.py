@@ -5,6 +5,8 @@ variables: they are left out of lists and answered as not found; their two listi
 route parity with apps and are always empty.
 """
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 from uuid import UUID
 
@@ -16,16 +18,13 @@ from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.app.error import DraftWorkflowNotExist, SecretVariableResetUnsupportedHTTPError
 from controllers.console.draft_variable_admission import (
+    DRAFT_EDITOR_ROLES,
     WorkflowDraftVariableListQuery,
     WorkflowDraftVariableUpdatePayload,
-    draft_variable_admission,
-    dump_environment_variables,
-    dump_page,
-    dump_reset,
-    dump_variable,
-    dump_variables,
+    draft_variable_errors,
     no_content,
 )
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.workflow_draft_variable_fields import (
@@ -35,17 +34,20 @@ from fields.workflow_draft_variable_fields import (
     WorkflowDraftVariableResponse,
 )
 from libs.external_api import error_responses
+from libs.helper import dump_response
 from machinery.context import RequestContext
 from services.errors.snippet import SnippetNotFoundError
 from services.workflow.draft_variables.errors import DraftWorkflowMissingError
 from services.workflow.draft_variables.service import DraftVariableService
 
-_snippet_editor = draft_variable_admission(
-    rbac_checks=None,
-    owner_not_found=SnippetNotFoundError,
-    owner_http_error=lambda error: NotFoundError(description=str(error)),
-    documented_owner_error=NotFoundError,
-)
+
+@contextmanager
+def _draft_variable_errors() -> Generator[None]:
+    try:
+        with draft_variable_errors():
+            yield
+    except SnippetNotFoundError as error:
+        raise NotFoundError(description=str(error)) from error
 
 
 def _draft_variables() -> DraftVariableService:
@@ -54,7 +56,7 @@ def _draft_variables() -> DraftVariableService:
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/variables")
 class SnippetWorkflowVariableCollectionApi(Resource):
-    @error_responses(DraftWorkflowNotExist)
+    @error_responses(NotFoundError, DraftWorkflowNotExist)
     @console_ns.doc(params=query_params_from_model(WorkflowDraftVariableListQuery))
     @console_ns.doc("get_snippet_workflow_variables")
     @console_ns.doc(description="List draft workflow variables without values (paginated, snippet scope)")
@@ -63,27 +65,31 @@ class SnippetWorkflowVariableCollectionApi(Resource):
         "Workflow variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListWithoutValueResponse.__name__],
     )
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     @model_validate(WorkflowDraftVariableListQuery)
     def get(
         self, req_data: WorkflowDraftVariableListQuery, request_context: RequestContext, snippet_id: UUID
     ) -> dict[str, Any]:
-        return dump_page(
-            _draft_variables().page(request_context, str(snippet_id), page=req_data.page, limit=req_data.limit)
-        )
+        with _draft_variable_errors():
+            return dump_response(
+                WorkflowDraftVariableListWithoutValueResponse,
+                _draft_variables().page(request_context, str(snippet_id), page=req_data.page, limit=req_data.limit),
+            )
 
+    @error_responses(NotFoundError)
     @console_ns.doc("delete_snippet_workflow_variables")
     @console_ns.doc(description="Delete all draft workflow variables for the current user (snippet scope)")
     @console_ns.response(204, "Workflow variables deleted successfully")
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def delete(self, request_context: RequestContext, snippet_id: UUID) -> Response:
-        _draft_variables().delete_all(request_context, str(snippet_id))
-        return no_content()
+        with _draft_variable_errors():
+            _draft_variables().delete_all(request_context, str(snippet_id))
+            return no_content()
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/variables")
 class SnippetNodeVariableCollectionApi(Resource):
-    @error_responses(InvalidArgumentError)
+    @error_responses(NotFoundError, InvalidArgumentError)
     @console_ns.doc("get_snippet_node_variables")
     @console_ns.doc(description="Get variables for a specific node (snippet draft workflow)")
     @console_ns.response(
@@ -91,23 +97,28 @@ class SnippetNodeVariableCollectionApi(Resource):
         "Node variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def get(self, request_context: RequestContext, snippet_id: UUID, node_id: str) -> dict[str, Any]:
-        return dump_variables(_draft_variables().list_node(request_context, str(snippet_id), node_id))
+        with _draft_variable_errors():
+            return dump_response(
+                WorkflowDraftVariableListResponse,
+                {"items": _draft_variables().list_node(request_context, str(snippet_id), node_id)},
+            )
 
-    @error_responses(InvalidArgumentError)
+    @error_responses(NotFoundError, InvalidArgumentError)
     @console_ns.doc("delete_snippet_node_variables")
     @console_ns.doc(description="Delete all variables for a specific node (snippet draft workflow)")
     @console_ns.response(204, "Node variables deleted successfully")
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def delete(self, request_context: RequestContext, snippet_id: UUID, node_id: str) -> Response:
-        _draft_variables().delete_node(request_context, str(snippet_id), node_id)
-        return no_content()
+        with _draft_variable_errors():
+            _draft_variables().delete_node(request_context, str(snippet_id), node_id)
+            return no_content()
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/variables/<uuid:variable_id>")
 class SnippetVariableApi(Resource):
-    @error_responses(InvalidArgumentError)
+    @error_responses(NotFoundError, InvalidArgumentError)
     @console_ns.doc("get_snippet_workflow_variable")
     @console_ns.doc(description="Get a specific draft workflow variable (snippet scope)")
     @console_ns.response(
@@ -116,11 +127,15 @@ class SnippetVariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def get(self, request_context: RequestContext, snippet_id: UUID, variable_id: UUID) -> dict[str, Any]:
-        return dump_variable(_draft_variables().get(request_context, str(snippet_id), str(variable_id)))
+        with _draft_variable_errors():
+            return dump_response(
+                WorkflowDraftVariableResponse,
+                _draft_variables().get(request_context, str(snippet_id), str(variable_id)),
+            )
 
-    @error_responses(InvalidArgumentError, ConflictError)
+    @error_responses(NotFoundError, InvalidArgumentError, ConflictError)
     @console_ns.doc("update_snippet_workflow_variable")
     @console_ns.doc(description="Update a draft workflow variable (snippet scope)")
     @console_ns.expect(console_ns.models[WorkflowDraftVariableUpdatePayload.__name__])
@@ -130,7 +145,7 @@ class SnippetVariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     @model_validate(WorkflowDraftVariableUpdatePayload)
     def patch(
         self,
@@ -140,23 +155,27 @@ class SnippetVariableApi(Resource):
         variable_id: UUID,
     ) -> dict[str, Any]:
         """Rename a draft variable or replace its value; file values are file descriptions."""
-        return dump_variable(
-            _draft_variables().update(request_context, str(snippet_id), str(variable_id), req_data.to_patch())
-        )
+        with _draft_variable_errors():
+            return dump_response(
+                WorkflowDraftVariableResponse,
+                _draft_variables().update(request_context, str(snippet_id), str(variable_id), req_data.to_patch()),
+            )
 
+    @error_responses(NotFoundError)
     @console_ns.doc("delete_snippet_workflow_variable")
     @console_ns.doc(description="Delete a draft workflow variable (snippet scope)")
     @console_ns.response(204, "Variable deleted successfully")
     @console_ns.response(404, "Variable not found")
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def delete(self, request_context: RequestContext, snippet_id: UUID, variable_id: UUID) -> Response:
-        _draft_variables().delete(request_context, str(snippet_id), str(variable_id))
-        return no_content()
+        with _draft_variable_errors():
+            _draft_variables().delete(request_context, str(snippet_id), str(variable_id))
+            return no_content()
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/variables/<uuid:variable_id>/reset")
 class SnippetVariableResetApi(Resource):
-    @error_responses(InvalidArgumentError, SecretVariableResetUnsupportedHTTPError)
+    @error_responses(NotFoundError, InvalidArgumentError, SecretVariableResetUnsupportedHTTPError)
     @console_ns.doc("reset_snippet_workflow_variable")
     @console_ns.doc(description="Reset a draft workflow variable to its default value (snippet scope)")
     @console_ns.response(
@@ -166,12 +185,14 @@ class SnippetVariableResetApi(Resource):
     )
     @console_ns.response(204, "Variable reset (no content)")
     @console_ns.response(404, "Variable not found")
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def put(self, request_context: RequestContext, snippet_id: UUID, variable_id: UUID) -> dict[str, Any] | Response:
-        try:
-            return dump_reset(_draft_variables().reset(request_context, str(snippet_id), str(variable_id)))
-        except DraftWorkflowMissingError as error:
-            raise NotFoundError(f"Draft workflow not found, snippet_id={snippet_id}") from error
+        with _draft_variable_errors():
+            try:
+                variable = _draft_variables().reset(request_context, str(snippet_id), str(variable_id))
+                return no_content() if variable is None else dump_response(WorkflowDraftVariableResponse, variable)
+            except DraftWorkflowMissingError as error:
+                raise NotFoundError(f"Draft workflow not found, snippet_id={snippet_id}") from error
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/conversation-variables")
@@ -185,9 +206,14 @@ class SnippetConversationVariableCollectionApi(Resource):
         "Conversation variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @_snippet_editor
+    @error_responses(NotFoundError)
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def get(self, request_context: RequestContext, snippet_id: UUID) -> dict[str, Any]:
-        return dump_variables(_draft_variables().list_conversation(request_context, str(snippet_id)))
+        with _draft_variable_errors():
+            return dump_response(
+                WorkflowDraftVariableListResponse,
+                {"items": _draft_variables().list_conversation(request_context, str(snippet_id))},
+            )
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/system-variables")
@@ -201,14 +227,19 @@ class SnippetSystemVariableCollectionApi(Resource):
         "System variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @_snippet_editor
+    @error_responses(NotFoundError)
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def get(self, request_context: RequestContext, snippet_id: UUID) -> dict[str, Any]:
-        return dump_variables(_draft_variables().list_system(request_context, str(snippet_id)))
+        with _draft_variable_errors():
+            return dump_response(
+                WorkflowDraftVariableListResponse,
+                {"items": _draft_variables().list_system(request_context, str(snippet_id))},
+            )
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/environment-variables")
 class SnippetEnvironmentVariableCollectionApi(Resource):
-    @error_responses(DraftWorkflowNotExist)
+    @error_responses(NotFoundError, DraftWorkflowNotExist)
     @console_ns.doc("get_snippet_environment_variables")
     @console_ns.doc(description="Get environment variables from snippet draft workflow graph")
     @console_ns.response(
@@ -217,6 +248,10 @@ class SnippetEnvironmentVariableCollectionApi(Resource):
         console_ns.models[EnvironmentVariableListResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
-    @_snippet_editor
+    @console_account_admission(allowed_roles=DRAFT_EDITOR_ROLES)
     def get(self, request_context: RequestContext, snippet_id: UUID) -> dict[str, Any]:
-        return dump_environment_variables(_draft_variables().environment_variables(request_context, str(snippet_id)))
+        with _draft_variable_errors():
+            return dump_response(
+                EnvironmentVariableListResponse,
+                {"items": _draft_variables().environment_variables(request_context, str(snippet_id))},
+            )

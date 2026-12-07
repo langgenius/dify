@@ -117,6 +117,13 @@ The system SHALL list the environment variables defined on the owner's draft wor
 - **WHEN** the member lists the environment variables
 - **THEN** both are returned with their values
 
+#### Scenario: Numeric environment variables of a knowledge pipeline keep their stored type
+
+- **GIVEN** a draft workflow that defines an integer and a float environment variable
+- **WHEN** the member lists the environment variables of a knowledge pipeline
+- **THEN** their value types are `integer` and `float`
+- **AND** the same variables of an app or a snippet are both reported as `number`
+
 #### Scenario: No draft workflow
 
 - **WHEN** the member lists the environment variables of an owner that has no draft workflow
@@ -165,7 +172,7 @@ The system SHALL let the member change the name, the value, or both of an editab
 
 #### Scenario: Type changed during the edit
 
-- **GIVEN** a rerun changed the variable's type after the member opened it
+- **GIVEN** a rerun changes the variable's type while the submitted value is being applied
 - **WHEN** the member saves a value
 - **THEN** the request is rejected as a conflict asking the member to refresh
 

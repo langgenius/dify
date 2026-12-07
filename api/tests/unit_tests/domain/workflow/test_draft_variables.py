@@ -36,3 +36,9 @@ def test_only_apps_list_conversation_variables_that_were_never_run() -> None:
     assert DraftOwnerKind.APP.lists_defined_conversation_variables
     assert not DraftOwnerKind.SNIPPET.lists_defined_conversation_variables
     assert not DraftOwnerKind.PIPELINE.lists_defined_conversation_variables
+
+
+def test_only_a_knowledge_pipeline_reports_stored_number_types() -> None:
+    assert DraftOwnerKind.PIPELINE.reports_stored_number_types
+    assert not DraftOwnerKind.APP.reports_stored_number_types
+    assert not DraftOwnerKind.SNIPPET.reports_stored_number_types
