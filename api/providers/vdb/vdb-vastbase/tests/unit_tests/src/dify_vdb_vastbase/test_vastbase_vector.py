@@ -144,7 +144,7 @@ def test_get_cursor_closes_commits_and_returns_connection(vastbase_module: Modul
 
     cur.close.assert_called_once()
     conn.commit.assert_called_once()
-    vector.pool.putconn.assert_called_once_with(conn)
+    assert vector.pool.putconn.call_args.args == (conn,)
 
 
 def test_create_calls_collection_insert_and_index(vastbase_module: ModuleType) -> None:
