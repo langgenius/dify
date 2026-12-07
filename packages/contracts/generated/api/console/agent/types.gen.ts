@@ -1406,7 +1406,7 @@ export type ConsoleCallLogDetail = {
   call_id: string
   context_id?: string | null
   created_at: string
-  files?: Array<CallLogFile>
+  files?: Array<ConsoleCallLogFile>
   has_more?: boolean
   input?: JsonValue
   internal_trace?: CallLogTraceResponse | null
@@ -2139,7 +2139,8 @@ export type AgentLogExportFilters = {
 
 export type LogExportStage = 'preparing' | 'uploading' | 'writing'
 
-export type CallLogFile = {
+export type ConsoleCallLogFile = {
+  download_url?: string | null
   mime_type: string
   name: string
   reference: string
@@ -4781,8 +4782,8 @@ export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesBy
 }
 
 export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdErrors = {
-  403: ErrorResponse
-  404: ErrorResponse
+  403: Blob | File
+  404: Blob | File
   default: ErrorResponse
 }
 
@@ -4790,9 +4791,7 @@ export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesBy
   GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdErrors[keyof GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdErrors]
 
 export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: BinaryFileResponse
 }
 
 export type GetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponse =
@@ -4913,8 +4912,8 @@ export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsBy
 
 export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdErrors =
   {
-    403: ErrorResponse
-    404: ErrorResponse
+    403: Blob | File
+    404: Blob | File
     default: ErrorResponse
   }
 
@@ -4923,9 +4922,7 @@ export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsBy
 
 export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponses =
   {
-    200: {
-      [key: string]: unknown
-    }
+    200: BinaryFileResponse
   }
 
 export type GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse =

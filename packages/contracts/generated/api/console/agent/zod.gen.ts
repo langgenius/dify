@@ -2249,11 +2249,12 @@ export const zAgentLogExportLatestResponse = z.object({
 })
 
 /**
- * CallLogFile
+ * ConsoleCallLogFile
  *
- * A delivered reference; its separate file endpoint always reauthorizes reads.
+ * An optional Console address that still requires current file authorization.
  */
-export const zCallLogFile = z.object({
+export const zConsoleCallLogFile = z.object({
+  download_url: z.string().nullish(),
   mime_type: z.string(),
   name: z.string(),
   reference: z.string(),
@@ -3493,7 +3494,7 @@ export const zConsoleCallLogDetail = z.object({
   call_id: z.string(),
   context_id: z.string().nullish(),
   created_at: z.iso.datetime(),
-  files: z.array(zCallLogFile).optional(),
+  files: z.array(zConsoleCallLogFile).optional(),
   has_more: z.boolean().optional().default(false),
   input: zJsonValue.optional(),
   internal_trace: zCallLogTraceResponse.nullish(),
@@ -5509,7 +5510,7 @@ export const zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFiles
  * Delivered file from an admitted target's direct Call
  */
 export const zGetAgentByAgentIdLogsAgentCallsBySourceCallIdChildrenByCallIdFilesByFileIdResponse =
-  z.record(z.string(), z.unknown())
+  zBinaryFileResponse
 
 export const zGetAgentByAgentIdLogsIdentityOptionsPath = z.object({
   agent_id: z.uuid(),
@@ -5588,7 +5589,7 @@ export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCalls
  * Delivered Agent Call file
  */
 export const zGetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsByCallIdFilesByFileIdResponse =
-  z.record(z.string(), z.unknown())
+  zBinaryFileResponse
 
 export const zGetAgentByAgentIdMessagesByMessageIdPath = z.object({
   agent_id: z.uuid(),
