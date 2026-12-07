@@ -10,6 +10,7 @@ import {
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
 } from '@/features/log-export/__tests__/test-helpers'
+import { MAX_LOG_IDENTITIES_PER_SOURCE } from '@/features/logs/filters/log-identity'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
@@ -407,4 +408,45 @@ it('keeps the Workflow Logs identity filter available to editors', async () => {
   await expect
     .element(screen.getByRole('button', { name: 'appLog.export.title' }))
     .not.toBeInTheDocument()
+})
+
+it('keeps select all clickable to clear visible identities after hitting the per-source cap', async () => {
+  const screen = await renderLogs()
+  const { workflowAppLogs, workflowLogExports } = fake.console.apps.byAppId
+  const latestPreviewQuery = () => workflowLogExports.preview.get.mock.lastCall?.[0].query
+  const bulkEndUsers = Array.from({ length: MAX_LOG_IDENTITIES_PER_SOURCE + 5 }, (_, index) => ({
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    label: `bulk-${String(index + 1).padStart(3, '0')}`,
+    source: 'end-user' as const,
+  }))
+  workflowAppLogs.identityOptions.get.mockResolvedValue({ data: bulkEndUsers })
+
+  await expect.element(screen.getByText('Mia Chen', { exact: true })).toBeVisible()
+  await screen.getByRole('button', { name: 'appLog.export.title' }).click()
+  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
+  const identityLabel = 'appLog.table.header.endUser'
+  await dialog.getByRole('combobox', { name: identityLabel }).click()
+
+  const picker = page.getByRole('dialog', { name: identityLabel })
+  await picker.getByRole('combobox', { name: 'common.operation.search' }).fill('bulk-')
+  await expect
+    .element(
+      picker.getByRole('option', {
+        name: new RegExp(`bulk-${String(MAX_LOG_IDENTITIES_PER_SOURCE + 5).padStart(3, '0')}`),
+      }),
+    )
+    .toBeVisible()
+
+  const selectAll = picker.getByRole('checkbox', { name: 'common.operation.selectAll' })
+  await selectAll.click()
+  await expect
+    .poll(() => latestPreviewQuery()?.end_user_ids?.length)
+    .toBe(MAX_LOG_IDENTITIES_PER_SOURCE)
+  await expect.element(selectAll).toBePartiallyChecked()
+  await expect.element(selectAll).toBeEnabled()
+
+  await selectAll.click()
+  await expect.poll(() => latestPreviewQuery()?.end_user_ids).toBeUndefined()
+  await expect.element(selectAll).not.toBeChecked()
+  await expect.element(selectAll).not.toBePartiallyChecked()
 })

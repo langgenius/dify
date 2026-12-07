@@ -122,9 +122,13 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
     : 0
   const allVisibleSelected =
     filteredItems.length > 0 && visibleSelectedCount === filteredItems.length
-  const selectionWithVisibleMatches = isField
-    ? clampIdentitiesPerSource(deduplicateIdentities([...value, ...filteredItems]))
-    : value
+  const canSelectMoreVisible =
+    isField &&
+    filteredItems.some(
+      (item) =>
+        !selectedKeys.has(identityKey(item)) &&
+        selectedBySource[item.source] < MAX_LOG_IDENTITIES_PER_SOURCE,
+    )
 
   const summary =
     value.length === 0
@@ -136,11 +140,11 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         : selectedCountLabel
 
   function toggleVisibleIdentities() {
-    if (allVisibleSelected) {
+    if (allVisibleSelected || !canSelectMoreVisible) {
       const visibleKeys = new Set(filteredItems.map(identityKey))
       onChange(value.filter((item) => !visibleKeys.has(identityKey(item))))
     } else {
-      onChange(selectionWithVisibleMatches)
+      onChange(clampIdentitiesPerSource(deduplicateIdentities([...value, ...filteredItems])))
     }
   }
 
@@ -318,7 +322,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                       disabled={
                         disabled ||
                         searching ||
-                        (!allVisibleSelected && selectionWithVisibleMatches.length === value.length)
+                        (visibleSelectedCount === 0 && !canSelectMoreVisible)
                       }
                       onCheckedChange={toggleVisibleIdentities}
                     />
