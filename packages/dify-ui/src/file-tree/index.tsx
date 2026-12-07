@@ -2,6 +2,7 @@
 
 import { Collapsible as BaseCollapsible } from '@base-ui/react/collapsible'
 import * as React from 'react'
+import { Badge } from '../badge'
 import { cn } from '../cn'
 import { insetFocusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
@@ -343,19 +344,8 @@ type FileTreeBadgeProps = useRender.ComponentProps<'span'>
  * A small uppercase tag after the label of a row, such as a count or status.
  * Renders a `<span>` element.
  */
-function FileTreeBadge({ render, className, ...props }: FileTreeBadgeProps) {
-  const defaultProps: useRender.ElementProps<'span'> = {
-    className: cn(
-      'ms-1 inline-flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary',
-      className,
-    ),
-  }
-
-  return useRender({
-    defaultTagName: 'span',
-    render,
-    props: mergeProps<'span'>(defaultProps, props),
-  })
+function FileTreeBadge({ className, ...props }: FileTreeBadgeProps) {
+  return <Badge size="xs" className={cn('ms-1 uppercase', className)} {...props} />
 }
 
 export {

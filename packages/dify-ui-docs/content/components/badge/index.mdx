@@ -1,0 +1,69 @@
+---
+title: Badge
+description: A compact inline label that marks an item's status, category, or count.
+---
+
+import { BadgeCompositionDemo } from './demos/composition'
+import { BadgeHeroDemo } from './demos/hero'
+import { BadgeOnSurfaceDemo } from './demos/on-surface'
+import { BadgeSizesDemo } from './demos/sizes'
+import { BadgeTonesDemo } from './demos/tones'
+
+<Demo preview={<BadgeHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Keep labels short**: A badge marks a single category, status, or count in one to two words. Write labels in their intended casing directly in the content.
+- **Pick tone by meaning**: `neutral` is the default for metadata and versions. Use `accent`, `success`, `warning`, and `destructive` for semantic states, and `on-surface` on a primary button or other dark, saturated surface. Do not recolor a badge with classes.
+- **Keep badges static**: `Badge` renders an inline `<span>` with no interactive states or focus ring, so it nests safely inside buttons, headings, and list rows. Use `Button` or a trigger primitive for clickable controls.
+- **Compose extra indicators outside or inline**: Pair `Badge` with an `aria-hidden` `size-3` icon inline, or position a [`StatusDot`](/components/status-dot) on a relative wrapper when a badge needs an update-available corner mark.
+
+## Anatomy
+
+```tsx
+import { Badge } from '@langgenius/dify-ui/badge'
+```
+
+```tsx
+<Badge>Beta</Badge>
+```
+
+## Examples
+
+### Tones
+
+Five semantic tones cover neutral metadata, highlights, and run or configuration states across light and dark themes.
+
+<Demo preview={<BadgeTonesDemo />}>
+  <include meta='title="tones.tsx"'>./demos/tones.tsx</include>
+</Demo>
+
+### Sizes
+
+Three sizes (`xs` 16px, `sm` 18px default, `md` 20px) draw a 1px inset ring so the stroke does not add to the box height.
+
+<Demo preview={<BadgeSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### On a button surface
+
+Use `tone="on-surface"` inside a primary `Button`, and `tone="neutral"` inside a secondary `Button`. Add `tabular-nums` for aligned counts.
+
+<Demo preview={<BadgeOnSurfaceDemo />}>
+  <include meta='title="on-surface.tsx"'>./demos/on-surface.tsx</include>
+</Demo>
+
+### Composition
+
+Place a decorative `size-3` icon directly inside `Badge`, or attach a corner `StatusDot` on a relative wrapper when a version has an available update.
+
+<Demo preview={<BadgeCompositionDemo />}>
+  <include meta='title="composition.tsx"'>./demos/composition.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="badge" />

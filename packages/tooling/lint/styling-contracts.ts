@@ -195,6 +195,22 @@ export const stylingContractRules = {
             '"{{className}}" is outside the Alert styling contract. The alert owns its surface, spacing, icon and typography; callers may only place and size it.',
         },
         {
+          pattern: '^Badge$',
+          allow: ['layout', 'opacity', 'tabular-nums', 'truncate'],
+          deny: [
+            'h',
+            'min-h',
+            'max-h',
+            'size',
+            'block-size',
+            'min-block-size',
+            'max-block-size',
+            ...focusIndicatorOverrides,
+          ],
+          message:
+            '"{{className}}" is outside the Badge styling contract. Badge owns its surface, inset ring, padding, height, radius and typography; use tone and size props, and pass classes only for placement, width limits, tabular numerals or visibility.',
+        },
+        {
           pattern: '^(AlertTitle|AlertDescription)$',
           allow: ['whitespace-pre-line'],
           message:
