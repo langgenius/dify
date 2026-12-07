@@ -15,7 +15,7 @@ from typing import Literal
 
 from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console.wraps import setup_required
@@ -25,7 +25,7 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import RelayedHTTPError
 from libs.helper import dump_response
-from models.agent_config_entities import validate_config_name, validate_config_skill_name
+from models.agent_config_entities import MAX_CONFIG_NOTE_CHARS, validate_config_name, validate_config_skill_name
 from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.config_service import (
     AgentConfigServiceError,
@@ -87,7 +87,7 @@ class _ConfigEnvUpdateRequest(_ConfigMutationRequest):
 
 
 class _ConfigNoteUpdateRequest(_ConfigMutationRequest):
-    note: str
+    note: str = Field(min_length=0, max_length=MAX_CONFIG_NOTE_CHARS)
 
 
 class AgentConfigPromptUpdatePayload(_ConfigMutationRequest):

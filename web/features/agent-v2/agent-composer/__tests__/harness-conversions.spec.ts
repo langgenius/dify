@@ -25,7 +25,7 @@ describe('agent harness profile conversions', () => {
     expect(next.harness?.profile).toBe('minimal')
   })
 
-  it('keeps other harness fields from the base config when the profile changes', () => {
+  it('disables automatic compaction when switching to the minimal profile', () => {
     const baseConfig = {
       harness: {
         compaction: 'auto',
@@ -43,8 +43,32 @@ describe('agent harness profile conversions', () => {
     })
 
     expect(saved.harness).toMatchObject({
-      compaction: 'auto',
+      compaction: 'off',
       profile: 'minimal',
+      shell_timeout_ceiling_seconds: 120,
+    })
+  })
+
+  it('restores automatic compaction when switching back to the standard profile', () => {
+    const baseConfig = {
+      harness: {
+        compaction: 'off',
+        profile: 'minimal',
+        shell_timeout_ceiling_seconds: 120,
+      },
+    } satisfies AgentSoulConfig
+
+    const saved = formStateToAgentSoulConfig({
+      baseConfig,
+      formState: {
+        ...defaultAgentSoulConfigFormState,
+        harnessProfile: 'standard',
+      },
+    })
+
+    expect(saved.harness).toMatchObject({
+      compaction: 'auto',
+      profile: 'standard',
       shell_timeout_ceiling_seconds: 120,
     })
   })

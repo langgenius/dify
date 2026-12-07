@@ -636,6 +636,10 @@ export const formStateToAgentSoulConfig = ({
     harness: {
       ...baseConfig?.harness,
       profile: formState.harnessProfile,
+      // The minimal harness owns compaction itself (warn at 90%, then hard-truncate),
+      // so saving a minimal profile must disable the automatic compactor. The
+      // standard profile keeps the default automatic compaction.
+      compaction: formState.harnessProfile === 'minimal' ? 'off' : 'auto',
     },
     knowledge: toKnowledgeConfig(formState.knowledgeRetrievals),
     env: toEnvConfig(formState.envVariables),

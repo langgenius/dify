@@ -57,7 +57,6 @@ from dify_agent.runtime.agent_factory import create_agent, normalize_user_input
 from dify_agent.runtime.compaction import (
     build_compaction_capability,
     build_compaction_fallback,
-    build_context_usage_capability,
 )
 from dify_agent.runtime.receipt import build_receipt_capability
 from dify_agent.runtime_backend import BindingLostError
@@ -379,9 +378,11 @@ class AgentRunRunner:
                 )
                 if compaction is not None:
                     capabilities.append(compaction)
-            # Observe the post-compaction history the model actually receives.
-            capabilities.append(build_context_usage_capability(context_window_tokens=llm_config.context_window_tokens))
-            # Minimal harness: feed the model its own per-turn status receipt.
+            # Minimal harness: feed the model its own per-turn status receipt. The
+            # receipt capability also emits the per-turn ContextUsageMeasuredEvent
+            # from its single history estimate, so minimal runs neither register a
+            # second measuring capability nor double-tokenize the history, and the
+            # standard profile stays behavior-unchanged.
             if llm_config.enable_receipt:
                 capabilities.append(build_receipt_capability(context_window_tokens=llm_config.context_window_tokens))
             agent = create_agent(

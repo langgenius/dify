@@ -82,9 +82,10 @@ class DifyShellLayerConfig(BaseModel):
     expose_shell_run_only: bool = False
 
     # Per-run upper bound for model-requested shell timeouts, in seconds. The
-    # Agent Soul harness config owns the product range; the shellctl transport
-    # hard bound remains a separate backstop.
-    timeout_ceiling_seconds: float = Field(default=3600.0, gt=0)
+    # Agent Soul harness config owns the product range (default 3600, max 24h);
+    # le=86400 mirrors the shellctl transport hard bound so a buggy caller cannot
+    # set a ceiling the transport would silently clamp.
+    timeout_ceiling_seconds: float = Field(default=3600.0, gt=0, le=86400.0)
 
 
 __all__ = [

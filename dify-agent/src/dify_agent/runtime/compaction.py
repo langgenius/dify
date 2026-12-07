@@ -20,6 +20,10 @@ before every model request so per-turn context occupancy can be reconciled with
 provider usage.
 """
 
+from __future__ import annotations
+
+import logging
+
 from dify_agent.runtime.context import Deps
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.settings import ModelSettings
@@ -31,6 +35,8 @@ from pydantic_ai_harness.compaction import (
     TieredCompaction,
     WarnNearLimits,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def build_compaction_capability(
@@ -71,6 +77,13 @@ def build_compaction_fallback(*, context_window_tokens: int | None) -> list[Abst
     the window. ``receipts=True`` makes truncation observable; it is never silent.
     """
     if context_window_tokens is None:
+        # Without a window we cannot warn or truncate, so the fallback is disabled.
+        # Log it: a minimal run that silently loses overflow protection is a real
+        # configuration problem, not a no-op.
+        logger.warning(
+            "compaction='off' fallback disabled because context_window_tokens is unknown; "
+            "no warning or truncation will be applied"
+        )
         return []
 
     return [
@@ -99,6 +112,11 @@ def build_context_usage_capability(*, context_window_tokens: int | None) -> Repo
 
     Register this AFTER the compaction capability so the measurement reflects the
     post-compaction history the model actually receives.
+
+    Minimal-profile runs use ``ReceiptCapability`` instead, which performs the same
+    estimate once and emits this same event alongside its status line, so the
+    runner does not register this capability twice. It remains available for
+    callers that want measurement without a receipt.
     """
     return ReportContextUsage(context_window=context_window_tokens)
 

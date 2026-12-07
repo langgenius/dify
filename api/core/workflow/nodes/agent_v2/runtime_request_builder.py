@@ -838,7 +838,14 @@ class WorkflowAgentRuntimeRequestBuilder:
 
 
 def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfig:
-    """Map Agent Soul shell-adjacent fields into the Agent backend shell config."""
+    """Map Agent Soul shell-adjacent fields into the Agent backend shell config.
+
+    Note: the per-agent timeout ceiling is a run-time limit that applies on both
+    the Agent App and workflow paths, but the minimal-profile layer trimming is
+    Agent-App-only (the workflow node keeps its full layer set). A minimal agent
+    used inside a workflow therefore keeps its normal layers; only this ceiling
+    is honored here.
+    """
     return DifyShellLayerConfig(
         cli_tools=[
             tool

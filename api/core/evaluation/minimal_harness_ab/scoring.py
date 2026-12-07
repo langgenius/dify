@@ -32,5 +32,7 @@ def score_outcome(task: EvalTask, outcome: RunOutcome) -> float:
     if checker.kind is CheckerKind.CONTAINS:
         return 1.0 if checker.value in outcome.output else 0.0
     if checker.kind is CheckerKind.REGEX:
+        # Patterns are authored in the trusted offline taskset, never user input;
+        # catastrophic backtracking is therefore a review concern, not an attack.
         return 1.0 if re.search(checker.value, outcome.output) is not None else 0.0
     return 0.0

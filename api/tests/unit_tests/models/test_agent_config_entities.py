@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from core.workflow.file_reference import build_file_reference
 from models.agent_config_entities import (
+    MAX_CONFIG_NOTE_CHARS,
     AgentHarnessCompactionMode,
     AgentHarnessProfile,
     AgentKnowledgeSpaceConfig,
@@ -508,6 +509,13 @@ def test_harness_defaults_to_standard_profile_with_safe_ceiling() -> None:
 
 def test_agent_soul_schema_version_defaults_to_two() -> None:
     assert AgentSoulConfig.model_validate({}).schema_version == 2
+
+
+def test_config_note_rejects_text_over_the_cap() -> None:
+    AgentSoulConfig.model_validate({"config_note": "x" * MAX_CONFIG_NOTE_CHARS})
+
+    with pytest.raises(ValidationError):
+        AgentSoulConfig.model_validate({"config_note": "x" * (MAX_CONFIG_NOTE_CHARS + 1)})
 
 
 def test_historical_snapshot_without_harness_section_decodes_as_standard() -> None:

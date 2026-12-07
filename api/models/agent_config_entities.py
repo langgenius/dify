@@ -893,6 +893,9 @@ DEFAULT_SHELL_TIMEOUT_CEILING_SECONDS = 3600
 MAX_SHELL_TIMEOUT_CEILING_SECONDS = 86400
 SOUL_SCHEMA_VERSION = 2
 SUPPORTED_AGENT_SOUL_SCHEMA_VERSIONS = frozenset({1, SOUL_SCHEMA_VERSION})
+# Agent-maintained config_note is injected into every run's config layer, so cap it
+# to keep a single self-written note from bloating the snapshot or context window.
+MAX_CONFIG_NOTE_CHARS = 4096
 
 
 class AgentSoulHarnessConfig(BaseModel):
@@ -936,7 +939,7 @@ class AgentSoulConfig(BaseModel):
     env: AgentSoulEnvConfig = Field(default_factory=AgentSoulEnvConfig)
     config_skills: list[AgentConfigSkillRefConfig] = Field(default_factory=list)
     config_files: list[AgentConfigFileRefConfig] = Field(default_factory=list)
-    config_note: str = ""
+    config_note: str = Field(default="", max_length=MAX_CONFIG_NOTE_CHARS)
     sandbox: AgentSoulSandboxConfig = Field(default_factory=AgentSoulSandboxConfig)
     memory: AgentSoulMemoryConfig = Field(default_factory=AgentSoulMemoryConfig)
     model: AgentSoulModelConfig | None = None

@@ -48,7 +48,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic_ai.settings import ModelSettings
 
-from models.agent_config_entities import AgentHarnessProfile, AgentSoulHarnessConfig
+from models.agent_config_entities import AgentHarnessCompactionMode, AgentHarnessProfile, AgentSoulHarnessConfig
 
 AGENT_SOUL_PROMPT_LAYER_ID = "agent_soul_prompt"
 WORKFLOW_NODE_JOB_PROMPT_LAYER_ID = "workflow_node_job_prompt"
@@ -391,7 +391,13 @@ class AgentBackendRunRequestBuilder:
                         model=run_input.model.model,
                         model_settings=_agent_model_settings(run_input.model.model_settings),
                         context_window_tokens=run_input.model.context_window_tokens,
-                        compaction=run_input.harness.compaction.value,
+                        # The minimal harness owns compaction itself (warn at 90%,
+                        # then hard-truncate), so it never runs the auto compactor.
+                        # Derive it here too so legacy souls saved as {profile: minimal}
+                        # without an explicit compaction value still get the fallback.
+                        compaction=(
+                            AgentHarnessCompactionMode.OFF.value if minimal else run_input.harness.compaction.value
+                        ),
                         enable_receipt=minimal,
                         supported_modalities=run_input.model.supported_modalities,
                     ).model_dump(mode="json"),

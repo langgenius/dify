@@ -1078,6 +1078,17 @@ def test_minimal_profile_threads_compaction_mode_to_llm_layer() -> None:
     assert model_config.enable_receipt is True
 
 
+def test_minimal_profile_forces_compaction_off_without_an_explicit_mode() -> None:
+    """A minimal soul saved without an explicit compaction still disables the auto compactor."""
+    run_input = _fully_loaded_agent_app_input(harness=AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL))
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
+    assert model_config.compaction == "off"
+
+
 def test_standard_profile_keeps_automatic_compaction_on_llm_layer() -> None:
     run_input = _fully_loaded_agent_app_input()
 

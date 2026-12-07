@@ -12,6 +12,8 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
+from pydantic_ai_harness.compaction import ContextUsageMeasuredEvent
 
 from dify_agent.adapters.llm import DifyApiLLMProvider, DifyLLMAdapterModel
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -221,6 +223,25 @@ def test_receipt_reports_context_occupancy_against_the_configured_window() -> No
     assert len(seen) == 1
     assert "[receipt] turn=1" in seen[0]
     assert "/4096 tokens" in seen[0]
+
+
+def test_receipt_capability_emits_context_usage_event_once_per_request() -> None:
+    """The receipt's single estimate also emits the per-turn context-usage event."""
+    measured: list[ContextUsageMeasuredEvent] = []
+
+    agent = Agent[None, str](TestModel(call_tools=[]), deps_type=type(None))
+
+    @agent.on_event(ContextUsageMeasuredEvent)
+    def _collect(_ctx: object, event: ContextUsageMeasuredEvent) -> None:
+        measured.append(event)
+
+    agent.run_sync("hello", capabilities=[build_receipt_capability(context_window_tokens=4096)])
+
+    assert len(measured) == 1
+    assert measured[0].window_tokens == 4096
+    assert measured[0].used_tokens > 0
+    assert measured[0].resolved is True
+    assert measured[0].fraction == measured[0].used_tokens / 4096
 
 
 def test_receipt_turn_number_advances_across_turns() -> None:

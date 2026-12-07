@@ -66,7 +66,12 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import InstructionPart
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RunUsage
-from pydantic_ai_harness.compaction import estimate_context_tokens, resolve_context_window
+from pydantic_ai_harness.compaction import (
+    DEFAULT_CONTEXT_WINDOW,
+    ContextUsageMeasuredEvent,
+    estimate_context_tokens,
+    resolve_context_window,
+)
 from typing_extensions import override
 
 from dify_agent.runtime.context import Deps
@@ -87,8 +92,11 @@ class _HasAccumulatedUsage(Protocol):
 class ReceiptCapability(AbstractCapability[Deps]):
     """Report one status line to the model before every model request.
 
-    Register this after the compaction and context-usage capabilities so the
-    occupancy reading reflects the history the model actually receives.
+    Register this after the compaction capability so the occupancy reading
+    reflects the history the model actually receives. It also emits the per-turn
+    ``ContextUsageMeasuredEvent`` from the same estimate, so a minimal run does a
+    single history tokenization per request instead of also running
+    ``ReportContextUsage``.
 
     The receipt is request-scoped: it is rendered into the outgoing request only
     and never enters the persisted message history, so each turn sees exactly one
@@ -122,17 +130,26 @@ class ReceiptCapability(AbstractCapability[Deps]):
 
         ``prepare_model_request`` changes are not persisted, so the line stays
         request-scoped and never accumulates in the agent's message history.
+
+        The occupancy is estimated once here (post-compaction, per attempt) and
+        reused for the ``ContextUsageMeasuredEvent`` this capability emits, so a
+        minimal run tokenizes its history a single time per request while still
+        producing the same per-turn context-usage event Task 7's
+        ``ReportContextUsage`` produced.
         """
         model = request_context.model
+        used_tokens = estimate_context_tokens(
+            list(request_context.messages),
+            self.tokenizer,
+            model_request_parameters=request_context.model_request_parameters,
+        )
+        window_tokens = self._resolve_window(request_context)
+        await self._emit_context_usage(ctx, used_tokens=used_tokens, window_tokens=window_tokens)
         prompt_tokens, completion_tokens = _reported_tokens(model, ctx.usage)
         receipt = render_receipt(
             turn=ctx.usage.requests + 1,
-            used_tokens=estimate_context_tokens(
-                list(request_context.messages),
-                self.tokenizer,
-                model_request_parameters=request_context.model_request_parameters,
-            ),
-            window_tokens=self._resolve_window(request_context),
+            used_tokens=used_tokens,
+            window_tokens=window_tokens,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             elapsed_seconds=None if self._started_at is None else time.monotonic() - self._started_at,
@@ -143,6 +160,25 @@ class ReceiptCapability(AbstractCapability[Deps]):
             InstructionPart(content=receipt, dynamic=True, on_change="rewrite"),
         ]
         return replace(request_context, model_request_parameters=replace(parameters, instruction_parts=parts))
+
+    async def _emit_context_usage(self, ctx: RunContext[Deps], *, used_tokens: int, window_tokens: int | None) -> None:
+        """Emit the per-turn context-usage event from the receipt's single estimate.
+
+        Mirrors ``ReportContextUsage``: an unknown window falls back to the
+        harness default and is marked ``resolved=False``. Capability events are
+        filtered out of the serialized run-event stream, so this is purely an
+        in-process signal for ``on_event`` subscribers.
+        """
+        resolved = window_tokens is not None and window_tokens > 0
+        event_window = window_tokens if resolved else DEFAULT_CONTEXT_WINDOW
+        await ctx.emit(
+            ContextUsageMeasuredEvent(
+                used_tokens=used_tokens,
+                window_tokens=event_window,
+                resolved=resolved,
+                fraction=used_tokens / event_window,
+            )
+        )
 
     def _resolve_window(self, request_context: ModelRequestContext) -> int | None:
         """Return the configured window, falling back to the model's real one."""
@@ -202,10 +238,9 @@ def _reported_tokens(model: object, run_usage: RunUsage) -> tuple[int, int]:
 def build_receipt_capability(*, context_window_tokens: int | None) -> ReceiptCapability:
     """Build the per-turn status receipt capability for the effective model window.
 
-    ``context_window_tokens`` is passed through exactly as Task 7's
-    ``build_context_usage_capability`` passes it, so the receipt's occupancy and
-    the ``ContextUsageMeasuredEvent`` it accompanies resolve their window the same
-    way and reconcile with each other.
+    ``context_window_tokens`` resolves the same way ``ReportContextUsage``
+    resolves it, so the receipt's occupancy and the ``ContextUsageMeasuredEvent``
+    it emits agree with Task 7's window semantics.
     """
     return ReceiptCapability(context_window_tokens=context_window_tokens)
 
