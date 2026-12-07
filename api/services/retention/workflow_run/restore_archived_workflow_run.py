@@ -18,6 +18,7 @@ from typing import Any, TypedDict, cast
 
 import click
 from pydantic import TypeAdapter
+from sqlalchemy import select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
@@ -74,6 +75,36 @@ SchemaMapper = Callable[[dict[str, Any]], dict[str, Any]]
 SCHEMA_MAPPERS: dict[str, dict[str, SchemaMapper]] = {
     "1.0": {},
 }
+
+
+def _idempotent_insert_statement(
+    model: type[DeclarativeBase] | Any,
+    records: list[dict[str, Any]],
+    *,
+    dialect_name: str,
+) -> Any:
+    """Build a dialect-specific idempotent INSERT statement.
+
+    Preconditions: ``model`` is a mapped class with an ``id`` column and
+    ``records`` is non-empty with keys matching model columns.
+    ``dialect_name`` is ``session.get_bind().dialect.name``.
+
+    Postconditions: on MySQL the returned statement renders
+    ``INSERT ... ON DUPLICATE KEY UPDATE id = <table>.id`` — a no-op
+    assignment that skips duplicates while keeping truncation and invalid
+    value errors strict (unlike ``INSERT IGNORE``, which downgrades them to
+    warnings). MySQL's ON DUPLICATE KEY UPDATE fires on conflict with ANY
+    unique key, whereas the PostgreSQL branch only tolerates conflicts on
+    ``id``. On other dialects the returned statement is PostgreSQL's
+    ``INSERT ... ON CONFLICT (id) DO NOTHING``.
+    """
+    if dialect_name == "mysql":
+        stmt = mysql_insert(model).values(records)
+        # Assign id to itself: a no-op that absorbs duplicate-key conflicts
+        # without rewriting columns. Never use stmt.inserted.id here — when a
+        # different unique key collides, that would rewrite the primary key.
+        return stmt.on_duplicate_key_update(id=model.__table__.c.id)
+    return pg_insert(model).values(records).on_conflict_do_nothing(index_elements=["id"])
 
 
 @dataclass
@@ -271,7 +302,9 @@ class WorkflowRunRestore:
         """
         Restore records to a table.
 
-        Uses INSERT ... ON CONFLICT DO NOTHING for idempotency.
+        Uses dialect-specific idempotent inserts: ON CONFLICT (id) DO NOTHING
+        on PostgreSQL, and INSERT ... ON DUPLICATE KEY UPDATE id = id (a no-op
+        assignment) on MySQL.
 
         Args:
             session: Database session
@@ -318,12 +351,22 @@ class WorkflowRunRestore:
                 ", ".join(sorted(unknown_fields)),
             )
 
-        # Use dialect-specific idempotent insert (INSERT IGNORE on MySQL, ON CONFLICT DO NOTHING otherwise)
-        if session.get_bind().dialect.name == "mysql":
-            stmt = mysql_insert(model).values(converted_records).prefix_with("IGNORE")
-        else:
-            stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
+        dialect_name = session.get_bind().dialect.name
+        if dialect_name == "mysql":
+            # PyMySQL sets CLIENT_FOUND_ROWS, so rowcount counts skipped
+            # duplicates as affected. Count new rows explicitly instead.
+            ids = [record["id"] for record in converted_records if record.get("id") is not None]
+            existing: set[Any] = set(session.scalars(select(model.id).where(model.id.in_(ids)))) if ids else set()
+            new_records = [r for r in converted_records if r.get("id") is None or r["id"] not in existing]
+            if not new_records:
+                return 0
+            # A concurrent restore inserting the same ids between the check and
+            # the insert is absorbed by ON DUPLICATE KEY UPDATE and may overstate
+            # this informational count.
+            session.execute(_idempotent_insert_statement(model, new_records, dialect_name=dialect_name))
+            return len(new_records)
 
+        stmt = _idempotent_insert_statement(model, converted_records, dialect_name=dialect_name)
         result = session.execute(stmt)
         return cast(CursorResult, result).rowcount or 0
 

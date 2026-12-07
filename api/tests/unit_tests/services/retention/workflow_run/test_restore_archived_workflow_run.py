@@ -1065,3 +1065,29 @@ class TestIntegration:
         assert result.success is True
         assert result.restored_counts.get("workflow_runs") == 1
         assert database.session.scalar(select(func.count(WorkflowRun.id))) == 1
+
+
+class TestIdempotentInsertStatement:
+    """Tests for the dialect-specific idempotent insert builder."""
+
+    def test_mysql_renders_noop_on_duplicate_key_update(self):
+        """MySQL renders ON DUPLICATE KEY UPDATE id = <table>.id (strict, no IGNORE)."""
+        from sqlalchemy.dialects import mysql
+
+        model = TABLE_MODELS["workflow_runs"]
+        stmt = restore_module._idempotent_insert_statement(model, [{"id": "run-1"}], dialect_name="mysql")
+        sql = str(stmt.compile(dialect=mysql.dialect())).replace("`", "")
+
+        assert "ON DUPLICATE KEY UPDATE" in sql
+        assert "IGNORE" not in sql
+        assert f"id = {model.__table__.name}.id" in sql
+
+    def test_other_dialects_render_on_conflict_do_nothing(self):
+        """Non-MySQL dialects render PostgreSQL ON CONFLICT (id) DO NOTHING."""
+        from sqlalchemy.dialects import postgresql
+
+        model = TABLE_MODELS["workflow_runs"]
+        stmt = restore_module._idempotent_insert_statement(model, [{"id": "run-1"}], dialect_name="sqlite")
+        sql = str(stmt.compile(dialect=postgresql.dialect()))
+
+        assert "ON CONFLICT (id) DO NOTHING" in sql
