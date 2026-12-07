@@ -39,21 +39,22 @@ from services.data_source.website_crawl_cache import (
 
 _CRAWL_REFERENCE_TTL_SECONDS = 24 * 60 * 60
 _RECEIPT_CLEANUP_INTERVAL_SECONDS = 60 * 60
+_JINA_SUBPAGE_UNSUPPORTED_ERROR = (
+    "Jina Reader no longer supports crawling sub-pages because its adaptive crawl endpoint was retired. "
+    "Disable 'Crawl sub-pages' to crawl a single page, or use Firecrawl or WaterCrawl for sub-page crawling."
+)
+_JINA_LEGACY_JOB_UNSUPPORTED_ERROR = (
+    "Jina Reader sub-page crawl jobs are no longer supported because the adaptive crawl service was retired. "
+    "Crawl the source again as a single page or use Firecrawl or WaterCrawl."
+)
 logger = logging.getLogger(__name__)
 
-# Reuse pooled HTTP clients to avoid creating new connections per request and ease testing.
-# Both clients carry a bounded read/connect timeout so a stalled Jina or
-# adaptive-crawl endpoint fails fast instead of pinning a worker. The values
-# match the floor used in the WaterCrawl PR (#37512). See #39859.
+# Reuse a pooled HTTP client to avoid creating new connections per request and ease testing.
+# The client carries a bounded read/connect timeout so a stalled Jina Reader
+# endpoint fails fast instead of pinning a worker. The values match the floor
+# used in the WaterCrawl PR (#37512). See #39859.
 _jina_http_client: httpx.Client = get_pooled_http_client(
     "website:jinareader",
-    lambda: httpx.Client(
-        timeout=httpx.Timeout(30.0, connect=5.0),
-        limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
-    ),
-)
-_adaptive_http_client: httpx.Client = get_pooled_http_client(
-    "website:adaptivecrawl",
     lambda: httpx.Client(
         timeout=httpx.Timeout(30.0, connect=5.0),
         limits=httpx.Limits(max_keepalive_connections=50, max_connections=100),
@@ -478,30 +479,22 @@ class WebsiteService:
 
     @classmethod
     def _crawl_with_jinareader(cls, request: CrawlRequest, api_key: str) -> dict[str, Any]:
-        if not request.options.crawl_sub_pages:
-            response = _jina_http_client.get(
-                f"https://r.jina.ai/{request.url}",
-                headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
-            )
-            if response.json().get("code") != 200:
-                raise ValueError("Failed to crawl:")
-            return {"status": "active", "data": response.json().get("data")}
-        else:
-            response = _adaptive_http_client.post(
-                "https://adaptivecrawl-kir3wx7b3a-uc.a.run.app",
-                json={
-                    "url": request.url,
-                    "maxPages": request.options.limit,
-                    "useSitemap": request.options.use_sitemap,
-                },
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}",
-                },
-            )
-            if response.json().get("code") != 200:
-                raise ValueError("Failed to crawl")
-            return {"status": "active", "job_id": response.json().get("data", {}).get("taskId")}
+        """Crawl a single page via Jina Reader and reject sub-page crawl requests.
+
+        Preconditions: ``request.provider == "jinareader"`` and ``api_key`` is a Jina Reader credential.
+        Postconditions: when ``request.options.crawl_sub_pages`` is False, performs one GET request to
+        ``https://r.jina.ai/`` and returns ``{"status": "active", "data": ...}``; when True, raises
+        ``ValueError`` before issuing any HTTP request.
+        """
+        if request.options.crawl_sub_pages:
+            raise ValueError(_JINA_SUBPAGE_UNSUPPORTED_ERROR)
+        response = _jina_http_client.get(
+            f"https://r.jina.ai/{request.url}",
+            headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+        )
+        if response.json().get("code") != 200:
+            raise ValueError("Failed to crawl:")
+        return {"status": "active", "data": response.json().get("data")}
 
     def get_crawl_status_typed(self, api_request: WebsiteCrawlStatusApiRequest) -> CrawlProgress:
         """Get crawl status using tenant-scoped creation evidence."""
@@ -625,50 +618,13 @@ class WebsiteService:
 
     @classmethod
     def _get_jinareader_status(cls, job_id: str, api_key: str) -> CrawlStatusDict:
-        response = _adaptive_http_client.post(
-            "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-            json={"taskId": job_id},
-        )
-        data = cls._require_jina_response_data(response, expected_job_id=job_id)
-        status = data.get("status")
-        if status not in {"active", "pending", "processing", "running", "completed", "failed", "cancelled"}:
-            raise ValueError("Invalid Jina Reader crawl status response")
-        urls = data.get("urls", [])
-        processed = data.get("processed", {})
-        failed = data.get("failed", {})
-        if not isinstance(urls, list) or not isinstance(processed, dict) or not isinstance(failed, dict):
-            raise ValueError("Invalid Jina Reader crawl status response")
-        crawl_status_data: CrawlStatusDict = {
-            "status": status,
-            "job_id": job_id,
-            "total": len(urls),
-            "current": len(processed) + len(failed),
-            "data": [],
-            "time_consuming": data.get("duration", 0) / 1000,
-        }
+        """Reject Jina Reader crawl-job status polling because adaptive crawl was retired.
 
-        if crawl_status_data["status"] == "completed":
-            response = _adaptive_http_client.post(
-                "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json={"taskId": job_id, "urls": list(processed.keys())},
-            )
-            data = cls._require_jina_response_data(response, expected_job_id=job_id)
-            processed_data = data.get("processed", {})
-            if not isinstance(processed_data, dict):
-                raise ValueError("Invalid Jina Reader crawl data response")
-            formatted_data: list[CrawlStatusPageDict] = [
-                {
-                    "title": item.get("data", {}).get("title"),
-                    "source_url": item.get("data", {}).get("url"),
-                    "description": item.get("data", {}).get("description"),
-                    "markdown": item.get("data", {}).get("content"),
-                }
-                for item in processed_data.values()
-            ]
-            crawl_status_data["data"] = formatted_data
-        return crawl_status_data
+        Preconditions: ``job_id`` identifies a legacy Jina Reader sub-page crawl job; ``api_key`` is unused.
+        Postconditions: always raises ``ValueError`` without issuing any HTTP request.
+        """
+        del job_id, api_key
+        raise ValueError(_JINA_LEGACY_JOB_UNSUPPORTED_ERROR)
 
     @classmethod
     def _get_firecrawl_url_data(
@@ -876,7 +832,13 @@ class WebsiteService:
             raise ValueError("Crawl job response does not match requested job")
 
     @staticmethod
-    def _require_jina_response_data(response: httpx.Response, *, expected_job_id: str) -> dict[str, Any]:
+    def _require_jina_response_data(response: httpx.Response) -> dict[str, Any]:
+        """Validate a single-page Jina Reader JSON response and return its payload data.
+
+        Preconditions: ``response`` is an HTTP response from ``https://r.jina.ai/``.
+        Postconditions: raises ``httpx.HTTPStatusError`` on non-2xx HTTP status or ``ValueError``
+        when the JSON body lacks ``code == 200`` or a non-empty ``data`` mapping; otherwise returns ``data``.
+        """
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict) or payload.get("code") != 200:
@@ -884,11 +846,6 @@ class WebsiteService:
         data = payload.get("data")
         if not isinstance(data, dict) or not data:
             raise ValueError("Invalid Jina Reader response")
-        response_job_id = data.get("_id", data.get("taskId"))
-        # Adaptive status returns the task identity as `_id`; older test and
-        # proxy fixtures may use `taskId`. Bind either spelling exactly.
-        if expected_job_id and response_job_id is not None and response_job_id != expected_job_id:
-            raise ValueError("Jina Reader response does not match requested job")
         return data
 
     @staticmethod
@@ -911,37 +868,20 @@ class WebsiteService:
 
     @classmethod
     def _get_jinareader_url_data(cls, job_id: str, url: str, api_key: str) -> dict[str, Any] | None:
-        if not job_id:
-            response = _jina_http_client.get(
-                f"https://r.jina.ai/{url}",
-                headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
-            )
-            return cls._require_jina_response_data(response, expected_job_id="")
-        else:
-            # Get crawl status first
-            status_response = _adaptive_http_client.post(
-                "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json={"taskId": job_id},
-            )
-            status_data = cls._require_jina_response_data(status_response, expected_job_id=job_id)
-            if status_data.get("status") != "completed":
-                raise ValueError("Crawl job is not completed")
+        """Fetch single-page Jina Reader data or reject legacy sub-page crawl jobs.
 
-            # Get processed data
-            data_response = _adaptive_http_client.post(
-                "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app",
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json={"taskId": job_id, "urls": list(status_data.get("processed", {}).keys())},
-            )
-            processed_data = cls._require_jina_response_data(data_response, expected_job_id=job_id)
-            processed = processed_data.get("processed", {})
-            if not isinstance(processed, dict):
-                raise ValueError("Invalid Jina Reader crawl data response")
-            for item in processed.values():
-                if item.get("data", {}).get("url") == url:
-                    return dict(item.get("data", {}))
-        return None
+        Preconditions: ``url`` is the target page URL; ``job_id`` is empty for single-page crawls or
+        non-empty for legacy sub-page jobs.
+        Postconditions: when ``job_id`` is empty, fetches ``https://r.jina.ai/{url}`` and returns validated
+        response data; when ``job_id`` is non-empty, raises ``ValueError`` without issuing any HTTP request.
+        """
+        if job_id:
+            raise ValueError(_JINA_LEGACY_JOB_UNSUPPORTED_ERROR)
+        response = _jina_http_client.get(
+            f"https://r.jina.ai/{url}",
+            headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+        )
+        return cls._require_jina_response_data(response)
 
     @classmethod
     def _scrape_with_firecrawl(cls, request: ScrapeRequest, api_key: str, config: dict[str, Any]) -> dict[str, Any]:
