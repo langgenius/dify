@@ -130,12 +130,8 @@ class ReceiptCapability(AbstractCapability[Deps]):
 
         ``prepare_model_request`` changes are not persisted, so the line stays
         request-scoped and never accumulates in the agent's message history.
-
-        The occupancy is estimated once here (post-compaction, per attempt) and
-        reused for the ``ContextUsageMeasuredEvent`` this capability emits, so a
-        minimal run tokenizes its history a single time per request while still
-        producing the same per-turn context-usage event Task 7's
-        ``ReportContextUsage`` produced.
+        Occupancy is estimated once here (post-compaction, per attempt) and
+        reused for the emitted ``ContextUsageMeasuredEvent``.
         """
         model = request_context.model
         used_tokens = estimate_context_tokens(

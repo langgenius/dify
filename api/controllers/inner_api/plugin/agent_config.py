@@ -87,7 +87,7 @@ class _ConfigEnvUpdateRequest(_ConfigMutationRequest):
 
 
 class _ConfigNoteUpdateRequest(_ConfigMutationRequest):
-    note: str = Field(min_length=0, max_length=MAX_CONFIG_NOTE_CHARS)
+    note: str = Field(max_length=MAX_CONFIG_NOTE_CHARS)
 
 
 class AgentConfigPromptUpdatePayload(_ConfigMutationRequest):
