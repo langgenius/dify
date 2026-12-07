@@ -22,6 +22,8 @@ from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
     OnlineDriveBrowseFilesRequest,
     OnlineDriveBrowseFilesResponse,
+    OnlineDriveFile,
+    OnlineDriveFileBucket,
 )
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.rag.index_processor.constant.built_in_field import BuiltInField
@@ -38,6 +40,7 @@ from services.data_source.credential_gateway import (
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_service import FileService
 from services.knowledge.documents.contracts import DocumentCreationEnvironment, DocumentCreationLimits
+from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.drive import get_files_in_folder
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
@@ -81,6 +84,7 @@ def queued_batches() -> list[Sequence[RagPipelineInvokeEntity]]:
 def generator(mocker: MockerFixture, sqlite_engine: Engine, queued_batches: list[Sequence[RagPipelineInvokeEntity]]):
     gen = module.PipelineGenerator(
         dispatch=queued_batches.append,
+        read_converted_website=MagicMock(return_value="retrieved page"),
         run_writer=lambda *_: create_autospec(WorkflowExecutionRepository, instance=True),
         node_writer=lambda *_: create_autospec(WorkflowNodeExecutionRepository, instance=True),
         execution_driver=WorkflowRunAgg.run,
@@ -448,6 +452,41 @@ def test_generate_retry_preserves_original_document_for_index_replacement(
     assert application_generate_entity.original_document_id == "document-1"
 
 
+@pytest.mark.parametrize("preview", [False, True], ids=["retry", "preview"])
+def test_generate_resolves_deferred_crawl_from_scoped_document(
+    generator, mocker: MockerFixture, sqlite_session: Session, preview: bool
+) -> None:
+    workflow = _build_workflow(
+        graph={"nodes": [{"id": "web", "data": {"type": "datasource", "provider_type": "website_crawl"}}]}
+    )
+    pipeline, dataset, workflow = _persist_pipeline_scope(sqlite_session, workflow=workflow)
+    execute = mocker.patch.object(generator, "execute", return_value={})
+    selection = {"source_document_id": "document-1", "source_url": "https://example.com", "content": ""}
+    args = {
+        "inputs": {},
+        "start_node_id": "web",
+        "datasource_type": "website_crawl",
+        "datasource_info_list": [selection],
+    }
+    if not preview:
+        args["original_document_id"] = "document-1"
+    generator.generate(
+        session=sqlite_session,
+        dataset=dataset,
+        pipeline=pipeline,
+        workflow=workflow,
+        user=_build_user(),
+        args=args,
+        invoke_from=InvokeFrom.DEBUGGER if preview else InvokeFrom.PUBLISHED_PIPELINE,
+        is_retry=not preview,
+        streaming=False,
+    )
+    generator._read_converted_website.assert_called_once_with(DatasetRef(TENANT_ID, DATASET_ID).document("document-1"))
+    info = execute.call_args.kwargs["application_generate_entity"].datasource_info
+    assert info == {"source_url": "https://example.com", "content": "retrieved page"}
+    assert selection["content"] == ""
+
+
 def test_generate_worker_handles_errors(
     generator,
     mocker: MockerFixture,
@@ -510,7 +549,7 @@ def test_generate_worker_sets_system_user_id_for_external_call(
     execution_driver = mocker.patch.object(generator, "_execution_driver")
     workflow_execution_repository = MagicMock()
     workflow_node_execution_repository = MagicMock()
-    mocker.patch.object(module, "PipelineRunner", return_value=runner_instance)
+    runner = mocker.patch.object(module, "PipelineRunner", return_value=runner_instance)
 
     generator._generate_worker(
         flask_app=flask_app,
@@ -522,7 +561,7 @@ def test_generate_worker_sets_system_user_id_for_external_call(
         workflow_node_execution_repository=workflow_node_execution_repository,
     )
 
-    runner_kwargs = module.PipelineRunner.call_args.kwargs
+    runner_kwargs = runner.call_args.kwargs
     assert runner_kwargs["system_user_id"] == "session"
     assert runner_kwargs["execution_driver"] is execution_driver
     assert runner_kwargs["documents"] is generator._documents
@@ -1009,222 +1048,81 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
     generator._credentials.resolve.assert_not_called()
 
 
-def test_get_files_in_folder_propagates_credential_id(generator):
-    class File:
-        def __init__(self, id, name, type):
-            self.id = id
-            self.name = name
-            self.type = type
-
-    class FilesPage:
-        def __init__(self, files, is_truncated=False, next_page_parameters=None):
-            self.files = files
-            self.is_truncated = is_truncated
-            self.next_page_parameters = next_page_parameters
-
-    class Result:
-        def __init__(self, result):
-            self.result = result
-
-    class Runtime:
-        def datasource_provider_type(self):
-            return DatasourceProviderType.ONLINE_DRIVE
-
-        def online_drive_browse_files(self, user_id, request, provider_type):
-            return iter([Result([FilesPage([File("f1", "file1", "file")])])])
-
-    all_files = []
-
-    get_files_in_folder(
-        datasource_runtime=Runtime(),
-        prefix="root",
-        bucket="b",
-        user_id="user",
-        all_files=all_files,
-        datasource_info={"credential_id": "cred-1"},
+@pytest.fixture
+def drive_runtime() -> OnlineDriveDatasourcePlugin:
+    return OnlineDriveDatasourcePlugin(
+        datasource_entity("drive"), DatasourceRuntime(tenant_id=TENANT_ID), TENANT_ID, "icon", "plugin"
     )
 
+
+def _drive_page(
+    *files: tuple[str, str, str], truncated: bool = False, cursor: dict[str, int] | None = None
+) -> Iterator[OnlineDriveBrowseFilesResponse]:
+    bucket = OnlineDriveFileBucket(
+        files=[OnlineDriveFile(id=identifier, name=name, type=kind, size=1) for identifier, name, kind in files],
+        is_truncated=truncated,
+        next_page_parameters=cursor,
+    )
+    yield OnlineDriveBrowseFilesResponse(result=[bucket])
+
+
+def test_get_files_in_folder_propagates_credential_id(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
+) -> None:
+    mocker.patch.object(drive_runtime, "online_drive_browse_files", return_value=_drive_page(("f1", "file1", "file")))
+    all_files: list = []
+    get_files_in_folder(drive_runtime, "root", "b", "user", all_files, {"credential_id": "cred-1"})
     assert all_files == [{"id": "f1", "name": "file1", "bucket": "b", "credential_id": "cred-1"}]
 
 
-def test_get_files_in_folder_recurses_and_collects(generator):
-    class File:
-        def __init__(self, id, name, type):
-            self.id = id
-            self.name = name
-            self.type = type
-
-    class FilesPage:
-        def __init__(self, files, is_truncated=False, next_page_parameters=None):
-            self.files = files
-            self.is_truncated = is_truncated
-            self.next_page_parameters = next_page_parameters
-
-    class Result:
-        def __init__(self, result):
-            self.result = result
-
-    class Runtime:
-        def __init__(self):
-            self.calls = []
-
-        def datasource_provider_type(self):
-            return DatasourceProviderType.ONLINE_DRIVE
-
-        def online_drive_browse_files(self, user_id, request, provider_type):
-            self.calls.append(request.next_page_parameters)
-            if request.prefix == "fd":
-                return iter([Result([FilesPage([File("f2", "file2", "file")], False, None)])])
-            if request.next_page_parameters is None:
-                return iter(
-                    [
-                        Result(
-                            [FilesPage([File("f1", "file", "file"), File("fd", "folder", "folder")], True, {"page": 2})]
-                        )
-                    ]
-                )
-            return iter([Result([FilesPage([File("f3", "file3", "file")], False, None)])])
-
-    runtime = Runtime()
-    all_files = []
-
-    get_files_in_folder(
-        datasource_runtime=runtime,
-        prefix="root",
-        bucket="b",
-        user_id="user",
-        all_files=all_files,
-        datasource_info={},
+def test_get_files_in_folder_recurses_and_collects(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
+) -> None:
+    browse = mocker.patch.object(
+        drive_runtime,
+        "online_drive_browse_files",
+        side_effect=[
+            _drive_page(("f1", "file", "file"), ("fd", "folder", "folder"), truncated=True, cursor={"page": 2}),
+            _drive_page(("f2", "file2", "file")),
+            _drive_page(("f3", "file3", "file")),
+        ],
     )
-
+    all_files: list = []
+    get_files_in_folder(drive_runtime, "root", "b", "user", all_files, {})
     assert [f["id"] for f in all_files] == ["f1", "f2", "f3"]
-    assert runtime.calls == [None, None, {"page": 2}]
+    requests = [call.kwargs["request"] for call in browse.call_args_list]
+    assert [(request.prefix, request.next_page_parameters) for request in requests] == [
+        ("root", None),
+        ("fd", None),
+        ("root", {"page": 2}),
+    ]
 
 
-def test_get_files_in_folder_handles_empty_folder(generator):
-    """An empty folder must return an empty file list without recursion errors."""
-
-    class FilesPage:
-        def __init__(self, files, is_truncated=False, next_page_parameters=None):
-            self.files = files
-            self.is_truncated = is_truncated
-            self.next_page_parameters = next_page_parameters
-
-    class Result:
-        def __init__(self, result):
-            self.result = result
-
-    class Runtime:
-        def datasource_provider_type(self):
-            return DatasourceProviderType.ONLINE_DRIVE
-
-        def online_drive_browse_files(self, user_id, request, provider_type):
-            # Empty folder: returns a page with no files, not truncated
-            return iter([Result([FilesPage([], False, None)])])
-
-    runtime = Runtime()
-    all_files: list = []
-
-    get_files_in_folder(
-        datasource_runtime=runtime,
-        prefix="empty-folder",
-        bucket="b",
-        user_id="user",
-        all_files=all_files,
-        datasource_info={},
+@pytest.mark.parametrize("truncated", [False, True], ids=["empty", "empty-but-truncated"])
+def test_get_files_in_folder_handles_empty_folder(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture, truncated: bool
+) -> None:
+    browse = mocker.patch.object(
+        drive_runtime,
+        "online_drive_browse_files",
+        return_value=_drive_page(truncated=truncated, cursor={"page": 2} if truncated else None),
     )
-
-    assert all_files == []
-
-
-def test_get_files_in_folder_handles_empty_folder_with_false_truncation(generator):
-    """An empty folder that incorrectly reports is_truncated=True must not recurse forever."""
-
-    call_count = 0
-
-    class FilesPage:
-        def __init__(self, files, is_truncated=False, next_page_parameters=None):
-            self.files = files
-            self.is_truncated = is_truncated
-            self.next_page_parameters = next_page_parameters
-
-    class Result:
-        def __init__(self, result):
-            self.result = result
-
-    class Runtime:
-        def datasource_provider_type(self):
-            return DatasourceProviderType.ONLINE_DRIVE
-
-        def online_drive_browse_files(self, user_id, request, provider_type):
-            nonlocal call_count
-            call_count += 1
-            # Empty folder that incorrectly claims truncation
-            return iter([Result([FilesPage([], True, {"page": 2})])])
-
-    runtime = Runtime()
     all_files: list = []
-
-    get_files_in_folder(
-        datasource_runtime=runtime,
-        prefix="buggy-folder",
-        bucket="b",
-        user_id="user",
-        all_files=all_files,
-        datasource_info={},
-    )
-
+    get_files_in_folder(drive_runtime, "empty", "b", "user", all_files, {})
     assert all_files == []
-    # Should only be called once -- the empty-page guard prevents further recursion
-    assert call_count == 1
+    browse.assert_called_once()
 
 
-def test_get_files_in_folder_handles_self_referencing_folder(generator):
-    """A folder that lists itself as a child must not recurse infinitely."""
-
-    class File:
-        def __init__(self, id, name, type):
-            self.id = id
-            self.name = name
-            self.type = type
-
-    class FilesPage:
-        def __init__(self, files, is_truncated=False, next_page_parameters=None):
-            self.files = files
-            self.is_truncated = is_truncated
-            self.next_page_parameters = next_page_parameters
-
-    class Result:
-        def __init__(self, result):
-            self.result = result
-
-    call_count = 0
-
-    class Runtime:
-        def datasource_provider_type(self):
-            return DatasourceProviderType.ONLINE_DRIVE
-
-        def online_drive_browse_files(self, user_id, request, provider_type):
-            nonlocal call_count
-            call_count += 1
-            # The folder returns itself as a child (self-reference)
-            return iter([Result([FilesPage([File("self-ref", "myfolder", "folder")], False, None)])])
-
-    runtime = Runtime()
+def test_get_files_in_folder_handles_self_referencing_folder(
+    drive_runtime: OnlineDriveDatasourcePlugin, mocker: MockerFixture
+) -> None:
+    browse = mocker.patch.object(
+        drive_runtime, "online_drive_browse_files", return_value=_drive_page(("self-ref", "myfolder", "folder"))
+    )
     all_files: list = []
-
-    get_files_in_folder(
-        datasource_runtime=runtime,
-        prefix="self-ref",
-        bucket="b",
-        user_id="user",
-        all_files=all_files,
-        datasource_info={},
-    )
-
+    get_files_in_folder(drive_runtime, "self-ref", "b", "user", all_files, {})
     assert all_files == []
-    # Should only be called once -- the visited-set guard prevents re-entry
-    assert call_count == 1
+    browse.assert_called_once()
 
 
 UPLOAD_FILE_ID = "00000000-0000-0000-0000-000000000009"
@@ -1297,8 +1195,8 @@ def test_scan_local_file_fails_only_its_own_document_when_the_file_is_rejected(
         {"tenant_id": TENANT_ID, "dataset_id": DATASET_ID, "upload_file_id": UPLOAD_FILE_ID}
     ]
     sqlite_session.expire_all()
-    rejected = sqlite_session.get(Document, DOCUMENT_ID)
-    untouched = sqlite_session.get(Document, OTHER_DOCUMENT_ID)
+    rejected = sqlite_session.get_one(Document, DOCUMENT_ID)
+    untouched = sqlite_session.get_one(Document, OTHER_DOCUMENT_ID)
     assert rejected.indexing_status == "error"
     assert rejected.error == rejection
     assert untouched.indexing_status != "error"

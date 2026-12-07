@@ -1,6 +1,6 @@
 """Datasource-specific extraction input resolvers."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 from configs import dify_config
@@ -20,6 +20,7 @@ from services.extraction.contracts import (
     UploadFileExtractionInput,
     WebsiteInfo,
 )
+from services.knowledge.entities.resource_scope import DocumentRef
 from services.knowledge.indexing.contracts import StoredSource
 from services.knowledge.indexing.errors import (
     IndexingInputSourceError,
@@ -98,11 +99,21 @@ class WebsiteSourceAdapter:
     ) -> None:
         self._jobs = jobs
 
-    def read_page(self, source: StoredSource, *, website_service: WebsiteService) -> str:
+    def read_converted_page(
+        self, ref: DocumentRef, *, load_source: Callable[[DocumentRef], StoredSource], website_service: WebsiteService
+    ) -> str:
+        """Read a converted document's stored crawl for replay, rejecting unresolved sources and empty pages."""
         from services.extraction.processor import ExtractProcessor
 
-        result = ExtractProcessor.extract(self.resolve(source), website_service=website_service)
-        return "\n".join(doc.page_content for doc in result.documents)
+        try:
+            setting = self.resolve(load_source(ref))
+        except IndexingInputSourceError as exc:
+            raise ValueError(str(exc)) from exc
+        result = ExtractProcessor.extract(setting, website_service=website_service)
+        content = "\n".join(doc.page_content for doc in result.documents)
+        if not content.strip():
+            raise ValueError("Website source content is unavailable")
+        return content
 
     def resolve(self, source: StoredSource) -> ExtractSetting:
         info = _required_info(source, "no website crawl info found")

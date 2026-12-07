@@ -20,6 +20,7 @@ from models.dataset import Dataset, DatasetProcessRule, Document, DocumentPipeli
 from models.enums import DataSourceType, DocumentCreatedFrom, ProcessRuleMode
 from models.workflow import Workflow
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.rag_pipeline_repository import DatasetPipelineConversionRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
@@ -155,7 +156,7 @@ def conversion(sqlite_session_factory: sessionmaker[Session]) -> RagPipelineTran
     access = DatasetAccessService(
         datasets=datasets, workspace_roles=WorkspaceRepository(sqlite_session_factory), legacy_permissions_enabled=False
     )
-    return RagPipelineTransformService(store, access, lambda *_: None, lambda _: "stored page content")
+    return RagPipelineTransformService(store, access, lambda *_: None)
 
 
 @pytest.mark.parametrize("foreign_file", [False, True])
@@ -217,7 +218,67 @@ def test_conversion_rechecks_prepared_settings(sqlite_session_factory: sessionma
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, ref.dataset_id).indexing_technique = "economy"
     with pytest.raises(DatasetConcurrentUpdateError):
-        store.bind(ref, "actor", source, None, None, {})
+        store.bind(ref, "actor", source, None, None)
+
+
+@pytest.mark.parametrize("doc_form", ["text_model", "hierarchical_model"])
+def test_conversion_connects_mixed_sources_and_defers_legacy_crawl(
+    conversion: RagPipelineTransformService, sqlite_session_factory: sessionmaker[Session], doc_form: str
+) -> None:
+    ref = DatasetRef("tenant-1", "dataset-1")
+    original = {"provider": "firecrawl", "job_id": "old-job", "mode": "crawl", "url": "https://example.com/page"}
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            make_dataset(
+                provider="vendor",
+                data_source_type=DataSourceType.NOTION_IMPORT,
+                chunk_structure=doc_form,
+                indexing_technique="high_quality",
+            )
+        )
+        session.add(make_upload_file(file_id="file", tenant_id=ref.tenant_id))
+        for doc_id, kind, info in (
+            ("notion", DataSourceType.NOTION_IMPORT, {"notion_page_id": "notion-page"}),
+            ("text", DataSourceType.UPLOAD_FILE, {"upload_file_id": "file"}),
+            ("web", DataSourceType.WEBSITE_CRAWL, original),
+        ):
+            session.add(
+                make_document(
+                    document_id=doc_id, data_source_type=kind, doc_form=doc_form, data_source_info=json.dumps(info)
+                )
+            )
+    result = conversion.transform_dataset(RequestContext("request", None, "user", ref.tenant_id), ref.dataset_id)
+    with sqlite_session_factory() as session:
+        logs = {log.document_id: log for log in session.scalars(select(DocumentPipelineExecutionLog))}
+        assert logs.keys() == {"text", "notion", "web"}
+        assert json.loads(logs["text"].datasource_info)["real_file_id"] == "file"
+        deferred = json.loads(logs["web"].datasource_info)
+        assert deferred["source_document_id"] == "web"
+        assert deferred["content"] == ""
+        for workflow in session.scalars(select(Workflow).where(Workflow.app_id == result["pipeline_id"])):
+            graph = workflow.graph_dict
+            nodes = {node["id"]: node["data"] for node in graph["nodes"]}
+            aggregator_id = next(node_id for node_id, data in nodes.items() if data["type"] == "variable-aggregator")
+            edges = {(edge["source"], edge["target"]) for edge in graph["edges"]}
+            for document_id in ("web", "notion"):
+                start = logs[document_id].datasource_node_id
+                assert (start, aggregator_id) in edges
+                assert [start, "content"] in nodes[aggregator_id]["variables"]
+            file_node = logs["text"].datasource_node_id
+            assert nodes[file_node]["provider_type"] == "local_file"
+            assert any(source == file_node and nodes[target]["type"] == "if-else" for source, target in edges)
+            chunker = next(target for source, target in edges if source == aggregator_id)
+            assert any(source == chunker and nodes[target]["type"] == "knowledge-index" for source, target in edges)
+            assert any(v["variable"] == "firecrawl_url" for v in workflow.rag_pipeline_variables)
+
+    documents = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
+    stored = documents.get_converted_website_source(ref.document("web"))
+    assert stored.source_info is not None
+    assert original.items() <= stored.source_info.items()
+    with pytest.raises(ValueError, match="document not found"):
+        documents.get_converted_website_source(DatasetRef("tenant-1", "other-dataset").document("web"))
+    with pytest.raises(ValueError, match="document not found"):
+        documents.get_converted_website_source(DatasetRef("other-tenant", ref.dataset_id).document("web"))
 
 
 def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(
@@ -255,6 +316,7 @@ def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(
                 {
                     "url": "https://example.com/page",
                     "provider": "watercrawl",
+                    "content": "stored page content",
                     "job_id": "job",
                     "_pending_upload_cleanup_ids": ["detached-file"],
                 }
@@ -393,8 +455,8 @@ def test_concurrent_empty_conversion_reuses_the_first_binding(sqlite_session_fac
     store = DatasetPipelineConversionRepository(sqlite_session_factory)
     first = store.source(ref)
     competing = store.source(ref)
-    winner = store.bind(ref, "user", first, None, None, {})
-    assert store.bind(ref, "another-user", competing, None, None, {}) == winner
+    winner = store.bind(ref, "user", first, None, None)
+    assert store.bind(ref, "another-user", competing, None, None) == winner
     with sqlite_session_factory() as session:
         assert session.get_one(Dataset, ref.dataset_id).pipeline_id == winner
         assert session.scalars(select(Pipeline)).one().created_by == "user"

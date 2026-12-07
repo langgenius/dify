@@ -167,10 +167,11 @@ class WorkspaceTemplateRepository:
         """Insert the shared snapshot only while its published version and workspace name are still valid."""
         workspace_id = scope.context.active_workspace_id
         with self._sessions.begin() as session:
+            # Dataset API key writes acquire the same tenant and dataset rows in this order.
+            _lock_template_workspace(session, workspace_id)
             pipeline = require_pipeline(session, scope, lock=True)
             if not pipeline.is_published or pipeline.workflow_id != source.version_id:
                 raise DatasetConcurrentUpdateError()
-            _lock_template_workspace(session, workspace_id)
             _require_available_template_name(session, workspace_id, name)
 
             max_position = session.scalar(

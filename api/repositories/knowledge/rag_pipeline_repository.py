@@ -30,10 +30,9 @@ from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import (
     PENDING_UPLOAD_CLEANUP_IDS_KEY,
-    StoredSource,
     pending_upload_cleanup_ids,
 )
-from services.rag_pipeline.entity.workflow import WEBSITE_NODES, ConvertedWebsite, TransformSource
+from services.rag_pipeline.entity.workflow import WEBSITE_NODES, TransformSource
 from services.workflow.draft_variables.contracts import DraftOwnerReader
 
 
@@ -167,19 +166,20 @@ class DatasetPipelineConversionRepository:
                 raise DatasetNotFoundError()
             return _transform_source(dataset, session)
 
-    def websites(self, ref: DatasetRef) -> list[StoredSource]:
+    def document_sources(self, ref: DatasetRef) -> tuple[set[str], set[str]]:
+        """Read the source kinds and crawl providers needed to provision the conversion graph."""
+        scope = (Document.tenant_id == ref.tenant_id, Document.dataset_id == ref.dataset_id)
         with self._sessions() as session:
-            rows = session.scalars(
-                select(Document).where(
-                    Document.tenant_id == ref.tenant_id,
-                    Document.dataset_id == ref.dataset_id,
-                    Document.data_source_type == DataSourceType.WEBSITE_CRAWL,
+            kinds = {str(kind) for kind in session.scalars(select(Document.data_source_type).where(*scope).distinct())}
+            providers: set[str] = set()
+            if DataSourceType.WEBSITE_CRAWL in kinds:
+                rows = session.scalars(
+                    select(Document.data_source_info).where(
+                        *scope, Document.data_source_type == DataSourceType.WEBSITE_CRAWL
+                    )
                 )
-            )
-            return [
-                StoredSource(ref.document(row.id), row.data_source_type, row.data_source_info_dict, row.doc_form)
-                for row in rows
-            ]
+                providers = {str(json.loads(info or "{}").get("provider")) for info in rows}
+            return kinds, providers
 
     def bind(
         self,
@@ -188,7 +188,6 @@ class DatasetPipelineConversionRepository:
         expected: TransformSource,
         template: dict[str, Any] | None,
         retrieval_model: dict[str, Any] | None,
-        websites: dict[str, ConvertedWebsite],
     ) -> str:
         """Bind atomically, filling only absent retrieval settings, or reuse a concurrent winner."""
         with self._sessions.begin() as session:
@@ -219,7 +218,7 @@ class DatasetPipelineConversionRepository:
             dataset.updated_by = actor_id
             dataset.updated_at = naive_utc_now()
             if template is not None:
-                _convert_documents(dataset, session, template["workflow"], websites)
+                _convert_documents(dataset, session, template["workflow"])
             return pipeline.id
 
 
@@ -306,9 +305,7 @@ def _create_pipeline(
     return pipeline
 
 
-def _convert_documents(
-    dataset: Dataset, session: Session, workflow: dict[str, Any], websites: dict[str, ConvertedWebsite]
-) -> None:
+def _convert_documents(dataset: Dataset, session: Session, workflow: dict[str, Any]) -> None:
     """Keep document source updates and execution logs in the transaction that binds their workflow."""
     defaults = {
         v["variable"]: v.get("default_value")
@@ -369,18 +366,19 @@ def _convert_documents(
                 },
             }
         elif document.data_source_type == DataSourceType.WEBSITE_CRAWL:
-            page = websites.get(document.id)
-            if page is None or page.original != info:
-                raise DatasetConcurrentUpdateError("Website source changed during conversion")
             datasource_type = DataSourceType.WEBSITE_CRAWL
             node = WEBSITE_NODES.get(str(info.get("provider")))
+            content = info.get("content")
             source = {
                 **info,
                 "source_url": info.get("url"),
-                "content": page.content,
+                "content": content if isinstance(content, str) else "",
                 "title": document.name,
                 "description": "",
             }
+            if not isinstance(content, str) or not content.strip():
+                # Previews and retries reload this document's stored crawl identity before fetching.
+                source["source_document_id"] = document.id
         else:
             raise ValueError(f"Unsupported datasource type for document {document.id}")
         if node is None or node not in starts:

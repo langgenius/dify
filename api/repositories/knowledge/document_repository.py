@@ -1828,6 +1828,19 @@ class SQLAlchemyDocumentRepository:
                 .values(indexing_status=IndexingStatus.ERROR, error=error)
             )
 
+    def get_converted_website_source(self, ref: DocumentRef) -> StoredSource:
+        """Load the legacy crawl identity for a pipeline replay from its owning document."""
+        with self._session_factory() as session:
+            document = _get_document(session, ref)
+            if (
+                document is None
+                or document.data_source_type != DataSourceType.WEBSITE_CRAWL
+                or document.created_from == DocumentCreatedFrom.RAG_PIPELINE
+                or document.data_source_info_dict.get("source_document_id") != ref.document_id
+            ):
+                raise ValueError("Converted website document not found")
+            return StoredSource(ref, document.data_source_type, document.data_source_info_dict, document.doc_form)
+
     def get_estimate_document(self, document_ref: DocumentRef) -> EstimateDocumentRecord | None:
         with self._session_factory() as session:
             document = _get_document(session, document_ref)

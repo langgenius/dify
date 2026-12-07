@@ -53,7 +53,7 @@ from services.data_source.credential_gateway import ActorAwareDatasourceCredenti
 from services.file_service import FileService
 from services.knowledge.documents.creation import check_document_creation_limits
 from services.knowledge.documents.creation_adapters import load_document_creation_environment
-from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY
 from services.rag_pipeline.drive import get_files_in_folder, open_drive_runtime
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
@@ -94,6 +94,7 @@ class PipelineGenerator(BaseAppGenerator):
         ],
         documents: PipelineDocumentStore,
         dispatch: Callable[[Sequence[RagPipelineInvokeEntity]], None],
+        read_converted_website: Callable[[DocumentRef], str],
         credentials: ActorAwareDatasourceCredentialGateway,
         knowledge_retrieval: "KnowledgeRetriever",
         summary_index_service: SummaryIndexServiceProtocol,
@@ -105,6 +106,7 @@ class PipelineGenerator(BaseAppGenerator):
         self._execution_driver = execution_driver
         self._documents = documents
         self._dispatch = dispatch
+        self._read_converted_website = read_converted_website
         self._credentials = credentials
         self._knowledge_retrieval = knowledge_retrieval
         self._summary_index_service = summary_index_service
@@ -214,6 +216,20 @@ class PipelineGenerator(BaseAppGenerator):
         original_id = args.get("original_document_id")
         if original_id and len(datasource_info_list) != 1:
             raise ValueError("Reprocessing a document requires exactly one datasource item")
+        if datasource_type == DatasourceProviderType.WEBSITE_CRAWL:
+            dataset_ref = DatasetRef(pipeline.tenant_id, dataset.id)
+            pages: list[Mapping[str, Any]] = []
+            for item in datasource_info_list:
+                page = dict(item)
+                source_id = page.pop("source_document_id", None)
+                if source_id is not None:
+                    if not isinstance(source_id, str) or not source_id:
+                        raise ValueError("Invalid converted website document reference")
+                    if invoke_from != InvokeFrom.DEBUGGER and source_id != original_id:
+                        raise ValueError("A converted website reference must match the document being reprocessed")
+                    page["content"] = self._read_converted_website(dataset_ref.document(source_id))
+                pages.append(page)
+            datasource_info_list = pages
         documents: list[Document] = []
         publishing = invoke_from == InvokeFrom.PUBLISHED_PIPELINE and not is_retry
         if publishing and not original_id:

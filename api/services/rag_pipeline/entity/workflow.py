@@ -63,9 +63,4 @@ class StepInputs(NamedTuple):
     variables: list[dict[str, Any]]
 
 
-class ConvertedWebsite(NamedTuple):
-    original: dict[str, Any]
-    content: str
-
-
 WEBSITE_NODES = {"firecrawl": "1752565402678", "jinareader": "1752491761974", "watercrawl": "watercrawl"}

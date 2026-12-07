@@ -33,7 +33,6 @@ from services.file_service import FileService
 from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.datasets.application import DatasetModelConfigurationGateway
 from services.knowledge.entities.datasets import DatasetDetailRecord
-from services.knowledge.indexing.contracts import StoredSource
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.adapters.dsl import ConsolePipelineDsl
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
@@ -99,7 +98,6 @@ def build_knowledge_pipeline_services(
     redis: RedisClientWrapper,
     files: FileService,
     retrieval: KnowledgeRetriever,
-    read_page: Callable[[StoredSource], str],
     finish_created_dataset: Callable[[RequestContext, str], DatasetDetailRecord],
     permission_keys: Callable[[RequestContext, str], list[str]],
     credential_queries: CredentialQuery,
@@ -181,6 +179,5 @@ def build_knowledge_pipeline_services(
                 installer=PluginInstaller(),
                 can_install=partial(can_install_pipeline_plugins, sessions=sessions),
             ),
-            read_page,
         ),
     )

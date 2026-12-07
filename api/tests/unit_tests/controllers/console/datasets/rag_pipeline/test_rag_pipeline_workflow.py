@@ -30,7 +30,7 @@ from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
-from models.enums import IndexingStatus, PermissionEnum
+from models.enums import DataSourceType, IndexingStatus, PermissionEnum
 from models.oauth import DatasourceProvider
 from models.workflow import Workflow
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
@@ -108,6 +108,41 @@ def test_publish_keeps_dataset_metadata_filter(
         assert session.get_one(Dataset, DATASET).retrieval_model["metadata_filtering_conditions"] == filters
 
 
+@pytest.mark.parametrize(
+    ("permission", "expected_status"),
+    [(PermissionEnum.ALL_TEAM, 200), (PermissionEnum.ONLY_ME, 403)],
+)
+def test_dataset_operator_workflow_access_without_rbac(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    permission: PermissionEnum,
+    expected_status: int,
+) -> None:
+    """The legacy dataset operator can edit, run, publish and check dependencies within its dataset access."""
+    with sqlite_session_factory.begin() as session:
+        session.scalars(select(TenantAccountJoin)).one().role = TenantAccountRole.DATASET_OPERATOR
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.maintainer = "other"
+        dataset.permission = permission
+
+    monkeypatch.setattr(PipelineGenerator, "generate", lambda *_args, **_kwargs: {"result": "ok"})
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    run: dict[str, object] = {
+        "inputs": {},
+        "datasource_type": "local_file",
+        "datasource_info_list": [],
+        "start_node_id": "node",
+    }
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == expected_status
+    assert client.post(BASE + "/workflows/draft/run", json=run).status_code == expected_status
+    assert client.post(BASE + "/workflows/publish").status_code == expected_status
+    assert client.post(BASE + "/workflows/published/run", json=run).status_code == expected_status
+    assert (
+        client.get(f"/console/api/rag/pipelines/imports/{PIPELINE}/check-dependencies").status_code == expected_status
+    )
+
+
 @pytest.mark.parametrize("suffix", ["/workflows/draft", "/workflow-runs", "/workflows/draft/nodes/node/last-run"])
 def test_private_dataset_denies_other_editor(
     client: FlaskClient, sqlite_session_factory: sessionmaker[Session], suffix: str
@@ -154,6 +189,7 @@ def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
         {"variable": name, "type": "text-input", "label": name, "required": True, "belong_to_node_id": "shared"}
         for name in ("site", "page")
     ]
+    variables[1]["belong_to_node_id"] = "input-node"
     saved = client.post(
         BASE + "/workflows/draft", json={"graph": graph("published"), "rag_pipeline_variables": variables}
     ).get_json()
@@ -195,6 +231,9 @@ def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
     for segment in ("draft", "published"):
         assert [field["variable"] for field in form(segment, "pre-processing")] == ["site", "page"]
         assert form(segment, "processing") == []
+        missing = f"{BASE}/workflows/{segment}/processing/parameters?node_id=missing"
+        assert [field["variable"] for field in client.get(missing).get_json()["variables"]] == ["site"]
+        assert client.get(missing.replace("/processing/", "/pre-processing/")).status_code == 400
         with sqlite_session_factory() as session:
             pipeline = session.get_one(Pipeline, PIPELINE)
             workflow = get_pipeline_workflow(pipeline, session, published=segment == "published")
@@ -273,6 +312,56 @@ def test_run_translates_rate_limit(client: FlaskClient, monkeypatch: pytest.Monk
         json={"inputs": {}, "datasource_type": "x", "datasource_info_list": [], "start_node_id": "node"},
     )
     assert response.status_code == 429
+
+
+def test_reindex_reports_unavailable_legacy_crawl_before_replacing_document(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    graph: dict[str, list[object]] = {
+        "nodes": [{"id": "website", "data": {"type": "datasource", "provider_type": "website_crawl"}}],
+        "edges": [],
+    }
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    stored = {
+        "provider": "firecrawl",
+        "mode": "crawl",
+        "job_id": "old-job",
+        "url": "https://example.com/page",
+        "source_document_id": "page",
+        "content": "",
+    }
+    with sqlite_session_factory.begin() as session:
+        document = make_document(
+            document_id="page",
+            dataset_id=DATASET,
+            tenant_id=TENANT,
+            data_source_type=DataSourceType.WEBSITE_CRAWL,
+            data_source_info=json.dumps(stored),
+        )
+        document.indexing_status = IndexingStatus.COMPLETED
+        session.add(document)
+
+    payload: dict[str, object] = {
+        "inputs": {},
+        "start_node_id": "website",
+        "datasource_type": "website_crawl",
+        "datasource_info_list": [{**stored, "provider_instance_id": "a" * 64}],
+        "original_document_id": "page",
+        "is_preview": False,
+        "response_mode": "blocking",
+    }
+    url = BASE + "/workflows/published/run"
+    for other in (None, "other-doc"):
+        invalid = client.post(url, json={**payload, "original_document_id": other})
+        assert invalid.status_code == 400
+        assert "must match the document" in invalid.get_json()["message"]
+    response = client.post(url, json=payload)
+    assert response.status_code == 400
+    assert "provider instance is not recorded" in response.get_json()["message"]
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "page").indexing_status == IndexingStatus.COMPLETED
+        assert session.scalar(select(DocumentPipelineExecutionLog)) is None
 
 
 def test_stale_variable_only_edits_and_publication_preserve_latest_draft(

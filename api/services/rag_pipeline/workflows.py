@@ -157,19 +157,21 @@ class PipelineWorkflows:
     def parameters(
         self, scope: PipelineScope, node_id: str, *, draft: bool, preprocessing: bool
     ) -> list[dict[str, Any]]:
-        """Select node/shared variables in declaration order, separating datasource and processing inputs."""
+        """Return referenced datasource inputs first, then remaining node or shared processing inputs."""
         inputs = self._versions.step_inputs(scope, draft=draft)
         if inputs is None:
             raise ValueError("Workflow not initialized")
         node = next((n.get("data") for n in inputs.nodes if n.get("id") == node_id), None)
-        if node is None:
+        if preprocessing and not node:
             raise ValueError("Datasource node data not found")
-        used = datasource_variable_names(node.get("datasource_parameters"))
+        used = datasource_variable_names(node.get("datasource_parameters") if node else None)
+        variables = {variable["variable"]: variable for variable in inputs.variables}
+        if preprocessing:
+            return [variable for name, variable in variables.items() if name in used]
         return [
             variable
-            for variable in inputs.variables
-            if variable.get("belong_to_node_id") in (node_id, "shared")
-            and (variable["variable"] in used) == preprocessing
+            for name, variable in variables.items()
+            if name not in used and variable.get("belong_to_node_id") in (node_id, "shared")
         ]
 
 

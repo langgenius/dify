@@ -13,15 +13,14 @@ from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration, RetrievalSetting
 from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.contracts import StoredSource
-from services.rag_pipeline.entity.workflow import WEBSITE_NODES, ConvertedWebsite, TransformSource
+from services.rag_pipeline.entity.workflow import WEBSITE_NODES, TransformSource
 
 _TEMPLATE_PREFIXES = {"upload_file": "file", "website_crawl": "website-crawl", "notion_import": "notion"}
 
 
 class DatasetConversionStore(Protocol):
     def source(self, ref: DatasetRef) -> TransformSource: ...
-    def websites(self, ref: DatasetRef) -> list[StoredSource]: ...
+    def document_sources(self, ref: DatasetRef) -> tuple[set[str], set[str]]: ...
     def bind(
         self,
         ref: DatasetRef,
@@ -29,7 +28,6 @@ class DatasetConversionStore(Protocol):
         expected: TransformSource,
         template: dict[str, Any] | None,
         retrieval_model: dict[str, Any] | None,
-        websites: dict[str, ConvertedWebsite],
     ) -> str: ...
 
 
@@ -39,12 +37,10 @@ class RagPipelineTransformService:
         store: DatasetConversionStore,
         access: DatasetAccess,
         provision: Callable[[dict[str, Any], RequestContext], None],
-        read_page: Callable[[StoredSource], str],
     ) -> None:
         self._store = store
         self._access = access
         self._provision = provision
-        self._read_page = read_page
 
     def transform_dataset(self, context: RequestContext, dataset_id: str) -> dict[str, str]:
         """Admit the dataset, prepare its graph, then bind at most one pipeline to it."""
@@ -57,25 +53,72 @@ class RagPipelineTransformService:
                 raise ValueError("External dataset is not supported")
             retrieval = None
             template = None
-            websites: dict[str, ConvertedWebsite] = {}
             if source.doc_form and (source.datasource_type or source.indexing_technique):
-                template = load_transform_template(source.doc_form, source.datasource_type, source.indexing_technique)
-                pages = self._store.websites(ref)
-                providers = {str((page.source_info or {}).get("provider")) for page in pages}
-                if providers.difference(WEBSITE_NODES) or (pages and source.datasource_type != "website_crawl"):
-                    raise ValueError("Website sources have no matching conversion template")
-                if "watercrawl" in providers:
-                    _add_watercrawl(template)
-                for page in pages:
-                    info = dict(page.source_info or {})
-                    body = info.get("content") or self._read_page(page)
-                    if not isinstance(body, str) or not body.strip():
-                        raise ValueError("Website source content is unavailable")
-                    websites[page.document_ref.document_id] = ConvertedWebsite(info, body)
+                kinds, providers = self._store.document_sources(ref)
+                if source.datasource_type:
+                    kinds.add(source.datasource_type)
+                template = _conversion_template(source.doc_form, source.indexing_technique, kinds, providers)
                 retrieval = _apply_dataset_settings(template, source)
                 self._provision(template, context)
-            pipeline_id = self._store.bind(ref, context.account_id, source, template, retrieval, websites)
+            pipeline_id = self._store.bind(ref, context.account_id, source, template, retrieval)
         return {"dataset_id": dataset_id, "pipeline_id": pipeline_id, "status": "success"}
+
+
+def _conversion_template(
+    doc_form: str, indexing_technique: str | None, kinds: set[str], website_providers: set[str]
+) -> dict[str, Any]:
+    """Build one graph covering the dataset source and the sources used by its existing documents."""
+    if not kinds or kinds.difference(_TEMPLATE_PREFIXES):
+        raise ValueError("Unsupported datasource type")
+    if website_providers.difference(WEBSITE_NODES):
+        raise ValueError("Website sources have no matching conversion template")
+
+    # The file template already merges extracted text before chunking. The website template
+    # does the same for crawler output. Notion supplies text directly to either aggregator.
+    templates = {
+        kind: load_transform_template(doc_form, kind, indexing_technique)
+        for kind in ("upload_file", "website_crawl", "notion_import")
+        if kind in kinds
+    }
+    if "watercrawl" in website_providers:
+        _add_watercrawl(templates["website_crawl"])
+    base, *additional = templates.values()
+    for donor in additional:
+        _merge_text_sources(base, donor)
+    return base
+
+
+def _merge_text_sources(base: dict[str, Any], donor: dict[str, Any]) -> None:
+    """Connect the donor's text-producing datasources to the base template's chunker input."""
+    workflow = base["workflow"]
+    graph = workflow["graph"]
+    aggregator = next(n for n in graph["nodes"] if n["data"]["type"] == "variable-aggregator")
+    source_workflow = donor["workflow"]
+    sources = [n for n in source_workflow["graph"]["nodes"] if n["data"]["type"] == "datasource"]
+    source_ids = {node["id"] for node in sources}
+    bottom = max(node["position"]["y"] + node.get("height", 100) for node in graph["nodes"])
+    for node in sources:
+        bottom += 100
+        position = {"x": aggregator["position"]["x"] - 320, "y": bottom}
+        node.update(position=position, positionAbsolute=position.copy())
+        bottom += node.get("height", 100)
+        graph["nodes"].append(node)
+        edge = next(e for e in source_workflow["graph"]["edges"] if e["source"] == node["id"])
+        graph["edges"].append(
+            {
+                **edge,
+                "id": f"{node['id']}-source-{aggregator['id']}-target",
+                "target": aggregator["id"],
+                "data": {**edge["data"], "targetType": "variable-aggregator"},
+            }
+        )
+        aggregator["data"]["variables"].append([node["id"], "content"])
+    workflow["rag_pipeline_variables"].extend(
+        variable
+        for variable in source_workflow["rag_pipeline_variables"]
+        if variable["belong_to_node_id"] in source_ids
+    )
+    base["dependencies"].extend(dep for dep in donor["dependencies"] if dep not in base["dependencies"])
 
 
 def _add_watercrawl(template: dict[str, Any]) -> None:

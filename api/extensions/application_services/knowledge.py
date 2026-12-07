@@ -216,7 +216,13 @@ def build_knowledge_services(
         finalizer=KnowledgeRetrievalFinalizer(session_factory=database_client),
         limits=limits,
     )
+
     pipeline_generator = PipelineGenerator(
+        read_converted_website=partial(
+            website_sources.read_converted_page,
+            load_source=documents.get_converted_website_source,
+            website_service=website_jobs,
+        ),
         dispatch=partial(dispatch_pipeline_jobs, files=files),
         run_writer=partial(WorkflowRepositoryFactory.create_workflow_execution_repository, database_client),
         node_writer=partial(
@@ -317,7 +323,6 @@ def build_knowledge_services(
             redis,
             files,
             retrieval,
-            partial(website_sources.read_page, website_service=website_jobs),
             dataset_application.finish_created_dataset,
             rbac_members.dataset_permission_keys,
             credential_queries,
