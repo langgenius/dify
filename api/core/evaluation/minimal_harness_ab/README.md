@@ -54,15 +54,49 @@ Report generation is decoupled from how runs are produced through the
 `AgentRunner` protocol. To evaluate real models:
 
 1. Add one model per tier (`frontier`, `weak`) to the task-set `models` list.
-2. For each `(task, profile, model)`, run the Agent App once with that harness
-   profile, then record a `RunOutcome` (final output, turns, tokens in/out,
-   context peak tokens and window, elapsed, optional cost).
-3. Write the outcomes to a `{"runs": [...]}` JSON file and pass it via `--runs`.
+2. Provide an adapter that runs one Agent App turn per `(task, profile, model)`
+   cell and returns a `RunOutcome`.
+3. Collect the matrix into a `{"runs": [...]}` file, then evaluate it with the
+   `--runs` command above.
 
-A live collector can implement `AgentRunner` against
-`clients.agent_backend.AgentBackendRunClient` (create a run with the standard or
-minimal harness profile, stream events, read `RunSucceededEventData` usage) and
-feed the resulting `RunOutcome` objects to `evaluate(...)` directly.
+### Live collector scaffold
+
+`collect.py` owns matrix iteration, per-cell failure capture, and serialization;
+deployment specifics stay in an injected adapter. The adapter is a factory
+`module:factory` that returns an `AgentRunner` (`run(task, *, profile, model)`;
+either `standard` or `minimal`).
+
+```bash
+cd api
+uv run --project . python -m core.evaluation.minimal_harness_ab.collect \
+  --taskset core/evaluation/minimal_harness_ab/examples/tasks.json \
+  --adapter my_deployment.eval:build_runner \
+  --out /tmp/minimal_harness_runs.json
+```
+
+The shipped reference adapter wires the public run protocol:
+
+```python
+from core.evaluation.minimal_harness_ab.collect import AgentBackendRunner
+from clients.agent_backend.client import DifyAgentBackendRunClient
+
+
+def build_runner() -> AgentBackendRunner:
+    return AgentBackendRunner(
+        client=DifyAgentBackendRunClient(...),
+        request_factory=build_request,  # (task, *, profile, model) -> CreateRunRequest
+    )
+```
+
+`build_request` must apply the requested harness profile to the request
+composition and force compaction off for `minimal`. The reference adapter maps
+the terminal event's tokens, cost, and elapsed time; the public protocol does not
+report turn count or context occupancy, so a deployment that records those must
+supply its own `AgentRunner`.
+
+A cell whose run raises is recorded with `error` set instead of aborting the
+matrix, so the report scores it as a failure. `collect` exits `0` when every cell
+ran and `1` when any cell recorded an error.
 
 ## Guarantees
 

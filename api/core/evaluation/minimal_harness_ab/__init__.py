@@ -7,6 +7,14 @@ report, failing when a weak-tier model regresses past the agreed threshold.
 
 from __future__ import annotations
 
+from .collect import (
+    DEFAULT_PROFILES,
+    AgentBackendRunner,
+    collect_main,
+    collect_runs,
+    load_agent_runner,
+    write_runs,
+)
 from .evaluate import evaluate
 from .models import (
     CheckerKind,
@@ -30,6 +38,8 @@ from .threshold import DEFAULT_ALLOWED_DROP, check_weak_tier
 
 __all__ = [
     "DEFAULT_ALLOWED_DROP",
+    "DEFAULT_PROFILES",
+    "AgentBackendRunner",
     "AgentRunner",
     "CheckerKind",
     "CheckerSpec",
@@ -47,10 +57,14 @@ __all__ = [
     "ThresholdResult",
     "ThresholdViolation",
     "check_weak_tier",
+    "collect_main",
+    "collect_runs",
     "evaluate",
+    "load_agent_runner",
     "load_runs",
     "load_taskset",
     "render_markdown",
     "score_outcome",
     "to_json_dict",
+    "write_runs",
 ]
