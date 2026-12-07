@@ -1,5 +1,4 @@
 import type { LexicalEditor } from 'lexical'
-import type { FC } from 'react'
 import type {
   AgentOutputBlockType,
   ContextBlockType,
@@ -127,7 +126,7 @@ type Captures = {
   editor: LexicalEditor | null
 }
 
-const CaptureEditor: FC<{ captures: Captures }> = ({ captures }) => {
+const CaptureEditor = ({ captures }: { captures: Captures }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -139,18 +138,7 @@ const CaptureEditor: FC<{ captures: Captures }> = ({ captures }) => {
 
 const CONTENT_EDITABLE_TEST_ID = 'component-picker-ce'
 
-const MinimalEditor: FC<{
-  triggerString: string
-  contextBlock?: ContextBlockType
-  queryBlock?: QueryBlockType
-  variableBlock?: VariableBlockType
-  workflowVariableBlock?: WorkflowVariableBlockType
-  agentOutputBlock?: AgentOutputBlockType
-  currentBlock?: CurrentBlockType
-  errorMessageBlock?: ErrorMessageBlockType
-  lastRunBlock?: LastRunBlockType
-  captures: Captures
-}> = ({
+const MinimalEditor = ({
   triggerString,
   contextBlock,
   queryBlock,
@@ -161,6 +149,17 @@ const MinimalEditor: FC<{
   errorMessageBlock,
   lastRunBlock,
   captures,
+}: {
+  triggerString: string
+  contextBlock?: ContextBlockType
+  queryBlock?: QueryBlockType
+  variableBlock?: VariableBlockType
+  workflowVariableBlock?: WorkflowVariableBlockType
+  agentOutputBlock?: AgentOutputBlockType
+  currentBlock?: CurrentBlockType
+  errorMessageBlock?: ErrorMessageBlockType
+  lastRunBlock?: LastRunBlockType
+  captures: Captures
 }) => {
   const initialConfig = useMemo(
     () => ({

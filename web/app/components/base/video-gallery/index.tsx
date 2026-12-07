@@ -1,12 +1,11 @@
-import type { FC } from 'react'
 import { memo } from 'react'
 import VideoPlayer from './VideoPlayer'
 
-type Props = Readonly<{
+type Props = {
   srcs: string[]
-}>
+}
 
-const VideoGallery: FC<Props> = ({ srcs }) => {
+const VideoGallery = ({ srcs }: Props) => {
   const validSrcs = srcs.filter((src) => src)
   if (validSrcs.length === 0) return null
 

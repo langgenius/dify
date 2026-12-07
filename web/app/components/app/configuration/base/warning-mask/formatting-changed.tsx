@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,7 +21,7 @@ const icon = (
   </svg>
 )
 
-const FormattingChanged: FC<IFormattingChangedProps> = ({ onConfirm, onCancel }) => {
+const FormattingChanged = ({ onConfirm, onCancel }: IFormattingChangedProps) => {
   const { t } = useTranslation(['appDebug', 'common'])
 
   return (

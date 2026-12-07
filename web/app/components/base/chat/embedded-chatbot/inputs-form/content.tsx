@@ -19,9 +19,9 @@ import { InputVarType } from '@/app/components/workflow/types'
 import { AppSourceType } from '@/service/share'
 import { useEmbeddedChatbotContext } from '../context'
 
-type Props = Readonly<{
+type Props = {
   showTip?: boolean
-}>
+}
 
 const InputsFormContent = ({ showTip }: Props) => {
   const { t } = useTranslation(['share', 'workflow'])

@@ -7,11 +7,11 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { appDefaultIconBackground } from '@/config'
 
-type Props = Readonly<{
+type Props = {
   data?: SiteInfo
   isShow: boolean
   onClose: () => void
-}>
+}
 
 const InfoModal = ({ isShow, onClose, data }: Props) => {
   const { t } = useTranslation(['common'])

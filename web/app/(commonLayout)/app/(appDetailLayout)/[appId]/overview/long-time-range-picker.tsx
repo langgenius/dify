@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PeriodParams } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import {
@@ -20,13 +19,13 @@ type TimePeriodOption = {
   name: string
 }
 
-type Props = Readonly<{
+type Props = {
   periodMapping: { [key: string]: { value: number; name: TimePeriodName } }
   onSelect: (payload: PeriodParams) => void
   queryDateFormat: string
-}>
+}
 
-const LongTimeRangePicker: FC<Props> = ({ periodMapping, onSelect, queryDateFormat }) => {
+const LongTimeRangePicker = ({ periodMapping, onSelect, queryDateFormat }: Props) => {
   const { t } = useTranslation(['appLog', 'common'])
   const items = useMemo<TimePeriodOption[]>(() => {
     return Object.entries(periodMapping).map(([key, period]) => ({

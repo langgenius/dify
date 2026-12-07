@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import s from './style.module.css'
 
-type Props = Readonly<{
+type Props = {
   message: string
   className?: string
-}>
+}
 const PromptToast = ({ message, className }: Props) => {
   const { t } = useTranslation(['appGeneration'])
   const [isFold, { toggle: toggleFold }] = useBoolean(false)

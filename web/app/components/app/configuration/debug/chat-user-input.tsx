@@ -16,9 +16,9 @@ import { useTranslation } from 'react-i18next'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
-type Props = Readonly<{
+type Props = {
   inputs: Inputs
-}>
+}
 
 function formatChatInputValue(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')

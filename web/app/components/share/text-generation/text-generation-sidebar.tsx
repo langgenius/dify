@@ -1,5 +1,5 @@
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
-import type { FC, RefObject } from 'react'
+import type { RefObject } from 'react'
 import type { InputValueTypes, TextGenerationCustomConfig, TextGenerationRunControl } from './types'
 import type { AccessMode } from '@/models/access-control'
 import type { PromptConfig, SavedMessage, TextToSpeechConfig } from '@/models/debug'
@@ -60,7 +60,7 @@ type TextGenerationSidebarProps = {
   visionConfig: VisionSettings
 }
 
-const TextGenerationSidebar: FC<TextGenerationSidebarProps> = ({
+const TextGenerationSidebar = ({
   allTasksRun,
   connectionsReady = true,
   isConfiguringConnections = false,
@@ -87,7 +87,7 @@ const TextGenerationSidebar: FC<TextGenerationSidebarProps> = ({
   systemFeatures,
   textToSpeechConfig,
   visionConfig,
-}) => {
+}: TextGenerationSidebarProps) => {
   const { t } = useTranslation(['share'])
   const entry = useWebAppEntry()
   const showAccountFooter =

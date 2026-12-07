@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo } from 'react'
 import Annotation from '@/app/components/app/annotation'
@@ -9,12 +8,12 @@ import WorkflowLog from '@/app/components/app/workflow-log'
 import { PageType } from '@/app/components/base/features/new-feature-panel/annotation-reply/type'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   pageType: PageType
-}>
+}
 
-const LogAnnotation: FC<Props> = ({ appId, pageType }) => {
+const LogAnnotation = ({ appId, pageType }: Props) => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
       input: { params: { app_id: appId } },

@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   isVariable?: boolean
   onIsVariableChange?: (isVariable: boolean) => void
-}>
+}
 
-const TypeSwitch: FC<Props> = ({ className, isVariable, onIsVariableChange }) => {
+const TypeSwitch = ({ className, isVariable, onIsVariableChange }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   return (
     <button

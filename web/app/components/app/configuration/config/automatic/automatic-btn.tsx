@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 type IAutomaticBtnProps = {
   onClick: () => void
 }
-const AutomaticBtn: FC<IAutomaticBtnProps> = ({ onClick }) => {
+const AutomaticBtn = ({ onClick }: IAutomaticBtnProps) => {
   const { t } = useTranslation(['appDebug'])
 
   return (

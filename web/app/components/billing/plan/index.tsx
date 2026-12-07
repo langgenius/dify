@@ -1,6 +1,5 @@
 'use client'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
-import type { FC } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -21,9 +20,9 @@ import Professional from './assets/professional'
 import Sandbox from './assets/sandbox'
 import Team from './assets/team'
 
-type Props = Readonly<{
+type Props = {
   loc: string
-}>
+}
 
 const selectEducationPlanStatus = ({ allow_refresh, is_student }: EducationStatusResponse) => ({
   isAboutToExpire: allow_refresh,
@@ -36,7 +35,7 @@ export function PlanLoading() {
   )
 }
 
-const PlanComp: FC<Props> = ({ loc }) => {
+const PlanComp = ({ loc }: Props) => {
   const { t } = useTranslation(['billing', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),

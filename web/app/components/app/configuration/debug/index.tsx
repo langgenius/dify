@@ -1,7 +1,6 @@
 'use client'
 
 import type { AppModelConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { DebugWithSingleModelRefType } from './debug-with-single-model'
 import type { ModelAndParameter } from './types'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
@@ -63,7 +62,7 @@ type IDebug = {
   onMultipleModelConfigsChange: (multiple: boolean, modelConfigs: ModelAndParameter[]) => void
 }
 
-const Debug: FC<IDebug> = ({
+const Debug = ({
   isPreview = false,
   onSetting,
   inputs,
@@ -71,7 +70,7 @@ const Debug: FC<IDebug> = ({
   debugWithMultipleModel,
   multipleModelConfigs,
   onMultipleModelConfigsChange,
-}) => {
+}: IDebug) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'modelProvider'])
   const {
     canTestAndRun = false,

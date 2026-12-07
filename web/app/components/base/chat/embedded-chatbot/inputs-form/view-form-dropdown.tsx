@@ -4,9 +4,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { useTranslation } from 'react-i18next'
 import InputsFormContent from '@/app/components/base/chat/embedded-chatbot/inputs-form/content'
 
-type Props = Readonly<{
+type Props = {
   iconColor?: string
-}>
+}
 
 const ViewFormDropdown = ({ iconColor }: Props) => {
   const { t } = useTranslation(['share'])

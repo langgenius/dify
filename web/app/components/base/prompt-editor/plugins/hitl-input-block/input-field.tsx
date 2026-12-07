@@ -1,5 +1,4 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
-import type { FC } from 'react'
 import type { Item as TypeSelectItem } from '@/app/components/app/configuration/config-var/config-modal/type-select'
 import type {
   FormInputItem,
@@ -47,14 +46,14 @@ type InputFieldProps = {
   onChange: (newPayload: FormInputItem) => void
   onCancel: () => void
 }
-const InputField: FC<InputFieldProps> = ({
+const InputField = ({
   nodeId,
   isEdit,
   payload,
   unavailableVariableNames = [],
   onChange,
   onCancel,
-}) => {
+}: InputFieldProps) => {
   const formatForDisplay = useFormatForDisplay()
   const rootRef = useRef<HTMLFormElement>(null)
   const outputVariableNameInputId = useId()

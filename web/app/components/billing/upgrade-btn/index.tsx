@@ -1,6 +1,6 @@
 'use client'
 
-import type { CSSProperties, FC } from 'react'
+import type { CSSProperties } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -14,7 +14,7 @@ import {
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { PremiumBadgeButton } from '../../base/premium-badge'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   style?: CSSProperties
   isFull?: boolean
@@ -24,11 +24,11 @@ type Props = Readonly<{
   onClick?: () => void
   loc?: string
   labelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | 'triggerLimitModal.upgrade'
-}>
+}
 
 type GtagHandler = (command: 'event', action: 'click_upgrade_btn', payload: { loc: string }) => void
 
-const UpgradeBtn: FC<Props> = ({
+const UpgradeBtn = ({
   className,
   size = 'm',
   style,
@@ -37,7 +37,7 @@ const UpgradeBtn: FC<Props> = ({
   onClick: _onClick,
   loc,
   labelKey,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['billing'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),

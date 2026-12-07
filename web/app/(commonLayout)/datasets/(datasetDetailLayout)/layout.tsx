@@ -1,11 +1,11 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { memo } from 'react'
 
 export type IDatasetDetail = {
   children: ReactNode
 }
 
-const AppDetail: FC<IDatasetDetail> = ({ children }) => {
+const AppDetail = ({ children }: IDatasetDetail) => {
   return <>{children}</>
 }
 

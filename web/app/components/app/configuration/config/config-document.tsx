@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
@@ -9,7 +8,7 @@ import { useFeatures, useFeaturesStore } from '@/app/components/base/features/ho
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
-const ConfigDocument: FC = () => {
+const ConfigDocument = () => {
   const titleId = useId()
 
   const { t } = useTranslation(['fileUpload'])

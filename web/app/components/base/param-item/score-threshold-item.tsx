@@ -1,10 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ParamItem from '.'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   value?: number
   onChange: (key: string, value: number) => void
@@ -12,7 +11,7 @@ type Props = Readonly<{
   hasSwitch?: boolean
   onSwitchChange?: (key: string, enable: boolean) => void
   disabled?: boolean
-}>
+}
 
 const VALUE_LIMIT = {
   default: 0.7,
@@ -29,7 +28,7 @@ const normalizeScoreThreshold = (value?: number): number => {
   return Math.min(VALUE_LIMIT.max, Math.max(VALUE_LIMIT.min, roundedValue))
 }
 
-const ScoreThresholdItem: FC<Props> = ({
+const ScoreThresholdItem = ({
   className,
   value,
   enable,
@@ -37,7 +36,7 @@ const ScoreThresholdItem: FC<Props> = ({
   hasSwitch,
   onSwitchChange,
   disabled = false,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug'])
   const handleParamChange = (key: string, nextValue: number) => {
     onChange(key, normalizeScoreThreshold(nextValue))

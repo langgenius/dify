@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -7,7 +6,7 @@ type IHasNotSetAPIProps = {
   onSetting: () => void
 }
 
-const HasNotSetAPI: FC<IHasNotSetAPIProps> = ({ onSetting }) => {
+const HasNotSetAPI = ({ onSetting }: IHasNotSetAPIProps) => {
   const { t } = useTranslation(['appDebug'])
 
   return (

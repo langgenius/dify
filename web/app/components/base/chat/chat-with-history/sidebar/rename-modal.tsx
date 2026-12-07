@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -23,7 +22,7 @@ type IRenameModalProps = {
   onSave: (name: string) => void
 }
 
-const RenameModal: FC<IRenameModalProps> = ({ isShow, saveLoading, name, onClose, onSave }) => {
+const RenameModal = ({ isShow, saveLoading, name, onClose, onSave }: IRenameModalProps) => {
   const { t } = useTranslation(['common'])
   const [tempName, setTempName] = useState(name)
   const conversationNamePlaceholder = t(($) => $['chat.conversationNamePlaceholder'], {

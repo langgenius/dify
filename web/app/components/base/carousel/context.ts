@@ -7,11 +7,11 @@ type UseCarouselParameters = Parameters<typeof useEmblaCarousel>
 type CarouselOptions = UseCarouselParameters[0]
 type CarouselPlugin = UseCarouselParameters[1]
 
-export type CarouselProps = Readonly<{
+export type CarouselProps = {
   opts?: CarouselOptions
   plugins?: CarouselPlugin
   orientation?: 'horizontal' | 'vertical'
-}>
+}
 
 export type CarouselContextValue = {
   carouselRef: ReturnType<typeof useEmblaCarousel>[0]

@@ -3,7 +3,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId } from 'react'
 
-type Props = Readonly<{
+type Props = {
   icon: ReactNode
   title: ReactNode
   tooltip?: ReactNode
@@ -15,7 +15,7 @@ type Props = Readonly<{
   onChange?: (state: boolean) => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
-}>
+}
 
 const FeatureCard = ({
   icon,

@@ -1,7 +1,7 @@
 'use client'
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC, SVGProps } from 'react'
+import type { SVGProps } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
@@ -34,7 +34,7 @@ const ThreeDotsIcon = ({ className }: SVGProps<SVGElement>) => {
   )
 }
 
-const EmptyElement: FC<{ appDetail: AppDetailWithSite }> = ({ appDetail }) => {
+const EmptyElement = ({ appDetail }: { appDetail: AppDetailWithSite }) => {
   const { t } = useTranslation(['appLog'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),

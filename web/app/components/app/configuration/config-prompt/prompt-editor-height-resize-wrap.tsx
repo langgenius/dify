@@ -1,5 +1,5 @@
 'use client'
-import type { FC, JSX, MouseEvent as ReactMouseEvent } from 'react'
+import type { JSX, MouseEvent as ReactMouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useDebounceFn } from 'ahooks'
@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   height: number
   minHeight: number
@@ -15,9 +15,9 @@ type Props = Readonly<{
   children: JSX.Element
   footer?: JSX.Element
   hideResize?: boolean
-}>
+}
 
-const PromptEditorHeightResizeWrap: FC<Props> = ({
+const PromptEditorHeightResizeWrap = ({
   className,
   height,
   minHeight,
@@ -25,7 +25,7 @@ const PromptEditorHeightResizeWrap: FC<Props> = ({
   children,
   footer,
   hideResize,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common'])
   const editorId = useId()
   const resizeDescriptionId = useId()

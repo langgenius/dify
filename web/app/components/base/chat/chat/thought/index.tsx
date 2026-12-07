@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ThoughtItem, ToolInfoInThought } from '../type'
 import { memo } from 'react'
 import { useLocale } from '#i18n'
@@ -20,7 +19,7 @@ function getValue(value: string, isValueArray: boolean, index: number) {
   return value
 }
 
-const Thought: FC<IThoughtProps> = ({ thought, isFinished }) => {
+const Thought = ({ thought, isFinished }: IThoughtProps) => {
   const language = getPluginLanguage(useLocale())
   const [toolNames, isValueArray]: [string[], boolean] = (() => {
     try {

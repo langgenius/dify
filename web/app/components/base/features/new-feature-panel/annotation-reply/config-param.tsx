@@ -1,12 +1,16 @@
 'use client'
-import type { FC, JSX } from 'react'
+import type { JSX } from 'react'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useId } from 'react'
 
-export const Item: FC<{ title: string; tooltip: string; children: JSX.Element }> = ({
+export const Item = ({
   title,
   tooltip,
   children,
+}: {
+  title: string
+  tooltip: string
+  children: JSX.Element
 }) => {
   const titleId = useId()
 

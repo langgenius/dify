@@ -2,7 +2,7 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { Dayjs } from 'dayjs'
 import type { SelectorParam } from 'i18next'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ChartRow } from './app-chart-utils'
 import type { BizChartConfig, ChartResponse } from './chart-queries'
 import { Button } from '@langgenius/dify-ui/button'
@@ -110,7 +110,7 @@ function ChartFrame({
 
 const ECHARTS_RENDER_OPTIONS = { renderer: 'svg' as const }
 
-const Chart: FC<IChartProps> = ({
+const Chart = ({
   basicInfo: { title, explanation },
   chartType = 'conversations',
   chartData,
@@ -119,7 +119,7 @@ const Chart: FC<IChartProps> = ({
   unit = '',
   yMax,
   className,
-}) => {
+}: IChartProps) => {
   const { t } = useTranslation(['appOverview'])
   const statistics = chartData.data
   const yField = getChartValueField(statistics, valueKey)

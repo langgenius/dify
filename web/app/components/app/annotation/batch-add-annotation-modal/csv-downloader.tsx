@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -17,7 +16,7 @@ const CSV_TEMPLATE_QA_CN = [
   ['问题 2', '答案 2'],
 ]
 
-const CSVDownload: FC = () => {
+const CSVDownload = () => {
   const { t } = useTranslation(['appAnnotation', 'share'])
 
   const locale = useLocale()

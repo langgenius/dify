@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -16,7 +15,7 @@ type IConfigSelectProps = {
   errorId?: string
 }
 
-const ConfigSelect: FC<IConfigSelectProps> = ({ options, onChange, errorMessage, errorId }) => {
+const ConfigSelect = ({ options, onChange, errorMessage, errorId }: IConfigSelectProps) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const [focusID, setFocusID] = useState<number | null>(null)
   const [deletingID, setDeletingID] = useState<number | null>(null)

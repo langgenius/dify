@@ -6,10 +6,10 @@ import InputsFormContent from '@/app/components/base/chat/embedded-chatbot/input
 import { AppSourceType } from '@/service/share'
 import { useEmbeddedChatbotContext } from '../context'
 
-type Props = Readonly<{
+type Props = {
   collapsed: boolean
   setCollapsed: (collapsed: boolean) => void
-}>
+}
 
 const InputsFormNode = ({ collapsed, setCollapsed }: Props) => {
   const { t } = useTranslation(['common', 'share'])

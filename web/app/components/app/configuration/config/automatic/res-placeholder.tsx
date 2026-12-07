@@ -1,9 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-const ResPlaceholder: FC = () => {
+const ResPlaceholder = () => {
   const { t } = useTranslation(['appGeneration'])
   return (
     <div className="flex min-w-0 flex-col items-center justify-center space-y-3 px-8 xl:h-full xl:flex-1">

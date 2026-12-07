@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
@@ -10,7 +9,7 @@ import { VarType } from '@/app/components/workflow/types'
 import TagLabel from './tag-label'
 import TypeSwitch from './type-switch'
 
-type Props = Readonly<{
+type Props = {
   isVariable?: boolean
   onIsVariableChange?: (isVariable: boolean) => void
   nodeId: string
@@ -18,7 +17,7 @@ type Props = Readonly<{
   onValueSelectorChange?: (valueSelector: ValueSelector | string) => void
   value?: string
   onValueChange?: (value: string) => void
-}>
+}
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
 
@@ -64,7 +63,7 @@ const Placeholder = ({ varPickerProps, onTypeClick }: PlaceholderProps) => {
   )
 }
 
-const PrePopulate: FC<Props> = ({
+const PrePopulate = ({
   isVariable = false,
   onIsVariableChange,
   nodeId,
@@ -72,7 +71,7 @@ const PrePopulate: FC<Props> = ({
   onValueSelectorChange,
   value,
   onValueChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const [onPlaceholderClicked, setOnPlaceholderClicked] = useState(false)
   const handleTypeChange = useCallback(

@@ -2,7 +2,6 @@ import type {
   ProviderModelWithStatusEntity,
   ProviderWithModelsResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { ModelAndParameter } from '../configuration/debug/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -19,11 +18,11 @@ type PublishWithMultipleModelProps = {
   multipleModelConfigs: ModelAndParameter[]
   onSelect: (v: ModelAndParameter) => void
 }
-const PublishWithMultipleModel: FC<PublishWithMultipleModelProps> = ({
+const PublishWithMultipleModel = ({
   disabled = false,
   multipleModelConfigs,
   onSelect,
-}) => {
+}: PublishWithMultipleModelProps) => {
   const { t } = useTranslation(['appDebug'])
   const language = useLanguage()
   const { data: textGenerationModelList = [] } = useQuery(

@@ -1,6 +1,5 @@
 'use client'
 import type { JsonObject } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
@@ -154,7 +153,7 @@ const normalizeWorkflowPreviewGraph = (graph: JsonObject) => {
   }
 }
 
-const FlowAppPreview: FC<Props> = ({ appId, className }) => {
+const FlowAppPreview = ({ appId, className }: Props) => {
   const { data, isLoading } = useQuery(
     consoleQuery.trialApps.byAppId.workflows.get.queryOptions({
       input: { params: { app_id: appId } },

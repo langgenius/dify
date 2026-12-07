@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 
@@ -13,7 +13,7 @@ type IFeaturePanelProps = {
   children?: ReactNode
 }
 
-const FeaturePanel: FC<IFeaturePanelProps> = ({
+const FeaturePanel = ({
   className,
   headerIcon,
   title,
@@ -21,7 +21,7 @@ const FeaturePanel: FC<IFeaturePanelProps> = ({
   hasHeaderBottomBorder,
   noBodySpacing,
   children,
-}) => {
+}: IFeaturePanelProps) => {
   return (
     <div
       className={cn(

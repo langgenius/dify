@@ -1,5 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentProps, FC, ReactElement } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import type { FormValue, ModelParameterRule } from '../declarations'
 import type {
   ModelSelectorModelPredicate,
@@ -65,7 +65,7 @@ export type ModelParameterModalProps = Pick<PopoverContentProps, 'side' | 'align
   modelSuggestionPredicate?: ModelSelectorModelPredicate
 }
 
-const ModelParameterModal: FC<ModelParameterModalProps> = ({
+const ModelParameterModal = ({
   trigger,
   onClose,
   triggerContainerClassName,
@@ -92,7 +92,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
   showModelMeta,
   modelPredicate,
   modelSuggestionPredicate,
-}) => {
+}: ModelParameterModalProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
   const [open, setOpen] = useState(false)
   const { currentProvider, currentModel, activeTextGenerationModelList } =

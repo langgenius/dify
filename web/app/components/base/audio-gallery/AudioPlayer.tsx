@@ -1,15 +1,15 @@
-import type { FC, MouseEvent, TouchEvent } from 'react'
+import type { MouseEvent, TouchEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useResolvedTheme } from '@/features/theme/hooks'
 
-type AudioPlayerProps = Readonly<{
+type AudioPlayerProps = {
   src?: string // Keep backward compatibility
   srcs?: string[] // Support multiple sources
-}>
-const AudioPlayer: FC<AudioPlayerProps> = ({ src, srcs }) => {
+}
+const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
   const { t } = useTranslation(['common'])
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)

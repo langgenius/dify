@@ -17,10 +17,10 @@ import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import { getErrorMessage } from '@/utils/error-message'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const AnnotationReply = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])

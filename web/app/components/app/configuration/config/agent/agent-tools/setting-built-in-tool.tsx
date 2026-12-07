@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Collection, Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -40,7 +39,7 @@ import {
 import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   showBackButton?: boolean
   collection?: Collection | ToolWithProvider
@@ -53,15 +52,14 @@ type Props = Readonly<{
   onSave?: (value: Record<string, any>) => void
   credentialId?: string
   onAuthorizationItemClick?: (id: string) => void
-}>
+}
 
-type ContentProps = Omit<Props, 'open' | 'collection' | 'toolName'> &
-  Readonly<{
-    collection: Collection | ToolWithProvider
-    toolName: string
-  }>
+type ContentProps = Omit<Props, 'open' | 'collection' | 'toolName'> & {
+  collection: Collection | ToolWithProvider
+  toolName: string
+}
 
-const SettingBuiltInTool: FC<Props> = ({ open = true, collection, toolName, onHide, ...rest }) => {
+const SettingBuiltInTool = ({ open = true, collection, toolName, onHide, ...rest }: Props) => {
   return (
     <Drawer
       open={open}

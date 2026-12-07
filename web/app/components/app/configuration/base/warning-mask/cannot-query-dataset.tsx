@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +8,7 @@ type IFormattingChangedProps = {
   onConfirm: () => void
 }
 
-const FormattingChanged: FC<IFormattingChangedProps> = ({ onConfirm }) => {
+const FormattingChanged = ({ onConfirm }: IFormattingChangedProps) => {
   const { t } = useTranslation(['appDebug'])
 
   return (

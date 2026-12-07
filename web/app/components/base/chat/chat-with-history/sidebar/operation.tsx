@@ -1,12 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   isActive?: boolean
   isItemHovering?: boolean
   isPinned: boolean
@@ -15,9 +14,9 @@ type Props = Readonly<{
   isShowDelete: boolean
   togglePin: () => void
   onDelete: () => void
-}>
+}
 
-const Operation: FC<Props> = ({
+const Operation = ({
   isActive,
   isItemHovering,
   isPinned,
@@ -26,7 +25,7 @@ const Operation: FC<Props> = ({
   onRenameConversation,
   isShowDelete,
   onDelete,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'explore'])
   const handleDeferredAction = useCallback((action?: () => void) => {
     if (!action) return

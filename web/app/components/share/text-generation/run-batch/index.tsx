@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useState } from 'react'
@@ -14,7 +13,7 @@ type IRunBatchProps = {
   isAllFinished: boolean
 }
 
-const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = false }) => {
+const RunBatch = ({ vars, onSend, isAllFinished, disabled = false }: IRunBatchProps) => {
   const { t } = useTranslation(['share'])
 
   const [csvData, setCsvData] = useState<string[][]>([])

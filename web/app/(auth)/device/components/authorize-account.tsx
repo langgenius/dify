@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
@@ -26,7 +25,7 @@ type Props = {
  * Posts to /openapi/v1/oauth/device/{approve,deny}; these endpoints mint
  * the dfoa_ token server-side.
  */
-const AuthorizeAccount: FC<Props> = ({
+const AuthorizeAccount = ({
   userCode,
   accountEmail,
   accountName,
@@ -35,7 +34,7 @@ const AuthorizeAccount: FC<Props> = ({
   onApproved,
   onDenied,
   onError,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['deviceFlow', 'common'])
   const [busy, setBusy] = useState(false)
 

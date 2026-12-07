@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ModelConfig, PromptVariable } from '@/models/debug'
 import { produce } from 'immer'
 import { memo } from 'react'
@@ -16,7 +15,7 @@ import AgentTools from './agent/agent-tools'
 import ConfigAudio from './config-audio'
 import ConfigDocument from './config-document'
 
-const Config: FC = () => {
+const Config = () => {
   const {
     readonly,
     mode,

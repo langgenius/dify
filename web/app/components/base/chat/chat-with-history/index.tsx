@@ -1,6 +1,5 @@
 'use client'
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
-import type { FC } from 'react'
 import type { ChatProps } from '../chat'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
@@ -19,8 +18,7 @@ import HeaderInMobile from './header-in-mobile'
 import { useChatWithHistory } from './hooks'
 import Sidebar from './sidebar'
 
-type CollapsedSidePanelProps = Record<never, never>
-const CollapsedSidePanel: FC<CollapsedSidePanelProps> = () => {
+const CollapsedSidePanel = () => {
   const [showSidePanel, setShowSidePanel] = useState(false)
   const sidePanelHasFocusRef = useRef(false)
   const sidePanelHoveredRef = useRef(false)
@@ -69,7 +67,7 @@ const CollapsedSidePanel: FC<CollapsedSidePanelProps> = () => {
 type ChatWithHistoryProps = {
   className?: string
 }
-const ChatWithHistory: FC<ChatWithHistoryProps> = ({ className }) => {
+const ChatWithHistory = ({ className }: ChatWithHistoryProps) => {
   const {
     appData,
     appChatListDataLoading,
@@ -136,12 +134,12 @@ type ChatWithHistoryWrapProps = {
   isNewAgent?: boolean
   renderAgentContent?: ChatProps['renderAgentContent']
 }
-const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
+const ChatWithHistoryWrap = ({
   installedAppInfo,
   className,
   isNewAgent = false,
   renderAgentContent,
-}) => {
+}: ChatWithHistoryWrapProps) => {
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const {
@@ -273,12 +271,12 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
   )
 }
 
-const ChatWithHistoryWrapWithCheckToken: FC<ChatWithHistoryWrapProps> = ({
+const ChatWithHistoryWrapWithCheckToken = ({
   installedAppInfo,
   className,
   isNewAgent,
   renderAgentContent,
-}) => {
+}: ChatWithHistoryWrapProps) => {
   return (
     <ChatWithHistoryWrap
       installedAppInfo={installedAppInfo}

@@ -123,11 +123,10 @@ function CarouselItem({ ref, className, ...props }: ComponentProps<'div'>) {
   )
 }
 
-type CarouselActionProps = Readonly<{
+type CarouselActionProps = {
   ref?: Ref<HTMLButtonElement>
   children?: ReactNode
-}> &
-  Omit<HTMLAttributes<HTMLButtonElement>, 'disabled' | 'onClick'>
+} & Omit<HTMLAttributes<HTMLButtonElement>, 'disabled' | 'onClick'>
 
 function CarouselPrevious({ ref, children, ...props }: CarouselActionProps) {
   const { scrollPrev, canScrollPrev } = useCarousel()

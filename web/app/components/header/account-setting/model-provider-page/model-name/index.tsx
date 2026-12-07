@@ -1,4 +1,4 @@
-import type { FC, PropsWithChildren } from 'react'
+import type { PropsWithChildren } from 'react'
 import type { ModelSelectorModel } from '../model-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { renderI18nObject } from '@/i18n/metadata'
@@ -21,7 +21,7 @@ type ModelNameProps = PropsWithChildren<{
   featuresClassName?: string
   showContextSize?: boolean
 }>
-const ModelName: FC<ModelNameProps> = ({
+const ModelName = ({
   modelItem,
   nameId,
   className,
@@ -35,7 +35,7 @@ const ModelName: FC<ModelNameProps> = ({
   featuresClassName,
   showContextSize,
   children,
-}) => {
+}: ModelNameProps) => {
   const language = useLanguage()
 
   if (!modelItem) return null

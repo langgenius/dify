@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { GeneratorType } from './types'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -12,7 +11,7 @@ import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 
-type Props = Readonly<{
+type Props = {
   'aria-labelledby'?: string
   editorKey: string
   value: string
@@ -23,11 +22,11 @@ type Props = Readonly<{
   getVarType?: (params: { nodeId: string; valueSelector: ValueSelector }) => Type
   isShowCurrentBlock: boolean
   isShowLastRunBlock: boolean
-}>
+}
 
 const i18nPrefix = 'generate'
 
-const InstructionEditor: FC<Props> = ({
+const InstructionEditor = ({
   'aria-labelledby': ariaLabelledBy,
   editorKey,
   generatorType,
@@ -38,7 +37,7 @@ const InstructionEditor: FC<Props> = ({
   getVarType = () => Type.string,
   isShowCurrentBlock,
   isShowLastRunBlock,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'appGeneration'])
   const { eventEmitter } = useEventEmitterContextContext()
 

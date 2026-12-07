@@ -1,12 +1,11 @@
-import type { FC } from 'react'
 import { memo } from 'react'
 import AudioPlayer from './AudioPlayer'
 
-type Props = Readonly<{
+type Props = {
   srcs: string[]
-}>
+}
 
-const AudioGallery: FC<Props> = ({ srcs }) => {
+const AudioGallery = ({ srcs }: Props) => {
   const validSrcs = srcs.filter((src) => src)
   if (validSrcs.length === 0) return null
 

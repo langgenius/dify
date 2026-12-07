@@ -1,4 +1,4 @@
-import type { FC, MouseEvent, RefObject, SubmitEvent } from 'react'
+import type { MouseEvent, RefObject, SubmitEvent } from 'react'
 import type { InputValueTypes } from '../types'
 import type { FileUploaderInAttachmentRef } from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
@@ -41,7 +41,7 @@ type IRunOnceProps = {
   } | null
 }
 
-const RunOnce: FC<IRunOnceProps> = ({
+const RunOnce = ({
   promptConfig,
   inputs,
   inputsRef,
@@ -51,7 +51,7 @@ const RunOnce: FC<IRunOnceProps> = ({
   visionConfig,
   onVisionFilesChange,
   runControl,
-}) => {
+}: IRunOnceProps) => {
   const { t } = useTranslation(['common', 'share', 'workflow'])
   const baseId = useId()
   const initializedRef = useRef(false)

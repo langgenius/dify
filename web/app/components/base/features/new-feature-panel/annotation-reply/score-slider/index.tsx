@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import {
   Slider,
   SliderControl,
@@ -12,11 +11,11 @@ import {
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   value: number
   onChange: (value: number) => void
-}>
+}
 
 const clamp = (value: number, min: number, max: number) => {
   if (!Number.isFinite(value)) return min
@@ -27,7 +26,7 @@ const clamp = (value: number, min: number, max: number) => {
 const SCORE_MIN = 0
 const SCORE_MAX = 1
 
-const ScoreSlider: FC<Props> = ({ className, value, onChange }) => {
+const ScoreSlider = ({ className, value, onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const safeValue = clamp(value, SCORE_MIN, SCORE_MAX)
 

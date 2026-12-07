@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
@@ -28,7 +27,7 @@ const IconMap = (type: IInputTypeIconProps['type'], className: string) => {
   return icons[type]
 }
 
-const InputTypeIcon: FC<IInputTypeIconProps> = ({ type, className }) => {
+const InputTypeIcon = ({ type, className }: IInputTypeIconProps) => {
   const Icon = IconMap(type, className)
   return Icon
 }

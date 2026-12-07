@@ -1,10 +1,10 @@
 'use client'
-import type { FC, JSX } from 'react'
+import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title: string
   htmlFor?: string
@@ -13,9 +13,9 @@ type Props = Readonly<{
   errorMessage?: string
   errorId?: string
   children: JSX.Element
-}>
+}
 
-const Field: FC<Props> = ({
+const Field = ({
   className,
   title,
   htmlFor,
@@ -24,7 +24,7 @@ const Field: FC<Props> = ({
   errorMessage,
   errorId,
   children,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug'])
   const Label = htmlFor ? 'label' : 'div'
   return (

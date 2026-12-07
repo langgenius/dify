@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ApprovalContext } from '@/service/device-flow'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
@@ -26,7 +25,7 @@ type Props = {
  * one from the URL because the SSO branch deliberately detaches from the
  * pre-SSO ?user_code=... query param.
  */
-const AuthorizeSSO: FC<Props> = ({ onApproved, onError }) => {
+const AuthorizeSSO = ({ onApproved, onError }: Props) => {
   const { t } = useTranslation(['deviceFlow'])
   const [ctx, setCtx] = useState<ApprovalContext | null>(null)
   const [busy, setBusy] = useState(false)

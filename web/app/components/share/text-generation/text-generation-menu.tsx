@@ -36,12 +36,10 @@ import { getAvatarInitial } from '@/utils/avatar'
 import { useWebAppEntry } from '../webapp-entry'
 import InfoModal from './info-modal'
 
-type Props = Readonly<
-  Pick<MenuContentProps, 'side' | 'align'> & {
-    data?: SiteInfo
-    hideLogout?: boolean
-  }
->
+type Props = Pick<MenuContentProps, 'side' | 'align'> & {
+  data?: SiteInfo
+  hideLogout?: boolean
+}
 
 function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
   const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)

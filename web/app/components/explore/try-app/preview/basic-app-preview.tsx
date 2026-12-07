@@ -1,6 +1,5 @@
 'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import type { Features as FeaturesData, FileUpload } from '@/app/components/base/features/types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Collection } from '@/app/components/tools/types'
@@ -329,7 +328,7 @@ const normalizeAgentTool = (
   }
 }
 
-const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
+const BasicAppPreview = ({ appId, appDetail }: Props) => {
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const { data: collectionListFromServer, isLoading: isLoadingToolProviders } = useQuery(

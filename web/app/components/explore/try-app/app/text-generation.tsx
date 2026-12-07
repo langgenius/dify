@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputValueTypes, Task } from '../../../share/text-generation/types'
 import type { MoreLikeThisConfig, PromptConfig, TextToSpeechConfig } from '@/models/debug'
 import type { AppData, CustomConfigValueType, SiteInfo } from '@/models/share'
@@ -24,14 +23,14 @@ import { Resolution, TransferMethod } from '@/types/app'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import RunOnce from '../../../share/text-generation/run-once'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   className?: string
   isWorkflow?: boolean
   appData: AppData | null
-}>
+}
 
-const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) => {
+const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const [descExpanded, setDescExpanded] = useState(false)
   const [showDescToggle, setShowDescToggle] = useState(false)

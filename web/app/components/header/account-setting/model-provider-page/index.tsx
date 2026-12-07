@@ -33,13 +33,13 @@ type SystemModelConfigStatus =
   | 'partially-configured'
   | 'fully-configured'
 
-type Props = Readonly<{
+type Props = {
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
   onOpenMarketplace?: () => void
   onSearchTextChange?: (value: string) => void
   searchText: string
   stickyToolbar?: boolean
-}>
+}
 
 const FixedModelProvider = ['langgenius/openai/openai', 'langgenius/anthropic/anthropic']
 

@@ -10,10 +10,10 @@ import AppIcon from '@/app/components/base/app-icon'
 import { AgentTemplateOrchestration } from '@/features/agent-v2/template-preview'
 import { AgentTemplateGridBackground } from '@/features/agent-v2/template-preview/grid-background'
 
-type Props = Readonly<{
+type Props = {
   appDetail: TrialAppDetailResponse
   composer: AgentAppComposerResponse
-}>
+}
 
 export default function AgentAppPreview({ appDetail, composer }: Props) {
   const { t } = useTranslation(['agentV2'])

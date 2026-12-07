@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -36,7 +35,7 @@ type Props = {
 
 const i18nPrefix = 'notice'
 
-const ExpireNoticeModalContent: FC<Omit<Props, 'open'>> = ({ expireAt, expired, onClose }) => {
+const ExpireNoticeModalContent = ({ expireAt, expired, onClose }: Omit<Props, 'open'>) => {
   const { t } = useTranslation(['common', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -134,7 +133,7 @@ const ExpireNoticeModalContent: FC<Omit<Props, 'open'>> = ({ expireAt, expired, 
   )
 }
 
-const ExpireNoticeModal: FC<Props> = ({ open = true, expireAt, expired, onClose }) => {
+const ExpireNoticeModal = ({ open = true, expireAt, expired, onClose }: Props) => {
   return (
     <Dialog
       open={open}

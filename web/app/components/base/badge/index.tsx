@@ -1,5 +1,5 @@
 import type { VariantProps } from 'class-variance-authority'
-import type { CSSProperties, FC, HTMLAttributes, ReactNode } from 'react'
+import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
 
@@ -16,18 +16,17 @@ const BadgeVariants = cva('badge', {
   },
 })
 
-type BadgeProps = Readonly<{
+type BadgeProps = {
   size?: 's' | 'm' | 'l'
   iconOnly?: boolean
   uppercase?: boolean
   variant?: 'default' | 'warning' | 'accent'
   styleCss?: CSSProperties
   children?: ReactNode
-}> &
-  HTMLAttributes<HTMLDivElement> &
+} & HTMLAttributes<HTMLDivElement> &
   VariantProps<typeof BadgeVariants>
 
-const Badge: FC<BadgeProps> = ({
+const Badge = ({
   className,
   size,
   variant = 'default',
@@ -36,7 +35,7 @@ const Badge: FC<BadgeProps> = ({
   styleCss,
   children,
   ...props
-}) => {
+}: BadgeProps) => {
   return (
     <div
       className={cn(

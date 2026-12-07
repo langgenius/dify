@@ -1,6 +1,5 @@
 'use client'
 import type { AgentToolCallResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useLocale } from '#i18n'
@@ -16,23 +15,23 @@ const getToolIcon = (icon: AgentToolCallResponse['tool_icon']) => {
   return undefined
 }
 
-type Props = Readonly<{
+type Props = {
   toolCall: Partial<AgentToolCallResponse> & Pick<AgentToolCallResponse, 'status'>
   isLLM: boolean
   isFinal?: boolean
   tokens?: number
   observation?: any
   finalAnswer?: any
-}>
+}
 
-const ToolCallItem: FC<Props> = ({
+const ToolCallItem = ({
   toolCall,
   isLLM = false,
   isFinal,
   tokens,
   observation,
   finalAnswer,
-}) => {
+}: Props) => {
   const [collapseState, setCollapseState] = useState<boolean>(true)
   const locale = useLocale()
   const toolName = isLLM

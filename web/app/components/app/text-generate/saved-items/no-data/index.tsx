@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +7,7 @@ type INoDataProps = {
   onStartCreateContent: () => void
 }
 
-const NoData: FC<INoDataProps> = ({ onStartCreateContent }) => {
+const NoData = ({ onStartCreateContent }: INoDataProps) => {
   const { t } = useTranslation(['share'])
 
   return (

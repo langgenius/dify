@@ -10,10 +10,10 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 const refresh = vi.hoisted(() => vi.fn())
 vi.mock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))
 
-type ErrorRecoveryProps = Readonly<{
+type ErrorRecoveryProps = {
   error: Error
   retry: () => void
-}>
+}
 
 const routeErrors = [
   {

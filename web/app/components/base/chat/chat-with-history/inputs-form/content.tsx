@@ -18,9 +18,9 @@ import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { InputVarType } from '@/app/components/workflow/types'
 import { useChatWithHistoryContext } from '../context'
 
-type Props = Readonly<{
+type Props = {
   showTip?: boolean
-}>
+}
 
 const InputsFormContent = ({ showTip }: Props) => {
   const { t } = useTranslation(['share', 'workflow'])

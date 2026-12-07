@@ -1,6 +1,5 @@
 'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import type { EmbeddedChatbotContextValue } from '@/app/components/base/chat/embedded-chatbot/context'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -19,13 +18,13 @@ import { createTheme } from '@/app/components/base/chat/embedded-chatbot/theme/t
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType } from '@/service/share'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   appDetail: TrialAppDetailResponse
   className: string
-}>
+}
 
-const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
+const TryApp = ({ appId, appDetail, className }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
   const { removeConversationIdInfo, ...chatData } = useEmbeddedChatbot(AppSourceType.tryApp, appId)
