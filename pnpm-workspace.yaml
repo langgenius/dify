@@ -27,10 +27,8 @@ catalog:
   '@floating-ui/react': 0.27.20
   '@fontsource-variable/inter': 5.3.0
   '@formatjs/intl-localematcher': 0.10.1
-  '@heroicons/react': 2.2.0
   '@hey-api/openapi-ts': 0.99.0
   '@hono/node-server': 2.1.11
-  '@iconify-json/heroicons': 1.2.3
   '@iconify-json/logos': 1.2.20
   '@iconify-json/ri': 1.2.10
   '@iconify/utils': 3.1.7
@@ -55,7 +53,6 @@ catalog:
   '@orpc/zod': 1.16.4
   '@pierre/highlights': 0.5.2
   '@playwright/test': 1.65.1
-  '@remixicon/react': 4.9.0
   # Keep v10 for self-hosted Sentry compatibility; v11 requires server >=26.4.2 (#43035).
   '@sentry/react': 10.78.0
   '@shadcn/lint': 0.2.5
@@ -172,6 +169,7 @@ catalog:
   lexical: 0.53.0
   lockfile: 1.0.4
   loro-crdt: 1.18.0
+  mdast-util-from-markdown: 2.1.0
   mdast-util-mdx: 3.0.0
   mediabunny: 1.66.2
   mime: 4.1.2

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputValueTypes, Task } from '../../../share/text-generation/types'
 import type { MoreLikeThisConfig, PromptConfig, TextToSpeechConfig } from '@/models/debug'
 import type { AppData, CustomConfigValueType, SiteInfo } from '@/models/share'
@@ -7,12 +6,10 @@ import type { VisionFile, VisionSettings } from '@/types/app'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -26,14 +23,14 @@ import { Resolution, TransferMethod } from '@/types/app'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import RunOnce from '../../../share/text-generation/run-once'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   className?: string
   isWorkflow?: boolean
   appData: AppData | null
-}>
+}
 
-const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) => {
+const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const [descExpanded, setDescExpanded] = useState(false)
   const [showDescToggle, setShowDescToggle] = useState(false)
@@ -230,12 +227,12 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
                 >
                   {descExpanded ? (
                     <>
-                      <RiArrowUpSLine className="size-3" />
+                      <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />
                       {t(($) => $['chat.collapse'], { ns: 'share' })}
                     </>
                   ) : (
                     <>
-                      <RiArrowDownSLine className="size-3" />
+                      <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
                       {t(($) => $['chat.expand'], { ns: 'share' })}
                     </>
                   )}
@@ -297,4 +294,4 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
   )
 }
 
-export default React.memo(TextGeneration)
+export default memo(TextGeneration)

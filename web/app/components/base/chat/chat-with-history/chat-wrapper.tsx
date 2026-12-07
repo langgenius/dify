@@ -4,7 +4,6 @@ import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
@@ -406,12 +405,12 @@ const ChatWrapper = () => {
           >
             {descExpanded ? (
               <>
-                <RiArrowUpSLine className="size-3" />
+                <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />
                 {t(($) => $['chat.collapse'], { ns: 'share' })}
               </>
             ) : (
               <>
-                <RiArrowDownSLine className="size-3" />
+                <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
                 {t(($) => $['chat.expand'], { ns: 'share' })}
               </>
             )}

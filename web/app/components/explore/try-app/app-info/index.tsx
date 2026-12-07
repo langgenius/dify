@@ -3,11 +3,10 @@ import type {
   AgentAppComposerResponse,
   TrialAppDetailResponse,
 } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
@@ -15,7 +14,7 @@ import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-iden
 import { getFileIconType } from '@/utils/file-icon'
 import useGetRequirements from './use-get-requirements'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   appDetail: TrialAppDetailResponse
   canCreate?: boolean
@@ -24,10 +23,10 @@ type Props = Readonly<{
   createButtonStepByStepTourTarget?: string
   onCreate: () => void
   agentComposer?: AgentAppComposerResponse
-}>
+}
 
 const headerClassName = 'system-sm-semibold-uppercase text-text-secondary mb-3'
-const AppInfo: FC<Props> = ({
+const AppInfo = ({
   appId,
   canCreate = true,
   className,
@@ -36,10 +35,10 @@ const AppInfo: FC<Props> = ({
   appDetail,
   onCreate,
   agentComposer,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['app', 'explore'])
-  const requirementsHeadingId = React.useId()
-  const includedHeadingId = React.useId()
+  const requirementsHeadingId = useId()
+  const includedHeadingId = useId()
   const mode = appDetail?.mode
   const visibleCategories = Array.from(new Set(categories?.filter(Boolean) ?? []))
   const { requirements } = useGetRequirements({ appDetail, appId, agentComposer })
@@ -188,4 +187,4 @@ const AppInfo: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(AppInfo)
+export default memo(AppInfo)

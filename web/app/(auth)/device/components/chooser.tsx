@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
@@ -25,7 +24,7 @@ type Props = {
  * URL printed by the CLI. That's not great UX; a follow-up milestone
  * generalises post-signin redirect to all methods.
  */
-const Chooser: FC<Props> = ({ userCode, ssoAvailable }) => {
+const Chooser = ({ userCode, ssoAvailable }: Props) => {
   const { t } = useTranslation(['deviceFlow'])
   const deviceReturnPath = `/device?user_code=${encodeURIComponent(userCode)}`
 

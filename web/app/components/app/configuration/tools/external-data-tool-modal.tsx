@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ExternalDataTool } from '@/models/common'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
@@ -38,11 +37,11 @@ type ExternalDataToolModalProps = {
   onSave: (externalDataTool: ReturnType<typeof formatExternalDataTool>) => void
   isVariableUsed: (name: string) => boolean
 }
-const ExternalDataToolModal: FC<ExternalDataToolModalProps> = ({
+const ExternalDataToolModal = ({
   data = {},
   onSave,
   isVariableUsed,
-}) => {
+}: ExternalDataToolModalProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'app'])
   const docLink = useDocLink()
   const locale = useLocale()

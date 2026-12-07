@@ -2,8 +2,7 @@ import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/a
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo } from 'react'
+import { memo, useCallback, useEffect, useMemo } from 'react'
 import List from './list'
 import Trigger from './trigger'
 
@@ -64,4 +63,4 @@ const CredentialSelector = ({
   )
 }
 
-export default React.memo(CredentialSelector)
+export default memo(CredentialSelector)

@@ -77,7 +77,7 @@ type PaginationContextValue = {
 const PaginationContext = React.createContext<PaginationContextValue | null>(null)
 
 function usePaginationContext(component: string) {
-  const context = React.useContext(PaginationContext)
+  const context = React.use(PaginationContext)
 
   if (!context) throw new Error(`${component} must be used inside Pagination.`)
 
@@ -270,7 +270,7 @@ function Pagination({
       '@container flex w-full min-w-0 items-center justify-between px-6 py-3 select-none',
       className,
     ),
-    children: <PaginationContext.Provider value={context}>{children}</PaginationContext.Provider>,
+    children: <PaginationContext value={context}>{children}</PaginationContext>,
   }
 
   return useRender({
@@ -762,7 +762,7 @@ function PaginationPageSize<Value extends number = number>({
   'aria-label': ariaLabel,
   className,
 }: PaginationPageSizeProps<Value>) {
-  const pagination = React.useContext(PaginationContext)
+  const pagination = React.use(PaginationContext)
   const resolvedLabel =
     label === undefined ? (pagination?.labels.perPage ?? defaultLabels.perPage) : label
   const hasLabel =

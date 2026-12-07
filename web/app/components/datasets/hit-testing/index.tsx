@@ -8,7 +8,6 @@ import type {
   HitTestingRecord,
   HitTestingResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ExternalKnowledgeBaseHitTestingRequest, HitTestingRequest } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -24,10 +23,8 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
@@ -41,7 +38,7 @@ import {
 } from '@/app/components/base/pagination'
 import { toRetrievalConfig } from '@/app/components/datasets/dataset-fields'
 import docStyle from '@/app/components/datasets/documents/detail/completed/style.module.css'
-import DatasetDetailContext from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -58,11 +55,11 @@ import ModifyRetrievalModal from './modify-retrieval-modal'
 
 const limit = 10
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-}>
+}
 
-const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
+const HitTestingPage = ({ datasetId }: Props) => {
   const { t } = useTranslation(['common', 'datasetHitTesting'])
   const describeRequestError = useRequestErrorDescriber()
 
@@ -76,7 +73,7 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
   const [queryInputKey, setQueryInputKey] = useState(0)
 
   const [currPage, setCurrPage] = useState<number>(0)
-  const { dataset: currentDataset } = useContext(DatasetDetailContext)
+  const { dataset: currentDataset } = useDatasetDetailContext()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,

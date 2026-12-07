@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
 import type { Shape as HooksStoreShape } from './hooks-store/store'
@@ -141,7 +140,7 @@ export type WorkflowProps = {
   onlineUsers?: OnlineUser[]
 }
 
-export const Workflow: FC<WorkflowProps> = memo(
+export const Workflow = memo(
   ({
     nodes: originalNodes,
     edges: originalEdges,
@@ -153,7 +152,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     cursors,
     myUserId,
     onlineUsers,
-  }) => {
+  }: WorkflowProps) => {
     const { t } = useTranslation(['common', 'workflow', 'workflowHistory', 'workflowComments'])
     const describeRequestError = useRequestErrorDescriber()
     const workflowContainerRef = useRef<HTMLDivElement>(null)
@@ -635,14 +634,16 @@ export const Workflow: FC<WorkflowProps> = memo(
           <WorkflowCommentLayer />
         </div>
         <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
-          <div className="flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
+          <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
             <Control />
           </div>
-          <div className="@container/variable-inspect min-w-100 [grid-area:bottom]">
+          <div className="@container/variable-inspect isolate min-w-100 [grid-area:bottom]">
             <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
           </div>
           {sidePanel ? (
-            <div className="mt-14 mb-1 flex min-h-0 [grid-area:side-panel]">{sidePanel}</div>
+            <div className="isolate mt-14 mb-1 flex min-h-0 [grid-area:side-panel]">
+              {sidePanel}
+            </div>
           ) : null}
         </div>
         {children}

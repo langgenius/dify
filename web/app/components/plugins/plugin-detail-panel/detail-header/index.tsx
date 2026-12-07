@@ -51,14 +51,14 @@ import PluginSourceBadge from './components/plugin-source-badge'
 import { useDetailHeaderState } from './hooks/use-detail-header-state'
 import { usePluginOperations } from './hooks/use-plugin-operations'
 
-type Props = Readonly<{
+type Props = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   detail: PluginDetail
   isReadmeView?: boolean
   onHide?: () => void
   onUpdate?: (isDelete?: boolean) => void
-}>
+}
 
 const DetailHeader = ({
   canDeletePlugin = true,

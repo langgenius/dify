@@ -1,6 +1,6 @@
 {
   "name": "@langgenius/dify-ui",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Dify design system primitives, design tokens and Tailwind CSS v4 styles, built on Base UI.",
   "keywords": [
     "base-ui",
@@ -22,7 +22,8 @@
   },
   "files": [
     "CHANGELOG.md",
-    "dist"
+    "dist",
+    "docs"
   ],
   "type": "module",
   "sideEffects": [
@@ -153,7 +154,8 @@
   },
   "scripts": {
     "gen:icons": "node ./scripts/generate-icons.ts && vp fmt src/styles/icons.css",
-    "prepack": "vp pack",
+    "pack:docs": "vp run @langgenius/dify-ui-docs#build && vp run @langgenius/dify-ui-docs#export:package-docs",
+    "prepack": "vp run pack:docs && vp pack",
     "test": "vp test --project unit",
     "test:visual": "vp test run --project visual --passWithNoTests",
     "test:visual:update": "vp test run --project visual --update --passWithNoTests",

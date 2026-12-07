@@ -1,12 +1,11 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import DatasetDetailContext from '@/context/dataset-detail'
@@ -14,6 +13,7 @@ import {
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
 } from '@/context/permission-state'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -24,7 +24,7 @@ import { getHttpErrorStatus } from '@/service/http-error'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
 type IAppDetailLayoutProps = {
-  children: React.ReactNode
+  children: ReactNode
   datasetId: string
 }
 
@@ -80,7 +80,7 @@ const getDatasetRedirectionPath = (
   return `/datasets/${dataset.id}/documents`
 }
 
-const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
+const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const { children, datasetId } = props
   const { t } = useTranslation(['common', 'datasetPipeline', 'navigation'])
   const router = useRouter()
@@ -108,7 +108,7 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     }),
   )
   const shouldRedirect = shouldRedirectToDatasetList(error)
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(datasetRes?.permission_keys, {
         currentUserId,
@@ -171,7 +171,8 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
         !isPipelinePage && 'pe-1 pt-1 pb-1',
       )}
     >
-      <DatasetDetailContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
         value={{
           indexingTechnique: datasetRes?.indexing_technique ?? undefined,
           dataset: datasetRes,
@@ -186,7 +187,7 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
         >
           {children}
         </div>
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </div>
   )
 
@@ -197,4 +198,4 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     </div>
   )
 }
-export default React.memo(DatasetDetailLayout)
+export default memo(DatasetDetailLayout)

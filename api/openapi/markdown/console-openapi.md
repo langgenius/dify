@@ -2235,6 +2235,7 @@ Get list of applications with pagination and filtering
 | name | query | Filter by app name | No | string |
 | openapi_visible | query | Only return apps with API access enabled | No | boolean |
 | page | query | Page number (1-99999) | No | integer, <br>**Default:** 1 |
+| published | query | Filter workflow and advanced-chat apps by whether they have a published version | No | boolean |
 | sort_by | query | Sort apps by last modified, recently created, or earliest created | No | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified |
 | tag_ids | query | Filter by tag IDs | No | [ string ] |
 
@@ -2346,6 +2347,7 @@ Get applications starred by the current account
 | name | query | Filter by app name | No | string |
 | openapi_visible | query | Only return apps with API access enabled | No | boolean |
 | page | query | Page number (1-99999) | No | integer, <br>**Default:** 1 |
+| published | query | Filter workflow and advanced-chat apps by whether they have a published version | No | boolean |
 | sort_by | query | Sort apps by last modified, recently created, or earliest created | No | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified |
 | tag_ids | query | Filter by tag IDs | No | [ string ] |
 
@@ -16694,7 +16696,7 @@ Crawl website content
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Website crawl initiated successfully | **application/json**: [WebsiteCrawlResponse](#websitecrawlresponse)<br> |
-| 400 | Invalid crawl parameters | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid crawl parameters | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [CrawlFailedError](#crawlfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -16713,7 +16715,7 @@ Get website crawl status
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Crawl status retrieved successfully | **application/json**: [WebsiteCrawlProgressResponse](#websitecrawlprogressresponse)<br> |
-| 400 | Invalid provider | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid provider | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [CrawlFailedError](#crawlfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -25510,6 +25512,7 @@ This class is used to store the schema information of an api based tool.
 | name | string | Filter by app name | No |
 | openapi_visible | boolean | Only return apps with API access enabled | No |
 | page | integer, <br>**Default:** 1 | Page number (1-99999) | No |
+| published | boolean | Filter workflow and advanced-chat apps by whether they have a published version | No |
 | sort_by | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified | Sort apps by last modified, recently created, or earliest created<br>*Enum:* `"earliest_created"`, `"last_modified"`, `"recently_created"` | No |
 | tag_ids | [ string ] | Filter by tag IDs | No |
 
@@ -42132,6 +42135,7 @@ Speech to text is disabled.
 | name | string | Filter by app name | No |
 | openapi_visible | boolean | Only return apps with API access enabled | No |
 | page | integer, <br>**Default:** 1 | Page number (1-99999) | No |
+| published | boolean | Filter workflow and advanced-chat apps by whether they have a published version | No |
 | sort_by | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified | Sort apps by last modified, recently created, or earliest created<br>*Enum:* `"earliest_created"`, `"last_modified"`, `"recently_created"` | No |
 | tag_ids | [ string ] | Filter by tag IDs | No |
 
@@ -44000,7 +44004,7 @@ Webhook trigger not found for this node.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | options | object |  | Yes |
-| provider | string, <br>**Available values:** "firecrawl", "jinareader", "watercrawl" | *Enum:* `"firecrawl"`, `"jinareader"`, `"watercrawl"` | Yes |
+| provider | [WebsiteCrawlProvider](#websitecrawlprovider) |  | Yes |
 | url | string |  | Yes |
 
 #### WebsiteCrawlProgressResponse
@@ -44013,6 +44017,14 @@ Webhook trigger not found for this node.
 | status | string |  | Yes |
 | time_consuming | string<br>number |  | No |
 | total | integer |  | Yes |
+
+#### WebsiteCrawlProvider
+
+A website crawl provider.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WebsiteCrawlProvider | string | A website crawl provider. |  |
 
 #### WebsiteCrawlResponse
 
@@ -44033,7 +44045,7 @@ A remote crawl job or the immediately available single-page content.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| provider | string, <br>**Available values:** "firecrawl", "jinareader", "watercrawl" | *Enum:* `"firecrawl"`, `"jinareader"`, `"watercrawl"` | Yes |
+| provider | [WebsiteCrawlProvider](#websitecrawlprovider) |  | Yes |
 
 #### WebsiteInfo
 

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ToolWithProvider } from '../../../workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -10,10 +9,9 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import * as React from 'react'
 import MCPDetailContent from './content'
 
-type Props = Readonly<{
+type Props = {
   detail?: ToolWithProvider
   onUpdate: () => void
   onEdit: (providerID: string) => void
@@ -21,9 +19,9 @@ type Props = Readonly<{
   onHide: () => void
   isTriggerAuthorize: boolean
   onFirstCreate: () => void
-}>
+}
 
-const MCPDetailPanel: FC<Props> = ({
+const MCPDetailPanel = ({
   detail,
   onUpdate,
   onEdit,
@@ -31,7 +29,7 @@ const MCPDetailPanel: FC<Props> = ({
   onHide,
   isTriggerAuthorize,
   onFirstCreate,
-}) => {
+}: Props) => {
   if (!detail) return null
 
   return (

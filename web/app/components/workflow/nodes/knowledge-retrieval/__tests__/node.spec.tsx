@@ -42,9 +42,9 @@ const renderWithDatasets = (
   store.getState().updateDatasetsDetail(datasets)
 
   return render(
-    <DatasetsDetailContext.Provider value={store}>
+    <DatasetsDetailContext value={store}>
       <Node id="knowledge-node" data={data} />
-    </DatasetsDetailContext.Provider>,
+    </DatasetsDetailContext>,
   )
 }
 
@@ -83,14 +83,14 @@ describe('knowledge-retrieval/node', () => {
     store.getState().updateDatasetsDetail([createDataset()])
 
     rerender(
-      <DatasetsDetailContext.Provider value={store}>
+      <DatasetsDetailContext value={store}>
         <Node
           id="knowledge-node"
           data={createData({
             dataset_ids: [],
           })}
         />
-      </DatasetsDetailContext.Provider>,
+      </DatasetsDetailContext>,
     )
 
     expect(container).toBeEmptyDOMElement()

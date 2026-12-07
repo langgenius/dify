@@ -1,19 +1,16 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 
-type Props = Readonly<{
+type Props = {
   varList: { label: string; value: string }[]
   message_files: string[]
-}>
+}
 
-const VarPanel: FC<Props> = ({ varList, message_files }) => {
+const VarPanel = ({ varList, message_files }: Props) => {
   const { t } = useTranslation(['appLog', 'common'])
   const [isCollapse, { toggle: toggleCollapse }] = useBoolean(false)
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
@@ -33,9 +30,9 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
           {t(($) => $['detail.variables'], { ns: 'appLog' })}
         </div>
         {isCollapse ? (
-          <RiArrowRightSLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-right-s-line size-4" />
         ) : (
-          <RiArrowDownSLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
         )}
       </button>
       {!isCollapse && (
@@ -81,4 +78,4 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
     </div>
   )
 }
-export default React.memo(VarPanel)
+export default memo(VarPanel)

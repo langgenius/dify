@@ -87,12 +87,12 @@ export const NoteEditorContextProvider = memo(
     )
 
     return (
-      <NoteEditorContext.Provider value={storeRef.current}>
+      <NoteEditorContext value={storeRef.current}>
         <LexicalExtensionComposer extension={extension} contentEditable={null}>
           <NoteEditorContentSynchronizer value={value} />
           {children}
         </LexicalExtensionComposer>
-      </NoteEditorContext.Provider>
+      </NoteEditorContext>
     )
   },
 )

@@ -23,7 +23,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -407,7 +406,7 @@ const ConditionItem = ({
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}
       >
-        <RiDeleteBinLine className="size-4" aria-hidden />
+        <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
       </button>
     </div>
   )

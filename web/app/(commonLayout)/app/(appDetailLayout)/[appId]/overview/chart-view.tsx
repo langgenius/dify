@@ -1,12 +1,12 @@
 'use client'
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ReactNode } from 'react'
 import type { PeriodParams } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import quarterOfYear from 'dayjs/plugin/quarterOfYear'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppCharts } from '@/app/components/app/overview/app-chart'
@@ -34,7 +34,7 @@ const TIME_PERIOD_MAPPING: { value: number; name: TimePeriodName }[] = [
 type IChartViewProps = {
   appId: string
   appMode: AppDetailWithSite['mode']
-  headerRight: React.ReactNode
+  headerRight: ReactNode
 }
 
 export default function ChartView({ appId, appMode, headerRight }: IChartViewProps) {

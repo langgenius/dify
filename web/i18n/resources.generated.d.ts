@@ -1185,6 +1185,8 @@ export default interface Resources {
     'structOutput.structuredTip': 'Structured Outputs is a feature that ensures the model will always generate responses that adhere to your supplied JSON Schema'
     'studio.allApps': 'All Apps'
     'studio.filters.creators': 'Creators'
+    'studio.filters.publishStatus': 'Publish status'
+    'studio.filters.publishStatusScope': 'Only for Workflow and Chatflow apps'
     'studio.filters.reset': 'Reset'
     'studio.filters.searchCreators': 'Search creator...'
     'studio.filters.types': 'Types'

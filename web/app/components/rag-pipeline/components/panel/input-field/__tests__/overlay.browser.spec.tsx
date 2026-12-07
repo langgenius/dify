@@ -236,3 +236,32 @@ it('flips and clamps the preview overlay across widths and closes with Escape or
   await expect.element(inputPanel).not.toBeInTheDocument()
   await expect.element(previewDialog).not.toBeInTheDocument()
 })
+
+it('keeps docked side panels above the minimap at a narrow width', async () => {
+  const screen = await renderPipelineEditor(1000, 808)
+  await screen.getByText('File', { exact: true }).click()
+  await screen.getByRole('button', { name: 'Input Field' }).click()
+  const inputPanel = screen.getByRole('region', { name: 'User Input Fields' })
+  const nodePanel = screen.getByRole('region', { name: 'File Node configuration panel' })
+  const minimap = screen.getByRole('img', { name: 'React Flow mini map' })
+  await expect.element(inputPanel).toBeVisible()
+  await expect.element(nodePanel.getByText('Supported file formats')).toBeVisible()
+  await expect.element(minimap).toBeVisible()
+
+  const panel = inputPanel.element()
+  const panelRect = panel.getBoundingClientRect()
+  const minimapRect = minimap.element().getBoundingClientRect()
+  const left = Math.max(panelRect.left, minimapRect.left)
+  const right = Math.min(panelRect.right, minimapRect.right)
+  const top = Math.max(panelRect.top, minimapRect.top)
+  const bottom = Math.min(panelRect.bottom, minimapRect.bottom)
+  expect(left).toBeLessThan(right)
+  expect(top).toBeLessThan(bottom)
+
+  const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+  expect(panel.contains(hit)).toBe(true)
+
+  await inputPanel.getByRole('button', { name: 'Close' }).click()
+  await expect.element(inputPanel).not.toBeInTheDocument()
+  await expect.poll(() => isCenterReachable(minimap.element())).toBe(true)
+})

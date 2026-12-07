@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
@@ -19,7 +18,7 @@ type Props = {
  * The onChange callback receives the normalised value only — the parent does
  * not need to run validation itself.
  */
-const CodeInput: FC<Props> = ({ value, onChange, disabled }) => {
+const CodeInput = ({ value, onChange, disabled }: Props) => {
   const { t } = useTranslation(['deviceFlow'])
   const handle = useCallback(
     (raw: string) => {

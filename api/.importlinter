@@ -2563,6 +2563,67 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:data-source-website-crawl-application-boundary]
+name = Website crawl use cases and contracts are framework, transport and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.website_crawl.access
+    services.data_source.website_crawl.claiming
+    services.data_source.website_crawl.contracts
+    services.data_source.website_crawl.crawling
+    services.data_source.website_crawl.errors
+    services.data_source.website_crawl.pages
+    services.data_source.website_crawl.retention
+    services.data_source.website_crawl.stored_sources
+forbidden_modules =
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    flask_login
+    httpx
+    models
+    redis
+    repositories
+    services.data_source.provider_service
+    services.data_source.website_crawl.gateways
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:data-source-website-crawl-gateway-boundary]
+name = Website crawl gateways are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.website_crawl.gateways
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-website-crawl-controller-boundary]
+name = Console website crawl reaches persistence and providers through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.website
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.data_source.website_crawl.gateways
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:rag-pipeline-dsl-application-boundary]
 name = Pipeline DSL use cases and contracts are framework and persistence neutral
 type = forbidden

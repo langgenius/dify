@@ -1,14 +1,12 @@
 'use client'
 import type { Dayjs } from 'dayjs'
-import type { FC } from 'react'
 import type {
   PeriodParams,
   PeriodParamsWithTimeRange,
 } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import dayjs from 'dayjs'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useLocale } from '#i18n'
 import { MonitoringDateRangePicker } from '@/app/components/app/monitoring/date-range-picker'
 import { formatToLocalTime } from '@/utils/format'
@@ -16,13 +14,13 @@ import RangeSelector from './range-selector'
 
 type TimePeriodName = I18nKeysByPrefix<'appLog', 'filter.period.'>
 
-type Props = Readonly<{
+type Props = {
   ranges: { value: number; name: TimePeriodName }[]
   onSelect: (payload: PeriodParams) => void
   queryDateFormat: string
-}>
+}
 
-const TimeRangePicker: FC<Props> = ({ ranges, onSelect, queryDateFormat }) => {
+const TimeRangePicker = ({ ranges, onSelect, queryDateFormat }: Props) => {
   const locale = useLocale()
 
   const [isCustomRange, setIsCustomRange] = useState(false)
@@ -86,4 +84,4 @@ const TimeRangePicker: FC<Props> = ({ ranges, onSelect, queryDateFormat }) => {
     </div>
   )
 }
-export default React.memo(TimeRangePicker)
+export default memo(TimeRangePicker)

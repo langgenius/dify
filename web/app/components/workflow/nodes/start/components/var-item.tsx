@@ -1,30 +1,28 @@
 'use client'
-import type { FC } from 'react'
+import type { JSX } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { useHover } from 'ahooks'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigVarModal from '@/app/components/app/configuration/config-var/config-modal'
 import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '../../_base/components/input-var-type-icon'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   readonly: boolean
   payload: InputVar
   onChange?: (item: InputVar, moreInfo?: MoreInfo) => boolean
   onRemove?: () => void
-  rightContent?: React.JSX.Element
+  rightContent?: JSX.Element
   varKeys?: string[]
   showLegacyBadge?: boolean
   canDrag?: boolean
-}>
+}
 
-const VarItem: FC<Props> = ({
+const VarItem = ({
   className,
   readonly,
   payload,
@@ -34,7 +32,7 @@ const VarItem: FC<Props> = ({
   varKeys = [],
   showLegacyBadge = false,
   canDrag,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
 
   const ref = useRef(null)
@@ -125,9 +123,9 @@ const VarItem: FC<Props> = ({
                     className="group rounded-md border-none bg-transparent p-1 hover:bg-state-destructive-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-destructive-border focus-visible:outline-solid"
                     onClick={onRemove}
                   >
-                    <RiDeleteBinLine
-                      className="size-4 text-text-tertiary group-hover:text-text-destructive"
+                    <span
                       aria-hidden="true"
+                      className="i-ri-delete-bin-line size-4 text-text-tertiary group-hover:text-text-destructive"
                     />
                   </button>
                 </>
@@ -149,4 +147,4 @@ const VarItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarItem)
+export default memo(VarItem)

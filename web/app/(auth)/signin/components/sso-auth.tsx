@@ -1,7 +1,6 @@
 'use client'
 
 import type { SsoProtocol } from '@dify/contracts/api/console/system-features/types.gen'
-import type { FC } from 'react'
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'
@@ -23,7 +22,7 @@ const hasServerErrorMessage = (error: unknown) =>
   ((typeof error.data?.message === 'string' && !!error.data.message) ||
     (typeof error.data?.error === 'string' && !!error.data.error))
 
-const SSOAuth: FC<SSOAuthProps> = ({ protocol }) => {
+const SSOAuth = ({ protocol }: SSOAuthProps) => {
   const router = useRouter()
   const { t } = useTranslation(['login'])
   const searchParams = useSearchParams()

@@ -12,8 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { AppMetadataForm } from '@/app/components/app/app-metadata'
@@ -60,7 +59,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   const [keywords, setKeywords] = useState('')
   const debouncedKeywords = useDebouncedValue(keywords, 500)
   const searchKeywords = keywords ? debouncedKeywords : ''
-  const searchInputRef = React.useRef<HTMLInputElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   const handleClearSearch = () => {
     setKeywords('')
@@ -129,11 +128,11 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     )
   }, [searchKeywords, filteredList])
 
-  const [currApp, setCurrApp] = React.useState<RecommendedAppResponse | null>(null)
-  const [previewApp, setPreviewApp] = React.useState<RecommendedAppResponse | null>(null)
-  const [isShowCreateModal, setIsShowCreateModal] = React.useState(false)
-  const createNameRef = React.useRef<HTMLInputElement>(null)
-  const [showDSLConfirmModal, setShowDSLConfirmModal] = React.useState(false)
+  const [currApp, setCurrApp] = useState<RecommendedAppResponse | null>(null)
+  const [previewApp, setPreviewApp] = useState<RecommendedAppResponse | null>(null)
+  const [isShowCreateModal, setIsShowCreateModal] = useState(false)
+  const createNameRef = useRef<HTMLInputElement>(null)
+  const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
   const onCreate = async ({
     name,
     icon_type,
@@ -377,7 +376,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   )
 }
 
-export default React.memo(Apps)
+export default memo(Apps)
 
 function NoTemplateFound() {
   const { t } = useTranslation(['app'])
