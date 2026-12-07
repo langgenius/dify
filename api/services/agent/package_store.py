@@ -1,7 +1,8 @@
-"""Detached persistence contracts for Agent package exports."""
+"""Detached persistence contracts for Agent package import and export."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -110,3 +111,97 @@ def package_icon_ids(metadata: Sequence[Mapping[str, object]]) -> list[str]:
         for item in metadata
         if item.get("icon_type") == "image" and isinstance(icon := item.get("icon"), str) and icon
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class PackageSoulFacts:
+    """IDs of referenced assets and datasets found in the admitted workspace."""
+
+    dataset_ids: frozenset[str]
+    tool_file_ids: frozenset[str]
+    upload_file_ids: frozenset[str]
+
+
+class RosterAgentPackageImportStore(Protocol):
+    """Look up local references and commit the package's App aggregate."""
+
+    def is_valid_image_icon(self, *, tenant_id: str, icon_type: str | None, icon: str | None) -> bool:
+        """Validate a proposed uploaded image against the target workspace.
+
+        Non-image icon types need no file lookup. An image with an invalid,
+        absent, or foreign file ID is rejected without any write.
+        """
+        ...
+
+    def load_package_soul_facts(self, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
+        """Return the target workspace's existing package references without writing."""
+        ...
+
+    def persist_import(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        interface_language: str | None,
+        metadata: AgentPackageMetadata,
+        app_metadata: AgentPackageMetadata,
+        site_data: SiteDsl | None,
+        allow_premium_site_settings: bool,
+        soul: AgentSoulConfig,
+    ) -> tuple[str, str]:
+        """Commit the imported App, Agent, configuration, and required records together.
+
+        The caller supplies validated, localized metadata and Soul, with file
+        metadata already committed in the destination workspace. None for
+        interface_language uses the default Site language; None for site_data
+        keeps the destination's default Site settings. The store chooses an
+        available Roster name and relies on the unique constraint to prevent
+        concurrent duplicate names. A conflicting insert raises
+        AgentAppNameConflictError. No imported App records commit on failure.
+        Return (app_id, agent_id) only after a successful commit.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class PackageImportedToolFile:
+    """Metadata of a package member already saved to storage under its destination key."""
+
+    id: str
+    storage_key: str
+    name: str
+    size: int
+    mime_type: str
+
+
+@dataclass(frozen=True)
+class PackageImportedUploadFile:
+    """Metadata of a saved package upload, with the content hash and creation time."""
+
+    id: str
+    storage_key: str
+    name: str
+    size: int
+    mime_type: str
+    extension: str
+    content_hash: str
+    created_at: datetime
+
+
+class AgentPackageResourceStore(Protocol):
+    """Register files in the destination workspace after their storage writes complete."""
+
+    def persist_resources(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        files: Sequence[PackageImportedToolFile | PackageImportedUploadFile],
+    ) -> None:
+        """Commit the complete batch of files under the supplied destination owner.
+
+        Preconditions: all storage keys identify newly saved files for this import.
+        Postconditions: every supplied ID is available for destination package references;
+        no partial metadata batch is committed on failure. No storage I/O occurs here.
+        """
+        ...

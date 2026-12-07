@@ -1864,6 +1864,8 @@ export const zAgentNotPublishedError = zErrorResponse.and(
 
 /**
  * IconType
+ *
+ * Supported App and Site icon representations.
  */
 export const zIconType = z.enum(['emoji', 'image', 'link'])
 

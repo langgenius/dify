@@ -703,6 +703,8 @@ export const zSystemParameters = z.object({
 
 /**
  * IconType
+ *
+ * Supported App and Site icon representations.
  */
 export const zIconType = z.enum(['emoji', 'image', 'link'])
 
