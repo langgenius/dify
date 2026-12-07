@@ -6,7 +6,7 @@
 
 ## Objective
 
-给 Dify Agent V2 增加一个 **opt-in 的 "minimal harness" 配置档**：把"替模型做决定"的层一层层剥掉——单 shell 工具、模型自定超时、模型可编辑的记忆文件、可关闭的自动压缩、每轮成本/上下文小票——让前沿模型在 Dify 上变得更好、更便宜、更快。
+给 Dify Agent V2 增加一个 **opt-in 的 "minimal harness" 配置档**：把"替模型做决定"的层一层层剥掉——单 shell 工具、模型自定超时、模型可编辑的记忆文件、可关闭的自动压缩、每轮 token/上下文小票——让前沿模型在 Dify 上变得更好、更便宜、更快。
 
 **为什么**：论文在 11/11 设置上证明，剥掉预设置的前沿模型外壳比第一方全家桶平均高 5.1 pp、成本低 49%、速度最快。Dify Agent V2 的运行时本来就是模块注册表 + 层级组合架构，FreeHand 化是对现有层级图做减法，而非造新机器。
 
@@ -30,7 +30,7 @@
 | `shell-minimal` | minimal 档只暴露 `shell_run`；超时可配且上限放宽；逐层指令开关（shell guide / config CLI help / knowledgeFS 预算文本不注入） | harness-profile |
 | `self-managed-memory` | 解除 `config_note` 的 Build-Draft-only 写锁，使正常 run 中模型可 pull/push 编辑记忆 | harness-profile |
 | `compaction-control` | 自动压缩可被 profile 显式关闭；关闭后提供"警告 + 硬截断"兜底 | harness-profile |
-| `usage-dashboard` | 上下文占用率测量；启用 vendored `ReportContextUsage` / `ReportRemainingBudget`，把每轮"轮次/上下文占用/累计成本/耗时"小票回喂模型 | compaction-control |
+| `usage-dashboard` | 上下文占用率测量；启用 vendored `ReportContextUsage` / `ReportRemainingBudget`，把每轮"轮次/上下文占用/累计 token/耗时"小票回喂模型 | compaction-control |
 | `validation` | A/B 评测复刻论文消融：同一模型 × {standard, minimal}，验证收益与档位边界 | 全部 |
 
 构建顺序：`harness-profile` → (`shell-minimal` ∥ `self-managed-memory` ∥ `compaction-control`) → `usage-dashboard` → `validation`
@@ -157,7 +157,7 @@ if harness.profile == "minimal":
 2. Agent App 创建/编辑 UI 可切换 standard/minimal；minimal 档保存后，后端下发的 layer 列表经单测证实只剩白名单层；
 3. minimal 档 run 中：模型可见工具仅 `shell_run`（+ 记忆/小票机制）；`shell_run` 超时可设至配置上限；无自动压缩事件，但接近窗口上限时出现警告事件、溢出时出现截断事件（二者均可在日志/事件流中断言）；
 4. 模型可通过既有 `config note pull/push` 在正常 run 中读写 `config_note`（写锁仅对非 Build-Draft 的他人配置保留）；
-5. 每轮反馈中出现一行小票：轮次、上下文占用（tokens/窗口 %）、累计成本、耗时；上下文占用率数值与 provider usage 字段对得上；
+5. 每轮反馈中出现一行小票：轮次、上下文占用（tokens/窗口 %）、累计 token、耗时；上下文占用率数值与 provider usage 字段对得上；
 6. validation 脚本产出 standard vs minimal 对比报告（得分、成本、轮次、上下文峰值），且弱档模型上 minimal 不劣于 standard 超过约定阈值（防止误用扩散）；
 7. 全量回归：现有 Agent App / agent_v2 节点测试全绿。
 
