@@ -1,14 +1,27 @@
+import type { Definition, Html, Image, Link, Text } from 'mdast'
 import assert from 'node:assert/strict'
-import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 import { llms } from 'fumadocs-core/source'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { visit } from 'unist-util-visit'
 import { createNavigation } from '../site/navigation-model'
 import { markdownPath } from '../site/paths'
-import { absoluteUrl, resolveSiteUrl } from '../site/seo'
+import { absoluteUrl, resolveSiteUrl, siteName } from '../site/seo'
 import { readContentSource } from './content-source'
 
 /** Documentation sections kept on the site for maintainers, omitted from the published npm package. */
 const EXCLUDED_PACKAGE_SECTIONS: ReadonlySet<string> = new Set(['contributing'])
+
+const UNRENDERED_JSX_PATTERN = /<\/?[A-Z][\w.]*(?=[\s/>])/
 
 type ExportPackageDocsOptions = {
   contentDir: string
@@ -29,121 +42,124 @@ type VerifyPackageDocsOptions = {
   outDir: string
   expectedPages: readonly string[]
   excludedSections?: ReadonlySet<string>
+  heading?: string
 }
 
-type TextSegment = {
-  code: boolean
+type SourceEdit = {
+  start: number
+  end: number
   text: string
 }
 
-/**
- * Split Markdown into prose and code segments so link rewriting and validation ignore
- * fenced code blocks and inline code spans.
- */
-function splitMarkdownSegments(markdown: string): TextSegment[] {
-  const segments: TextSegment[] = []
-  const lines = markdown.split('\n')
-  let activeFence: { char: '`' | '~'; length: number } | null = null
-  const proseBuffer: string[] = []
-  const codeBuffer: string[] = []
+type UrlNode = Link | Image | Definition
 
-  const flushProse = () => {
-    if (proseBuffer.length === 0) return
-    const block = proseBuffer.join('')
-    proseBuffer.length = 0
-    pushInlineSegments(block, segments)
-  }
-
-  const flushCode = () => {
-    if (codeBuffer.length === 0) return
-    segments.push({ code: true, text: codeBuffer.join('') })
-    codeBuffer.length = 0
-  }
-
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!
-    const suffix = index < lines.length - 1 ? '\n' : ''
-    if (activeFence) {
-      codeBuffer.push(line + suffix)
-      const closePattern = new RegExp(`^ {0,3}${activeFence.char}{${activeFence.length},}[ \\t]*$`)
-      if (closePattern.test(line)) {
-        activeFence = null
-        flushCode()
-      }
-      continue
-    }
-    const openMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line)
-    if (openMatch) {
-      const marker = openMatch[1]!
-      const char = marker[0] as '`' | '~'
-      // CommonMark disallows backticks in the info string of a backtick fence.
-      const rest = line.slice(openMatch[0].length)
-      if (char === '~' || !rest.includes('`')) {
-        flushProse()
-        activeFence = { char, length: marker.length }
-        codeBuffer.push(line + suffix)
-        continue
-      }
-    }
-    proseBuffer.push(line + suffix)
-  }
-
-  flushProse()
-  flushCode()
-  return segments
+function skipWhitespace(source: string, index: number, limit: number): number {
+  let cursor = index
+  while (cursor < limit && /[\t\n\r ]/.test(source[cursor]!)) cursor += 1
+  return cursor
 }
 
-function pushInlineSegments(text: string, segments: TextSegment[]) {
-  let cursor = 0
-  let plainStart = 0
-
-  while (cursor < text.length) {
-    if (text[cursor] !== '`') {
-      cursor += 1
-      continue
-    }
-    let tickEnd = cursor
-    while (tickEnd < text.length && text[tickEnd] === '`') tickEnd += 1
-    const tickCount = tickEnd - cursor
-    const closeIndex = findClosingBackticks(text, tickEnd, tickCount)
-    if (closeIndex === -1) {
-      cursor = tickEnd
-      continue
-    }
-    if (cursor > plainStart) {
-      segments.push({ code: false, text: text.slice(plainStart, cursor) })
-    }
-    const spanEnd = closeIndex + tickCount
-    segments.push({ code: true, text: text.slice(cursor, spanEnd) })
-    cursor = spanEnd
-    plainStart = spanEnd
-  }
-
-  if (plainStart < text.length) {
-    segments.push({ code: false, text: text.slice(plainStart) })
-  }
-}
-
-function findClosingBackticks(text: string, start: number, count: number): number {
-  let index = start
-  while (index < text.length) {
-    if (text[index] !== '`') {
+function findUnescapedSequence(
+  source: string,
+  start: number,
+  limit: number,
+  sequence: string,
+): number {
+  for (let index = start; index <= limit - sequence.length; index++) {
+    if (source[index] === '\\') {
       index += 1
       continue
     }
-    let end = index
-    while (end < text.length && text[end] === '`') end += 1
-    if (end - index === count) return index
-    index = end
+    if (source.startsWith(sequence, index)) return index
   }
   return -1
+}
+
+function scanAngleDestination(source: string, openAngle: number, limit: number): [number, number] {
+  const start = openAngle + 1
+  for (let index = start; index < limit; index++) {
+    if (source[index] === '\\') {
+      index += 1
+      continue
+    }
+    if (source[index] === '>') return [start, index]
+  }
+  return [start, limit]
+}
+
+function scanBareInlineDestination(source: string, start: number, limit: number): [number, number] {
+  let depth = 0
+  let index = start
+  while (index < limit) {
+    const ch = source[index]!
+    if (ch === '\\') {
+      index += 2
+      continue
+    }
+    if (/[\t\n\r ]/.test(ch)) break
+    if (ch === '(') {
+      depth += 1
+    } else if (ch === ')') {
+      if (depth === 0) break
+      depth -= 1
+    }
+    index += 1
+  }
+  return [start, index]
+}
+
+function scanBareDefinitionDestination(
+  source: string,
+  start: number,
+  limit: number,
+): [number, number] {
+  let index = start
+  while (index < limit) {
+    const ch = source[index]!
+    if (ch === '\\') {
+      index += 2
+      continue
+    }
+    if (/[\t\n\r ]/.test(ch)) break
+    index += 1
+  }
+  return [start, index]
+}
+
+function findDestinationRange(source: string, node: UrlNode): [number, number] | null {
+  const start = node.position?.start.offset
+  const end = node.position?.end.offset
+  if (start === undefined || end === undefined) return null
+
+  if (node.type === 'definition') {
+    const delimiter = findUnescapedSequence(source, start + 1, end, ']:')
+    if (delimiter === -1) return null
+    const destStart = skipWhitespace(source, delimiter + 2, end)
+    if (destStart >= end) return null
+    return source[destStart] === '<'
+      ? scanAngleDestination(source, destStart, end)
+      : scanBareDefinitionDestination(source, destStart, end)
+  }
+
+  // Autolinks (`<https://...>`) never have a `](` inline destination.
+  if (node.type === 'link' && source[start] === '<') return null
+
+  const searchFrom =
+    node.type === 'link' ? (node.children.at(-1)?.position?.end.offset ?? start + 1) : start + 2
+  const delimiter = findUnescapedSequence(source, searchFrom, end, '](')
+  if (delimiter === -1) return null
+  const destStart = skipWhitespace(source, delimiter + 2, end)
+  if (destStart >= end) return null
+  return source[destStart] === '<'
+    ? scanAngleDestination(source, destStart, end)
+    : scanBareInlineDestination(source, destStart, end)
 }
 
 function toRelativeTarget(currentFile: string, targetFile: string, hash: string): string {
   const fromDir = path.posix.dirname(currentFile)
   const relative = path.posix.relative(fromDir, targetFile)
-  if (!relative) return `./${path.posix.basename(targetFile)}${hash}`
-  return `${relative.startsWith('.') ? '' : './'}${relative}${hash}`
+  const prefix = relative.startsWith('./') || relative.startsWith('../') ? '' : './'
+  return `${prefix}${relative}${hash}`
 }
 
 function resolveRootHref(
@@ -164,12 +180,11 @@ function resolveRootHref(
   return absoluteUrl(href, origin)
 }
 
-const inlineRootLinkPattern = /\]\((\/(?!\/)[^\s)]+)([ \t]+(?:"[^"]*"|'[^']*'))?\)/g
-const refRootLinkPattern = /^(\[[^\]]+\]:[ \t]+)(\/(?!\/)[^\s<>]+)([ \t].*)?$/gm
-
 /**
- * Rewrite root-relative Markdown links to package-relative paths when the target is shipped
- * in `includedFiles`, or to canonical online URLs under `origin` when excluded.
+ * Rewrite root-relative Markdown links, images, and reference definitions to package-relative
+ * paths when the target is shipped in `includedFiles`, or to canonical online URLs under
+ * `origin` when excluded. Parsed with mdast so code blocks, inline code, blockquotes, CRLF,
+ * angle-bracket destinations, and balanced parentheses are handled accurately.
  */
 function rewriteMarkdownLinks(
   markdown: string,
@@ -177,20 +192,27 @@ function rewriteMarkdownLinks(
   includedFiles: ReadonlySet<string>,
   origin = resolveSiteUrl(),
 ): string {
-  return splitMarkdownSegments(markdown)
-    .map((segment) => {
-      if (segment.code) return segment.text
-      return segment.text
-        .replace(inlineRootLinkPattern, (_match, href: string, title = '') => {
-          const rewritten = resolveRootHref(href, currentFile, includedFiles, origin)
-          return `](${rewritten}${title})`
-        })
-        .replace(refRootLinkPattern, (_match, prefix: string, href: string, suffix = '') => {
-          const rewritten = resolveRootHref(href, currentFile, includedFiles, origin)
-          return `${prefix}${rewritten}${suffix}`
-        })
-    })
-    .join('')
+  const tree = fromMarkdown(markdown)
+  const edits: SourceEdit[] = []
+
+  visit(tree, (node) => {
+    if (node.type !== 'link' && node.type !== 'image' && node.type !== 'definition') return
+    if (!node.url.startsWith('/') || node.url.startsWith('//')) return
+    const rewritten = resolveRootHref(node.url, currentFile, includedFiles, origin)
+    if (rewritten === node.url) return
+    const range = findDestinationRange(markdown, node)
+    if (!range) return
+    edits.push({ start: range[0], end: range[1], text: rewritten })
+  })
+
+  if (edits.length === 0) return markdown
+
+  edits.sort((a, b) => b.start - a.start)
+  let output = markdown
+  for (const edit of edits) {
+    output = output.slice(0, edit.start) + edit.text + output.slice(edit.end)
+  }
+  return output
 }
 
 /**
@@ -201,7 +223,8 @@ function renderPackageLlms(source: ReturnType<typeof readContentSource>): string
   const packageLlms = llms(source, {
     renderUrl: (node) => {
       if (!node.url.startsWith('/')) return node.url
-      return node.url === '/' ? './index.md' : `.${node.url.replace(/\/$/, '')}.md`
+      const trimmed = node.url === '/' ? '/index' : node.url.replace(/\/$/, '')
+      return trimmed.endsWith('.md') ? `.${trimmed}` : `.${trimmed}.md`
     },
   })
   return `${packageLlms.index().trimEnd()}\n`
@@ -283,16 +306,16 @@ function exportPackageDocs({
   }
 }
 
-const relativeLinkPattern = /\]\((\.\.?\/[^\s)]+)(?:[ \t]+(?:"[^"]*"|'[^']*'))?\)/g
-
 /**
  * Verify that exported package docs are complete, exclude maintainer-only sections,
- * contain no root-relative links or unrendered JSX, and resolve every relative link on disk.
+ * contain no root-relative links or unrendered JSX, and resolve every relative link
+ * (including reference definitions) to an existing file inside `outDir`.
  */
 function verifyPackageDocs({
   outDir,
   expectedPages,
   excludedSections = EXCLUDED_PACKAGE_SECTIONS,
+  heading = siteName,
 }: VerifyPackageDocsOptions): void {
   const llmsPath = path.join(outDir, 'llms.txt')
   const readmePath = path.join(outDir, 'README.md')
@@ -307,7 +330,12 @@ function verifyPackageDocs({
   }
 
   const llmsText = readFileSync(llmsPath, 'utf8')
-  assert.match(llmsText, /^# Dify UI\s*$/m, 'Invalid package llms.txt heading')
+  const expectedHeading = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  assert.match(
+    llmsText,
+    new RegExp(`^# ${expectedHeading}\\s*$`, 'm'),
+    'Invalid package llms.txt heading',
+  )
 
   for (const page of expectedPages) {
     assert.ok(existsSync(path.join(outDir, page)), `Missing exported page ${page}`)
@@ -322,35 +350,31 @@ function verifyPackageDocs({
   for (const file of allFiles) {
     const fullPath = path.join(outDir, file)
     const content = readFileSync(fullPath, 'utf8')
-    const prose = splitMarkdownSegments(content)
-      .filter((segment) => !segment.code)
-      .map((segment) => segment.text)
-      .join('')
+    const tree = fromMarkdown(content)
 
-    const rootMatch = inlineRootLinkPattern.exec(prose)
-    inlineRootLinkPattern.lastIndex = 0
-    assert.equal(rootMatch, null, `${file}: found unrewritten root-relative link ${rootMatch?.[0]}`)
-
-    const refRootMatch = refRootLinkPattern.exec(prose)
-    refRootLinkPattern.lastIndex = 0
-    assert.equal(
-      refRootMatch,
-      null,
-      `${file}: found unrewritten root-relative reference link ${refRootMatch?.[0]}`,
-    )
-
-    assert.doesNotMatch(prose, /<\/?[A-Z][\w.]*(?=[\s/>])/, `${file}: found unrendered JSX`)
-
-    for (const match of prose.matchAll(relativeLinkPattern)) {
-      const rawHref = match[1]!
-      const targetRel = rawHref.split('#')[0]!
+    visit(tree, (node) => {
+      if (node.type === 'html' || node.type === 'text') {
+        const value = (node as Html | Text).value
+        assert.doesNotMatch(value, UNRENDERED_JSX_PATTERN, `${file}: found unrendered JSX`)
+        return
+      }
+      if (node.type !== 'link' && node.type !== 'image' && node.type !== 'definition') return
+      const href = node.url
+      if (href.startsWith('/') && !href.startsWith('//')) {
+        assert.fail(`${file}: found unrewritten root-relative link "${href}"`)
+      }
+      if (!href.startsWith('./') && !href.startsWith('../')) return
+      const targetRel = href.split('#')[0]!
       const resolved = path.resolve(path.dirname(fullPath), targetRel)
       assert.ok(
-        resolved.startsWith(`${resolvedOutDir}${path.sep}`) || resolved === resolvedOutDir,
-        `${file}: relative link "${rawHref}" escapes docs directory`,
+        resolved.startsWith(`${resolvedOutDir}${path.sep}`),
+        `${file}: relative link "${href}" escapes docs directory`,
       )
-      assert.ok(existsSync(resolved), `${file}: broken relative link "${rawHref}"`)
-    }
+      assert.ok(
+        existsSync(resolved) && statSync(resolved).isFile(),
+        `${file}: broken relative link "${href}"`,
+      )
+    })
   }
 }
 

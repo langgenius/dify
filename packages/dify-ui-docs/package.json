@@ -41,6 +41,7 @@
     "@vitest/browser-playwright": "catalog:",
     "axe-core": "catalog:",
     "fumadocs-typescript": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
     "mdast-util-mdx": "catalog:",
     "playwright": "catalog:",
     "tailwindcss": "catalog:",
