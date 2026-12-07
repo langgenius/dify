@@ -48,7 +48,6 @@ export function LogSelectField<T extends string>({
             <IconButton
               type="button"
               size="sm"
-              variant="ghost"
               aria-label={t(($) => $['export.clearFilter'], { label })}
               className="absolute inset-e-6 top-1/2 -translate-y-1/2"
               disabled={disabled}
@@ -57,7 +56,7 @@ export function LogSelectField<T extends string>({
                 onChange(clearedValue)
               }}
             >
-              <span className="i-ri-close-circle-fill size-3.5 text-text-quaternary" aria-hidden />
+              <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
             </IconButton>
           )}
         </div>

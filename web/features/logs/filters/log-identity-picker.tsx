@@ -265,10 +265,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
               onClick={isField ? () => triggerRef.current?.focus() : undefined}
             >
               {isField ? (
-                <span
-                  className="i-ri-close-circle-fill size-3.5 text-text-quaternary"
-                  aria-hidden
-                />
+                <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
               ) : undefined}
             </ComboboxClear>
           )}
