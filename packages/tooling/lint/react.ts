@@ -104,10 +104,10 @@ export const webReactOverrides = [
     rules: stylingContractRules,
   },
   {
-    files: ['web/**/*.tsx'],
+    files: ['web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
     rules: {
       'dify/prefer-tailwind-icons': [
-        'warn',
+        'error',
         {
           prefix: 'i-',
           propMappings: {
@@ -119,18 +119,6 @@ export const webReactOverrides = [
             {
               source: '^@remixicon/react$',
               name: '^(?<set>Ri)(?<name>.+)$',
-            },
-            {
-              source: '^@(?<set>heroicons)/react/24/outline$',
-              name: '^(?<name>.*)Icon$',
-            },
-            {
-              source: '^@(?<set>heroicons)/react/24/(?<variant>solid)$',
-              name: '^(?<name>.*)Icon$',
-            },
-            {
-              source: '^@(?<set>heroicons)/react/(?<variant>\\d+/(?:solid|outline))$',
-              name: '^(?<name>.*)Icon$',
             },
           ],
         },
