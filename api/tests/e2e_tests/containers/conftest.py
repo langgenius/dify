@@ -119,9 +119,6 @@ def postgres_container(testcontainers_network: Network) -> Generator[PostgresCon
             with closing(connection):
                 with connection.cursor() as cursor:
                     cursor.execute("CREATE DATABASE IF NOT EXISTS dify_plugin;")
-                    # Align default session isolation with PostgreSQL (READ COMMITTED) so
-                    # db_session_with_containers sees writes committed by other sessions.
-                    cursor.execute("SET GLOBAL transaction_isolation = 'READ-COMMITTED';")
 
             yield mysql
         return
