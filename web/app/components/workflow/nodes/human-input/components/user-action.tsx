@@ -1,4 +1,4 @@
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { UserAction } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
@@ -18,7 +18,7 @@ type UserActionItemProps = {
   readonly?: boolean
 }
 
-const UserActionItem: FC<UserActionItemProps> = ({ data, onChange, onDelete, readonly }) => {
+const UserActionItem = ({ data, onChange, onDelete, readonly }: UserActionItemProps) => {
   const { t } = useTranslation(['common', 'workflowHumanInput', 'workflow'])
 
   const handleIDChange = (e: ChangeEvent<HTMLInputElement>) => {

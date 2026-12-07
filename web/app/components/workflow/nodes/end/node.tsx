@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { EndNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
@@ -9,7 +8,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { useWorkflow } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 
-const Node: FC<NodeProps<EndNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<EndNodeType>) => {
   const { getBeforeNodesInSameBranch } = useWorkflow()
   const availableNodes = getBeforeNodesInSameBranch(id)
   const { getCurrentVariableType } = useWorkflowVariables()

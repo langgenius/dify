@@ -1,6 +1,5 @@
 'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
-import type { FC } from 'react'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue } from '../types'
 import type { Tool } from '@/app/components/tools/types'
@@ -39,23 +38,16 @@ export type ToolActionPreviewPayload = {
 
 export type ToolActionPreviewCardHandle = PreviewCardHandle<ToolActionPreviewPayload>
 
-type Props = Readonly<{
+type Props = {
   provider: ToolWithProvider
   payload: Tool
   previewCardHandle: ToolActionPreviewCardHandle
   disabled?: boolean
   isAdded?: boolean
   onSelect: (type: BlockEnum, tool: ToolDefaultValue) => void
-}>
+}
 
-const ToolItem: FC<Props> = ({
-  provider,
-  payload,
-  previewCardHandle,
-  onSelect,
-  disabled,
-  isAdded,
-}) => {
+const ToolItem = ({ provider, payload, previewCardHandle, onSelect, disabled, isAdded }: Props) => {
   const { t } = useTranslation(['tools'])
 
   const language = useGetLanguage()

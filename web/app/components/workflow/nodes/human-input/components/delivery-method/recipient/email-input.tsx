@@ -15,7 +15,7 @@ import { MemberList } from './member-list'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   email: string
   value: RecipientItem[]
   list: AccountWithRoleResponse[]
@@ -23,7 +23,7 @@ type Props = Readonly<{
   onSelect: (value: string) => void
   onAdd: (email: string) => void
   disabled?: boolean
-}>
+}
 
 const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = false }: Props) => {
   const { t } = useTranslation(['workflow', 'workflowHumanInput'])

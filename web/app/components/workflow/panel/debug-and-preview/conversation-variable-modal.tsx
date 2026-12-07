@@ -18,11 +18,11 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   conversationID: string
   onHide: () => void
-}>
+}
 
 const ConversationVariableModal = ({ open = true, conversationID, onHide }: Props) => {
   return (

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { memo, useId } from 'react'
@@ -9,7 +8,7 @@ import MemoryConfig from '../../_base/components/memory-config'
 
 const i18nPrefix = 'nodes.questionClassifiers'
 
-type Props = Readonly<{
+type Props = {
   instruction: string
   onInstructionChange: (instruction: string) => void
   hideMemorySetting: boolean
@@ -25,9 +24,9 @@ type Props = Readonly<{
   }
   nodesOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
-}>
+}
 
-const AdvancedSetting: FC<Props> = ({
+const AdvancedSetting = ({
   instruction,
   onInstructionChange,
   hideMemorySetting,
@@ -39,7 +38,7 @@ const AdvancedSetting: FC<Props> = ({
   hasSetBlockStatus,
   nodesOutputVars,
   availableNodes,
-}) => {
+}: Props) => {
   const instructionLabelId = useId()
 
   const { t } = useTranslation(['workflowModels'])

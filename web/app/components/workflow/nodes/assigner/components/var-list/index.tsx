@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { AssignerNodeOperation } from '../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -18,7 +17,7 @@ import { VarType } from '@/app/components/workflow/types'
 import { AssignerNodeInputType, WriteMode } from '../../types'
 import OperationSelector from '../operation-selector'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: AssignerNodeOperation[]
@@ -31,9 +30,9 @@ type Props = Readonly<{
   writeModeTypes?: WriteMode[]
   writeModeTypesArr?: WriteMode[]
   writeModeTypesNum?: WriteMode[]
-}>
+}
 
-const VarList: FC<Props> = ({
+const VarList = ({
   readonly,
   nodeId,
   list,
@@ -46,7 +45,7 @@ const VarList: FC<Props> = ({
   writeModeTypes,
   writeModeTypesArr,
   writeModeTypesNum,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
   const handleAssignedVarChange = useCallback(
     (index: number) => {

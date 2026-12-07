@@ -1,5 +1,5 @@
 'use client'
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -24,7 +24,7 @@ type TracingListProps = {
   onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
 }
 
-const TracingList: FC<TracingListProps> = ({
+const TracingList = ({
   list,
   treeNodes,
   externalTraceRun,
@@ -36,7 +36,7 @@ const TracingList: FC<TracingListProps> = ({
   onShowLoopDetail,
   onShowRetryDetail,
   onShowAgentOrToolLog,
-}) => {
+}: TracingListProps) => {
   const { t } = useTranslation(['workflow'])
   const resolvedTreeNodes = treeNodes ?? formatNodeList(list, t)
   const { collapsedNodes: activeCollapsedNodes, toggleCollapse } = useCollapsedNodes(

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type {
   PluginDefaultValue,
   TriggerDefaultValue,
@@ -41,7 +40,7 @@ const getTriggerPluginNodeData = (
   }
 }
 
-const Panel: FC<NodePanelProps<CommonNodeType>> = ({ id }) => {
+const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const [searchText, setSearchText] = useState('')
   const [tags, setTags] = useState<string[]>([])

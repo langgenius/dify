@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { TemplateTransformNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -13,7 +12,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.templateTransform'
 
-const Panel: FC<NodePanelProps<TemplateTransformNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<TemplateTransformNodeType>) => {
   const { t } = useTranslation(['common', 'workflow'])
 
   const {

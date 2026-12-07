@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { StartNodeType } from './types'
 import type { InputVar, NodePanelProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -13,7 +12,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.start'
 
-const Panel: FC<NodePanelProps<StartNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<StartNodeType>) => {
   const { t } = useTranslation(['common', 'workflow'])
   const {
     readOnly,

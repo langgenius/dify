@@ -7,14 +7,14 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import VariableModal from '@/app/components/workflow/panel/chat-variable-panel/components/variable-modal'
 
-type Props = Readonly<{
+type Props = {
   open: boolean
   setOpen: (value: SetStateAction<boolean>) => void
   showTip: boolean
   chatVar?: ConversationVariable
   onClose: () => void
   onSave: (env: ConversationVariable) => void
-}>
+}
 
 const VariableModalTrigger = ({ open, setOpen, showTip, chatVar, onClose, onSave }: Props) => {
   const { t } = useTranslation(['workflow'])

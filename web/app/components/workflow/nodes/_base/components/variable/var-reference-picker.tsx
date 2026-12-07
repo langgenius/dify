@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { HoverPopup } from './var-reference-picker.trigger'
 import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -56,7 +56,7 @@ import VarReferencePopup from './var-reference-popup'
 
 const TRIGGER_DEFAULT_WIDTH = 227
 
-type Props = Readonly<{
+type Props = {
   className?: string
   nodeId: string
   isShowNodeName?: boolean
@@ -86,11 +86,11 @@ type Props = Readonly<{
   currentTool?: Tool
   currentProvider?: ToolWithProvider | TriggerWithProvider
   preferSchemaType?: boolean
-}>
+}
 
 const DEFAULT_VALUE_SELECTOR: Props['value'] = []
 
-const VarReferencePicker: FC<Props> = ({
+const VarReferencePicker = ({
   nodeId,
   readonly,
   className,
@@ -120,7 +120,7 @@ const VarReferencePicker: FC<Props> = ({
   currentTool,
   currentProvider,
   preferSchemaType,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
   const nodes = useNodes<CommonNodeType>()

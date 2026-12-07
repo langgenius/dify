@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import {
   AlertDialog,
@@ -20,12 +19,12 @@ type DeleteConfirmModalProps = {
   onDelete: (id: string) => void
 }
 
-const DeleteConfirmModal: FC<DeleteConfirmModalProps> = ({
+const DeleteConfirmModal = ({
   isOpen,
   versionInfo,
   onClose,
   onDelete,
-}) => {
+}: DeleteConfirmModalProps) => {
   const { t } = useTranslation(['common', 'workflowHistory'])
 
   return (

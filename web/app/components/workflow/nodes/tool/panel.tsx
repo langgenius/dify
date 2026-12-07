@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ToolNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
@@ -20,7 +19,7 @@ import useConfig from './hooks/use-config'
 
 const i18nPrefix = 'nodes.tool'
 
-const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
   const { t } = useTranslation(['workflow'] as const)
   const {
     readOnly,

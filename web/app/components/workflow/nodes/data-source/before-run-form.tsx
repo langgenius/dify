@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { CustomRunFormProps } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useCallback } from 'react'
@@ -19,7 +18,7 @@ import { DatasourceType } from '@/models/pipeline'
 import PanelWrap from '../_base/components/before-run-form/panel-wrap'
 import useBeforeRunForm from './hooks/use-before-run-form'
 
-const BeforeRunForm: FC<CustomRunFormProps> = (props) => {
+const BeforeRunForm = (props: CustomRunFormProps) => {
   const { nodeId, payload, onCancel } = props
   const { t } = useTranslation(['common', 'workflow'])
   const dataSourceStore = useDataSourceStore()

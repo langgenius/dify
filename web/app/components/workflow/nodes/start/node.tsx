@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { StartNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -7,7 +6,7 @@ import InputVarTypeIcon from '../_base/components/input-var-type-icon'
 
 const i18nPrefix = 'nodes.start'
 
-const Node: FC<NodeProps<StartNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<StartNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const { variables } = data
 

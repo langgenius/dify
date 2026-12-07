@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Props as FormProps } from './form'
 import type { Emoji } from '@/app/components/tools/types'
 import type { SpecialResultPanelProps } from '@/app/components/workflow/run/special-result-panel'
@@ -46,7 +45,7 @@ export type BeforeRunFormProps = {
   handleAfterHumanInputStepRun?: () => void | Promise<void>
 } & Partial<SpecialResultPanelProps>
 
-const BeforeRunForm: FC<BeforeRunFormProps> = ({
+const BeforeRunForm = ({
   nodeName,
   nodeType,
   onHide,
@@ -61,7 +60,7 @@ const BeforeRunForm: FC<BeforeRunFormProps> = ({
   formData,
   handleSubmitHumanInputForm,
   handleAfterHumanInputStepRun,
-}) => {
+}: BeforeRunFormProps) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'workflowHumanInput'])
   const isHumanInput = nodeType === BlockEnum.HumanInput
   const showBackButton = filteredExistVarForms.length > 0

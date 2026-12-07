@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type {
   AgentLogItemWithChildren,
@@ -61,7 +60,7 @@ type Props = {
   externalTraceRun?: ExternalTraceRun
 }
 
-const NodePanel: FC<Props> = ({
+const NodePanel = ({
   className,
   nodeInfo,
   allExecutions,
@@ -75,7 +74,7 @@ const NodePanel: FC<Props> = ({
   notShowIterationNav,
   notShowLoopNav,
   externalTraceRun,
-}) => {
+}: Props) => {
   const workflowToolTracing = use(WorkflowToolTracingContext)
   const externalInvocationId = getExternalAgentInvocationId(nodeInfo)
   const pauseReasons = use(WorkflowPauseReasonsContext)

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ScheduleTriggerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
@@ -24,7 +23,7 @@ import { formatClockTime, parseClockTime } from './utils/clock-time'
 
 const i18nPrefix = 'nodes.triggerSchedule'
 
-const Panel: FC<NodePanelProps<ScheduleTriggerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<ScheduleTriggerNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowIntegrations'])
   const {
     readOnly,

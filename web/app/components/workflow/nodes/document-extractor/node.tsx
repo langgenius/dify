@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { DocExtractorNodeType } from './types'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -10,7 +9,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 
 const i18nPrefix = 'nodes.docExtractor'
 
-const NodeComponent: FC<NodeProps<DocExtractorNodeType>> = ({ data }) => {
+const NodeComponent = ({ data }: NodeProps<DocExtractorNodeType>) => {
   const { t } = useTranslation(['workflow'])
 
   const nodes: Node[] = useNodes()

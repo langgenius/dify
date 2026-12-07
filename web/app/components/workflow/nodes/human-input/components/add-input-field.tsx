@@ -1,17 +1,16 @@
 'use client'
-import type { FC } from 'react'
 import type { FormInputItem } from '../types'
 import { memo } from 'react'
 import InputField from '@/app/components/base/prompt-editor/plugins/hitl-input-block/input-field'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   unavailableVariableNames?: string[]
   onSave: (newPayload: FormInputItem) => void
   onCancel: () => void
-}>
+}
 
-const AddInputField: FC<Props> = ({ nodeId, unavailableVariableNames, onSave, onCancel }) => {
+const AddInputField = ({ nodeId, unavailableVariableNames, onSave, onCancel }: Props) => {
   return (
     <InputField
       nodeId={nodeId}

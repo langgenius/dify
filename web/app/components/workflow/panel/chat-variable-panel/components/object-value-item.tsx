@@ -1,5 +1,5 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
 import { memo, useCallback, useState } from 'react'
@@ -9,15 +9,15 @@ import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel
 import { toast } from '@/app/notifications'
 import { DEFAULT_OBJECT_VALUE } from './variable-modal.helpers'
 
-type Props = Readonly<{
+type Props = {
   index: number
   list: any[]
   onChange: (list: any[]) => void
-}>
+}
 
 const typeList = [ChatVarType.String, ChatVarType.Number]
 
-const ObjectValueItem: FC<Props> = ({ index, list, onChange }) => {
+const ObjectValueItem = ({ index, list, onChange }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const [isFocus, setIsFocus] = useState(false)
 

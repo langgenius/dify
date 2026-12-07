@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ResultPanelProps } from '@/app/components/workflow/run/result-panel'
 import type { NodeTracing } from '@/types/workflow'
 import { zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath } from '@dify/contracts/api/console/apps/zod.gen'
@@ -18,7 +17,7 @@ import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { lastRunQueryOptions } from '@/service/workflow-queries'
 import NoData from './no-data'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   externalAgentId?: string | null
   externalBindingEpoch?: string | null
@@ -32,13 +31,12 @@ type Props = Readonly<{
   singleRunDisabledReason?: string
   singleRunResult?: NodeTracing
   isPaused?: boolean
-}> &
-  Partial<ResultPanelProps>
+} & Partial<ResultPanelProps>
 
 const isFinishedStatus = (status?: NodeRunningStatus): status is NodeRunningStatus =>
   status === NodeRunningStatus.Succeeded || status === NodeRunningStatus.Failed
 
-const LastRun: FC<Props> = ({
+const LastRun = ({
   nodeId,
   externalAgentId,
   externalBindingEpoch,
@@ -53,7 +51,7 @@ const LastRun: FC<Props> = ({
   singleRunResult,
   isPaused,
   ...otherResultPanelProps
-}) => {
+}: Props) => {
   const activeStatuses: readonly NodeRunningStatus[] = [
     NodeRunningStatus.Running,
     NodeRunningStatus.NotStart,

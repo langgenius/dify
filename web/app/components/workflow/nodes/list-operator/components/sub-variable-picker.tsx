@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -15,19 +14,19 @@ import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SUB_VARIABLES } from '../../constants'
 
-type Props = Readonly<{
+type Props = {
   value: string
   onChange: (value: string) => void
   disabled?: boolean
   className?: string
-}>
+}
 
 type SubVariableOption = {
   value: string
   name: string
 }
 
-const SubVariablePicker: FC<Props> = ({ value, onChange, className, disabled }) => {
+const SubVariablePicker = ({ value, onChange, className, disabled }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const subVarOptions = useMemo<SubVariableOption[]>(
     () =>

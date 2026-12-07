@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -9,11 +8,11 @@ type ReasoningFormatConfigProps = {
   readonly?: boolean
 }
 
-const ReasoningFormatConfig: FC<ReasoningFormatConfigProps> = ({
+const ReasoningFormatConfig = ({
   value = 'tagged',
   onChange,
   readonly = false,
-}) => {
+}: ReasoningFormatConfigProps) => {
   const { t } = useTranslation(['workflowModels'])
 
   return (

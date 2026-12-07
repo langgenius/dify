@@ -1,5 +1,5 @@
 'use client'
-import type { FC, RefObject } from 'react'
+import type { RefObject } from 'react'
 import type { FormInputItem, UserAction } from '../types'
 import type { InputVar, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { zFormInputConfig, zUserActionConfig } from '@dify/contracts/api/console/apps/zod.gen'
@@ -45,8 +45,8 @@ type FormContentPreviewProps = {
   readOnly?: boolean
 }
 
-const FormContentPreview: FC<FormContentPreviewProps> = memo(
-  ({ content, formInputs, userActions, onClose }) => {
+const FormContentPreview = memo(
+  ({ content, formInputs, userActions, onClose }: FormContentPreviewProps) => {
     const { t } = useTranslation(['common', 'workflowHumanInput'])
     const panelWidth = useStore((state) => state.panelWidth)
     const nodes = useNodes()

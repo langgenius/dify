@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
@@ -10,16 +9,16 @@ import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import ListNoDataPlaceholder from '../../../_base/components/list-no-data-placeholder'
 import RemoveButton from '../../../_base/components/remove-button'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: ValueSelector[]
   onChange: (list: ValueSelector[], value?: ValueSelector) => void
   onOpen?: (index: number) => void
   filterVar?: (payload: Var, valueSelector: ValueSelector) => boolean
-}>
+}
 
-const VarList: FC<Props> = ({ readonly, nodeId, list, onChange, onOpen = noop, filterVar }) => {
+const VarList = ({ readonly, nodeId, list, onChange, onOpen = noop, filterVar }: Props) => {
   const { t } = useTranslation(['workflowLogic'])
   const handleVarReferenceChange = useCallback(
     (index: number) => {

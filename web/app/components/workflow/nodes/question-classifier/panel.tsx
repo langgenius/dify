@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { QuestionClassifierNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -16,7 +15,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.questionClassifiers'
 
-const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<QuestionClassifierNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
 
   const {

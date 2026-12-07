@@ -1,11 +1,10 @@
-import type { FC } from 'react'
 import type { ParameterExtractorNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 
-const Node: FC<NodeProps<ParameterExtractorNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<ParameterExtractorNodeType>) => {
   const { provider, name: modelId } = data.model || {}
   const { textGenerationModelList } = useTextGenerationCurrentProviderAndModelAndModelList()
   const hasSetModel = provider && modelId

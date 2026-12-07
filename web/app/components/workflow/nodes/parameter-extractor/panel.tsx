@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ParameterExtractorNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -23,7 +22,7 @@ import useConfig from './use-config'
 const i18nPrefix = 'nodes.parameterExtractor'
 const i18nCommonPrefix = 'common'
 
-const Panel: FC<NodePanelProps<ParameterExtractorNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<ParameterExtractorNodeType>) => {
   const instructionLabelId = useId()
 
   const { t } = useTranslation(['workflow', 'workflowModels'])

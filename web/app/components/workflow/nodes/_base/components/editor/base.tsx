@@ -1,5 +1,5 @@
 'use client'
-import type { FC, JSX, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { CodeLanguage } from '../../../code/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
@@ -15,7 +15,7 @@ import CodeGeneratorButton from '../code-generator-button'
 import ToggleExpandBtn from '../toggle-expand-btn'
 import Wrap from './wrap'
 
-type Props = Readonly<{
+type Props = {
   nodeId?: string
   className?: string
   title: JSX.Element | string
@@ -37,9 +37,9 @@ type Props = Readonly<{
   nodesOutputVars?: NodeOutPutVar[]
   availableNodes?: Node[]
   footer?: ReactNode
-}>
+}
 
-const Base: FC<Props> = ({
+const Base = ({
   nodeId,
   className,
   title,
@@ -56,7 +56,7 @@ const Base: FC<Props> = ({
   showCodeGenerator = false,
   tip,
   footer,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common'])
   const ref = useRef<HTMLDivElement>(null)
   const { wrapClassName, wrapStyle, isExpand, setIsExpand, editorExpandHeight } = useToggleExpend({

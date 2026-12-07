@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ListFilterNodeType } from './types'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -10,7 +9,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 
 const i18nPrefix = 'nodes.listFilter'
 
-const NodeComponent: FC<NodeProps<ListFilterNodeType>> = ({ data }) => {
+const NodeComponent = ({ data }: NodeProps<ListFilterNodeType>) => {
   const { t } = useTranslation(['workflow'])
 
   const nodes: Node[] = useNodes()

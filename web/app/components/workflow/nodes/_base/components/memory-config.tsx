@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Memory } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -30,7 +29,7 @@ type RoleItemProps = {
   value: string
   onChange: (value: string) => void
 }
-const RoleItem: FC<RoleItemProps> = ({ readonly, title, value, onChange }) => {
+const RoleItem = ({ readonly, title, value, onChange }: RoleItemProps) => {
   const inputId = useId()
   return (
     <div className="flex items-center justify-between">
@@ -51,28 +50,28 @@ const RoleItem: FC<RoleItemProps> = ({ readonly, title, value, onChange }) => {
   )
 }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   readonly: boolean
   config: { data?: Memory }
   onChange: (memory?: Memory) => void
   canSetRoleName?: boolean
   defaultMemory?: Memory
-}>
+}
 
 const MEMORY_DEFAULT: Memory = {
   window: { enabled: false, size: WINDOW_SIZE_DEFAULT },
   query_prompt_template: '{{#sys.query#}}\n\n{{#sys.files#}}',
 }
 
-const MemoryConfig: FC<Props> = ({
+const MemoryConfig = ({
   className,
   readonly,
   config = { data: MEMORY_DEFAULT },
   onChange,
   canSetRoleName = false,
   defaultMemory = MEMORY_DEFAULT,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   const payload = config.data
   const windowInputId = useId()

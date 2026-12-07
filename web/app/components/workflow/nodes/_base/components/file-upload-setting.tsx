@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { UploadFileSetting } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
@@ -18,7 +17,7 @@ import { SupportUploadFileTypes } from '../../../types'
 import FileTypeItem from './file-type-item'
 import InputNumberWithSlider from './input-number-with-slider'
 
-type Props = Readonly<{
+type Props = {
   payload: UploadFileSetting
   isMultiple: boolean
   inFeaturePanel?: boolean
@@ -28,16 +27,16 @@ type Props = Readonly<{
     message: string
   }
   onChange: (payload: UploadFileSetting) => void
-}>
+}
 
-const FileUploadSetting: FC<Props> = ({
+const FileUploadSetting = ({
   payload,
   isMultiple,
   inFeaturePanel = false,
   hideSupportFileType = false,
   validationError,
   onChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug'])
   const errorId = useId()
   const typeErrorId = validationError?.field === 'allowed_file_types' ? errorId : undefined

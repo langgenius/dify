@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { PluginTriggerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { memo, useMemo } from 'react'
@@ -33,7 +32,7 @@ const formatConfigValue = (rawValue: unknown): string => {
   return ''
 }
 
-const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<PluginTriggerNodeType>) => {
   const { subscriptions } = useConfig(id, data)
   const { config = {}, subscription_id } = data
   const configKeys = Object.keys(config)

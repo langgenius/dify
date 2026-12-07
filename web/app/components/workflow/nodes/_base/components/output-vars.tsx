@@ -1,21 +1,21 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
 import TreeIndentLine from './variable/object-child-tree-panel/tree-indent-line'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title?: string
   children: ReactNode
   operations?: ReactNode
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
-}>
+}
 
-const OutputVars: FC<Props> = ({ title, children, operations, collapsed, onCollapse }) => {
+const OutputVars = ({ title, children, operations, collapsed, onCollapse }: Props) => {
   const { t } = useTranslation(['workflow'])
   return (
     <FieldCollapse
@@ -40,7 +40,7 @@ type VarItemProps = {
   isIndent?: boolean
 }
 
-export const VarItem: FC<VarItemProps> = ({ name, type, description, subItems, isIndent }) => {
+export const VarItem = ({ name, type, description, subItems, isIndent }: VarItemProps) => {
   return (
     <div className={cn('flex', isIndent && 'relative -inset-s-1.75')}>
       {isIndent && <TreeIndentLine depth={1} />}

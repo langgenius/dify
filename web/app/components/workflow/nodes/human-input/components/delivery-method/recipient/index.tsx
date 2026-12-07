@@ -14,10 +14,10 @@ import MemberSelector from './member-selector'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   data: RecipientData
   onChange: (data: RecipientData) => void
-}>
+}
 
 const Recipient = ({ data, onChange }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])

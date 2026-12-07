@@ -1,5 +1,5 @@
 import type { OnMount } from '@monaco-editor/react'
-import type { FC, HTMLAttributes, ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
@@ -30,7 +30,7 @@ type Monaco = {
   }
 }
 
-const CodeEditor: FC<CodeEditorProps> = ({
+const CodeEditor = ({
   value,
   onUpdate,
   showFormatButton = true,
@@ -41,7 +41,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
   className,
   onFocus,
   onBlur,
-}) => {
+}: CodeEditorProps) => {
   const { t } = useTranslation(['common'])
   const theme = useResolvedTheme()
   const monacoRef = useRef<Monaco | null>(null)

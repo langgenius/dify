@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { CodeNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -27,7 +26,7 @@ const codeLanguages = [
     value: CodeLanguage.javascript,
   },
 ]
-const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<CodeNodeType>) => {
   const { t } = useTranslation(['common', 'workflow'])
 
   const {

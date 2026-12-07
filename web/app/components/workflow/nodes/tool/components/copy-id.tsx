@@ -5,9 +5,9 @@ import { debounce } from 'es-toolkit/compat'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   content: string
-}>
+}
 
 const prefixEmbedded = 'overview.appInfo.embedded'
 

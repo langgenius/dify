@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { useMemo } from 'react'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
@@ -16,7 +15,7 @@ type OutputPanelProps = {
   height?: number
 }
 
-const OutputPanel: FC<OutputPanelProps> = ({ isRunning, outputs, error, height }) => {
+const OutputPanel = ({ isRunning, outputs, error, height }: OutputPanelProps) => {
   const isTextOutput = useMemo(() => {
     if (!outputs || typeof outputs !== 'object') return false
     const keys = Object.keys(outputs)

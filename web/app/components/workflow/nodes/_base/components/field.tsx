@@ -1,10 +1,10 @@
 'use client'
-import type { FC, JSX, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { memo, useId, useState } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title: ReactNode
   tooltip?: ReactNode
@@ -15,9 +15,9 @@ type Props = Readonly<{
   inline?: boolean
   required?: boolean
   warningDot?: boolean
-}>
+}
 
-const Field: FC<Props> = ({
+const Field = ({
   className,
   title,
   isSubTitle,
@@ -28,7 +28,7 @@ const Field: FC<Props> = ({
   supportFold,
   required,
   warningDot,
-}) => {
+}: Props) => {
   const titleId = useId()
 
   const [fold, setFold] = useState(true)

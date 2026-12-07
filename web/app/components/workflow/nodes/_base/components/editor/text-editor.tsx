@@ -1,10 +1,10 @@
 'use client'
-import type { FC, JSX } from 'react'
+import type { JSX } from 'react'
 import { useBoolean } from 'ahooks'
 import { memo, useCallback } from 'react'
 import Base from './base'
 
-type Props = Readonly<{
+type Props = {
   value: string
   onChange: (value: string) => void
   title: JSX.Element | string
@@ -14,9 +14,9 @@ type Props = Readonly<{
   placeholder?: string
   readonly?: boolean
   isInNode?: boolean
-}>
+}
 
-const TextEditor: FC<Props> = ({
+const TextEditor = ({
   value,
   onChange,
   title,
@@ -26,7 +26,7 @@ const TextEditor: FC<Props> = ({
   placeholder,
   readonly,
   isInNode,
-}) => {
+}: Props) => {
   const [isFocus, { setTrue: setIsFocus, setFalse: setIsNotFocus }] = useBoolean(false)
 
   const handleBlur = useCallback(() => {

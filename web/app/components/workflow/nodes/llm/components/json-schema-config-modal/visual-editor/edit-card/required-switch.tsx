@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +7,7 @@ type RequiredSwitchProps = {
   toggleRequired: () => void
 }
 
-const RequiredSwitch: FC<RequiredSwitchProps> = ({ defaultValue, toggleRequired }) => {
+const RequiredSwitch = ({ defaultValue, toggleRequired }: RequiredSwitchProps) => {
   const { t } = useTranslation(['workflowModels'])
 
   return (

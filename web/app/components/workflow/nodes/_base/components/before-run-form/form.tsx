@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVar } from '../../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
@@ -9,15 +8,15 @@ import { RETRIEVAL_OUTPUT_STRUCT } from '@/app/components/workflow/constants'
 import { InputVarType } from '@/app/components/workflow/types'
 import FormItem from './form-item'
 
-export type Props = Readonly<{
+export type Props = {
   className?: string
   label?: string
   inputs: InputVar[]
   values: Record<string, string>
   onChange: (newValues: Record<string, any>) => void
-}>
+}
 
-const Form: FC<Props> = ({ className, label, inputs, values, onChange }) => {
+const Form = ({ className, label, inputs, values, onChange }: Props) => {
   const collectionInputTypes: readonly InputVarType[] = [
     InputVarType.contexts,
     InputVarType.iterator,

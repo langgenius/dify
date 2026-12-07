@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { LLMNodeType, StructuredOutput } from '../types'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -8,7 +7,7 @@ import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/compo
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { StructureOutput } from './structure-output'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   inputs: LLMNodeType
   isModelSupportStructuredOutput: boolean | undefined
@@ -16,11 +15,11 @@ type Props = Readonly<{
   setStructuredOutputCollapsed: (collapsed: boolean) => void
   handleStructureOutputEnableChange: (enabled: boolean) => void
   handleStructureOutputChange: (newOutput: StructuredOutput) => void
-}>
+}
 
 const i18nPrefix = 'nodes.llm'
 
-const PanelOutputSection: FC<Props> = ({
+const PanelOutputSection = ({
   readOnly,
   inputs,
   isModelSupportStructuredOutput,
@@ -28,7 +27,7 @@ const PanelOutputSection: FC<Props> = ({
   setStructuredOutputCollapsed,
   handleStructureOutputEnableChange,
   handleStructureOutputChange,
-}) => {
+}: Props) => {
   const structuredLabelId = useId()
 
   const { t } = useTranslation(['app', 'workflowModels'])

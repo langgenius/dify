@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +10,7 @@ type CardProps = {
   readOnly?: boolean
 }
 
-const Card: FC<CardProps> = ({ name, type, required, description, readOnly }) => {
+const Card = ({ name, type, required, description, readOnly }: CardProps) => {
   const { t } = useTranslation(['workflowModels'])
 
   return (

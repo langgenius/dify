@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -24,7 +23,7 @@ import InputItem from './input-item'
 
 const i18nPrefix = 'nodes.http'
 
-type Props = Readonly<{
+type Props = {
   instanceId: string
   className?: string
   nodeId: string
@@ -38,9 +37,9 @@ type Props = Readonly<{
   isSupportFile?: boolean
   keyNotSupportVar?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const KeyValueItem: FC<Props> = ({
+const KeyValueItem = ({
   instanceId,
   className,
   nodeId,
@@ -54,7 +53,7 @@ const KeyValueItem: FC<Props> = ({
   isSupportFile,
   keyNotSupportVar,
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
   const hasValuePayload = payload.type === 'file' ? !!payload.file?.length : !!payload.value
 

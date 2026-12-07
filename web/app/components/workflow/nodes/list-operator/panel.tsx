@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ListFilterNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -18,7 +17,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.listFilter'
 
-const Panel: FC<NodePanelProps<ListFilterNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<ListFilterNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowLogic'])
 
   const {

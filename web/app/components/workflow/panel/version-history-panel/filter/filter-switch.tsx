@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +7,7 @@ type FilterSwitchProps = {
   handleSwitch: (value: boolean) => void
 }
 
-const FilterSwitch: FC<FilterSwitchProps> = ({ enabled, handleSwitch }) => {
+const FilterSwitch = ({ enabled, handleSwitch }: FilterSwitchProps) => {
   const { t } = useTranslation(['workflowHistory'])
 
   return (

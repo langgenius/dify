@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { DeliveryMethod, DeliveryMethodType, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -12,7 +11,7 @@ import { UpgradeModal } from './upgrade-modal'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   value: DeliveryMethod[]
   nodesOutputVars?: NodeOutPutVar[]
@@ -21,9 +20,9 @@ type Props = Readonly<{
   formInputs?: FormInputItem[]
   onChange: (value: DeliveryMethod[]) => void
   readonly?: boolean
-}>
+}
 
-const DeliveryMethodForm: FC<Props> = ({
+const DeliveryMethodForm = ({
   nodeId,
   value,
   nodesOutputVars,
@@ -32,7 +31,7 @@ const DeliveryMethodForm: FC<Props> = ({
   formInputs,
   onChange,
   readonly,
-}) => {
+}: Props) => {
   const deliveryLabelId = useId()
 
   const { t } = useTranslation(['workflowHumanInput'])

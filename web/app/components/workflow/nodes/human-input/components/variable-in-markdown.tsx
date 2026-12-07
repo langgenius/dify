@@ -1,5 +1,4 @@
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { FormInputItem } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -39,11 +38,11 @@ const sourceToVariablePath = (
   return replaceNodeIdsWithNames(path, nodeName)
 }
 
-export const Variable: FC<{ path: string }> = ({ path }) => {
+export const Variable = ({ path }: { path: string }) => {
   return <span className="text-text-accent">{formatVariablePath(path)}</span>
 }
 
-const SelectPreview: FC<{ label: string; options: string[] }> = ({ label, options }) => {
+const SelectPreview = ({ label, options }: { label: string; options: string[] }) => {
   const [value, setValue] = useState(options[0] || label)
 
   return (
@@ -75,9 +74,12 @@ const SelectPreview: FC<{ label: string; options: string[] }> = ({ label, option
   )
 }
 
-const FileUploadPreview: FC<{ methods: TransferMethod[]; t: TFunction<['common']> }> = ({
+const FileUploadPreview = ({
   methods,
   t,
+}: {
+  methods: TransferMethod[]
+  t: TFunction<['common']>
 }) => {
   const normalizedMethods = methods.length
     ? methods
@@ -111,9 +113,12 @@ const FileUploadPreview: FC<{ methods: TransferMethod[]; t: TFunction<['common']
   )
 }
 
-export const Note: FC<{ input: FormInputItem; nodeName: (nodeId: string) => string }> = ({
+export const Note = ({
   input,
   nodeName,
+}: {
+  input: FormInputItem
+  nodeName: (nodeId: string) => string
 }) => {
   const { t } = useTranslation(['common', 'appDebug', 'workflow', 'workflowHumanInput'])
   if (isSelectFormInput(input)) {

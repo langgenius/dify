@@ -1,6 +1,5 @@
 'use client'
 import type { VariantProps } from 'class-variance-authority'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { cva } from 'class-variance-authority'
@@ -19,7 +18,7 @@ const variants = cva([], {
   },
 })
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title: string
   onSelect: () => void
@@ -27,10 +26,9 @@ type Props = Readonly<{
   disabled?: boolean
   align?: 'left' | 'center' | 'right'
   tooltip?: string
-}> &
-  VariantProps<typeof variants>
+} & VariantProps<typeof variants>
 
-const OptionCard: FC<Props> = ({
+const OptionCard = ({
   className,
   title,
   onSelect,
@@ -38,7 +36,7 @@ const OptionCard: FC<Props> = ({
   disabled,
   align = 'center',
   tooltip,
-}) => {
+}: Props) => {
   const titleId = useId()
 
   const handleSelect = useCallback(() => {

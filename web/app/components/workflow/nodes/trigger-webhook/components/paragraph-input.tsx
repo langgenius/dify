@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useRef } from 'react'
 
@@ -11,13 +10,13 @@ type ParagraphInputProps = {
   className?: string
 }
 
-const ParagraphInput: FC<ParagraphInputProps> = ({
+const ParagraphInput = ({
   value,
   onChange,
   placeholder,
   disabled = false,
   className,
-}) => {
+}: ParagraphInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const lines = value ? value.split('\n') : ['']

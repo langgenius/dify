@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import { memo, useCallback } from 'react'
 import OptionCard from '../../../nodes/_base/components/option-card'
 
-type Props = Readonly<{
+type Props = {
   value: boolean
   disabled?: boolean
   onChange: (value: boolean) => void
-}>
+}
 
-const BoolValue: FC<Props> = ({ value, onChange, disabled }) => {
+const BoolValue = ({ value, onChange, disabled }: Props) => {
   const booleanValue = value
   const handleChange = useCallback(
     (newValue: boolean) => {

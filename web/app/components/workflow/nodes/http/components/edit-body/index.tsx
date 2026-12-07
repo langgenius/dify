@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Body, BodyPayload, KeyValue as KeyValueType } from '../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -20,12 +19,12 @@ import { isSupportedHttpBodyVariable } from './supported-body-vars'
 
 const UNIQUE_ID_PREFIX = 'key-value-'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   payload: Body
   onChange: (payload: Body) => void
-}>
+}
 
 const allTypes = [
   BodyType.none,
@@ -44,7 +43,7 @@ const bodyTextMap = {
   [BodyType.binary]: 'binary',
 }
 
-const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
+const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
   const { t: translate } = useTranslation(['workflowIntegrations'])
   const keyValueBodyTypes: readonly BodyType[] = [BodyType.formData, BodyType.xWwwFormUrlencoded]
 

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useCallback, useMemo, useState } from 'react'
@@ -17,14 +16,14 @@ type GeneratedResultProps = {
   onApply: () => void
 }
 
-const GeneratedResult: FC<GeneratedResultProps> = ({
+const GeneratedResult = ({
   schema,
   isGenerating,
   onBack,
   onRegenerate,
   onClose,
   onApply,
-}) => {
+}: GeneratedResultProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
   const [parseError, setParseError] = useState<Error | null>(null)
   const [validationError, setValidationError] = useState<string>('')

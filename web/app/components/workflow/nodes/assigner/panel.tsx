@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { AssignerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -10,7 +9,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.assigner'
 
-const Panel: FC<NodePanelProps<AssignerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<AssignerNodeType>) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
   const handleAddOperationItem = useHandleAddOperationItem()
   const {

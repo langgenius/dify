@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ToolNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -10,7 +9,7 @@ import { isToolAuthorizationRequired } from './auth'
 import useCurrentToolCollection from './hooks/use-current-tool-collection'
 import { useToolAuthorization } from './hooks/use-tool-authorization'
 
-const Node: FC<NodeProps<ToolNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<ToolNodeType>) => {
   const { t } = useTranslation(['workflow', 'plugin'])
   const { tool_configurations, paramSchemas } = data
   const toolConfigs = Object.keys(tool_configurations || {})

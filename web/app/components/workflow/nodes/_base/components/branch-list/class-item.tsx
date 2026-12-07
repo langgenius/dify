@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Topic } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -11,7 +10,7 @@ import { getCanonicalClassLabel, getDisplayClassLabel } from './class-label-util
 
 const i18nPrefix = 'nodes.questionClassifiers'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   headerClassName?: string
   labelId?: string
@@ -26,9 +25,9 @@ type Props = Readonly<{
   placeholder?: string
   defaultLabel?: string
   onLabelEditStart?: () => void
-}>
+}
 
-const ClassItem: FC<Props> = ({
+const ClassItem = ({
   className,
   headerClassName,
   labelId,
@@ -43,7 +42,7 @@ const ClassItem: FC<Props> = ({
   onLabelEditStart,
   placeholder,
   defaultLabel,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const reactId = useId()
   const [isEditingLabel, setIsEditingLabel] = useState(false)

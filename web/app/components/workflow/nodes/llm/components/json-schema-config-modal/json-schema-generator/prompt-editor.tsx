@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Model } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
@@ -25,7 +24,7 @@ type PromptEditorProps = {
   onGenerate: () => void
 }
 
-const PromptEditor: FC<PromptEditorProps> = ({
+const PromptEditor = ({
   instruction,
   model,
   onInstructionChange,
@@ -33,7 +32,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
   onClose,
   onGenerate,
   onModelChange,
-}) => {
+}: PromptEditorProps) => {
   const instructionLabelId = useId()
 
   const { t } = useTranslation(['common', 'modelProvider', 'workflowModels'])

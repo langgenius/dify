@@ -1,6 +1,5 @@
 'use client'
 import type { SelectorParam } from 'i18next'
-import type { FC } from 'react'
 import type { ModelConfig, Node, NodeOutPutVar, PromptItem, Variable } from '../../../types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { memo, useCallback } from 'react'
@@ -17,7 +16,7 @@ const roleDescriptionSelectors: Record<PromptRole, SelectorParam<'workflowModels
   [PromptRole.assistant]: ($) => $['nodes.llm.roleDescription.assistant'],
 }
 
-type Props = Readonly<{
+type Props = {
   instanceId: string
   className?: string
   headerClassName?: string
@@ -44,7 +43,7 @@ type Props = Readonly<{
   varList: Variable[]
   handleAddVariable: (payload: Variable) => void
   modelConfig?: ModelConfig
-}>
+}
 
 const roleOptions = [
   {
@@ -63,7 +62,7 @@ const roleOptions = [
 
 const roleOptionsWithoutSystemRole = roleOptions.filter((item) => item.value !== PromptRole.system)
 
-const ConfigPromptItem: FC<Props> = ({
+const ConfigPromptItem = ({
   instanceId,
   className,
   headerClassName,
@@ -86,7 +85,7 @@ const ConfigPromptItem: FC<Props> = ({
   varList,
   handleAddVariable,
   modelConfig,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const roleDescription = payload.role
     ? t(roleDescriptionSelectors[payload.role], { ns: 'workflowModels' })

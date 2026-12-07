@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   Condition,
@@ -33,7 +32,7 @@ import { SUB_VARIABLES } from './../default'
 import ConditionAdd from './condition-add'
 import ConditionList from './condition-list'
 
-type Props = Readonly<{
+type Props = {
   isSubVariable?: boolean
   conditionId?: string
   conditions: Condition[]
@@ -50,11 +49,11 @@ type Props = Readonly<{
   nodeId: string
   availableNodes: Node[]
   availableVars: NodeOutPutVar[]
-}>
+}
 
 export type ConditionWrapProps = Props
 
-const ConditionWrap: FC<Props> = ({
+const ConditionWrap = ({
   isSubVariable,
   conditionId,
   conditions,
@@ -71,7 +70,7 @@ const ConditionWrap: FC<Props> = ({
   handleToggleSubVariableConditionLogicalOperator,
   availableNodes = [],
   availableVars = [],
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()

@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { RunTokenCount } from './token-count'
@@ -29,7 +29,7 @@ export function MetaDataRow({ label, children }: { label: ReactNode; children: R
   )
 }
 
-const MetaData: FC<Props> = ({
+const MetaData = ({
   status,
   executor,
   startTime,
@@ -40,7 +40,7 @@ const MetaData: FC<Props> = ({
   children,
   preserveUnknownTokens = false,
   staticExternalWait = false,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appLog', 'runLog', 'workflow'])
   const { formatTime } = useTimestamp()
 

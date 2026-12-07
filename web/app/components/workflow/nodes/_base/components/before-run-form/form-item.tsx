@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVar } from '../../../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -30,23 +29,23 @@ import CodeEditor from '../editor/code-editor'
 import TextEditor from '../editor/text-editor'
 import BoolInput from './bool-input'
 
-type Props = Readonly<{
+type Props = {
   payload: InputVar
   value: any
   onChange: (value: any) => void
   className?: string
   focusOnMount?: boolean
   inStepRun?: boolean
-}>
+}
 
-const FormItem: FC<Props> = ({
+const FormItem = ({
   payload,
   value,
   onChange,
   className,
   focusOnMount,
   inStepRun = false,
-}) => {
+}: Props) => {
   const collectionInputTypes: readonly InputVarType[] = [
     InputVarType.contexts,
     InputVarType.iterator,

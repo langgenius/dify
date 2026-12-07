@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import {
   AlertDialog,
@@ -20,12 +19,12 @@ type RestoreConfirmModalProps = {
   onRestore: (item: WorkflowVersionListItem) => void
 }
 
-const RestoreConfirmModal: FC<RestoreConfirmModalProps> = ({
+const RestoreConfirmModal = ({
   isOpen,
   versionInfo,
   onClose,
   onRestore,
-}) => {
+}: RestoreConfirmModalProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowHistory'])
 
   return (

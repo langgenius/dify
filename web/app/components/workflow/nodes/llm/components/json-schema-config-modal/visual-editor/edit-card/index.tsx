@@ -1,4 +1,4 @@
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { SchemaEnumType } from '../../../../types'
 import type { AdvancedOptionsType } from './advanced-options'
 import type { TypeItem } from './type-selector'
@@ -56,7 +56,7 @@ const MAXIMUM_DEPTH_TYPE_OPTIONS = [
   { value: ArrayType.number, text: 'array[number]' },
 ]
 
-const EditCard: FC<EditCardProps> = ({ fields, depth, path, parentPath }) => {
+const EditCard = ({ fields, depth, path, parentPath }: EditCardProps) => {
   const { t } = useTranslation(['workflowModels'])
   const [currentFields, setCurrentFields] = useState(fields)
   const [backupFields, setBackupFields] = useState<EditData | null>(null)

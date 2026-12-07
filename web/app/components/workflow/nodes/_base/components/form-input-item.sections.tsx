@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { SelectItem } from './form-input-item.helpers'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -34,7 +34,7 @@ const LoadingIndicator = () => (
   />
 )
 
-export const MultiSelectField: FC<MultiSelectFieldProps> = ({
+export const MultiSelectField = ({
   disabled,
   isLoading = false,
   items,
@@ -42,7 +42,7 @@ export const MultiSelectField: FC<MultiSelectFieldProps> = ({
   placeholder,
   selectedLabel,
   value,
-}) => {
+}: MultiSelectFieldProps) => {
   const textClassName = cn(
     'block truncate text-start system-sm-regular',
     isLoading
@@ -108,12 +108,12 @@ type JsonEditorFieldProps = {
   value: string
 }
 
-export const JsonEditorField: FC<JsonEditorFieldProps> = ({
+export const JsonEditorField = ({
   onChange,
   placeholder,
   value,
   readOnly,
-}) => {
+}: JsonEditorFieldProps) => {
   return (
     <div className="mt-1 w-full">
       <CodeEditor

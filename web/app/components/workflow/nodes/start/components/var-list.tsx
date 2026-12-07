@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -13,13 +12,13 @@ import { toast } from '@/app/notifications'
 import { hasDuplicateStr } from '@/utils/var'
 import VarItem from './var-item'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   list: InputVar[]
   onChange: (list: InputVar[], moreInfo?: { index: number; payload: MoreInfo }) => void
-}>
+}
 
-const VarList: FC<Props> = ({ readonly, list, onChange }) => {
+const VarList = ({ readonly, list, onChange }: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
 
   const handleVarChange = useCallback(

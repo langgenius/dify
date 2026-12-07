@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { AssignerNodeType } from './types'
 import type { OperationName } from './utils'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
@@ -12,7 +11,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 
 const i18nPrefix = 'nodes.assigner'
 
-const NodeComponent: FC<NodeProps<AssignerNodeType>> = ({ data }) => {
+const NodeComponent = ({ data }: NodeProps<AssignerNodeType>) => {
   const { t } = useTranslation(['workflowLogic'])
   const nodes: Node[] = useNodes()
   if (data.version === '2') {

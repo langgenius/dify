@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { VariableAssignerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,7 +13,7 @@ import VarGroupItem from './components/var-group-item'
 import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.variableAssigner'
-const Panel: FC<NodePanelProps<VariableAssignerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<VariableAssignerNodeType>) => {
   const { t } = useTranslation(['workflowLogic'])
 
   const {

@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode, RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { BlockEnum, ToolWithProvider } from '../../../types'
 import type { ToolDefaultValue, ToolValue } from '../../types'
 import type { ToolActionPreviewCardHandle } from '../action-item'
@@ -7,7 +7,7 @@ import { memo, useMemo } from 'react'
 import { ViewType } from '../../types'
 import Tool from '../tool'
 
-type Props = Readonly<{
+type Props = {
   payload: ToolWithProvider[]
   previewCardHandle: ToolActionPreviewCardHandle
   isShowLetterIndex: boolean
@@ -19,9 +19,9 @@ type Props = Readonly<{
   letters: string[]
   toolRefs: RefObject<Record<string, HTMLDivElement | null>>
   selectedTools?: ToolValue[]
-}>
+}
 
-const ToolViewFlatView: FC<Props> = ({
+const ToolViewFlatView = ({
   letters,
   payload,
   previewCardHandle,
@@ -33,7 +33,7 @@ const ToolViewFlatView: FC<Props> = ({
   onSelectMultiple,
   toolRefs,
   selectedTools,
-}) => {
+}: Props) => {
   const firstLetterToolIds = useMemo(() => {
     const res: Record<string, string> = {}
     letters.forEach((letter) => {

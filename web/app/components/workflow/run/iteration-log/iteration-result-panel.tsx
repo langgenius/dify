@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ExternalTraceRun } from '../external-trace-row'
 import type { TracingPanelProps } from '../tracing-panel'
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
@@ -19,13 +19,13 @@ type Props = {
   readonly renderTracingPanel?: (props: TracingPanelProps) => ReactNode
 }
 
-const IterationResultPanel: FC<Props> = ({
+const IterationResultPanel = ({
   list,
   onBack,
   iterDurationMap,
   externalTraceRun,
   renderTracingPanel,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   const [expandedIterations, setExpandedIterations] = useState<Record<number, boolean>>({})
 

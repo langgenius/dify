@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import dynamic from 'next/dynamic'
 import { useWorkflowGeneratorStore } from './store'
 
@@ -12,7 +11,7 @@ const WorkflowGeneratorModal = dynamic(() => import('./index'), { ssr: false })
  * common layout next to ``<GotoAnything />`` — the modal opens whenever the
  * zustand store flips ``isOpen`` to true.
  */
-const WorkflowGeneratorMount: FC = () => {
+const WorkflowGeneratorMount = () => {
   const isOpen = useWorkflowGeneratorStore((s) => s.isOpen)
   if (!isOpen) return null
   return <WorkflowGeneratorModal />

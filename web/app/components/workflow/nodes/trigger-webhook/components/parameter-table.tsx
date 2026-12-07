@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { WebhookParameter } from '../types'
 import type { ColumnConfig, GenericTableRow } from './generic-table'
 import { useMemo } from 'react'
@@ -17,14 +16,14 @@ type ParameterTableProps = {
   contentType?: string
 }
 
-const ParameterTable: FC<ParameterTableProps> = ({
+const ParameterTable = ({
   title,
   parameters,
   onChange,
   readonly,
   placeholder,
   contentType,
-}) => {
+}: ParameterTableProps) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   // Memoize typeOptions to prevent unnecessary re-renders that cause Select state resets
