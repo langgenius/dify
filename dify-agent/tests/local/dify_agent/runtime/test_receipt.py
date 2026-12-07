@@ -6,6 +6,7 @@ from decimal import Decimal
 import httpx
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
+    InstructionPart,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -293,17 +294,17 @@ def test_repreparing_a_retried_request_keeps_one_receipt_and_one_event() -> None
     request = _RetryRequestContext(
         model=TestModel(),
         messages=[],
-        model_request_parameters=ModelRequestParameters(instruction_parts=[]),
+        model_request_parameters=ModelRequestParameters(
+            instruction_parts=[InstructionPart(content="Keep this instruction.", dynamic=True, on_change="rewrite")]
+        ),
     )
 
     prepared = asyncio.run(capability.prepare_model_request(ctx, request))
     retried = asyncio.run(capability.prepare_model_request(ctx, prepared))
 
     assert prepared.model_request_parameters.instruction_parts is not None
-    receipts = [
-        part
-        for part in (retried.model_request_parameters.instruction_parts or [])
-        if part.content.startswith("[receipt]")
-    ]
+    retried_contents = [part.content for part in (retried.model_request_parameters.instruction_parts or [])]
+    receipts = [content for content in retried_contents if content.startswith("[receipt]")]
     assert len(receipts) == 1
+    assert retried_contents.count("Keep this instruction.") == 1
     assert len(ctx.events) == 1

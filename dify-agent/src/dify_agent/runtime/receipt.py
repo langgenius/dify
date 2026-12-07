@@ -85,7 +85,7 @@ _RECEIPT_PREFIX = "[receipt]"
 
 def _is_receipt_instruction(part: InstructionPart) -> bool:
     """Return whether an instruction part is a previously injected receipt line."""
-    return part.content.startswith(_RECEIPT_PREFIX)
+    return part.content.startswith(f"{_RECEIPT_PREFIX} turn=")
 
 
 @runtime_checkable
@@ -150,14 +150,17 @@ class ReceiptCapability(AbstractCapability[Deps]):
         model = request_context.model
         parameters = request_context.model_request_parameters
         existing_parts = parameters.instruction_parts or []
-        is_retry = any(_is_receipt_instruction(part) for part in existing_parts)
+        non_receipt_parts = [part for part in existing_parts if not _is_receipt_instruction(part)]
+        already_prepared = len(non_receipt_parts) != len(existing_parts)
         used_tokens = estimate_context_tokens(
             list(request_context.messages),
             self.tokenizer,
             model_request_parameters=parameters,
         )
         window_tokens = self._resolve_window(request_context)
-        if not is_retry:
+        if not already_prepared:
+            # On a retry the first preparation already emitted this request's
+            # event; skip re-emitting so consumers see one event per request.
             await self._emit_context_usage(ctx, used_tokens=used_tokens, window_tokens=window_tokens)
         prompt_tokens, completion_tokens = _reported_tokens(model, ctx.usage)
         receipt = render_receipt(
@@ -169,7 +172,7 @@ class ReceiptCapability(AbstractCapability[Deps]):
             elapsed_seconds=None if self._started_at is None else time.monotonic() - self._started_at,
         )
         parts = [
-            *(part for part in existing_parts if not _is_receipt_instruction(part)),
+            *non_receipt_parts,
             InstructionPart(content=receipt, dynamic=True, on_change="rewrite"),
         ]
         return replace(request_context, model_request_parameters=replace(parameters, instruction_parts=parts))

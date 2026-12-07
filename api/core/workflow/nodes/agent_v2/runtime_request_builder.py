@@ -1067,7 +1067,7 @@ def build_config_layer_config(
     config_version_id: str | None = None,
     config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot",
     runtime_config_skills: Sequence[DifyConfigSkillConfig] = (),
-    expose_note: bool = True,
+    expose_note: bool = False,
 ) -> tuple[DifyConfigLayerConfig, list[dict[str, str]]]:
     """Build the always-present Agent config layer from Agent Soul state.
 
@@ -1077,9 +1077,9 @@ def build_config_layer_config(
 
     ``expose_note`` gates the agent-maintained ``config_note``. The note is
     writable by the model and shared by every end user of one Agent, so only
-    the minimal harness (Agent App) surfaces it; the workflow path and the
-    standard profile pass ``expose_note=False`` to keep it out of the model
-    context.
+    the minimal harness (Agent App) opts in with ``expose_note=True``. The
+    default is ``False`` so an omitted argument never leaks the note into the
+    model context.
     """
 
     ordered_mentions = list(

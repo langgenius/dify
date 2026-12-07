@@ -1997,6 +1997,7 @@ def test_build_config_layer_config_includes_soul_context_and_mentions():
         _soul_with_config_assets(),
         agent_id="agent-1",
         config_version_id="snapshot-1",
+        expose_note=True,
     )
 
     assert config is not None
@@ -2010,6 +2011,16 @@ def test_build_config_layer_config_includes_soul_context_and_mentions():
     assert config.note == "Read the proposal first."
     assert config.mentioned_skill_names == ["tender-analyzer"]
     assert config.mentioned_file_names == ["sample.pdf"]
+    assert warnings == []
+
+
+def test_build_config_layer_config_hides_note_by_default():
+    from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
+
+    config, warnings = build_config_layer_config(_soul_with_config_assets())
+
+    assert config is not None
+    assert config.note == ""
     assert warnings == []
 
 
