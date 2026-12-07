@@ -75,7 +75,7 @@ function Carousel({
   }))
 
   return (
-    <CarouselContext.Provider
+    <CarouselContext
       value={{
         carouselRef,
         api,
@@ -98,11 +98,11 @@ function Carousel({
       >
         {children}
       </div>
-    </CarouselContext.Provider>
+    </CarouselContext>
   )
 }
 
-function CarouselContent({ ref, className, ...props }: React.ComponentPropsWithRef<'div'>) {
+function CarouselContent({ ref, className, ...props }: React.ComponentProps<'div'>) {
   const { orientation } = useCarousel()
 
   return (
@@ -114,7 +114,7 @@ function CarouselContent({ ref, className, ...props }: React.ComponentPropsWithR
   )
 }
 
-function CarouselItem({ ref, className, ...props }: React.ComponentPropsWithRef<'div'>) {
+function CarouselItem({ ref, className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       ref={ref}

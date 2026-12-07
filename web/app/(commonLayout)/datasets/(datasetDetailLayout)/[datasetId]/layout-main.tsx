@@ -14,6 +14,7 @@ import {
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
 } from '@/context/permission-state'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -171,7 +172,8 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
         !isPipelinePage && 'pe-1 pt-1 pb-1',
       )}
     >
-      <DatasetDetailContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
         value={{
           indexingTechnique: datasetRes?.indexing_technique ?? undefined,
           dataset: datasetRes,
@@ -186,7 +188,7 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
         >
           {children}
         </div>
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </div>
   )
 

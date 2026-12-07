@@ -1,5 +1,5 @@
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
-import type { ComponentPropsWithRef } from 'react'
+import type { ComponentProps } from 'react'
 import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -52,7 +52,7 @@ const PluginAuthInAgent = ({
   )
 
   const renderTrigger = useCallback(
-    (isOpen: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
+    (isOpen: boolean, triggerProps: ComponentProps<'button'>) => {
       let label = ''
       let removed = false
       let unavailable = false

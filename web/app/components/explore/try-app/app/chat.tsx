@@ -17,6 +17,7 @@ import { EmbeddedChatbotContext } from '@/app/components/base/chat/embedded-chat
 import { useEmbeddedChatbot } from '@/app/components/base/chat/embedded-chatbot/hooks'
 import ViewFormDropdown from '@/app/components/base/chat/embedded-chatbot/inputs-form/view-form-dropdown'
 import { createTheme } from '@/app/components/base/chat/embedded-chatbot/theme/theme'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType } from '@/service/share'
 
 type Props = Readonly<{
@@ -45,7 +46,8 @@ const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
     chatData.handleNewConversation()
   }
   return (
-    <EmbeddedChatbotContext.Provider
+    <ContextSelectorProvider
+      context={EmbeddedChatbotContext}
       value={
         {
           ...chatData,
@@ -99,7 +101,7 @@ const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
           <ChatWrapper />
         </div>
       </div>
-    </EmbeddedChatbotContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 export default React.memo(TryApp)

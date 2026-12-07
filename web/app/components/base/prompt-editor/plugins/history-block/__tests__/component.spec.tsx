@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEventEmitter } from 'ahooks'
 import { EventEmitterContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { TestLexicalComposer } from '@/test/lexical'
 import { UPDATE_HISTORY_EVENT_EMITTER } from '../../../constants'
 import HistoryBlockComponent from '../component'
@@ -15,7 +16,7 @@ const setup = () => {
     const eventEmitter = useEventEmitter<EventEmitterValue>()
     emit = (event) => eventEmitter.emit(event)
     return (
-      <EventEmitterContext.Provider value={{ eventEmitter }}>
+      <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
         <TestLexicalComposer
           initialConfig={{
             namespace: 'history-block',
@@ -31,7 +32,7 @@ const setup = () => {
             onEditRole={onEditRole}
           />
         </TestLexicalComposer>
-      </EventEmitterContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return { ...render(<Harness />), emit: (event: EventEmitterValue) => emit(event), onEditRole }

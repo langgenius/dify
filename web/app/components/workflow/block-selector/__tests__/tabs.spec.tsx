@@ -11,7 +11,7 @@ import { TabType } from '../types'
 
 const render = (ui: React.ReactElement) =>
   renderWithConsoleQuery(
-    <WorkflowContext.Provider value={createTestWorkflowStore()}>{ui}</WorkflowContext.Provider>,
+    <WorkflowContext value={createTestWorkflowStore()}>{ui}</WorkflowContext>,
     { systemFeatures: { enable_marketplace: true } },
   )
 

@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef, FC } from 'react'
+import type { ComponentProps, FC } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -24,7 +24,7 @@ type ModelParameterTriggerProps = {
   modelAndParameter: ModelAndParameter
 }
 
-type DebugModelParameterTriggerProps = ComponentPropsWithRef<'button'> & ModelParameterTriggerProps
+type DebugModelParameterTriggerProps = ComponentProps<'button'> & ModelParameterTriggerProps
 
 const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
   modelAndParameter,

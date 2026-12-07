@@ -6,10 +6,9 @@ import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
 const ConfigDocument: FC = () => {
   const titleId = React.useId()
@@ -17,7 +16,7 @@ const ConfigDocument: FC = () => {
   const { t } = useTranslation(['fileUpload'])
   const file = useFeatures((s) => s.features.file)
   const featuresStore = useFeaturesStore()
-  const { isShowDocumentConfig, readonly } = useContext(ConfigContext)
+  const { isShowDocumentConfig, readonly } = useDebugConfigurationContext()
 
   const isDocumentEnabled =
     file?.allowed_file_types?.includes(SupportUploadFileTypes.document) ?? false

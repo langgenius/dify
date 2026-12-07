@@ -4,10 +4,9 @@ import type { FC } from 'react'
 import type { ModelConfig, PromptVariable } from '@/models/debug'
 import { produce } from 'immer'
 import * as React from 'react'
-import { useContext } from 'use-context-selector'
 import ConfigPrompt from '@/app/components/app/configuration/config-prompt'
 import ConfigVar from '@/app/components/app/configuration/config-var'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { ModelModeType } from '@/types/app'
 import HistoryPanel from '../config-prompt/conversation-history/history-panel'
 import ConfigVision from '../config-vision'
@@ -30,7 +29,7 @@ const Config: FC = () => {
     setModelConfig,
     setPrevPromptConfig,
     dataSets,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
   const isChatApp = mode === 'agent-chat' || mode === 'chat'
   const formattingChangedDispatcher = useFormattingChangedDispatcher()
 

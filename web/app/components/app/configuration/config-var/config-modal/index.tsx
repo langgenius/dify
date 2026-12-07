@@ -16,9 +16,8 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { toast } from '@/app/components/app/configuration/toast'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import {
@@ -59,7 +58,7 @@ const ConfigModal: FC<IConfigModalProps> = ({
   showHiddenField,
   supportFile,
 }) => {
-  const { modelConfig } = useContext(ConfigContext)
+  const { modelConfig } = useDebugConfigurationContext()
   const { t } = useTranslation(['appDebug', 'workflow'])
   const [tempPayload, setTempPayload] = useState<InputVar>(() =>
     normalizeSelectDefaultValue(payload || getNewVarInWorkflow('')),
