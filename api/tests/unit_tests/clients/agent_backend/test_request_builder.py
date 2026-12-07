@@ -47,7 +47,12 @@ from clients.agent_backend.request_builder import (
     DIFY_SHELL_LAYER_ID,
     _agent_model_settings,
 )
-from models.agent_config_entities import AgentHarnessProfile, AgentSoulHarnessConfig, AgentSoulModelSettings
+from models.agent_config_entities import (
+    AgentHarnessCompactionMode,
+    AgentHarnessProfile,
+    AgentSoulHarnessConfig,
+    AgentSoulModelSettings,
+)
 
 
 def _run_input() -> AgentBackendWorkflowNodeRunInput:
@@ -1055,3 +1060,28 @@ def test_standard_profile_keeps_shell_and_config_layer_instruction_defaults() ->
 
     assert layers[DIFY_SHELL_LAYER_ID].config["expose_shell_run_only"] is False
     assert layers[DIFY_CONFIG_LAYER_ID].config["expose_cli_help"] is True
+
+
+def test_minimal_profile_threads_compaction_mode_to_llm_layer() -> None:
+    """The compaction mode travels with the llm layer; off selects the warn-and-truncate fallback."""
+    harness = AgentSoulHarnessConfig(
+        profile=AgentHarnessProfile.MINIMAL,
+        compaction=AgentHarnessCompactionMode.OFF,
+    )
+    run_input = _fully_loaded_agent_app_input(harness=harness)
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
+    assert model_config.compaction == "off"
+
+
+def test_standard_profile_keeps_automatic_compaction_on_llm_layer() -> None:
+    run_input = _fully_loaded_agent_app_input()
+
+    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
+    layers = {layer.name: layer for layer in request.composition.layers}
+
+    model_config = DifyPluginLLMLayerConfig.model_validate(layers[DIFY_AGENT_MODEL_LAYER_ID].config)
+    assert model_config.compaction == "auto"

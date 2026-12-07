@@ -9,10 +9,19 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
+from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
-from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction
+from pydantic_ai_harness.compaction import (
+    ClearToolResults,
+    CompactionReceiptPart,
+    LimitWarningPart,
+    SlidingWindowCompaction,
+    SummarizingCompaction,
+    TieredCompaction,
+    WarnNearLimits,
+)
 
-from dify_agent.runtime.compaction import build_compaction_capability
+from dify_agent.runtime.compaction import build_compaction_capability, build_compaction_fallback
 
 
 def test_build_compaction_capability_uses_effective_input_budget_and_standard_tiers() -> None:
@@ -134,3 +143,61 @@ def test_compaction_summary_is_present_in_full_run_history() -> None:
         if isinstance(message, ModelRequest)
         for part in message.parts
     )
+
+
+def test_build_compaction_fallback_warns_and_hard_truncates_without_summarizing() -> None:
+    capabilities = build_compaction_fallback(context_window_tokens=10_000)
+
+    assert len(capabilities) == 2
+    warn, truncate = capabilities
+    assert isinstance(warn, WarnNearLimits)
+    assert warn.max_context_tokens == 10_000
+    assert warn.warning_threshold == 0.9
+    assert isinstance(truncate, SlidingWindowCompaction)
+    assert truncate.max_tokens == 10_000
+    assert truncate.keep_messages == 20
+    assert truncate.receipts is True
+    assert truncate.preserve_first_user_message is True
+
+
+def test_build_compaction_fallback_returns_no_capabilities_for_unknown_window() -> None:
+    assert build_compaction_fallback(context_window_tokens=None) == []
+
+
+def test_compaction_fallback_overflow_drops_oldest_with_observable_warning_and_receipt() -> None:
+    history: list[ModelRequest | ModelResponse] = []
+    for index in range(30):
+        history.extend(
+            [
+                ModelRequest(parts=[UserPromptPart(f"user-{index}-" + "u" * 200)]),
+                ModelResponse(parts=[TextPart(f"assistant-{index}-" + "a" * 200)], model_name="test"),
+            ]
+        )
+
+    def respond(_messages, _info):
+        return ModelResponse(parts=[TextPart("done")], model_name="test")
+
+    capabilities = build_compaction_fallback(context_window_tokens=500)
+    agent = Agent[None, str](FunctionModel(respond), deps_type=type(None))
+    result = agent.run_sync("next", message_history=history, capabilities=capabilities)
+
+    messages = result.all_messages()
+    parts = [part for message in messages if isinstance(message, ModelRequest) for part in message.parts]
+
+    # The near-limit warning is observable (never silent): the model is told it is approaching the limit.
+    assert any(isinstance(part, LimitWarningPart) for part in parts)
+    # Hard truncation is never silent: it produced an observable receipt proving the drop happened.
+    assert any(isinstance(part, CompactionReceiptPart) for part in parts)
+    assert len(messages) < len(history)
+
+    def _has_prompt(prefix: str) -> bool:
+        return any(
+            isinstance(part, UserPromptPart) and str(part.content).startswith(prefix)
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+        )
+
+    # The newest message is retained; the oldest dropped ones are gone.
+    assert _has_prompt("user-29-")
+    assert not _has_prompt("user-1-")

@@ -47,7 +47,7 @@ from dify_agent.protocol.schemas import (
     RunFailureType,
 )
 from dify_agent.runtime.agent_factory import create_agent, normalize_user_input
-from dify_agent.runtime.compaction import build_compaction_capability
+from dify_agent.runtime.compaction import build_compaction_capability, build_compaction_fallback
 from dify_agent.runtime_backend import BindingLostError
 from dify_agent.runtime.event_coalescer import (
     DEFAULT_TEXT_DELTA_FLUSH_INTERVAL_SECONDS,
@@ -358,11 +358,15 @@ class AgentRunRunner:
             if not has_non_blank_user_prompt(user_content) and not eager_user_content:
                 raise ValueError(EMPTY_USER_PROMPTS_ERROR)
             capabilities = [module for module in modules.values() if isinstance(module, AbstractCapability)]
-            compaction = build_compaction_capability(
-                context_window_tokens=llm_config.context_window_tokens, model_settings=llm_config.model_settings
-            )
-            if compaction is not None:
-                capabilities.append(compaction)
+            if llm_config.compaction == "off":
+                capabilities.extend(build_compaction_fallback(context_window_tokens=llm_config.context_window_tokens))
+            else:
+                compaction = build_compaction_capability(
+                    context_window_tokens=llm_config.context_window_tokens,
+                    model_settings=llm_config.model_settings,
+                )
+                if compaction is not None:
+                    capabilities.append(compaction)
             agent = create_agent(
                 model,
                 toolsets=[module for module in modules.values() if isinstance(module, AbstractToolset)],
