@@ -2506,6 +2506,63 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:draft-variable-service-boundary]
+name = Draft-variable service, contracts and errors are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.workflow.draft_variables
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    graphon
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-draft-variable-controller-boundary]
+name = Console draft-variable controllers reach persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.console.draft_variable_admission
+    controllers.console.app.workflow_draft_variable
+    controllers.console.snippets.snippet_workflow_draft_variable
+    controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable
+forbidden_modules =
+    domain
+    extensions.ext_database
+    models
+    repositories
+    services.workflow_draft_variable_service
+    sqlalchemy
+# The composition root (extensions.ext_application_services) wires repositories,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:app-draft-definition-service-boundary]
+name = App draft definition service, contracts and errors are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.app.draft_definition_service
+    services.app.draft_definition_contracts
+    services.app.draft_definition_errors
+    services.workflow.environment_variable_patch
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
 [importlinter:contract:rag-pipeline-dsl-application-boundary]
 name = Pipeline DSL use cases and contracts are framework and persistence neutral
 type = forbidden

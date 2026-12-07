@@ -2,6 +2,7 @@
 
 import copy
 import json
+from typing import override
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -22,8 +23,10 @@ from models.enums import DatasetRuntimeMode
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.dataset_read_repository import get_or_create_dataset_collection_binding
 from repositories.knowledge.pipeline_query_repository import pipeline_dataset_query
+from repositories.workflow.draft_variable_repository import find_draft_workflow_id
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.errors.file import UploadFileReferenceNotFoundError
+from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 from services.rag_pipeline.dsl.contracts import (
     PipelineDslRepository,
@@ -33,6 +36,7 @@ from services.rag_pipeline.dsl.contracts import (
     WorkflowDependencySource,
 )
 from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
+from services.workflow.draft_variables.contracts import DraftOwnerReader
 
 
 def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
@@ -363,3 +367,28 @@ def _unique_dataset_name(session: Session, workspace_id: str, name: str) -> str:
     """Return ``name`` with the lowest numeric suffix no knowledge base of the workspace uses yet."""
     names = session.scalars(select(Dataset.name).where(Dataset.tenant_id == workspace_id)).all()
     return generate_incremental_name(names, name)
+
+
+class SQLAlchemyPipelineDraftOwnerRepository(DraftOwnerReader):
+    """Resolves a pipeline and its draft workflow inside a workspace."""
+
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    @override
+    def require_draft_owner(self, *, workspace_id: str, owner_id: str) -> None:
+        with self._session_factory() as session:
+            _require_pipeline(session, workspace_id=workspace_id, pipeline_id=owner_id)
+
+    @override
+    def find_draft_workflow_id(self, *, workspace_id: str, owner_id: str) -> str | None:
+        with self._session_factory() as session:
+            pipeline_id = _require_pipeline(session, workspace_id=workspace_id, pipeline_id=owner_id)
+            return find_draft_workflow_id(session, tenant_id=workspace_id, owner_id=pipeline_id)
+
+
+def _require_pipeline(session: Session, *, workspace_id: str, pipeline_id: str) -> str:
+    found = session.scalar(select(Pipeline.id).where(Pipeline.id == pipeline_id, Pipeline.tenant_id == workspace_id))
+    if found is None:
+        raise RagPipelineResourceNotFoundError("Pipeline not found")
+    return found

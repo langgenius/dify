@@ -51,11 +51,13 @@ from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
+from repositories.workflow.draft_variable_repository import find_draft_workflow_id
 from services.agent.errors import (
     AgentAccessNotReadyError,
     AgentNameConflictError,
 )
 from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
+from services.app.draft_definition_contracts import DraftDefinitionApps
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.app_tracing_config_service import AppTraceSettings
@@ -94,12 +96,17 @@ from services.errors.app import AppDiscoveryNotFoundError
 from services.errors.base import NoPermissionError
 from services.openapi.visibility import apply_openapi_gate
 from services.retention.log_export_command import AppLogExportTarget
+from services.workflow.draft_variables.contracts import DraftOwnerReader
 
 logger = logging.getLogger(__name__)
 
 type ConsumerAppRow = tuple[App, str | None, datetime | None, datetime | None, datetime | None]
 
 _app_trace_settings_adapter = TypeAdapter(AppTraceSettings)
+
+# Modes whose apps own a draft workflow; only chatflows also hold conversation variables.
+_DRAFT_APP_MODES = frozenset({AppMode.ADVANCED_CHAT, AppMode.WORKFLOW})
+_CONVERSATION_VARIABLE_APP_MODES = frozenset({AppMode.ADVANCED_CHAT})
 
 
 class StageTargetEvaluationCleanup(Protocol):
@@ -135,6 +142,17 @@ def require_console_app(session: Session, context: RequestContext, app_id: str) 
     return app
 
 
+def _require_app_of_mode(session: Session, *, workspace_id: str, app_id: str, modes: frozenset[AppMode]) -> App:
+    """Load a visible app of one of ``modes``; an app of another mode is reported as not found."""
+    app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
+    if app is None:
+        raise ConsoleAppNotFoundError("App not found.")
+    if app.mode not in modes:
+        supported = {mode.value for mode in modes}
+        raise ConsoleAppNotFoundError(f"App mode is not in the supported list: {supported}")
+    return app
+
+
 def console_app_actor(session: Session, context: RequestContext) -> Account:
     account = session.get(Account, context.account_id)
     tenant = session.get(Tenant, context.active_workspace_id)
@@ -146,9 +164,33 @@ def console_app_actor(session: Session, context: RequestContext) -> Account:
     return account
 
 
-class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
+class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerReader, DraftDefinitionApps):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    @override
+    def require_draft_owner(self, *, workspace_id: str, owner_id: str) -> None:
+        """Require a chatflow or workflow app inside the workspace."""
+        with self._session_factory() as session:
+            _require_app_of_mode(session, workspace_id=workspace_id, app_id=owner_id, modes=_DRAFT_APP_MODES)
+
+    @override
+    def find_draft_workflow_id(self, *, workspace_id: str, owner_id: str) -> str | None:
+        with self._session_factory() as session:
+            app = _require_app_of_mode(session, workspace_id=workspace_id, app_id=owner_id, modes=_DRAFT_APP_MODES)
+            return find_draft_workflow_id(session, tenant_id=workspace_id, owner_id=app.id)
+
+    @override
+    def find_conversation_variable_app(self, *, workspace_id: str, app_id: str) -> str:
+        with self._session_factory() as session:
+            return _require_app_of_mode(
+                session, workspace_id=workspace_id, app_id=app_id, modes=_CONVERSATION_VARIABLE_APP_MODES
+            ).id
+
+    @override
+    def find_environment_variable_app(self, *, workspace_id: str, app_id: str) -> str:
+        with self._session_factory() as session:
+            return _require_app_of_mode(session, workspace_id=workspace_id, app_id=app_id, modes=_DRAFT_APP_MODES).id
 
     def get_log_export_target(self, app_id: str) -> AppLogExportTarget:
         """Load a trusted server operator's visible App and any bound Agent in its actual workspace."""
