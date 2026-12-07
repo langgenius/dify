@@ -187,12 +187,18 @@ class _AgentConfigEdit:
         )
 
     def commit(self) -> None:
-        """Persist the edited Soul after a successful use case, keeping snapshots immutable."""
+        """Persist the edited Soul after a successful use case.
+
+        Drafts persist any Soul edit. Snapshots stay immutable except for config_note,
+        which an Agent maintains as its own memory across normal runs; any other change
+        to a snapshot is rejected.
+        """
         if self._locked is None:
             return
         version, target = self._locked
-        if not isinstance(version, AgentConfigDraft):
-            raise RuntimeError("Cannot commit an edit to an Agent config snapshot")
+        if isinstance(version, AgentConfigSnapshot):
+            self._commit_snapshot_note(version, target)
+            return
         added_ids = added_trusted_upload_file_ids(
             previous=version.config_snapshot_dict, current=target.agent_soul.model_dump(mode="json")
         )
@@ -200,5 +206,15 @@ class _AgentConfigEdit:
             lock_and_validate_owned_upload_files_in_session(
                 self._session, tenant_id=self._selection.tenant_id, upload_file_ids=tuple(sorted(added_ids))
             )
+        version.config_snapshot = target.agent_soul
+        self._session.commit()
+
+    def _commit_snapshot_note(self, version: AgentConfigSnapshot, target: AgentConfigTarget) -> None:
+        """Persist a snapshot edit only when config_note is the sole changed field."""
+        previous = AgentSoulConfig.model_validate(version.config_snapshot_dict)
+        if previous.model_dump(exclude={"config_note"}, mode="json") != target.agent_soul.model_dump(
+            exclude={"config_note"}, mode="json"
+        ):
+            raise RuntimeError("Only config_note can be changed on an Agent config snapshot")
         version.config_snapshot = target.agent_soul
         self._session.commit()

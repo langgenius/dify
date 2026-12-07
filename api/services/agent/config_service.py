@@ -823,10 +823,14 @@ class AgentConfigService:
         config_version_kind: AgentConfigVersionKind,
         note: str,
     ) -> dict[str, object]:
-        """Replace the caller's Build draft note and return the committed text."""
+        """Replace the agent's own config note and return the committed text.
+
+        Unlike other config mutations, the note is writable for the agent's own
+        config during normal runs (self-managed memory), not just build drafts.
+        """
         selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
-            target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB)
+            target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB, note_write=True)
             target.agent_soul.config_note = note
         return {"note": target.agent_soul.config_note}
 
@@ -879,15 +883,25 @@ class AgentConfigService:
         except AgentConfigTargetError as exc:
             raise _target_error(exc) from exc
 
-    def _lock_writable_target(self, edit: AgentConfigEdit, *, surface: AgentConfigMutationSurface) -> AgentConfigTarget:
+    def _lock_writable_target(
+        self, edit: AgentConfigEdit, *, surface: AgentConfigMutationSurface, note_write: bool = False
+    ) -> AgentConfigTarget:
         """Read the locked version and require write access from the calling surface."""
         target = edit.lock_target()
-        self._require_writable(target, surface=surface)
+        self._require_writable(target, surface=surface, note_write=note_write)
         return target
 
     @staticmethod
-    def _require_writable(target: AgentConfigTarget, *, surface: AgentConfigMutationSurface) -> None:
+    def _require_writable(
+        target: AgentConfigTarget, *, surface: AgentConfigMutationSurface, note_write: bool = False
+    ) -> None:
         if target.writable:
+            return
+        if note_write and surface == AgentConfigMutationSurface.AGENT_STUB:
+            # config_note is the agent's own self-managed memory. The agent only ever
+            # reaches its own config (the selection is agent_id-scoped), so a note write
+            # is allowed for the agent's own config of any version kind; every other
+            # mutation stays Build-Draft-only.
             return
         if surface == AgentConfigMutationSurface.CONSOLE and target.kind == AgentConfigVersionKind.DRAFT:
             return

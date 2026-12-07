@@ -42,10 +42,11 @@
   - Verify: `make -C dify-agent test tests/local/test_runtime/`；假后端冒烟
   - Files: `dify-agent/src/dify_agent/runtime/{compaction.py,runner.py}`、兜底新文件、`tests/local/`
   - 完成：TDD（RED→GREEN）。6a 开关：`DifyPluginLLMLayerConfig` 新增 `compaction: Literal["auto","off"]="auto"`（runner 从 LLM config 构建压缩能力，故模式随其携带；agent_app 路径在 llm layer 传 `run_input.harness.compaction.value`，workflow 路径保持默认 "auto"）。6b 兜底：`build_compaction_capability`（auto 路径，签名/返回 `TieredCompaction[Deps]|None` 保持不变，8 处既有测试零改动）+ 新增 `build_compaction_fallback(*, context_window_tokens) -> list[AbstractCapability[Deps]]`（window 未知→`[]`；否则 `[WarnNearLimits(max_context_tokens=window, warning_threshold=0.9), SlidingWindowCompaction(max_tokens=window, keep_messages=20, receipts=True, preserve_first_user_message=True)]`）。runner 分支 `llm_config.compaction=="off"` → extend fallback，else 原 auto append。阈值：90% 警告（`LimitWarningPart`，模型可见）+ 溢出（估算 tokens>窗口）硬截断（`CompactionReceiptPart`，scope=conversation，永不静默）；截断在 `before_model_request` 于 API 调用前生效。测试：test_compaction.py 新增 3 个（2 单元 + 1 行为级，断言 `result.all_messages()` 含 LimitWarningPart 与 CompactionReceiptPart 且最旧被丢弃）；API 新增 2 个（minimal+off→llm config compaction=="off"、standard→"auto"）。dify-agent 全量 1637 passed/31 skipped + check/typecheck 绿 + ruff format 绿；API test_request_builder 57 passed + ruff 绿
-- [ ] Task 9: `config_note` 正常 run 可写（本人 Agent；他人/已发布仍不可写）
+- [x] Task 9: `config_note` 正常 run 可写（本人 Agent；他人/已发布仍不可写）
   - Acceptance: note pull/push 在正常 run 可用；写权限矩阵单测全枚举；Build Draft 不变
   - Verify: `make test TARGET_TESTS=./api/tests/unit_tests/services/agent/`
   - Files: `api/services/agent/config_service.py`、`api/controllers/inner_api/agent/agent_stub*.py`、单测
+  - 完成：仅 API 侧（dify-agent config 层未动）。写矩阵=note 对本人配置任意 kind（含 snapshot）经 AGENT_STUB 放开；env/prompt/skills/files 仍仅 Build-Draft；他人配置结构性不可达（`_get_version_in_session` 全程 agent_id+tenant_id 作用域）。Service：`_require_writable`/`_lock_writable_target` 增 `note_write: bool=False`，`note_write and surface==AGENT_STUB` 早退放行；`update_note` 传 `note_write=True`。Repository：`_AgentConfigEdit.commit()` 对 `AgentConfigSnapshot` 分支到新 `_commit_snapshot_note()`，以 `model_dump(exclude={"config_note"})` 对比强制"仅 config_note 可变"，否则 `RuntimeError("Only config_note can be changed on an Agent config snapshot")`；draft 路径不变（snapshot 其余字段不可变）。测试：test_config_service.py 新增 3 个（note 任意 kind 可写；env 仍 403 build-draft-only；repository 拒绝非 note 改 snapshot），全枚举写矩阵。`tests/unit_tests/services/agent/` 880 passed + controller test_agent_config 全绿 + ruff check/format 绿
 
 ## Checkpoint: After Tasks 4-6, 9
 
