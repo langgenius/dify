@@ -1,10 +1,34 @@
 import re
 from typing import Any
 
+_CJK_LETTER_RANGES = r"\u1100-\u11ff\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3"
+_CJK_SENTENCE_PUNCTUATION = "，。！？；、"
+_CJK_PROSE_PREFIX = rf"[{_CJK_LETTER_RANGES}{_CJK_SENTENCE_PUNCTUATION}：]"
+# A slash, query or fragment marker after the punctuation can indicate that the URL continues.
+_CJK_PROSE_SUFFIX = rf"(?:[{_CJK_LETTER_RANGES}](?![^\s{_CJK_SENTENCE_PUNCTUATION}/?#]*+[/?#])|https?://)"
+_ASCII_URL_AUTHORITY = r"[A-Za-z0-9-]++(?:\.[A-Za-z0-9-]++)++(?::[0-9]++)?"
+_BARE_URL_PATTERN = re.compile(
+    # Keep a shared literal prefix so the regex engine can skip URL-free text.
+    r"http(?:"
+    # A path can contain CJK punctuation. Require neighboring CJK prose before
+    # treating it as a separator after an otherwise ASCII path.
+    rf"(?:(?<={_CJK_PROSE_PREFIX}http)|(?<={_CJK_PROSE_PREFIX} http))"
+    rf"s?://{_ASCII_URL_AUTHORITY}/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*+"
+    rf"(?=[{_CJK_SENTENCE_PUNCTUATION}]{_CJK_PROSE_SUFFIX})"
+    # U+3002 can separate labels in an IDN host. Keep it in the fallback along
+    # with URLs that lack evidence of an adjacent prose boundary.
+    rf"|s?://(?:{_ASCII_URL_AUTHORITY}(?=[，！？；、]{_CJK_PROSE_SUFFIX})|\S+))"
+)
+
 
 class CleanProcessor:
     @classmethod
     def clean(cls, text: str, process_rule: dict[str, Any] | None) -> str:
+        """Return cleaned document text without modifying the supplied rule.
+
+        A supplied rule contains a `rules` mapping. Enabled URL/email removal
+        preserves recognized Markdown and leaves inferred CJK prose boundaries in the text.
+        """
         # default clean
         # remove invalid symbol
         text = re.sub(r"<\|", "<", text)
@@ -55,9 +79,7 @@ class CleanProcessor:
                     pattern = r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)"
                     text = re.sub(pattern, "", text)
 
-                    # Now remove all remaining URLs
-                    url_pattern = r"https?://\S+"
-                    text = re.sub(url_pattern, "", text)
+                    text = _BARE_URL_PATTERN.sub("", text)
 
                     # Restore the Markdown links and images
                     for i, (link_type, text_or_alt, url) in enumerate(placeholders):

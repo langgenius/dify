@@ -1,3 +1,5 @@
+import pytest
+
 from core.rag.cleaner.clean_processor import CleanProcessor
 
 
@@ -131,6 +133,56 @@ class TestCleanProcessor:
         text = "Email: test@test.com, link: [Click](https://site.com)"
         expected = "Email: , link: [Click](https://site.com)"
         assert CleanProcessor.clean(text, process_rule) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("官网地址https://dify.ai，欢迎访问。", "官网地址，欢迎访问。"),
+            ("詳しくはhttps://example.com/。次のページへ", "詳しくは。次のページへ"),
+            ("詳しくは https://example.com/path。次のページへ", "詳しくは 。次のページへ"),
+            ("https://example.com，欢迎访问。", "，欢迎访问。"),
+            ("자세한 내용은https://example.com，감사합니다.", "자세한 내용은，감사합니다."),
+            ("文档https://example.com:8080/a%20b，欢迎访问。", "文档，欢迎访问。"),
+            ("参考https://one.example，https://two.example/path。下文", "参考，。下文"),
+            (
+                "前往https://example.com，参见[文档](https://例え.テスト/資料)和![图](https://example.com/図.png)",
+                "前往，参见[文档](https://例え.テスト/資料)和![图](https://example.com/図.png)",
+            ),
+        ],
+    )
+    def test_clean_remove_urls_emails_preserves_cjk_prose(self, text: str, expected: str) -> None:
+        """A CJK sentence boundary can end a plain URL without whitespace."""
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+
+        assert CleanProcessor.clean(text, process_rule) == expected
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://例え.テスト/path",
+            "https://例え。テスト/path",
+            "https://example.com。テスト/path",
+            "https://example.com/中文/path?ticket=123#anchor",
+            "https://example.com/佐々木（小説）/赤、青/a〜b",
+            "https://example.com/wiki/「作品」",
+            "https://example.com/products，資料",
+            "https://example.com/。次のページへ",
+            "https://example.com/?text=你好，世界",
+            "https://example.com/#你好，世界",
+        ],
+    )
+    def test_clean_remove_urls_emails_removes_unicode_urls(self, url: str) -> None:
+        """Unicode hostnames, paths, queries and fragments can be part of a bare URL."""
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+
+        assert CleanProcessor.clean(url, process_rule) == ""
+
+    def test_clean_remove_urls_emails_keeps_url_continuation_with_cjk_punctuation(self) -> None:
+        """URL syntax following CJK punctuation can indicate that the path continues."""
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+
+        assert CleanProcessor.clean("说明https://example.com/products，資料/path", process_rule) == "说明"
+        assert CleanProcessor.clean("说明https://example.com/products，資料?ticket=123#anchor", process_rule) == "说明"
 
     def test_clean_remove_urls_emails_keeps_email_like_text_in_markdown_urls(self) -> None:
         """Email-like text inside protected Markdown link/image URLs must not be stripped."""
