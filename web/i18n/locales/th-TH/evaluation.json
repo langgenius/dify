@@ -169,7 +169,11 @@
   "results.status.passed": "ผ่าน",
   "results.title": "รายละเอียดการทดสอบ",
   "title": "การประเมิน",
-  "unavailableUntilPublished": "เผยแพร่ก่อนเพื่อตั้งค่าการประเมิน",
+  "unpublishedPreview.apps.description": "การประเมินทำงานกับเวิร์กโฟลว์ที่เผยแพร่แล้วเท่านั้น",
+  "unpublishedPreview.apps.title": "เผยแพร่เวิร์กโฟลว์ของคุณก่อนตั้งค่าการประเมิน",
+  "unpublishedPreview.goToOrchestrate": "ไปที่ออเคสตร้า",
+  "unpublishedPreview.snippets.description": "การประเมินทำงานกับตัวอย่างที่เผยแพร่แล้วเท่านั้น",
+  "unpublishedPreview.snippets.title": "เผยแพร่ตัวอย่างของคุณก่อนตั้งค่าการประเมิน",
   "upgradePreview.description": "เรียกใช้การทดสอบแบบกลุ่มด้วยเมตริกหลายรายการเพื่อประเมินและปรับปรุงประสิทธิภาพ",
   "upgradePreview.title": "อัปเกรดเพื่อประเมินแอปพลิเคชัน ฐานความรู้ และตัวแทนของคุณ"
 }

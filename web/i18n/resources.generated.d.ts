@@ -4375,7 +4375,11 @@ export default interface Resources {
     'results.status.passed': 'Passed'
     'results.title': 'Test Details'
     title: 'Evaluation'
-    unavailableUntilPublished: 'Publish first to set up evaluation.'
+    'unpublishedPreview.apps.description': 'Evaluation only runs on published workflows.'
+    'unpublishedPreview.apps.title': 'Publish your workflow before setting up evaluation.'
+    'unpublishedPreview.goToOrchestrate': 'Go to Orchestrate'
+    'unpublishedPreview.snippets.description': 'Evaluation only runs on published snippets.'
+    'unpublishedPreview.snippets.title': 'Publish your snippet before setting up evaluation.'
     'upgradePreview.description': 'Run batch tests with multiple metrics to assess and improve performance.'
     'upgradePreview.title': 'Upgrade to evaluate your apps, knowledge bases, and agents'
   }
