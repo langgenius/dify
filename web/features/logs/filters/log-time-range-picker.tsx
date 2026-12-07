@@ -7,6 +7,7 @@ import Chip from '@/app/components/base/chip'
 import {
   DatePicker,
   DatePickerContent,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
   DatePickerValue,
@@ -56,12 +57,7 @@ export function LogTimeRangePicker<T extends string>({
   const dateTriggerClassName = isField
     ? 'w-full justify-start gap-1.5 px-2'
     : 'h-8 w-auto gap-1 px-2'
-  const dateIcon = isField && (
-    <span
-      aria-hidden="true"
-      className="i-ri-calendar-line size-4 shrink-0 text-text-tertiary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
-    />
-  )
+  const dateIcon = isField && <DatePickerIcon className="text-text-tertiary" />
 
   function dateLabel(dateValue: string) {
     if (isField) {
