@@ -15,8 +15,13 @@ const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Pro
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 overflow-hidden">
           {tags.map((tag) => (
             <Badge key={tag} className="max-w-30">
-              <span className="i-ri-price-tag-3-line h-3 w-3 shrink-0 text-text-quaternary" />
-              <span className="truncate">{tag}</span>
+              <span
+                aria-hidden="true"
+                className="i-ri-price-tag-3-line size-3 shrink-0 text-text-quaternary"
+              />
+              <span className="truncate" title={tag}>
+                {tag}
+              </span>
             </Badge>
           ))}
         </div>

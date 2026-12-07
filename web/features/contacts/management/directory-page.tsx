@@ -510,11 +510,7 @@ export function ContactsDirectoryPage() {
               <Fragment key={filter}>
                 <SegmentedControlItem value={filter} className="gap-1 px-2.5">
                   <span>{t(($) => $[`filter.${filter}`])}</span>
-                  {filter !== 'all' && (
-                    <Badge size="xs" className="tabular-nums">
-                      {contactCounts[filter] ?? '—'}
-                    </Badge>
-                  )}
+                  {filter !== 'all' && <Badge size="xs">{contactCounts[filter] ?? '—'}</Badge>}
                 </SegmentedControlItem>
                 {index < filters.length - 1 && <SegmentedControlDivider />}
               </Fragment>

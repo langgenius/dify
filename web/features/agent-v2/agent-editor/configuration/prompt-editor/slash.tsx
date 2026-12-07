@@ -675,7 +675,7 @@ function AgentPromptProviderToolRow({
             {providerLabel}
           </span>
           {selectedToolsCount > 0 && selectedToolsCount < provider.tools.length && (
-            <Badge size="xs" className="ms-1.5 tabular-nums">
+            <Badge size="xs" className="ms-1.5">
               {selectedToolsCount}
             </Badge>
           )}

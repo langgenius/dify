@@ -279,9 +279,7 @@ export function TourChecklistPill({
     >
       <span aria-hidden className="i-custom-vender-line-education-lesson-open-01 size-4 shrink-0" />
       <span className="w-26 shrink-0 truncate system-sm-medium">{title}</span>
-      <Badge size="xs" className="tabular-nums">
-        {`${progress.completed}/${progress.total}`}
-      </Badge>
+      <Badge size="xs">{`${progress.completed}/${progress.total}`}</Badge>
     </button>
   )
 }

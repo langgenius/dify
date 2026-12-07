@@ -43,9 +43,7 @@ const MetadataTrigger = ({
             {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.conditions'], {
               ns: 'workflowModels',
             })}
-            <Badge size="xs" className="tabular-nums">
-              {metadataFilteringConditions?.conditions.length || 0}
-            </Badge>
+            <Badge size="xs">{metadataFilteringConditions?.conditions.length || 0}</Badge>
           </Button>
         }
       />

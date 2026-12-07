@@ -162,9 +162,9 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                         {item.name}
                       </div>
                       {!item.embedding_available && (
-                        <span className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 font-normal text-text-tertiary">
+                        <Badge size="md" className="ms-1">
                           {t(($) => $.unavailable, { ns: 'dataset' })}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     {item.is_multimodal && (

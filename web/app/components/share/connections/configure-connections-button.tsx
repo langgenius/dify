@@ -33,7 +33,7 @@ export default function ConfigureConnectionsButton({
       <span className="i-ri-link size-4" aria-hidden="true" />
       {t(($) => $['connections.configure.title'], { ns: 'share' })}
       {count > 0 && (
-        <Badge size="xs" tone="warning" className="tabular-nums">
+        <Badge size="xs" tone="warning">
           {count}
         </Badge>
       )}

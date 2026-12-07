@@ -14,6 +14,7 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
@@ -143,6 +144,18 @@ const DetailHeader = ({
   const canViewReadme =
     !!detail.plugin_unique_identifier && !BUILTIN_TOOLS_ARRAY.includes(detail.id)
   const { auto_upgrade: autoUpgradeInfo } = referenceSetting || {}
+  const nextUpdateLabel =
+    isAutoUpgradeEnabled && !isReadmeView
+      ? t(($) => $['autoUpdate.nextUpdateTime'], {
+          ns: 'plugin',
+          time: timeOfDayToDayjs(
+            convertUTCDaySecondsToLocalSeconds(
+              autoUpgradeInfo?.upgrade_time_of_day || 0,
+              timezone!,
+            ),
+          ).format('hh:mm A'),
+        })
+      : ''
   const handleViewReadme = useCallback(() => {
     openReadmePanel({
       detail,
@@ -270,35 +283,23 @@ const DetailHeader = ({
 
             {/* Auto Update Badge */}
             {isAutoUpgradeEnabled && !isReadmeView && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={t(($) => $['autoUpdate.autoUpdate'], { ns: 'plugin' })}
-                      className="me-1 inline-flex items-center rounded-[5px] border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-state-accent-solid"
-                    >
-                      <Badge size="xs">
-                        <span
-                          aria-hidden
-                          className="i-custom-vender-system-auto-update-line size-3"
-                        />
-                      </Badge>
-                    </button>
-                  }
-                />
-                <TooltipContent>
-                  {t(($) => $['autoUpdate.nextUpdateTime'], {
-                    ns: 'plugin',
-                    time: timeOfDayToDayjs(
-                      convertUTCDaySecondsToLocalSeconds(
-                        autoUpgradeInfo?.upgrade_time_of_day || 0,
-                        timezone!,
-                      ),
-                    ).format('hh:mm A'),
-                  })}
-                </TooltipContent>
-              </Tooltip>
+              <Popover>
+                <PopoverTrigger
+                  openOnHover
+                  aria-label={nextUpdateLabel}
+                  className="me-1 inline-flex rounded-[5px]"
+                >
+                  <Badge size="md">
+                    <span
+                      aria-hidden="true"
+                      className="i-custom-vender-system-auto-update-line size-3"
+                    />
+                  </Badge>
+                </PopoverTrigger>
+                <PopoverContent className="px-2.5 py-1.5 system-xs-medium text-text-secondary">
+                  {nextUpdateLabel}
+                </PopoverContent>
+              </Popover>
             )}
 
             {/* Update Button */}

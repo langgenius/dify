@@ -242,11 +242,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
         >
           {document.title}
         </Link>
-        {revision !== undefined && (
-          <Badge size="xs" className="tabular-nums">
-            v{revision}
-          </Badge>
-        )}
+        {revision !== undefined && <Badge size="xs">v{revision}</Badge>}
       </div>
     </td>
   )

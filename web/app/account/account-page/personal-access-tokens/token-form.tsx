@@ -293,7 +293,7 @@ export default function TokenForm({
                 <SegmentedControlItem value="selected" className="data-checked:text-text-primary">
                   {t(($) => $['personalAccessToken.selected'])}
                   {resourceMode === 'selected' && resources.length > 0 && (
-                    <Badge aria-hidden size="xs" className="ms-1 tabular-nums">
+                    <Badge aria-hidden size="xs" className="ms-1">
                       {resources.length}
                     </Badge>
                   )}
@@ -368,7 +368,7 @@ export default function TokenForm({
                 <SegmentedControlItem value="selected" className="data-checked:text-text-primary">
                   {t(($) => $['personalAccessToken.selected'])}
                   {workspaceMode === 'selected' && workspaces.length > 0 && (
-                    <Badge aria-hidden size="xs" className="ms-1 tabular-nums">
+                    <Badge aria-hidden size="xs" className="ms-1">
                       {workspaces.length}
                     </Badge>
                   )}

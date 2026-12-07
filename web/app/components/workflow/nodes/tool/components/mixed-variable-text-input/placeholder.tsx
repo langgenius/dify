@@ -62,7 +62,7 @@ const Placeholder = ({ disableVariableInsertion = false, hideBadge = false }: Pl
           </>
         )}
       </div>
-      {!hideBadge && <Badge>String</Badge>}
+      {!hideBadge && <Badge size="md">String</Badge>}
     </div>
   )
 }

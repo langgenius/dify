@@ -232,11 +232,7 @@ function ExternalRosterSession() {
               className="gap-1 data-checked:text-text-secondary"
             >
               <span>{option.label}</span>
-              {'count' in option && (
-                <Badge size="xs" className="tabular-nums">
-                  {option.count}
-                </Badge>
-              )}
+              {'count' in option && <Badge size="xs">{option.count}</Badge>}
             </SegmentedControlItem>
           ))}
         </SegmentedControl>

@@ -2,7 +2,6 @@
 
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -124,7 +123,7 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
             >
               <span aria-hidden className="i-ri-key-2-line size-4" />
               {t(($) => $['agentDetail.access.serviceApi.actions.apiKey'])}
-              <Badge size="xs" className={cn('tabular-nums', apiKeyActionDisabled && 'opacity-50')}>
+              <Badge size="xs" className={apiKeyActionDisabled ? 'opacity-50' : undefined}>
                 {apiAccess?.api_key_count ?? 0}
               </Badge>
             </DialogTrigger>

@@ -42,11 +42,7 @@ function RosterFilterItem({ count, label, ref, value }: RosterFilterItemProps) {
       className="gap-1 data-checked:text-text-secondary"
     >
       <span>{label}</span>
-      {count !== undefined && (
-        <Badge size="xs" className="tabular-nums">
-          {count}
-        </Badge>
-      )}
+      {count !== undefined && <Badge size="xs">{count}</Badge>}
     </SegmentedControlItem>
   )
 }

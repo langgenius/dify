@@ -393,11 +393,7 @@ function EvidenceDetailsContent({ item, runId }: { item: ReplayItem; runId: stri
               <section key={String(group.matched)} aria-label={group.title}>
                 <div className="mb-2 flex items-center gap-2">
                   <h3 className="system-sm-semibold text-text-primary">{group.title}</h3>
-                  <Badge
-                    tone={group.matched ? 'success' : 'destructive'}
-                    size="xs"
-                    className="tabular-nums"
-                  >
+                  <Badge tone={group.matched ? 'success' : 'destructive'} size="xs">
                     {group.items.length}
                   </Badge>
                 </div>

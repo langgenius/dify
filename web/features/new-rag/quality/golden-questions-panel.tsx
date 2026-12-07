@@ -408,7 +408,7 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
                   <td className="pe-3">
                     <div className="flex min-w-0 gap-1 overflow-hidden">
                       {visibleQualityTags(item.tags).map((tag) => (
-                        <Badge key={tag} size="xs" className="max-w-full min-w-0">
+                        <Badge key={tag} size="xs" className="max-w-full min-w-0 shrink">
                           <span title={tag} className="min-w-0 truncate">
                             {tag}
                           </span>

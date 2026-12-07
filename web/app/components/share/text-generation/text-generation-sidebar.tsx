@@ -237,9 +237,7 @@ const TextGenerationSidebar = ({
                 <span className="ms-2">
                   {t(($) => $['generation.tabs.saved'], { ns: 'share' })}
                 </span>
-                {savedMessages.length > 0 && (
-                  <Badge className="ms-1 tabular-nums">{savedMessages.length}</Badge>
-                )}
+                {savedMessages.length > 0 && <Badge className="ms-1">{savedMessages.length}</Badge>}
               </TabsTab>
             )}
             <TabsIndicator />

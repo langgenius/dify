@@ -2,7 +2,6 @@
 import type { ComponentProps } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -53,7 +52,7 @@ export function ApiSecretKeyButton({
       >
         <span aria-hidden className="i-ri-key-2-line size-4" />
         {t(($) => $['apiKeyModal.apiSecretKey'])}
-        <Badge size="xs" className={cn('tabular-nums', buttonDisabled && 'opacity-50')}>
+        <Badge size="xs" className={buttonDisabled ? 'opacity-50' : undefined}>
           {apiKeyCount}
         </Badge>
       </DialogTrigger>

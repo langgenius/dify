@@ -140,14 +140,10 @@ export function PublisherEnvironmentSummarySection({
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <span
-                      role="status"
-                      aria-label={versionsBehindLabel}
-                      className="inline-flex h-4.5 shrink-0 items-center rounded-[5px] border border-util-colors-orange-orange-500 px-1 system-2xs-medium text-util-colors-orange-orange-600"
-                    >
+                    <Badge role="status" aria-label={versionsBehindLabel} tone="warning" size="xs">
                       <span aria-hidden className="i-ri-arrow-up-line size-3" />
                       {versionsBehind}
-                    </span>
+                    </Badge>
                   }
                 />
                 <TooltipContent>{versionsBehindLabel}</TooltipContent>

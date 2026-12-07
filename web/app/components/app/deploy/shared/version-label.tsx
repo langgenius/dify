@@ -82,7 +82,11 @@ export function VersionLabel({
           </div>
         </PopoverContent>
       </Popover>
-      {latest && <Badge tone="accent">{t(($) => $['overview.chip.latest'])}</Badge>}
+      {latest && (
+        <Badge size="xs" tone="accent">
+          {t(($) => $['overview.chip.latest'])}
+        </Badge>
+      )}
       {behind !== undefined && (
         <Tooltip>
           <TooltipTrigger

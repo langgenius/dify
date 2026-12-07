@@ -382,8 +382,8 @@ const VarReferencePickerTrigger = ({
               </button>
             )}
             {!hasValue && valueTypePlaceHolder && (
-              <Badge className="absolute inset-e-1 top-[50%] translate-y-[-50%]">
-                {valueTypePlaceHolder}
+              <Badge size="md" className="absolute inset-e-1 top-[50%] translate-y-[-50%]">
+                {valueTypePlaceHolder.replace(/\b[a-z]/g, (char) => char.toUpperCase())}
               </Badge>
             )}
           </div>
@@ -396,7 +396,9 @@ const VarReferencePickerTrigger = ({
         )}
 
         {!hasValue && typePlaceHolder && (
-          <Badge className="absolute inset-e-2 top-1.5">{typePlaceHolder}</Badge>
+          <Badge size="md" className="absolute inset-e-2 top-1.5">
+            {typePlaceHolder}
+          </Badge>
         )}
       </>
       <input ref={inputRef} className="sr-only" value={controlFocus} readOnly />

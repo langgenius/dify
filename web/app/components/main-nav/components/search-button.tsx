@@ -1,7 +1,7 @@
 'use client'
 
+import { Badge } from '@langgenius/dify-ui/badge'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Kbd } from '@langgenius/dify-ui/kbd'
 import {
   formatHotkey,
   parseHotkey,
@@ -33,14 +33,11 @@ export function MainNavSearchButton() {
       }
     >
       <span aria-hidden className="i-custom-vender-main-nav-quick-search h-4 w-4" />
-      <Kbd
-        aria-hidden="true"
-        className="h-4.5 min-w-0 shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary"
-      >
+      <Badge render={<kbd />} size="md" aria-hidden="true">
         {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).map((key) => (
           <span key={key}>{key}</span>
         ))}
-      </Kbd>
+      </Badge>
     </DialogTrigger>
   )
 }

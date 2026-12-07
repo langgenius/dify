@@ -3,7 +3,13 @@ import type { IterationNodeType } from '@/app/components/workflow/nodes/iteratio
 import type { NodeProps } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
 import { cloneElement, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -74,11 +80,8 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
             size="md"
             {...findNodeIconSources({ data, collections: {} })}
           />
-          <div
-            title={data.title}
-            className="me-1 flex grow items-center truncate system-sm-semibold-uppercase text-text-primary"
-          >
-            <div>{data.title}</div>
+          <div className="me-1 flex grow items-center truncate system-sm-semibold-uppercase text-text-primary">
+            <div title={data.title}>{data.title}</div>
             {data.type === BlockEnum.Iteration && (data as IterationNodeType).is_parallel && (
               <Popover>
                 <PopoverTrigger
@@ -86,19 +89,21 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
                   aria-label={t(($) => $['nodes.iteration.parallelModeEnableTitle'], {
                     ns: 'workflow',
                   })}
-                  render={
-                    <Badge tone="warning" className="ms-1" render={<button type="button" />} />
-                  }
+                  className="ms-1 inline-flex rounded-[5px]"
                 >
-                  {t(($) => $['nodes.iteration.parallelModeUpper'], { ns: 'workflow' })}
+                  <Badge tone="warning">
+                    {t(($) => $['nodes.iteration.parallelModeUpper'], { ns: 'workflow' })}
+                  </Badge>
                 </PopoverTrigger>
                 <PopoverContent className="w-45 px-3 py-2 system-xs-regular text-text-tertiary">
-                  <div className="font-extrabold">
+                  <PopoverTitle className="font-extrabold">
                     {t(($) => $['nodes.iteration.parallelModeEnableTitle'], {
                       ns: 'workflow',
                     })}
-                  </div>
-                  {t(($) => $['nodes.iteration.parallelModeEnableDesc'], { ns: 'workflow' })}
+                  </PopoverTitle>
+                  <PopoverDescription>
+                    {t(($) => $['nodes.iteration.parallelModeEnableDesc'], { ns: 'workflow' })}
+                  </PopoverDescription>
                 </PopoverContent>
               </Popover>
             )}

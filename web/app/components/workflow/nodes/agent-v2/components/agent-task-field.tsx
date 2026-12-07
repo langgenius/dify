@@ -70,7 +70,7 @@ function AgentTaskToolbar({
         </button>
       </div>
       {external ? (
-        <Badge size="xs" className="tabular-nums">
+        <Badge size="xs">
           {t(($) => $['external.workflow.task.characterCount'], {
             ns: 'agentRoster',
             count: taskLength,
