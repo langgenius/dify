@@ -35,9 +35,6 @@ vi.mock('../../hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../hooks')>()),
   usePluginsWithLatestVersion: (plugins: PluginDetail[] = []) => plugins,
 }))
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: () => ({ setShowUpdatePluginModal: vi.fn() }),
-}))
 vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: vi.fn() }),
 }))
@@ -153,7 +150,6 @@ function Harness({
   return (
     <PluginPageContext.Provider
       value={{
-        containerRef: { current: null },
         filters,
         setFilters,
         selectedItem,
@@ -338,7 +334,7 @@ describe('Plugin list panel', () => {
         screen.queryByRole('region', { name: `${category} marketplace` }),
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
+        screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
       ).not.toBeInTheDocument()
     },
   )

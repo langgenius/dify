@@ -21,7 +21,6 @@ import { CollectionType } from '@/app/components/tools/types'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useGetLanguage } from '@/context/i18n'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { basePath } from '@/utils/var'
 import { BlockSelectorRow } from '../block-selector-row'
 import TriggerPluginActionItem from './action-item'
@@ -57,7 +56,6 @@ const TriggerPluginItem: FC<Props> = ({
 }) => {
   const { t } = useTranslation(['workflow'])
   const language = useGetLanguage()
-  const theme = useResolvedTheme()
   const notShowProvider = payload.type === CollectionType.workflow
   const actions = payload.events
   const hasAction = !notShowProvider
@@ -90,16 +88,13 @@ const TriggerPluginItem: FC<Props> = ({
     if (!payload.icon_dark) return undefined
     return normalizeProviderIcon(payload.icon_dark) ?? payload.icon_dark
   }, [payload.icon_dark])
-  const providerIcon = useMemo<TriggerWithProvider['icon']>(() => {
-    if (theme === 'dark' && normalizedIconDark) return normalizedIconDark
-    return normalizedIcon
-  }, [normalizedIcon, normalizedIconDark, theme])
   const providerWithResolvedIcon = useMemo(
     () => ({
       ...payload,
-      icon: providerIcon,
+      icon: normalizedIcon,
+      icon_dark: normalizedIconDark,
     }),
-    [payload, providerIcon],
+    [payload, normalizedIcon, normalizedIconDark],
   )
 
   return (
@@ -145,7 +140,8 @@ const TriggerPluginItem: FC<Props> = ({
               className="me-2 shrink-0"
               type={BlockEnum.TriggerPlugin}
               size="sm"
-              toolIcon={providerIcon}
+              toolIcon={normalizedIcon}
+              toolIconDark={normalizedIconDark}
             />
             <div className="flex min-w-0 flex-1 items-center text-sm text-text-primary">
               <span className="max-w-50 truncate">

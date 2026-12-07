@@ -28,6 +28,7 @@ const Placeholder = ({ disableVariableInsertion = false, hideBadge = false }: Pl
   )
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Empty-editor placeholder overlay forwards pointer clicks to focus the underlying Lexical textbox while its nested shortcut button handles keyboard activation.
     <div
       className={cn(
         'pointer-events-auto flex size-full cursor-text px-2',
@@ -43,16 +44,21 @@ const Placeholder = ({ disableVariableInsertion = false, hideBadge = false }: Pl
         {!disableVariableInsertion && (
           <>
             <Kbd className="mx-0.5 text-text-placeholder">/</Kbd>
-            <div
-              className="cursor-pointer system-sm-regular text-components-input-text-placeholder underline decoration-dotted decoration-auto underline-offset-auto hover:text-text-tertiary"
+            <button
+              type="button"
+              className="rounded-xs border-0 bg-transparent p-0 system-sm-regular text-components-input-text-placeholder underline decoration-dotted decoration-auto underline-offset-auto hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onMouseDown={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
                 handleInsert('/')
               }}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (e.detail === 0) handleInsert('/')
+              }}
             >
               {t(($) => $['nodes.tool.insertPlaceholder2'], { ns: 'workflow' })}
-            </div>
+            </button>
           </>
         )}
       </div>

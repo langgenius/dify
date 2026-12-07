@@ -9,16 +9,19 @@ import quarterOfYear from 'dayjs/plugin/quarterOfYear'
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TIME_PERIOD_MAPPING as LONG_TIME_PERIOD_MAPPING } from '@/app/components/app/log/filter'
 import { AppCharts } from '@/app/components/app/overview/app-chart'
+import {
+  getInitialOverviewPeriodQuery,
+  OVERVIEW_QUERY_DATE_FORMAT,
+} from '@/app/components/app/overview/app-chart-utils'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
+import { TIME_PERIOD_MAPPING as LONG_TIME_PERIOD_MAPPING } from '@/features/logs/filters/log-time-range'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import LongTimeRangePicker from './long-time-range-picker'
 import TimeRangePicker from './time-range-picker'
 
 dayjs.extend(quarterOfYear)
-
-const today = dayjs()
 
 type TimePeriodName = I18nKeysByPrefix<'appLog', 'filter.period.'>
 
@@ -27,8 +30,6 @@ const TIME_PERIOD_MAPPING: { value: number; name: TimePeriodName }[] = [
   { value: 7, name: 'last7days' },
   { value: 30, name: 'last30days' },
 ]
-
-const queryDateFormat = 'YYYY-MM-DD HH:mm'
 
 type IChartViewProps = {
   appId: string
@@ -62,23 +63,15 @@ function ChartViewContent({
   const isCloudEdition = deploymentEdition === 'CLOUD'
   const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
   const docLink = useDocLink()
-  const [period, setPeriod] = useState<PeriodParams>(() =>
-    isCloudEdition
-      ? {
-          name: t(($) => $['filter.period.today'], { ns: 'appLog' }),
-          query: {
-            start: today.startOf('day').format(queryDateFormat),
-            end: today.endOf('day').format(queryDateFormat),
-          },
-        }
-      : {
-          name: t(($) => $['filter.period.last7days'], { ns: 'appLog' }),
-          query: {
-            start: today.subtract(7, 'day').startOf('day').format(queryDateFormat),
-            end: today.endOf('day').format(queryDateFormat),
-          },
-        },
-  )
+  const [period, setPeriod] = useState<PeriodParams>(() => {
+    // Read the clock per render: a module-scope value goes stale (and is 1970 on Workers).
+    return {
+      name: isCloudEdition
+        ? t(($) => $['filter.period.today'], { ns: 'appLog' })
+        : t(($) => $['filter.period.last7days'], { ns: 'appLog' }),
+      query: getInitialOverviewPeriodQuery(deploymentEdition),
+    }
+  })
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -93,30 +86,28 @@ function ChartViewContent({
             <p className="min-w-0 truncate">
               {t(($) => $['monitoring.description'], { ns: 'appLog' })}
             </p>
-            <a
+            <TextLink
               href={docLink('/use-dify/monitor/analysis')}
               target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center text-text-accent hover:underline"
+              className="shrink-0"
             >
-              <span>{t(($) => $['operation.learnMore'], { ns: 'common' })}</span>
-              <span className="i-ri-external-link-line size-3" aria-hidden="true" />
-            </a>
+              {t(($) => $['operation.learnMore'], { ns: 'common' })}
+            </TextLink>
           </div>
         </div>
-        <div className="mt-1 flex h-10 items-center justify-between pr-10 pl-6">
+        <div className="mt-1 flex h-10 items-center justify-between ps-6 pe-10">
           {isCloudEdition && (
             <TimeRangePicker
               ranges={TIME_PERIOD_MAPPING}
               onSelect={setPeriod}
-              queryDateFormat={queryDateFormat}
+              queryDateFormat={OVERVIEW_QUERY_DATE_FORMAT}
             />
           )}
           {isNonCloudEdition && (
             <LongTimeRangePicker
               periodMapping={LONG_TIME_PERIOD_MAPPING}
               onSelect={setPeriod}
-              queryDateFormat={queryDateFormat}
+              queryDateFormat={OVERVIEW_QUERY_DATE_FORMAT}
             />
           )}
 

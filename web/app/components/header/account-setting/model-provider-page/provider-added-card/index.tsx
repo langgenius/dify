@@ -2,21 +2,25 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { FC } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { ModelProviderPluginSummary } from '../index'
-import type { ModelProviderQuotaGetPaid } from '../utils'
+import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
-import { hasPermission } from '@/utils/permission'
-import { useModelProviderListExpanded, useSetModelProviderListExpanded } from '../atoms'
+import {
+  canConfigureModelsAtom,
+  useModelProviderListExpanded,
+  useSetModelProviderListExpanded,
+} from '../atoms'
 import { ConfigurationMethodEnum } from '../declarations'
 import { useLanguage } from '../hooks'
 import ModelBadge from '../model-badge'
@@ -67,11 +71,7 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
     (method) => method === ConfigurationMethodEnum.customizableModel,
   )
   const systemConfig = provider.system_configuration
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canSetPluginPreferences = hasPermission(
-    workspacePermissionKeys,
-    'plugin.plugin_preferences',
-  )
+  const canConfigureModels = useAtomValue(canConfigureModelsAtom)
   const {
     data: modelList = [],
     isFetching: loading,
@@ -80,13 +80,13 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
   } = useQuery(
     consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryOptions({
       input: { params: { provider: currentProviderName } },
-      enabled: expanded && canSetPluginPreferences,
+      enabled: expanded && canConfigureModels,
       refetchOnWindowFocus: false,
       select: normalizeModelProviderModelsResponse,
     }),
   )
   const hasModelList = hasFetchedModelList && !!modelList.length
-  const showCollapsedSection = !canSetPluginPreferences || !expanded || !hasFetchedModelList
+  const showCollapsedSection = !canConfigureModels || !expanded || !hasFetchedModelList
   const cardRef = useRef<HTMLDivElement>(null)
   const collapsedButtonRef = useRef<HTMLButtonElement>(null)
   const restoreFocusAfterCollapseRef = useRef(false)
@@ -103,7 +103,6 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
     systemConfig.enabled &&
     MODEL_PROVIDER_QUOTA_GET_PAID.includes(currentProviderName as ModelProviderQuotaGetPaid) &&
     deploymentEdition === 'CLOUD'
-  const canConfigureModels = hasPermission(workspacePermissionKeys, 'plugin.model_config')
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const canAccessCredentials = rbacEnabled
     ? canUseCredential || canCreateCredential || canManageCredential
@@ -124,12 +123,10 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
 
   const refreshPluginData = useCallback(async () => {
     await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.get.key(),
-      }),
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.modelProviders.summary.get.key(),
+        consoleQuery.workspaces.current.modelProviders.get.key(),
+      ]),
       invalidateInstalledPluginList(PluginCategoryEnum.model),
     ])
   }, [invalidateInstalledPluginList, queryClient])
@@ -168,15 +165,16 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
       >
         <div className="p-4 pb-3">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-background-default-subtle">
-              <img
-                alt=""
-                src={renderI18nObject(provider.icon_small, language)}
-                width={40}
-                height={40}
-                className="size-10 rounded-lg object-contain"
-              />
-            </div>
+            <PluginIdentityIcon
+              size={40}
+              src={renderI18nObject(provider.icon_small, language)}
+              darkSrc={
+                provider.icon_small_dark
+                  ? renderI18nObject(provider.icon_small_dark, language)
+                  : undefined
+              }
+              category="model"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex h-5 min-w-0 items-center gap-1">
                 <div
@@ -210,11 +208,11 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
           </div>
         </div>
         <div className="absolute inset-x-0 bottom-0 hidden min-h-20 flex-wrap items-end gap-2 rounded-xl bg-linear-to-t from-components-panel-on-panel-item-bg via-components-panel-on-panel-item-bg to-background-gradient-mask-transparent p-4 group-focus-within:flex group-hover:flex">
-          {canSetPluginPreferences && (showModelProvider || !notConfigured) && (
+          {canConfigureModels && (showModelProvider || !notConfigured) && (
             <button
               ref={collapsedButtonRef}
               type="button"
-              className="flex h-8 min-w-0 flex-1 items-center justify-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 system-sm-medium text-components-button-secondary-text shadow-xs outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-8 min-w-0 flex-1 items-center justify-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 system-sm-medium text-components-button-secondary-text shadow-xs outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={handleOpenModelList}
             >
               <span className="truncate">
@@ -300,11 +298,11 @@ const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
       </div>
       {showCollapsedSection && (
         <div className="group flex items-center justify-between border-t border-t-divider-subtle py-1.5 ps-2 pe-2.75 system-xs-medium text-text-tertiary">
-          {canSetPluginPreferences && (showModelProvider || !notConfigured) && (
+          {canConfigureModels && (showModelProvider || !notConfigured) && (
             <button
               ref={collapsedButtonRef}
               type="button"
-              className="flex h-6 items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 text-start outline-hidden hover:bg-components-button-ghost-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-6 items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 text-start outline-hidden hover:bg-components-button-ghost-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={handleOpenModelList}
             >
               {hasModelList

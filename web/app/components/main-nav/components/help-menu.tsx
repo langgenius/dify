@@ -100,10 +100,10 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
   })
   const { data: versionData } = useQuery(
     consoleQuery.version.get.queryOptions({
-      input: profileMeta.currentVersion
-        ? { query: { current_version: profileMeta.currentVersion } }
-        : skipToken,
-      enabled: !systemFeatures.branding.enabled,
+      input:
+        !systemFeatures.branding.enabled && profileMeta.currentVersion
+          ? { query: { current_version: profileMeta.currentVersion } }
+          : skipToken,
     }),
   )
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
@@ -157,8 +157,6 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
         <MenuTrigger
           ref={triggerRef}
           data-learn-dify-help-target
-          // oxlint-disable-next-line shadcn/no-restyle -- The recovery pulse animates box-shadow, so an outline replaces the ring.
-          className="focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           render={
             <IconButton
               size={triggerSize ?? 'lg'}

@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { changeWebAppPasswordWithToken } from '@/service/common'
+import { webAppClient } from '@/service/webapp'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import ChangePasswordForm from '../page'
 
@@ -10,8 +10,14 @@ vi.mock('@/next/navigation', () => ({
   useSearchParams: vi.fn(),
 }))
 
-vi.mock('@/service/common', () => ({
-  changeWebAppPasswordWithToken: vi.fn(),
+vi.mock('@/service/webapp', () => ({
+  webAppClient: {
+    forgotPassword: {
+      resets: {
+        post: vi.fn(),
+      },
+    },
+  },
 }))
 
 describe('Webapp Reset Password Set Password Page', () => {
@@ -23,7 +29,7 @@ describe('Webapp Reset Password Set Password Page', () => {
     vi.mocked(useSearchParams).mockReturnValue(
       new URLSearchParams({ token: 'reset-token' }) as ReturnType<typeof useSearchParams>,
     )
-    vi.mocked(changeWebAppPasswordWithToken).mockResolvedValue({ result: 'success' })
+    vi.mocked(webAppClient.forgotPassword.resets.post).mockResolvedValue({ result: 'success' })
   })
 
   it('reconciles the route title initially and updates it after a successful reset', async () => {
@@ -38,8 +44,7 @@ describe('Webapp Reset Password Set Password Page', () => {
       'ValidPass123!',
     )
     await user.click(screen.getByRole('button', { name: 'login.changePasswordBtn' }))
-    expect(changeWebAppPasswordWithToken).toHaveBeenCalledWith({
-      url: '/forgot-password/resets',
+    expect(webAppClient.forgotPassword.resets.post).toHaveBeenCalledWith({
       body: {
         token: 'reset-token',
         new_password: 'ValidPass123!',

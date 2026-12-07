@@ -13,7 +13,7 @@ import {
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { consoleQuery } from '@/service/console'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 
 export const useWorkflowVariables = () => {
   const { t } = useTranslation(['workflow'] as const)

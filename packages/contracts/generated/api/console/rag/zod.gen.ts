@@ -35,13 +35,6 @@ export const zSimpleDataResponse = z.object({
 })
 
 /**
- * RagPipelineDatasetImportPayload
- */
-export const zRagPipelineDatasetImportPayload = z.object({
-  yaml_content: z.string(),
-})
-
-/**
  * DatasetNameDuplicateError
  *
  * The dataset name already exists. Please modify your dataset name.
@@ -221,12 +214,36 @@ export const zRateLimitError = zErrorResponse.and(
 )
 
 /**
- * WorkflowDraftVariablePatchPayload
+ * WorkflowDraftVariableUpdatePayload
  */
-export const zWorkflowDraftVariablePatchPayload = z.object({
+export const zWorkflowDraftVariableUpdatePayload = z.object({
   name: z.string().nullish(),
   value: z.unknown().nullish(),
 })
+
+/**
+ * ConflictError
+ *
+ * The resource changed while the request was being processed. Please retry.
+ */
+export const zConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * SecretVariableResetUnsupportedError
+ *
+ * This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
+ */
+export const zSecretVariableResetUnsupportedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('secret_variable_reset_unsupported'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * RagPipelineWorkflowPublishResponse
@@ -235,6 +252,18 @@ export const zRagPipelineWorkflowPublishResponse = z.object({
   created_at: z.int(),
   result: z.string(),
 })
+
+/**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * DatasourceContentPreviewPayload
@@ -264,6 +293,24 @@ export const zPublishedWorkflowRunPayload = z.object({
 export const zWorkflowUpdatePayload = z.object({
   marked_comment: z.string().max(100).nullish(),
   marked_name: z.string().max(20).nullish(),
+})
+
+/**
+ * IconInfo
+ */
+export const zRagPipelineIconInfo = z.object({
+  icon: z.string(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+})
+
+/**
+ * RagPipelineDatasetImportPayload
+ */
+export const zRagPipelineDatasetImportPayload = z.object({
+  icon_info: zRagPipelineIconInfo.nullish(),
+  yaml_content: z.string(),
 })
 
 /**
@@ -1766,7 +1813,7 @@ export const zGetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResp
   zWorkflowDraftVariableResponse
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdBody =
-  zWorkflowDraftVariablePatchPayload
+  zWorkflowDraftVariableUpdatePayload
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdPath = z.object({
   pipeline_id: z.uuid(),

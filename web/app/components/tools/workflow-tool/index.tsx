@@ -69,6 +69,7 @@ export type WorkflowToolDrawerPayload = {
 }
 
 export type WorkflowToolDrawerProps = {
+  open?: boolean
   isAdd?: boolean
   payload: WorkflowToolDrawerPayload
   onHide: () => void
@@ -84,6 +85,7 @@ export type WorkflowToolDrawerProps = {
 }
 
 type WorkflowToolDrawerFrameProps = {
+  open?: boolean
   title: string
   closeLabel: string
   onHide: () => void
@@ -91,21 +93,22 @@ type WorkflowToolDrawerFrameProps = {
 }
 
 const WorkflowToolDrawerFrame = ({
+  open = true,
   title,
   closeLabel,
   onHide,
   children,
 }: WorkflowToolDrawerFrameProps) => {
   const handleOpenChange = React.useCallback(
-    (open: boolean) => {
-      if (!open) onHide()
+    (nextOpen: boolean) => {
+      if (!nextOpen) onHide()
     },
     [onHide],
   )
 
   return (
     <Drawer
-      open
+      open={open}
       modal
       disablePointerDismissal
       swipeDirection="right"
@@ -186,8 +189,8 @@ const WorkflowToolOutputName = React.memo(
             <Infotip>
               <InfotipTrigger
                 aria-labelledby={outputNameId}
-                className="text-text-warning-secondary"
-                iconSize="small"
+                className="m-0.5 text-text-warning-secondary"
+                size="sm"
                 iconVariant="warning"
               />
               <InfotipContent
@@ -230,14 +233,29 @@ const WorkflowToolOutputName = React.memo(
   },
 )
 
-export function WorkflowToolDrawer({
+export function WorkflowToolDrawer({ open = true, onHide, ...rest }: WorkflowToolDrawerProps) {
+  const { t } = useTranslation(['common', 'navigation'])
+
+  return (
+    <WorkflowToolDrawerFrame
+      open={open}
+      onHide={onHide}
+      title={t(($) => $['common.workflowAsTool'], { ns: 'navigation' })}
+      closeLabel={t(($) => $['operation.close'], { ns: 'common' })}
+    >
+      <WorkflowToolDrawerContent {...rest} onHide={onHide} />
+    </WorkflowToolDrawerFrame>
+  )
+}
+
+function WorkflowToolDrawerContent({
   isAdd,
   payload,
   onHide,
   onRemove,
   onSave,
   onCreate,
-}: WorkflowToolDrawerProps) {
+}: Omit<WorkflowToolDrawerProps, 'open'>) {
   const { t } = useTranslation(['workflow', 'common', 'tools', 'navigation'])
   const parameterId = React.useId()
   const toolNameLabelId = React.useId()
@@ -326,280 +344,269 @@ export function WorkflowToolDrawer({
 
   return (
     <>
-      <WorkflowToolDrawerFrame
-        onHide={onHide}
-        title={t(($) => $['common.workflowAsTool'], { ns: 'navigation' })!}
-        closeLabel={t(($) => $['operation.close'], { ns: 'common' })!}
+      <form
+        className="flex h-full flex-col"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (isAdd) onConfirm()
+          else setConfirmModalOpen(true)
+        }}
       >
-        <form
-          className="flex h-full flex-col"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (isAdd) onConfirm()
-            else setConfirmModalOpen(true)
-          }}
-        >
-          <div className="h-0 grow space-y-4 overflow-y-auto px-6 py-3">
-            {/* name & icon */}
-            <IconPicker
-              value={{
-                type: 'emoji',
-                icon: emoji.content,
-                background: emoji.background,
-              }}
-              onValueChange={(payload) => {
-                if (payload.type === 'emoji')
-                  setEmoji({ content: payload.icon, background: payload.background })
-              }}
-            >
-              <Field name="label" className="gap-0">
-                <FieldLabel className="py-2 text-text-primary">
-                  {t(($) => $['createTool.name'], { ns: 'tools' })}{' '}
-                  <span aria-hidden className="ms-1 text-text-destructive">
-                    *
-                  </span>
-                </FieldLabel>
-                <div className="flex items-center justify-between gap-3">
-                  <IconPickerTrigger
-                    aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
-                    className="shrink-0 cursor-pointer rounded-[10px]"
-                  >
-                    <IconPickerIcon size="large" />
-                  </IconPickerTrigger>
-                  <Input
-                    className="h-10 min-w-0 flex-1"
-                    placeholder={t(($) => $['createTool.toolNamePlaceHolder'], { ns: 'tools' })!}
-                    value={label}
-                    onValueChange={(value) => setLabel(value)}
-                  />
-                </div>
-              </Field>
-              <IconPickerContent enableImageUpload={false} />
-            </IconPicker>
-            {/* name for tool call */}
-            <Field name="name" className="gap-0" invalid={!isWorkflowToolNameValid(name)}>
-              <div className="flex items-center py-2 system-sm-medium text-text-primary">
-                <FieldLabel id={toolNameLabelId} className="py-0 text-text-primary">
-                  {t(($) => $['createTool.nameForToolCall'], { ns: 'tools' })}
-                </FieldLabel>
+        <div className="h-0 grow space-y-4 overflow-y-auto px-6 py-3">
+          {/* name & icon */}
+          <IconPicker
+            value={{
+              type: 'emoji',
+              icon: emoji.content,
+              background: emoji.background,
+            }}
+            onValueChange={(payload) => {
+              if (payload.type === 'emoji')
+                setEmoji({ content: payload.icon, background: payload.background })
+            }}
+          >
+            <Field name="label" className="gap-0">
+              <FieldLabel className="py-2 text-text-primary">
+                {t(($) => $['createTool.name'], { ns: 'tools' })}{' '}
                 <span aria-hidden className="ms-1 text-text-destructive">
                   *
                 </span>
-                <Infotip>
-                  <InfotipTrigger aria-labelledby={toolNameLabelId} className="ms-1 size-3.5" />
-                  <InfotipContent aria-labelledby={toolNameLabelId} className="w-45">
-                    {t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
-                  </InfotipContent>
-                </Infotip>
-              </div>
-              <Input
-                className="h-10"
-                placeholder={t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })!}
-                value={name}
-                onValueChange={(value) => setName(value)}
-              />
-              {!isWorkflowToolNameValid(name) && (
-                <FieldError match className="py-0 text-xs leading-4.5">
-                  {t(($) => $['createTool.nameForToolCallTip'], { ns: 'tools' })}
-                </FieldError>
-              )}
-            </Field>
-            {/* description */}
-            <Field name="description" className="gap-0">
-              <FieldLabel className="py-2 text-text-primary">
-                {t(($) => $['createTool.description'], { ns: 'tools' })}
               </FieldLabel>
-              <Textarea
-                placeholder={t(($) => $['createTool.descriptionPlaceholder'], { ns: 'tools' })}
-                value={description}
-                onValueChange={(value) => setDescription(value)}
-              />
-            </Field>
-            {/* Tool Input  */}
-            <div>
-              <div className="py-2 system-sm-medium text-text-primary">
-                {t(($) => $['createTool.toolInput.title'], { ns: 'tools' })}
+              <div className="flex items-center justify-between gap-3">
+                <IconPickerTrigger
+                  aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
+                  className="shrink-0 rounded-[10px]"
+                >
+                  <IconPickerIcon size="large" />
+                </IconPickerTrigger>
+                <Input
+                  className="h-10 min-w-0 flex-1"
+                  placeholder={t(($) => $['createTool.toolNamePlaceHolder'], { ns: 'tools' })}
+                  value={label}
+                  onValueChange={(value) => setLabel(value)}
+                />
               </div>
-              <div className="w-full overflow-x-auto rounded-lg border border-divider-regular">
-                <table className="w-full text-xs leading-4.5 font-normal text-text-secondary">
-                  <thead className="text-text-tertiary uppercase">
-                    <tr className="border-b border-divider-regular">
-                      <th className="w-39 p-2 ps-3 font-medium">
-                        {t(($) => $['createTool.toolInput.name'], { ns: 'tools' })}
-                      </th>
-                      <th className="w-25.5 p-2 ps-3 font-medium">
-                        {t(($) => $['createTool.toolInput.method'], { ns: 'tools' })}
-                      </th>
-                      <th id={`${parameterId}-description`} className="p-2 ps-3 font-medium">
-                        {t(($) => $['createTool.toolInput.description'], { ns: 'tools' })}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {parameters.map((item, index) => (
-                      <tr key={index} className="border-b border-divider-regular last:border-0">
-                        <td className="max-w-39 p-2 ps-3">
-                          <div className="text-[13px] leading-4.5">
-                            <div className="flex">
-                              <span
-                                id={`${parameterId}-${index}-name`}
-                                className="truncate font-medium text-text-primary"
-                              >
-                                {item.name}
-                              </span>
-                              <span className="shrink-0 ps-1 text-xs leading-4.5 text-[#ec4a0a]">
-                                {item.required
-                                  ? t(($) => $['createTool.toolInput.required'], { ns: 'tools' })
-                                  : ''}
-                              </span>
-                            </div>
-                            <div className="text-text-tertiary">{item.type}</div>
+            </Field>
+            <IconPickerContent enableImageUpload={false} />
+          </IconPicker>
+          {/* name for tool call */}
+          <Field name="name" className="gap-0" invalid={!isWorkflowToolNameValid(name)}>
+            <div className="flex items-center py-2 system-sm-medium text-text-primary">
+              <FieldLabel id={toolNameLabelId} className="py-0 text-text-primary">
+                {t(($) => $['createTool.nameForToolCall'], { ns: 'tools' })}
+              </FieldLabel>
+              <span aria-hidden className="ms-1 text-text-destructive">
+                *
+              </span>
+              <Infotip>
+                <InfotipTrigger aria-labelledby={toolNameLabelId} className="ms-1" />
+                <InfotipContent aria-labelledby={toolNameLabelId} className="w-45">
+                  {t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
+                </InfotipContent>
+              </Infotip>
+            </div>
+            <Input
+              className="h-10"
+              placeholder={t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
+              value={name}
+              onValueChange={(value) => setName(value)}
+            />
+            {!isWorkflowToolNameValid(name) && (
+              <FieldError match className="py-0 text-xs leading-4.5">
+                {t(($) => $['createTool.nameForToolCallTip'], { ns: 'tools' })}
+              </FieldError>
+            )}
+          </Field>
+          {/* description */}
+          <Field name="description" className="gap-0">
+            <FieldLabel className="py-2 text-text-primary">
+              {t(($) => $['createTool.description'], { ns: 'tools' })}
+            </FieldLabel>
+            <Textarea
+              placeholder={t(($) => $['createTool.descriptionPlaceholder'], { ns: 'tools' })}
+              value={description}
+              onValueChange={(value) => setDescription(value)}
+            />
+          </Field>
+          {/* Tool Input  */}
+          <div>
+            <div className="py-2 system-sm-medium text-text-primary">
+              {t(($) => $['createTool.toolInput.title'], { ns: 'tools' })}
+            </div>
+            <div className="w-full overflow-x-auto rounded-lg border border-divider-regular">
+              <table className="w-full text-xs leading-4.5 font-normal text-text-secondary">
+                <thead className="text-text-tertiary uppercase">
+                  <tr className="border-b border-divider-regular">
+                    <th className="w-39 p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.toolInput.name'], { ns: 'tools' })}
+                    </th>
+                    <th className="w-25.5 p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.toolInput.method'], { ns: 'tools' })}
+                    </th>
+                    <th id={`${parameterId}-description`} className="p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.toolInput.description'], { ns: 'tools' })}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parameters.map((item, index) => (
+                    <tr key={index} className="border-b border-divider-regular last:border-0">
+                      <td className="max-w-39 p-2 ps-3">
+                        <div className="text-[13px] leading-4.5">
+                          <div className="flex">
+                            <span
+                              id={`${parameterId}-${index}-name`}
+                              className="truncate font-medium text-text-primary"
+                            >
+                              {item.name}
+                            </span>
+                            <span className="shrink-0 ps-1 text-xs leading-4.5 text-[#ec4a0a]">
+                              {item.required
+                                ? t(($) => $['createTool.toolInput.required'], { ns: 'tools' })
+                                : ''}
+                            </span>
                           </div>
-                        </td>
-                        <td>
-                          {item.name === '__image' && (
+                          <div className="text-text-tertiary">{item.type}</div>
+                        </div>
+                      </td>
+                      <td>
+                        {item.name === '__image' && (
+                          <div
+                            className={cn(
+                              'flex h-9 min-h-14 cursor-default items-center gap-1 bg-transparent px-3 py-2',
+                            )}
+                          >
                             <div
                               className={cn(
-                                'flex h-9 min-h-14 cursor-default items-center gap-1 bg-transparent px-3 py-2',
+                                'grow truncate text-[13px] leading-4.5 text-text-secondary',
                               )}
                             >
-                              <div
-                                className={cn(
-                                  'grow truncate text-[13px] leading-4.5 text-text-secondary',
-                                )}
-                              >
-                                {t(($) => $['createTool.toolInput.methodParameter'], {
-                                  ns: 'tools',
-                                })}
-                              </div>
-                            </div>
-                          )}
-                          {item.name !== '__image' && (
-                            <MethodSelector
-                              value={item.form}
-                              onChange={(value) => handleParameterChange('form', value, index)}
-                            />
-                          )}
-                        </td>
-                        <td className="w-59 p-2 ps-3 text-text-tertiary">
-                          <input
-                            type="text"
-                            aria-labelledby={`${parameterId}-${index}-name ${parameterId}-description`}
-                            className="w-full appearance-none rounded-sm bg-transparent text-[13px] leading-4.5 font-normal text-text-secondary caret-primary-600 outline-hidden placeholder:text-text-quaternary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                            placeholder={t(
-                              ($) => $['createTool.toolInput.descriptionPlaceholder'],
-                              {
+                              {t(($) => $['createTool.toolInput.methodParameter'], {
                                 ns: 'tools',
-                              },
-                            )!}
-                            value={item.description}
-                            onChange={(e) =>
-                              handleParameterChange('description', e.target.value, index)
-                            }
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        {item.name !== '__image' && (
+                          <MethodSelector
+                            value={item.form}
+                            onChange={(value) => handleParameterChange('form', value, index)}
                           />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            {/* Tool Output  */}
-            <div>
-              <div className="py-2 system-sm-medium text-text-primary">
-                {t(($) => $['createTool.toolOutput.title'], { ns: 'tools' })}
-              </div>
-              <div className="w-full overflow-x-auto rounded-lg border border-divider-regular">
-                <table className="w-full text-xs leading-4.5 font-normal text-text-secondary">
-                  <thead className="text-text-tertiary uppercase">
-                    <tr className="border-b border-divider-regular">
-                      <th className="w-39 p-2 ps-3 font-medium">
-                        {t(($) => $['createTool.name'], { ns: 'tools' })}
-                      </th>
-                      <th className="p-2 ps-3 font-medium">
-                        {t(($) => $['createTool.toolOutput.description'], { ns: 'tools' })}
-                      </th>
+                        )}
+                      </td>
+                      <td className="w-59 p-2 ps-3 text-text-tertiary">
+                        <input
+                          type="text"
+                          aria-labelledby={`${parameterId}-${index}-name ${parameterId}-description`}
+                          className="w-full appearance-none rounded-sm bg-transparent text-[13px] leading-4.5 font-normal text-text-secondary caret-primary-600 outline-hidden placeholder:text-text-quaternary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                          placeholder={t(($) => $['createTool.toolInput.descriptionPlaceholder'], {
+                            ns: 'tools',
+                          })}
+                          value={item.description}
+                          onChange={(e) =>
+                            handleParameterChange('description', e.target.value, index)
+                          }
+                        />
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {[...reservedOutputParameters, ...outputParameters].map((item, index) => (
-                      <tr
-                        key={
-                          item.reserved
-                            ? `reserved-${item.name}`
-                            : item.source
-                              ? `${item.source.nodeId}-${item.source.outputIndex}`
-                              : `output-${item.name}-${index}`
-                        }
-                        className="border-b border-divider-regular last:border-0"
-                      >
-                        <td className="max-w-39 p-2 ps-3">
-                          <WorkflowToolOutputName
-                            duplicateSources={duplicateOutputSourceGroups.get(
-                              normalizeWorkflowOutputName(item.name),
-                            )}
-                            item={item}
-                            reservedOutputParameters={reservedOutputParameters}
-                          />
-                        </td>
-                        <td className="w-59 p-2 ps-3 text-text-tertiary">
-                          <span className="text-[13px] leading-4.5 font-normal text-text-secondary">
-                            {item.description}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            {/* Tags */}
-            <div>
-              <div className="py-2 system-sm-medium text-text-primary">
-                {t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
-              </div>
-              <LabelSelector value={labels} onChange={handleLabelSelect} />
-            </div>
-            {/* Privacy Policy */}
-            <Field name="privacy_policy" className="gap-0">
-              <FieldLabel className="py-2 text-text-primary">
-                {t(($) => $['createTool.privacyPolicy'], { ns: 'tools' })}
-              </FieldLabel>
-              <Input
-                className="h-10"
-                value={privacyPolicy}
-                onValueChange={(value) => setPrivacyPolicy(value)}
-                placeholder={t(($) => $['createTool.privacyPolicyPlaceholder'], { ns: 'tools' })}
-              />
-            </Field>
-          </div>
-          <div
-            className={cn(
-              !isAdd && onRemove ? 'justify-between' : 'justify-end',
-              'mt-2 flex shrink-0 rounded-b-[10px] border-t border-divider-regular bg-background-section-burn px-6 py-4',
-            )}
-          >
-            {!isAdd && onRemove && (
-              <Button variant="primary" tone="destructive" onClick={onRemove}>
-                {t(($) => $['operation.delete'], { ns: 'common' })}
-              </Button>
-            )}
-            <div className="flex space-x-2">
-              <Button onClick={onHide}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-              <Button variant="primary" type="submit">
-                {t(($) => $['operation.save'], { ns: 'common' })}
-              </Button>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
-        </form>
-      </WorkflowToolDrawerFrame>
-      {confirmModalOpen && (
-        <ConfirmModal
-          show={confirmModalOpen}
-          onClose={() => setConfirmModalOpen(false)}
-          onConfirm={onConfirm}
-        />
-      )}
+          {/* Tool Output  */}
+          <div>
+            <div className="py-2 system-sm-medium text-text-primary">
+              {t(($) => $['createTool.toolOutput.title'], { ns: 'tools' })}
+            </div>
+            <div className="w-full overflow-x-auto rounded-lg border border-divider-regular">
+              <table className="w-full text-xs leading-4.5 font-normal text-text-secondary">
+                <thead className="text-text-tertiary uppercase">
+                  <tr className="border-b border-divider-regular">
+                    <th className="w-39 p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.name'], { ns: 'tools' })}
+                    </th>
+                    <th className="p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.toolOutput.description'], { ns: 'tools' })}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...reservedOutputParameters, ...outputParameters].map((item, index) => (
+                    <tr
+                      key={
+                        item.reserved
+                          ? `reserved-${item.name}`
+                          : item.source
+                            ? `${item.source.nodeId}-${item.source.outputIndex}`
+                            : `output-${item.name}-${index}`
+                      }
+                      className="border-b border-divider-regular last:border-0"
+                    >
+                      <td className="max-w-39 p-2 ps-3">
+                        <WorkflowToolOutputName
+                          duplicateSources={duplicateOutputSourceGroups.get(
+                            normalizeWorkflowOutputName(item.name),
+                          )}
+                          item={item}
+                          reservedOutputParameters={reservedOutputParameters}
+                        />
+                      </td>
+                      <td className="w-59 p-2 ps-3 text-text-tertiary">
+                        <span className="text-[13px] leading-4.5 font-normal text-text-secondary">
+                          {item.description}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {/* Tags */}
+          <div>
+            <div className="py-2 system-sm-medium text-text-primary">
+              {t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
+            </div>
+            <LabelSelector value={labels} onChange={handleLabelSelect} />
+          </div>
+          {/* Privacy Policy */}
+          <Field name="privacy_policy" className="gap-0">
+            <FieldLabel className="py-2 text-text-primary">
+              {t(($) => $['createTool.privacyPolicy'], { ns: 'tools' })}
+            </FieldLabel>
+            <Input
+              className="h-10"
+              value={privacyPolicy}
+              onValueChange={(value) => setPrivacyPolicy(value)}
+              placeholder={t(($) => $['createTool.privacyPolicyPlaceholder'], { ns: 'tools' })}
+            />
+          </Field>
+        </div>
+        <div
+          className={cn(
+            !isAdd && onRemove ? 'justify-between' : 'justify-end',
+            'mt-2 flex shrink-0 rounded-b-[10px] border-t border-divider-regular bg-background-section-burn px-6 py-4',
+          )}
+        >
+          {!isAdd && onRemove && (
+            <Button variant="primary" tone="destructive" onClick={onRemove}>
+              {t(($) => $['operation.delete'], { ns: 'common' })}
+            </Button>
+          )}
+          <div className="flex space-x-2">
+            <Button onClick={onHide}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
+            <Button variant="primary" type="submit">
+              {t(($) => $['operation.save'], { ns: 'common' })}
+            </Button>
+          </div>
+        </div>
+      </form>
+      <ConfirmModal
+        show={confirmModalOpen}
+        onClose={() => setConfirmModalOpen(false)}
+        onConfirm={onConfirm}
+      />
     </>
   )
 }

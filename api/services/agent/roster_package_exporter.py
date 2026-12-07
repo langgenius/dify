@@ -11,34 +11,25 @@ from typing import BinaryIO, cast
 from uuid import UUID
 
 import yaml
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_storage import storage
-from models.agent import (
-    APP_BACKED_AGENT_SOURCES,
-    Agent,
-    AgentConfigDraft,
-    AgentConfigDraftType,
-    AgentConfigSnapshot,
-    AgentScope,
-    AgentStatus,
-)
-from models.agent_config_entities import AgentSoulConfig
-from models.enums import AppStatus
-from models.model import App, AppMode
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
     AgentAppDsl,
     make_agent_app_dsl,
+    make_agent_yaml_dsl,
 )
 from services.agent.errors import (
     AgentNotFoundError,
     AgentVersionNotFoundError,
     RosterAgentPackageTooLargeError,
+)
+from services.agent.package_export_store import (
+    AgentPackageSourceMissingError,
+    AgentPackageVersionMissingError,
+    RosterAgentPackageStore,
 )
 from services.agent.package_resource_exporter import AgentPackageResourceExporter, _Storage
 from services.agent.roster_package_entities import (
@@ -48,21 +39,23 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageExport,
     RosterAgentPackageManifest,
 )
-from services.agent.roster_service import AgentRosterService
-from services.app_dsl_service import AppDslService
+from services.entities.dsl_entities import serialize_app_dsl
 from services.entities.site_dsl import SiteDsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 
 
 class RosterAgentPackageExporter:
-    """Collect a Roster Agent through a dedicated read Session and build its archive."""
+    """Build portable Agent exports from detached, tenant-scoped source records."""
 
     def __init__(
         self,
         *,
+        store: RosterAgentPackageStore,
         storage_backend: _Storage = storage,
         dependency_provider: Callable[[str, list[str]], list[PluginDependency]] | None = None,
     ) -> None:
+        """Inject the source of export data and external dependency discovery."""
+        self._store = store
         self._storage = storage_backend
         self._dependency_provider = dependency_provider or DependenciesAnalysisService.generate_dependencies
 
@@ -71,93 +64,57 @@ class RosterAgentPackageExporter:
         return self._build_archive(app=app, resources=resources)
 
     def export_yaml(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> str:
-        """Reuse the standard YAML export semantics, including omitted asset references."""
-        with session_factory.create_session() as session:
-            _, app_model = self._load_source(session=session, tenant_id=tenant_id, agent_id=agent_id)
-            return AppDslService.export_dsl(app_model=app_model, session=session, version_id=version_id)
+        """Serialize the requested visible version as YAML with omitted asset references.
 
-    @staticmethod
-    def _load_source(*, session: Session, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
-        row = session.execute(
-            select(Agent, App)
-            .join(
-                App,
-                (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id),
-            )
-            .where(
-                Agent.id == agent_id,
-                Agent.tenant_id == tenant_id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-                or_(Agent.backing_app_id == Agent.app_id, Agent.backing_app_id.is_(None)),
-                App.mode == AppMode.AGENT,
-                App.status == AppStatus.NORMAL,
-            )
-            .limit(1)
-        ).one_or_none()
-        if row is None:
-            raise AgentNotFoundError()
-        return row[0], row[1]
+        The store closes its read session before plugin dependency discovery.
+        Missing sources and versions retain their public error contracts.
+        """
+        try:
+            source = self._store.load_yaml_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+        except AgentPackageSourceMissingError as exc:
+            raise AgentNotFoundError() from exc
+        except AgentPackageVersionMissingError as exc:
+            raise AgentVersionNotFoundError() from exc
+
+        app = make_agent_yaml_dsl(
+            source.app_data,
+            site=source.site,
+            metadata=source.metadata,
+            soul=source.soul,
+            workspace_skills=source.workspace_skills,
+        )
+        dependency_ids = extract_agent_soul_dependencies(app.package.soul)
+        dependencies = self._dependency_provider(tenant_id, dependency_ids)
+        return serialize_app_dsl(app.to_yaml_data(), dependencies)
 
     def collect(
         self, *, tenant_id: str, agent_id: str, version_id: UUID | None
     ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
-        """Collect configuration and resource references without serializing a package."""
+        """Collect a detached source and prepare package-local resource references.
+
+        An absent version selects the shared draft, with an active snapshot
+        fallback. All storage and plugin operations run after the store's read.
+        """
+        try:
+            source = self._store.load_package_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+        except AgentPackageSourceMissingError as exc:
+            raise AgentNotFoundError() from exc
+        except AgentPackageVersionMissingError as exc:
+            raise AgentVersionNotFoundError() from exc
+
         resources = AgentPackageResourceExporter(storage_backend=self._storage)
-        with session_factory.create_session() as session:
-            agent, app_model = self._load_source(session=session, tenant_id=tenant_id, agent_id=agent_id)
-
-            draft = None
-            snapshot_id = agent.active_config_snapshot_id
-            if version_id is not None:
-                snapshot = AgentRosterService(session).get_visible_agent_version_snapshot(
-                    tenant_id=tenant_id, agent_id=agent.id, version_id=version_id
-                )
-                snapshot_id = snapshot.id
-                soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
-            else:
-                draft = session.scalar(
-                    select(AgentConfigDraft)
-                    .where(
-                        AgentConfigDraft.tenant_id == tenant_id,
-                        AgentConfigDraft.agent_id == agent.id,
-                        AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
-                        AgentConfigDraft.draft_owner_key == "",
-                    )
-                    .limit(1)
-                )
-                if draft is not None:
-                    soul = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
-                else:
-                    active_snapshot = session.scalar(
-                        select(AgentConfigSnapshot)
-                        .where(
-                            AgentConfigSnapshot.id == snapshot_id,
-                            AgentConfigSnapshot.tenant_id == tenant_id,
-                            AgentConfigSnapshot.agent_id == agent.id,
-                        )
-                        .limit(1)
-                    )
-                    if active_snapshot is None:
-                        raise AgentVersionNotFoundError()
-                    soul = AgentSoulConfig.model_validate(active_snapshot.config_snapshot_dict)
-
-            package = resources.collect_package(
-                session=session,
-                agent=agent,
-                soul=soul,
-                snapshot_id=snapshot_id,
-                package_ref="agent_1",
-                include_draft=draft is not None,
-            )
-            app = make_agent_app_dsl(app_model, package_ref="agent_1", packages={"agent_1": package}, dependencies=[])
-            resources.collect_icon(session=session, tenant_id=tenant_id, metadata=app.app)
-            if (site := app_model.site_with_session(session=session)) is not None:
-                site_data = SiteDsl.from_site(site).model_dump(mode="json")
-                resources.collect_icon(session=session, tenant_id=tenant_id, metadata=site_data)
-                app.site = SiteDsl.model_validate(site_data)
-            dependency_ids = extract_agent_soul_dependencies(package.soul)
+        package_ref = "agent_1"
+        package = resources.collect_package(source=source.agent, package_ref=package_ref)
+        app = make_agent_app_dsl(
+            source.app_data, package_ref=package_ref, packages={package_ref: package}, dependencies=[]
+        )
+        upload_files = source.agent.files.upload_files
+        resources.collect_icon(metadata=app.app, upload_files=upload_files)
+        if source.site is not None:
+            site_data = source.site.model_dump(mode="json")
+            resources.collect_icon(metadata=site_data, upload_files=upload_files)
+            app.site = SiteDsl.model_validate(site_data)
+        dependency_ids = extract_agent_soul_dependencies(package.soul)
 
         resources.collect_workspace_skills()
         app.dependencies = self._dependency_provider(tenant_id, dependency_ids)
