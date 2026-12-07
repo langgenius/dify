@@ -12,14 +12,17 @@ from dify_agent.protocol import AgentRunUsage
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_tracing import AgentCallTracing
 from libs.datetime_utils import naive_utc_now
 from models.agent_call import AgentCallExecutionUsage, AgentCallParentRun
-from models.application_trace import ApplicationTraceInvocation, ApplicationTraceRun
+from models.application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun
 from models.enums import ConversationFromSource
+from models.external_agent import ExternalAgentInvocation
 from models.model import App, AppMode
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from repositories.agent_calls.tracing import AgentCallTraceRepository, usage_id
+from repositories.application_trace_repository import ApplicationTraceRepository
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallNotFoundError,
@@ -34,8 +37,11 @@ from services.agent_calls.contracts import (
     Target,
     TargetKind,
 )
+from services.agent_calls.external_contracts import ExternalCallSnapshot, ExternalCallState
 from services.agent_calls.service import AgentCallService
+from services.external_agents.agent_call_trace import ExternalCallExecutionFacts
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
+from tests.unit_tests.repositories.test_application_trace_repository import collector, trace_records
 
 
 def _id() -> str:
@@ -43,19 +49,19 @@ def _id() -> str:
 
 
 @dataclass(frozen=True, slots=True)
-class _AllowNative:
+class _AllowCallTargets:
     snapshot_id: str
 
     def check_admission(
         self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
     ) -> PolicyDecision:
         assert scope.tenant_id
-        assert request.target.kind == TargetKind.DIFY
+        assert request.target.kind in (TargetKind.DIFY, TargetKind.EXTERNAL)
         return PolicyDecision(True, pinned_snapshot_id or self.snapshot_id)
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
         assert scope.tenant_id
-        assert queued.target.kind == TargetKind.DIFY
+        assert queued.target.kind in (TargetKind.DIFY, TargetKind.EXTERNAL)
         return PolicyDecision(True, queued.pinned_snapshot_id or self.snapshot_id)
 
 
@@ -68,9 +74,9 @@ class _Harness:
     message_id: str
     deadline: datetime
 
-    def attempt(self, scope: ParentScope | None = None) -> DispatchInput:
+    def attempt(self, scope: ParentScope | None = None, *, target_kind: TargetKind = TargetKind.DIFY) -> DispatchInput:
         owner = scope or self.scope
-        result = self.calls.admit(owner, AdmissionRequest(_id(), Target(TargetKind.DIFY, _id()), "Run a task"))
+        result = self.calls.admit(owner, AdmissionRequest(_id(), Target(target_kind, _id()), "Run a task"))
         permit = self.calls.dispatch(owner, result.call_id)
         assert permit is not None
         return self.calls.get_dispatch(owner, permit.call_id, permit.dispatch_token)
@@ -175,7 +181,7 @@ def tracing(sqlite_session_factory: sessionmaker[Session]) -> _Harness:
         conversation_id=conversation_id,
     )
     deadline = naive_utc_now() + timedelta(minutes=3)
-    calls = AgentCallService(SqlAlchemyAgentCallRepository(sessions), _AllowNative(_id()))
+    calls = AgentCallService(SqlAlchemyAgentCallRepository(sessions), _AllowCallTargets(_id()))
     calls.register_parent(ParentRegistration(scope, deadline, source_message_id=message_id))
     return _Harness(sessions, calls, AgentCallTraceRepository(sessions), scope, message_id, deadline)
 
@@ -336,3 +342,92 @@ def test_trace_link_requires_the_exact_finalized_span_and_accepted_root(tracing:
             child_span: "https://user:secret@trace.example/execution"
         }
     assert tracing.repository.link(tracing.scope, call_id) is None
+
+
+def test_coordinator_routes_verified_external_report_to_one_original_root_batch(tracing: _Harness) -> None:
+    run, parent = tracing.root_trace()
+    scheduled: list[str] = []
+    coordinator = AgentCallTracing(
+        repository=tracing.repository,
+        traces=collector(ApplicationTraceRepository(tracing.sessions), trace_records(tracing.sessions), scheduled),
+    )
+    coordinator.bind_parent(tracing.scope, _context(run, parent))
+
+    native = tracing.attempt()
+    native_context = coordinator.prepare_native(native)
+    assert native_context is not None
+    assert native_context.run_id == UUID(run.id)
+    assert coordinator.prepare_native(native) == native_context
+
+    external = tracing.attempt(target_kind=TargetKind.EXTERNAL)
+    permit = external.permit
+    with tracing.sessions.begin() as session:
+        session.add(
+            ExternalAgentInvocation(
+                id=permit.call_id,
+                tenant_id=external.scope.tenant_id,
+                app_id=external.scope.app_id,
+                initiator_id=external.scope.principal_id,
+                agent_id=permit.target.id,
+                origin="agent_call",
+                request_key=permit.call_id,
+                execution_key=permit.call_id,
+                binding_epoch=permit.context_id,
+                connection_revision_id=permit.snapshot_id,
+                remote_state="completed",
+                runtime_snapshot={"scope": {"actor_role": external.scope.principal_kind.value}},
+            )
+        )
+    tracing.calls.record_external_started(external.scope, permit.call_id, permit.dispatch_token, permit.call_id)
+    external = tracing.calls.get_dispatch(external.scope, permit.call_id, permit.dispatch_token)
+    snapshot = ExternalCallSnapshot(permit.call_id, ExternalCallState.SUCCEEDED, execution_state="completed")
+    facts = ExternalCallExecutionFacts(
+        execution_id=permit.call_id,
+        reported_total_tokens=0,
+        steps=(),
+        capture_enabled=True,
+        capture_content=False,
+        ended_at=naive_utc_now(),
+    )
+
+    coordinator.finish_external(external, snapshot, replace(facts, capture_enabled=False))
+    coordinator.finish_external(external, replace(snapshot, invocation_id=_id()), facts)
+    foreign_id = _id()
+    coordinator.finish_external(
+        external, replace(snapshot, invocation_id=foreign_id), replace(facts, execution_id=foreign_id)
+    )
+    unowned = replace(external, permit=replace(permit, dispatch_token=_id()))
+    assert coordinator.prepare_native(unowned) is None
+    coordinator.finish_external(unowned, snapshot, facts)
+    assert not scheduled
+    with tracing.sessions() as session:
+        assert (
+            session.scalar(
+                select(ApplicationTraceInvocation).where(ApplicationTraceInvocation.agent_call_id == permit.call_id)
+            )
+            is None
+        )
+        assert session.scalar(select(ApplicationTraceBatch.id).limit(1)) is None
+
+    coordinator.finish_external(external, snapshot, facts)
+    coordinator.finish_external(external, snapshot, facts)
+
+    with tracing.sessions() as session:
+        native_invocation = session.get_one(ApplicationTraceInvocation, str(native_context.invocation_id))
+        assert native_invocation.parent_span_id == parent.span_id
+        assert native_invocation.agent_call_id == native.permit.call_id
+        (external_invocation,) = session.scalars(
+            select(ApplicationTraceInvocation).where(ApplicationTraceInvocation.agent_call_id == permit.call_id)
+        )
+        assert external_invocation.run_id == run.id
+        assert external_invocation.parent_span_id == parent.span_id
+        assert external_invocation.finalized
+        (batch,) = session.scalars(select(ApplicationTraceBatch))
+        assert batch.run_id == run.id
+        assert batch.invocation_id == external_invocation.id
+        assert batch.final
+        (wrapper,) = batch.spans
+        assert wrapper["parent_span_id"] == external_invocation.span_id
+        assert wrapper["attributes"]["dify.external.invocation_id"] == permit.call_id
+        assert wrapper["attributes"]["dify.external.reported_total_tokens"] == 0
+    assert scheduled == [run.id, run.id]
