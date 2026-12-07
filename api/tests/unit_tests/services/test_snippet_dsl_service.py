@@ -19,6 +19,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.agent.dsl_entities import parse_agent_node_graph
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.snippet_dsl_service import (
     IMPORT_INFO_REDIS_EXPIRY,
@@ -1015,12 +1016,10 @@ def test_extract_dependencies_from_workflow_graph_covers_model_variants(service:
 def test_append_workflow_export_data_filters_credentials_and_extracts_dependencies(
     service: SnippetDslService,
 ) -> None:
-    empty_data: dict[str, object] = {}
-    empty_edges: list[dict[str, object]] = []
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
-                {"id": "empty-node", "data": empty_data},
+                {"id": "empty-node", "data": {}},
                 {
                     "id": "tool-node",
                     "data": {
@@ -1047,12 +1046,10 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
                     },
                 },
             ],
-            "edges": empty_edges,
-        },
-        "environment_variables": [{"name": "SECRET"}],
-        "conversation_variables": [{"name": "memory"}],
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     export_data = {}
 
     service._append_workflow_export_data(
@@ -1073,9 +1070,8 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
 def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    empty_edges: list[dict[str, object]] = []
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
                 {
                     "id": "retrieval-node",
@@ -1085,10 +1081,10 @@ def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
                     },
                 }
             ],
-            "edges": empty_edges,
-        },
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     monkeypatch.setattr(
         service,
         "_encrypt_dataset_id",
