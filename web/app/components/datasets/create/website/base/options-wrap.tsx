@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useBoolean } from 'ahooks'
 import { memo, useEffect } from 'react'
@@ -7,13 +7,13 @@ import { useTranslation } from 'react-i18next'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   children: ReactNode
   controlFoldOptions?: number
-}>
+}
 
-const OptionsWrap: FC<Props> = ({ className = '', children, controlFoldOptions }) => {
+const OptionsWrap = ({ className = '', children, controlFoldOptions }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   const [fold, { toggle: foldToggle, setTrue: foldHide }] = useBoolean(false)

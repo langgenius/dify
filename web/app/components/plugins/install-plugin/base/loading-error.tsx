@@ -1,11 +1,10 @@
 'use client'
-import type { FC } from 'react'
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/plugins/card/base/placeholder'
 
-const LoadingError: FC = () => {
+const LoadingError = () => {
   const { t } = useTranslation(['plugin'])
   return (
     <div className="flex items-center space-x-2">

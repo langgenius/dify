@@ -1,6 +1,5 @@
 'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import type { FC } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValueLength } from '../types'
 import {
   AlertDialog,
@@ -47,7 +46,7 @@ import Field from './field'
 
 const i18nPrefix = 'metadata.datasetMetadata'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   userMetadata: MetadataItemWithValueLength[]
   builtInMetadata: BuiltInMetadataItem[]
@@ -57,7 +56,7 @@ type Props = Readonly<{
   onAdd: (payload: BuiltInMetadataItem) => Promise<void> | void
   onRename: (payload: MetadataItemWithValueLength) => Promise<void> | void
   onRemove: (metaDataId: string) => Promise<void> | void
-}>
+}
 
 type ItemProps = {
   readonly?: boolean
@@ -66,7 +65,7 @@ type ItemProps = {
   onRename?: () => void
   onDelete?: () => Promise<void>
 }
-const Item: FC<ItemProps> = ({ readonly, disabled, payload, onRename, onDelete }) => {
+const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) => {
   const { t } = useTranslation(['common', 'dataset'])
   const iconClassName = getIconClassName(payload.type)
 
@@ -176,11 +175,15 @@ const Item: FC<ItemProps> = ({ readonly, disabled, payload, onRename, onDelete }
   )
 }
 
-const RenameMetadataDialogContent: FC<{
+const RenameMetadataDialogContent = ({
+  initialName,
+  onCancel,
+  onConfirm,
+}: {
   initialName: string
   onCancel: () => void
   onConfirm: (name: string) => Promise<void> | void
-}> = ({ initialName, onCancel, onConfirm }) => {
+}) => {
   const { t } = useTranslation(['common', 'dataset'])
   const [templeName, setTempleName] = useState(initialName)
 
@@ -220,7 +223,7 @@ const RenameMetadataDialogContent: FC<{
   )
 }
 
-const DatasetMetadataDrawer: FC<Props> = ({ open = true, onClose, ...rest }) => {
+const DatasetMetadataDrawer = ({ open = true, onClose, ...rest }: Props) => {
   return (
     <Drawer
       open={open}

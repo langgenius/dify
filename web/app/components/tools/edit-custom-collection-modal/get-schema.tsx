@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -11,11 +10,11 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { importSchemaFromURL } from '@/service/tools'
 import examples from './examples'
 
-type Props = Readonly<{
+type Props = {
   onChange: (value: string) => void
-}>
+}
 
-const GetSchema: FC<Props> = ({ onChange }) => {
+const GetSchema = ({ onChange }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const [showImportFromUrl, setShowImportFromUrl] = useState(false)
   const [importUrl, setImportUrl] = useState('')

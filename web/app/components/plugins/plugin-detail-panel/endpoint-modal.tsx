@@ -50,7 +50,7 @@ const NAME_FIELD = {
   help: null,
 } satisfies EndpointProviderConfigResponse
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   settings: EndpointProviderConfigResponse[]
   defaultValues?: Record<string, unknown>
@@ -58,7 +58,7 @@ type Props = Readonly<{
   onSaved: (value: EndpointUpdatePayload) => void
   isPending?: boolean
   pluginDetail: PluginDetail
-}>
+}
 
 const fieldTypes: Record<ProviderConfigType, FormTypeEnum> = {
   'text-input': FormTypeEnum.textInput,

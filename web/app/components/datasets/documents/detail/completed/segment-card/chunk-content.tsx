@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { SegmentListContextValue } from '../segment-list-context'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
@@ -17,7 +16,7 @@ type ChunkContentProps = {
 
 const selectIsCollapsed = (s: SegmentListContextValue) => s.isCollapsed
 
-const ChunkContent: FC<ChunkContentProps> = ({ detail, isFullDocMode, className }) => {
+const ChunkContent = ({ detail, isFullDocMode, className }: ChunkContentProps) => {
   const { answer, content, sign_content } = detail
   const isCollapsed = useSegmentListContext(selectIsCollapsed)
 

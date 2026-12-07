@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 
@@ -10,8 +9,8 @@ type ProgressBarProps = {
   isError: boolean
 }
 
-const ProgressBar: FC<ProgressBarProps> = memo(
-  ({ percent, isEmbedding, isCompleted, isPaused, isError }) => {
+const ProgressBar = memo(
+  ({ percent, isEmbedding, isCompleted, isPaused, isError }: ProgressBarProps) => {
     const isActive = isEmbedding || isCompleted
     const isHighlighted = isPaused || isError
 

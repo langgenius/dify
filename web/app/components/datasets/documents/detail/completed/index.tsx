@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { SegmentListContextValue } from './segment-list-context'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -46,13 +45,13 @@ type ICompletedProps = {
  * Embedding done, show list of all segments
  * Support search and filter
  */
-const Completed: FC<ICompletedProps> = ({
+const Completed = ({
   embeddingAvailable,
   showNewSegmentModal,
   onNewSegmentModalChange,
   importStatus,
   archived,
-}) => {
+}: ICompletedProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const docForm = useDocumentContext((s) => s.docForm)
   const canEdit = useDocumentContext((s) => s.canEdit)

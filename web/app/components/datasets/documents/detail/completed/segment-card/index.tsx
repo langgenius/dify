@@ -2,7 +2,6 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -53,8 +52,8 @@ type ISegmentCardProps = {
   }
 }
 
-const SegmentCard: FC<ISegmentCardProps> = ({
-  detail = { status: '' },
+const SegmentCard = ({
+  detail,
   onClick,
   onChangeSwitch,
   onDelete,
@@ -67,7 +66,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   archived,
   embeddingAvailable,
   focused,
-}) => {
+}: ISegmentCardProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const {
     id,
@@ -84,7 +83,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
     created_at,
     updated_at,
     attachments = [],
-  } = detail as Required<ISegmentCardProps>['detail']
+  } = (detail ?? {}) as Required<ISegmentCardProps>['detail']
   const [showModal, setShowModal] = useState(false)
   const docForm = useDocumentContext((s) => s.docForm)
   const parentMode = useDocumentContext((s) => s.parentMode)

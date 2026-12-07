@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { camelCase } from 'es-toolkit/string'
 import { memo, useMemo } from 'react'
@@ -27,13 +26,13 @@ function isValidReasonKey(key: string): key is DeprecatedReasonKey {
   return (validReasonKeys as string[]).includes(key)
 }
 
-const DeprecationNotice: FC<DeprecationNoticeProps> = ({
+const DeprecationNotice = ({
   status,
   deprecatedReason,
   alternativePluginId,
   alternativePluginURL,
   className,
-}) => {
+}: DeprecationNoticeProps) => {
   const { t } = useTranslation(['plugin'])
 
   const deprecatedReasonKey = useMemo(() => {

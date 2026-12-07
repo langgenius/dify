@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { MetaData } from '../types'
 import type { PluginCategoryEnum, UpdatePluginPayload } from '@/app/components/plugins/types'
 import {
@@ -23,7 +22,7 @@ import {
 
 const i18nPrefix = 'action'
 
-type Props = Readonly<{
+type Props = {
   author: string
   pluginUniqueIdentifier: string
   pluginName: string
@@ -33,8 +32,8 @@ type Props = Readonly<{
   isShowDelete: boolean
   onDelete?: () => void
   meta?: MetaData
-}>
-const Action: FC<Props> = ({
+}
+const Action = ({
   author,
   pluginUniqueIdentifier,
   pluginName,
@@ -44,7 +43,7 @@ const Action: FC<Props> = ({
   isShowDelete,
   onDelete,
   meta,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
   const invalidateInstalledPluginList = useInvalidateInstalledPluginList()

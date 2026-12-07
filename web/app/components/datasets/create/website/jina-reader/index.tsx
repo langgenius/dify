@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
 import { memo, useCallback, useState } from 'react'
@@ -26,28 +25,28 @@ const JINA_READER_PROGRESS_STATUSES = new Set(['active', 'pending', 'processing'
 
 type CrawlFailure = { error: unknown } | { message?: string }
 
-type Props = Readonly<{
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-}>
+}
 const Step = {
   init: 'init',
   running: 'running',
   finished: 'finished',
 } as const
 type Step = (typeof Step)[keyof typeof Step]
-const JinaReader: FC<Props> = ({
+const JinaReader = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
   onJobIdChange,
   crawlOptions,
   onCrawlOptionsChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
   const describeRequestError = useRequestErrorDescriber()
   const [step, setStep] = useState<Step>(Step.init)

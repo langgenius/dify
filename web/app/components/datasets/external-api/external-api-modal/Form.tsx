@@ -1,4 +1,4 @@
-import type { FC, SubmitEventHandler } from 'react'
+import type { SubmitEventHandler } from 'react'
 import type { CreateExternalAPIReq, FormSchema } from '../declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
@@ -23,7 +23,7 @@ type ExternalAPIFormProps = {
   errors?: Partial<Record<'api_key' | 'endpoint' | 'name', string>>
 }
 
-const ExternalAPIForm: FC<ExternalAPIFormProps> = memo(
+const ExternalAPIForm = memo(
   ({
     id,
     onSubmit,
@@ -35,7 +35,7 @@ const ExternalAPIForm: FC<ExternalAPIFormProps> = memo(
     formSchemas,
     inputClassName,
     errors,
-  }) => {
+  }: ExternalAPIFormProps) => {
     const { t, i18n } = useTranslation(['common', 'dataset'])
     const docLink = useDocLink()
 

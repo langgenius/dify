@@ -5,9 +5,9 @@ import ModelIcon from '@/app/components/header/account-setting/model-provider-pa
 import ModelName from '@/app/components/header/account-setting/model-provider-page/model-name'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
 const ModelList = ({ detail }: Props) => {
   const { t } = useTranslation(['plugin'])

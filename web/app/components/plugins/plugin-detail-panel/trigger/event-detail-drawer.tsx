@@ -1,7 +1,6 @@
 'use client'
 
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { TriggerEvent } from '@/app/components/plugins/types'
 import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -65,7 +64,7 @@ const convertSchemaToField = (schema: any): any => {
   return field
 }
 
-export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
+export const EventDetailDrawer = (props: EventDetailDrawerProps) => {
   const { open = true, eventInfo, providerInfo, onClose } = props
   const language = useLanguage()
   const { t } = useTranslation(['tools', 'common', 'plugin', 'pluginTrigger'])

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { Input } from '@langgenius/dify-ui/input'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +8,7 @@ type KnowledgeBaseInfoProps = {
   onChange: (data: { name?: string; description?: string }) => void
 }
 
-const KnowledgeBaseInfo: FC<KnowledgeBaseInfoProps> = ({ name, description, onChange }) => {
+const KnowledgeBaseInfo = ({ name, description, onChange }: KnowledgeBaseInfoProps) => {
   const { t } = useTranslation(['dataset'])
   const nameInputId = useId()
   const descriptionInputId = useId()

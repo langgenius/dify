@@ -27,7 +27,7 @@ export type CardPayload = Omit<Plugin, 'icon' | 'icon_dark'> & {
   icon_dark?: string | { content: string; background: string }
 }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: CardPayload
   titleLeft?: ReactNode
@@ -41,7 +41,7 @@ type Props = Readonly<{
   limitedInstall?: boolean
   compact?: boolean
   variant?: 'default' | 'marketplace'
-}>
+}
 
 type CardIconProps = {
   icon: CardPayload['icon']

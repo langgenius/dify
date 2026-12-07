@@ -1,9 +1,9 @@
 import { memo } from 'react'
 import { formatNumber } from '@/utils/format'
 
-type Props = Readonly<{
+type Props = {
   downloadCount: number
-}>
+}
 
 const DownloadCountComponent = ({ downloadCount }: Props) => {
   return (

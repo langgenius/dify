@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field } from '@langgenius/dify-ui/field'
@@ -39,7 +38,7 @@ type SelectPackageProps = {
   onBack: () => void
 }
 
-const SelectPackage: FC<SelectPackageProps> = ({
+const SelectPackage = ({
   updatePayload,
   repoUrl,
   selectedVersion,
@@ -51,7 +50,7 @@ const SelectPackage: FC<SelectPackageProps> = ({
   onUploaded,
   onFailed,
   onBack,
-}) => {
+}: SelectPackageProps) => {
   const { t } = useTranslation(['plugin'])
   const isEdit = Boolean(updatePayload)
   const [isUploading, setIsUploading] = useState(false)

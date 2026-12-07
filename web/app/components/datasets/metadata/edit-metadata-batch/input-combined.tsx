@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import {
@@ -14,23 +13,23 @@ import { memo } from 'react'
 import Datepicker from '../base/date-picker'
 import { DataType } from '../types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   label: string
   type: DataType
   value: any
   onChange: (value: any) => void
   readOnly?: boolean
-}>
+}
 
-const InputCombined: FC<Props> = ({
+const InputCombined = ({
   className: configClassName,
   label,
   type,
   value,
   onChange,
   readOnly,
-}) => {
+}: Props) => {
   const className = cn('h-6 grow p-0.5 text-xs')
   if (type === DataType.time) {
     return (

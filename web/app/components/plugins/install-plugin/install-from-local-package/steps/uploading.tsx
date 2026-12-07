@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Dependency, Plugin, PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'
@@ -25,23 +24,23 @@ function isPackageUploadResponse(value: unknown): value is PackageUploadResponse
   return typeof value.unique_identifier === 'string' && isObject(value.manifest)
 }
 
-type Props = Readonly<{
+type Props = {
   isBundle: boolean
   file: File
   onCancel: () => void
   onPackageUploaded: (result: { uniqueIdentifier: string; manifest: PluginDeclaration }) => void
   onBundleUploaded: (result: Dependency[]) => void
   onFailed: (errorMsg: string) => void
-}>
+}
 
-const Uploading: FC<Props> = ({
+const Uploading = ({
   isBundle,
   file,
   onCancel,
   onPackageUploaded,
   onBundleUploaded,
   onFailed,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const fileName = file.name
   const handleUploadedResponse = useCallback(

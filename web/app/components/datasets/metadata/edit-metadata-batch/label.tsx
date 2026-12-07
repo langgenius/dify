@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   id?: string
   isDeleted?: boolean
   className?: string
   text: string
-}>
+}
 
-const Label: FC<Props> = ({ id, isDeleted, className, text }) => {
+const Label = ({ id, isDeleted, className, text }: Props) => {
   return (
     <div
       id={id}

@@ -1,19 +1,19 @@
 'use client'
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { PackageDependency, VersionProps } from '../../../types'
 import { memo } from 'react'
 import LoadingError from '../../base/loading-error'
 import { pluginManifestToCardPluginProps } from '../../utils'
 import LoadedItem from './loaded-item'
 
-type Props = Readonly<{
+type Props = {
   value: ComponentProps<typeof LoadedItem>['value']
   payload: PackageDependency
   isFromMarketPlace?: boolean
   versionInfo: VersionProps
-}>
+}
 
-const PackageItem: FC<Props> = ({ payload, value, isFromMarketPlace, versionInfo }) => {
+const PackageItem = ({ payload, value, isFromMarketPlace, versionInfo }: Props) => {
   if (!payload.value?.manifest) return <LoadingError />
 
   const plugin = pluginManifestToCardPluginProps(payload.value.manifest)

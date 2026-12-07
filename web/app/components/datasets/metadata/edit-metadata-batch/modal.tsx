@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { BuiltInMetadataItem, MetadataItemInBatchEdit, MetadataItemWithEdit } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -27,7 +26,7 @@ import AddedMetadataItem from './add-row'
 import EditMetadataBatchItem from './edit-row'
 
 const i18nPrefix = 'metadata.batchEditMetadata'
-type Props = Readonly<{
+type Props = {
   open?: boolean
   datasetId: string
   documentNum: number
@@ -39,8 +38,8 @@ type Props = Readonly<{
   ) => void
   onHide: () => void
   onShowManage: () => void
-}>
-const EditMetadataBatchModal: FC<Props> = ({ open = true, onHide, ...rest }) => {
+}
+const EditMetadataBatchModal = ({ open = true, onHide, ...rest }: Props) => {
   return (
     <Dialog
       open={open}

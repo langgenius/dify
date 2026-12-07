@@ -2,11 +2,11 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import DownloadCount from './base/download-count'
 
-type Props = Readonly<{
+type Props = {
   downloadCount?: number
   tags: string[]
   variant?: 'default' | 'marketplace'
-}>
+}
 
 const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Props) => {
   if (variant === 'marketplace') {

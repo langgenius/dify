@@ -8,7 +8,6 @@ import type {
   HitTestingRecord,
   HitTestingResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ExternalKnowledgeBaseHitTestingRequest, HitTestingRequest } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -56,11 +55,11 @@ import ModifyRetrievalModal from './modify-retrieval-modal'
 
 const limit = 10
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-}>
+}
 
-const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
+const HitTestingPage = ({ datasetId }: Props) => {
   const { t } = useTranslation(['common', 'datasetHitTesting'])
   const describeRequestError = useRequestErrorDescriber()
 

@@ -1,13 +1,13 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { memo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   label: string
   children: ReactNode
-}>
+}
 
-const Field: FC<Props> = ({ label, children }) => {
+const Field = ({ label, children }: Props) => {
   return (
     <div className="flex items-start space-x-2">
       <div className="w-32 shrink-0 items-center truncate py-1 system-xs-medium text-text-tertiary">

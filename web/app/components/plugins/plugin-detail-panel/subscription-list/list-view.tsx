@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -15,10 +14,10 @@ type SubscriptionListViewProps = {
   pluginDetail?: PluginDetail
 }
 
-export const SubscriptionListView: FC<SubscriptionListViewProps> = ({
+export const SubscriptionListView = ({
   showTopBorder = false,
   pluginDetail,
-}) => {
+}: SubscriptionListViewProps) => {
   const titleId = useId()
 
   const { t } = useTranslation(['pluginTrigger'])

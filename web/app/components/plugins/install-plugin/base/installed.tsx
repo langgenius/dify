@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Plugin, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -12,14 +11,14 @@ import Card from '../../card'
 import { PluginCategoryEnum } from '../../types'
 import { pluginManifestInMarketToPluginProps, pluginManifestToCardPluginProps } from '../utils'
 
-type Props = Readonly<{
+type Props = {
   payload?: Plugin | PluginDeclaration | PluginManifestInMarket | null
   isMarketPayload?: boolean
   isFailed: boolean
   errMsg?: string | null
   installContextCategory?: PluginCategoryEnum
   onCancel: () => void
-}>
+}
 
 type CategoryTarget = {
   labelKey:
@@ -59,14 +58,14 @@ const categoryTargetMap: Partial<Record<PluginCategoryEnum, CategoryTarget>> = {
   },
 }
 
-const Installed: FC<Props> = ({
+const Installed = ({
   payload,
   isMarketPayload,
   isFailed,
   errMsg,
   installContextCategory,
   onCancel,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['plugin', 'common', 'navigation'])
   const installedCategory = payload?.category
   const categoryTarget =

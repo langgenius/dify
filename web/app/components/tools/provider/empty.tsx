@@ -7,10 +7,10 @@ import { useDocLink } from '@/context/i18n'
 import Link from '@/next/link'
 import { ToolType } from '../../workflow/block-selector/types'
 
-type Props = Readonly<{
+type Props = {
   type?: ToolType
   isAgent?: boolean
-}>
+}
 
 const workflowToolStepKeys = [
   'workflowToolEmpty.step1',

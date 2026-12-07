@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback, useState } from 'react'
@@ -9,23 +8,23 @@ import CrawledResultItem from './crawled-result-item'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   list: CrawlResultItem[]
   checkedList: CrawlResultItem[]
   onSelectedChange: (selected: CrawlResultItem[]) => void
   onPreview: (payload: CrawlResultItem) => void
   usedTime: number
-}>
+}
 
-const CrawledResult: FC<Props> = ({
+const CrawledResult = ({
   className = '',
   list,
   checkedList,
   onSelectedChange,
   onPreview,
   usedTime,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   const isCheckAll = checkedList.length === list.length

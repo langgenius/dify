@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginDetail } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -22,21 +21,21 @@ import { usePluginPageContext } from '../plugin-page/context'
 import { PluginSource } from '../types'
 import Action from './action'
 
-type Props = Readonly<{
+type Props = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   className?: string
   onDelete?: () => void
   plugin: PluginDetail
-}>
+}
 
-const PluginItem: FC<Props> = ({
+const PluginItem = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   className,
   onDelete,
   plugin,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
   const selectedPluginID = usePluginPageContext((v) =>

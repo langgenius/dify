@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { SegmentUpdater } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -28,12 +27,12 @@ type NewSegmentModalProps = {
   viewNewlyAddedChunk: () => void
 }
 
-const NewSegmentModal: FC<NewSegmentModalProps> = ({
+const NewSegmentModal = ({
   onCancel,
   docForm,
   onSave,
   viewNewlyAddedChunk,
-}) => {
+}: NewSegmentModalProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [question, setQuestion] = useState('')

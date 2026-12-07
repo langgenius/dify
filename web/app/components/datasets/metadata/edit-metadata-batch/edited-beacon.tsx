@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   fieldId?: string
   onReset: () => void
-}>
+}
 
-const EditedBeacon: FC<Props> = ({ fieldId, onReset }) => {
+const EditedBeacon = ({ fieldId, onReset }: Props) => {
   const { t } = useTranslation(['common'])
   const resetId = useId()
 

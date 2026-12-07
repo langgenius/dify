@@ -13,12 +13,12 @@ export type HeaderItem = {
   value: string
 }
 
-type Props = Readonly<{
+type Props = {
   headersItems: HeaderItem[]
   onChange: (headerItems: HeaderItem[]) => void
   readonly?: boolean
   isMasked?: boolean
-}>
+}
 
 const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = false }: Props) => {
   const { t } = useTranslation(['common', 'tools'])

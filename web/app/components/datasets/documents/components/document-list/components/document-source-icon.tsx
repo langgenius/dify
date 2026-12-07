@@ -1,5 +1,4 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { memo } from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import NotionIcon from '@/app/components/base/notion-icon'
@@ -47,7 +46,7 @@ const getFileExtension = (fileName: string): string => {
   return parts[parts.length - 1]!.toLowerCase()
 }
 
-const DocumentSourceIcon: FC<DocumentSourceIconProps> = memo(({ doc, fileType }) => {
+const DocumentSourceIcon = memo(({ doc, fileType }: DocumentSourceIconProps) => {
   if (isOnlineDocument(doc.data_source_type)) {
     return (
       <NotionIcon

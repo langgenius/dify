@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useQuery } from '@tanstack/react-query'
@@ -14,19 +13,19 @@ import { EffectColor } from '../../settings/chunk-structure/types'
 import OptionCard from '../../settings/option-card'
 import RetrievalParamConfig from '../retrieval-param-config'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   value: RetrievalConfig
   showMultiModalTip?: boolean
   onChange: (value: RetrievalConfig) => void
-}>
+}
 
-const RetrievalMethodConfig: FC<Props> = ({
+const RetrievalMethodConfig = ({
   disabled = false,
   value,
   showMultiModalTip = false,
   onChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['dataset', 'datasetSettings'])
   const { data: retrievalSetting } = useQuery(
     consoleQuery.datasets.retrievalSetting.get.queryOptions(),

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Dependency, InstallStatus, Plugin, VersionProps } from '../../types'
 import {
   Dialog,
@@ -30,22 +29,22 @@ const InstallType = {
 
 type InstallType = (typeof InstallType)[keyof typeof InstallType]
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   installType?: InstallType
   fromDSLPayload: Dependency[]
   // plugins?: PluginDeclaration[]
   onClose: () => void
   onInstallComplete?: InstallBundleCompleteCallback
-}>
+}
 
-const InstallBundle: FC<Props> = ({
+const InstallBundle = ({
   open = true,
   installType = InstallType.fromMarketplace,
   fromDSLPayload,
   onClose,
   onInstallComplete,
-}) => {
+}: Props) => {
   const { popupRef, foldAnimInto, setIsInstalling, handleStartToInstall } = useHideLogic(onClose)
 
   return (

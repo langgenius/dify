@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Dependency, PluginCategoryEnum, PluginDeclaration } from '../../types'
 import {
   Dialog,
@@ -27,12 +26,12 @@ type InstallFromLocalPackageProps = {
   onClose: () => void
 }
 
-const InstallFromLocalPackage: FC<InstallFromLocalPackageProps> = ({
+const InstallFromLocalPackage = ({
   open = true,
   file,
   installContextCategory,
   onClose,
-}) => {
+}: InstallFromLocalPackageProps) => {
   const { popupRef, foldAnimInto, setIsInstalling, handleStartToInstall } = useHideLogic(onClose)
 
   return (

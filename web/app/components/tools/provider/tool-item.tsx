@@ -6,12 +6,12 @@ import { useLocale } from '#i18n'
 import SettingBuiltInTool from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
 import { getPluginLanguage } from '@/i18n/metadata'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   collection: Collection
   tool: Tool
   isBuiltIn: boolean
-}>
+}
 
 const ToolItem = ({ disabled, collection, tool, isBuiltIn }: Props) => {
   const locale = useLocale()
