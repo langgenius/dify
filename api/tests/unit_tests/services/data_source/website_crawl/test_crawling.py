@@ -2,7 +2,6 @@
 
 import dataclasses
 import datetime
-from typing import cast
 
 import pytest
 
@@ -304,22 +303,19 @@ def test_other_providers_report_their_own_duration_and_retain_nothing(
     assert world.storage.objects == stored_before
 
 
-_NOT_TEXT = cast(str, 7)
+def _page_with_a_number_in(field: str) -> CrawledPage:
+    """A page as a gateway would hand it over had the provider sent a number where text belongs."""
+    page = dataclasses.replace(PAGE)
+    object.__setattr__(page, field, 7)
+    return page
 
 
-@pytest.mark.parametrize(
-    "page",
-    [
-        dataclasses.replace(PAGE, title=_NOT_TEXT),
-        dataclasses.replace(PAGE, description=_NOT_TEXT),
-        dataclasses.replace(PAGE, source_url=_NOT_TEXT),
-        dataclasses.replace(PAGE, markdown=_NOT_TEXT),
-    ],
-)
+@pytest.mark.parametrize("field", ["title", "description", "source_url", "markdown"])
 def test_a_reported_page_field_that_is_not_text_fails_the_status_call(
-    world: CrawlWorld, context: RequestContext, page: CrawledPage
+    world: CrawlWorld, context: RequestContext, field: str
 ) -> None:
     _start(world, context, WATERCRAWL, "job-1")
+    page = _page_with_a_number_in(field)
     world.gateways[WATERCRAWL].progress = ProviderCrawlProgress(status="running", total=1, current=1, pages=(page,))
 
     with pytest.raises(WebsiteCrawlProviderAnswerError, match="Invalid crawled page"):
