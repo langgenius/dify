@@ -39,6 +39,7 @@ import { toExternalAgentListItem } from '@/features/agent-v2/external-agent/mode
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 import { AgentRosterSkeleton } from './components/agent-roster-skeleton'
 import { ConnectExternalAgent } from './components/connect-external-agent'
 import {
@@ -114,7 +115,12 @@ function ExternalRosterSession() {
   const trimmedKeyword = filters.external_keyword.trim().slice(0, 255)
   const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
   const keyword = trimmedKeyword ? delayedKeyword : ''
-  const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
+  const capabilities = useQuery(
+    consoleQuery.externalAgents.capabilities.get.queryOptions({
+      meta: { errorToast: false },
+      retry: false,
+    }),
+  )
   const sortBy = filters.external_sort_by === 'last_modified' ? 'updated_at' : 'created_at'
   const sortOrder = filters.external_sort_by === 'earliest_created' ? 'asc' : 'desc'
   const firstUnfilteredPage = {
@@ -152,9 +158,25 @@ function ExternalRosterSession() {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.limit < last.total ? last.page + 1 : undefined),
     enabled: !workspaceLoading,
+    meta: { errorToast: false },
+    retry: false,
   })
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
+  const accessDenied =
+    getHttpErrorStatus(capabilities.error) === 403 || getHttpErrorStatus(list.error) === 403
+  if (accessDenied) {
+    return (
+      <div className="px-2 py-2 sm:px-8">
+        <Alert type="error">
+          <AlertTitle>{t(($) => $['external.list.noAccess'])}</AlertTitle>
+        </Alert>
+      </div>
+    )
+  }
   const requestError = capabilities.isError ? capabilities : list.isError ? list : undefined
+  const canRetry =
+    getHttpErrorStatus(requestError?.error) === undefined ||
+    isTransientHttpError(requestError?.error)
   function restoreRemovedOpener(request: ExternalAgentEditRequest) {
     // The updated query cache is authoritative before React commits the removed card.
     const currentList = queryClient.getQueryData(listOptions.queryKey)
@@ -291,21 +313,27 @@ function ExternalRosterSession() {
         {requestError && (
           <div className="px-2 py-2 sm:px-8">
             <Alert type="error">
-              <AlertTitle>{t(($) => $['roster.loadingError'])}</AlertTitle>
-              <AlertActions>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  loading={requestError.isFetching}
-                  onClick={() =>
-                    void (requestError === list && list.isFetchNextPageError
-                      ? list.fetchNextPage()
-                      : requestError.refetch())
-                  }
-                >
-                  {t(($) => $['operation.retry'], { ns: 'common' })}
-                </Button>
-              </AlertActions>
+              <AlertTitle>
+                {canRetry
+                  ? t(($) => $['roster.loadingError'])
+                  : t(($) => $['errorBoundary.title'], { ns: 'common' })}
+              </AlertTitle>
+              {canRetry && (
+                <AlertActions>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    loading={requestError.isFetching}
+                    onClick={() =>
+                      void (requestError === list && list.isFetchNextPageError
+                        ? list.fetchNextPage()
+                        : requestError.refetch())
+                    }
+                  >
+                    {t(($) => $['operation.retry'], { ns: 'common' })}
+                  </Button>
+                </AlertActions>
+              )}
             </Alert>
           </div>
         )}

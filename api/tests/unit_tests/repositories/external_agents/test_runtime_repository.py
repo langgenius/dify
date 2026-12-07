@@ -48,7 +48,7 @@ from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, Externa
 from services.external_agents.invocation_agg import ExternalInvocationAgg
 from services.external_agents.invocation_service import ExternalInvocationService
 from services.external_agents.io_contracts import FileScope, JsonObject, OutputField, OutputFieldKind
-from services.external_agents.output_mapping import map_output
+from services.external_agents.output_mapping import DEFAULT_OVERVIEW_TEST_OUTPUTS, map_output
 from services.external_agents.protocol import (
     ConnectionSpec,
     GatewayError,
@@ -61,6 +61,7 @@ from services.external_agents.protocol import (
     VerificationResult,
 )
 from services.external_agents.runtime_contracts import (
+    OVERVIEW_TEST_FILE_RESULTS,
     CancelState,
     CommandDraft,
     CommandKind,
@@ -216,6 +217,21 @@ def test_intent_idempotency_and_snapshot_does_not_contain_wire_bytes(domain: Dom
         repo.create(scope, draft(agent, parts=({"raw": "secret"},)), now=NOW)
     with pytest.raises(RuntimeError):
         repo.get(replace(scope, tenant_id=uid()), first.id)
+
+
+def test_legacy_overview_intent_is_replayed_without_upgrading_its_file_results(domain: Domain) -> None:
+    repo, sessions, scope, agent, _ = domain
+    request = draft(agent, declared_outputs=DEFAULT_OVERVIEW_TEST_OUTPUTS)
+    original = repo.create(scope, request, now=NOW)
+    current_job = {**request.job, OVERVIEW_TEST_FILE_RESULTS: True}
+
+    replayed = repo.create(scope, replace(request, job=current_job), now=NOW)
+
+    assert replayed == original
+    assert OVERVIEW_TEST_FILE_RESULTS not in replayed.job
+    with sessions() as session:
+        assert len(session.scalars(select(ExternalAgentInvocation)).all()) == 1
+        assert len(session.scalars(select(ExternalAgentCommand)).all()) == 2
 
 
 def test_permit_freezes_latest_revision_once_and_queue_does_not_start_node_wait(domain: Domain) -> None:

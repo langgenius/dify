@@ -170,7 +170,7 @@ type TimePickerClearProps = PickerClearProps
 type TimePickerLabelProps = PickerLabelProps
 type TimePickerValueProps = PickerValueProps
 function TimePickerTrigger(props: TimePickerTriggerProps) {
-  return <PickerTrigger {...props} glyph="i-ri-time-line" />
+  return <PickerTrigger {...props} glyph="i-dify-ui-ri-time-line" />
 }
 const TimePickerClear = PickerClear
 type TimePickerGroupProps = PickerGroupProps
@@ -181,7 +181,7 @@ const TimePickerGroup = PickerGroup
  * Renders a `<span>` element.
  */
 function TimePickerIcon(props: TimePickerIconProps) {
-  return <PickerIcon {...props} glyph="i-ri-time-line" />
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-time-line" />
 }
 const TimePickerLabel = PickerLabel
 const TimePickerValue = PickerValue

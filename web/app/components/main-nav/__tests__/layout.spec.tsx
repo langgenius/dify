@@ -147,7 +147,7 @@ describe('MainNavLayout', () => {
     )
   })
 
-  it('lets the first keyboard action skip navigation and focus the single main landmark', async () => {
+  it('renders a single main landmark paired with the skip link target without capturing pointer focus', () => {
     render(
       <MainNavLayout initialDetailSidebarMode="expand">
         <div>content</div>
@@ -155,15 +155,12 @@ describe('MainNavLayout', () => {
     )
 
     const main = screen.getByRole('main')
+    const skipLink = screen.getByRole('link', { name: /navigation\.skipToMain/ })
 
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(main).toHaveAttribute('id', 'main-content')
-    expect(main).toHaveAttribute('tabIndex', '-1')
-    const user = userEvent.setup()
-    await user.tab()
-    expect(screen.getByRole('link', { name: /navigation\.skipToMain/ })).toHaveFocus()
-    await user.keyboard('{Enter}')
-    expect(main).toHaveFocus()
+    expect(main).not.toHaveAttribute('tabIndex')
+    expect(skipLink).toHaveAttribute('href', '#main-content')
     expect(main).toHaveTextContent('content')
   })
 

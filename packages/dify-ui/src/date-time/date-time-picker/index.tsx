@@ -194,7 +194,7 @@ const DateTimePickerGroup = PickerGroup
  * Renders a `<span>` element.
  */
 function DateTimePickerIcon(props: DateTimePickerIconProps) {
-  return <PickerIcon {...props} glyph="i-ri-calendar-line" />
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
 }
 const DateTimePickerLabel = PickerLabel
 const DateTimePickerValue = PickerValue
@@ -319,7 +319,7 @@ function Session() {
                 onClick={() => changeView('time')}
               >
                 <span
-                  className="i-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                   aria-hidden="true"
                 />
                 {timeText}
@@ -348,7 +348,7 @@ function Session() {
               >
                 <span
                   aria-hidden="true"
-                  className="i-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                 />
                 {labels.backToDate}
               </Button>

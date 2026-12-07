@@ -362,6 +362,11 @@ export type WorkflowDraftVariablePatchPayload = {
   value?: unknown | null
 }
 
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
+}
+
 export type RagPipelinePublishedWorkflowResponse = WorkflowResponse | null
 
 export type RagPipelineWorkflowPublishResponse = {
@@ -2039,6 +2044,7 @@ export type PutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetD
 
 export type PutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 

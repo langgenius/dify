@@ -8,7 +8,6 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Suspense, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import StepByStepTourMount from '@/app/components/step-by-step-tour/mount'
 import { isCurrentWorkspaceDatasetOperatorAtom } from '@/context/workspace-state'
@@ -123,16 +122,7 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
         className="isolate flex flex-col gap-px p-2"
       >
         {navItems.map((item) => (
-          <MainNavLink key={item.href} item={item} pathname={pathname}>
-            {item.href === '/agents' && (
-              <Badge
-                size="xs"
-                variant="dimm"
-                text={t(($) => $['menus.status'], { ns: 'navigation' })}
-                className="ms-auto shrink-0"
-              />
-            )}
-          </MainNavLink>
+          <MainNavLink key={item.href} item={item} pathname={pathname} />
         ))}
         {!isCurrentWorkspaceDatasetOperator && (
           <Suspense fallback={null}>

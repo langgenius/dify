@@ -1,0 +1,83 @@
+---
+title: Icon Button
+description: An icon-only command button with a required accessible name.
+---
+
+import { IconButtonCompositionDemo } from './demos/composition'
+import { IconButtonHeroDemo } from './demos/hero'
+import { IconButtonLinkDemo } from './demos/link'
+import { IconButtonSizesDemo } from './demos/sizes'
+import { IconButtonVariantsDemo } from './demos/variants'
+
+<Demo preview={<IconButtonHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `IconButton` for a command shown as one icon with no visible text. An action with a visible label, with or without an icon, uses [`Button`](/components/button); navigation stays on a native link.
+- Give every icon button exactly one accessible-name source: `aria-label`, or `aria-labelledby` when suitable visible text exists elsewhere. The types reject a button with neither or both.
+- Pair most icon buttons with a [`Tooltip`](/components/tooltip) that shows the same words as the name. Compose it through the `render` prop of `TooltipTrigger`. A close (X) button and a "more" menu button go without one, because their icons are universally understood.
+- A tooltip is a visual hint, never the accessible name. Keep `aria-label` or `aria-labelledby` on the button even when a tooltip shows the same text.
+- Pass exactly one React element as the child: the glyph, with `aria-hidden="true"`. The child owns the glyph and its optical size; `IconButton` owns the button size, radius, colors, hover, disabled and focus-visible styles.
+- Omit `variant` for the neutral icon-button appearance. The other variants match `Button`. Use `tone="destructive"` for destructive intent; the accent variants do not take it.
+- Use `className` for external layout or for selectors driven by a composed primitive, such as `data-pressed` or `data-popup-open`. Do not recreate an existing variant with classes.
+- When `Toggle`, `Menu`, `Popover`, `Tooltip` or `Collapsible` owns the interaction state, keep that primitive outside and compose `IconButton` through its `render` prop. The owner keeps its pressed, open and expanded state, events and ref; do not mirror that state on the icon button.
+- Do not render navigation through `IconButton`, whose button behavior is for commands. Put `iconButtonVariants` on a native anchor or router link, which owns its own name and navigation.
+
+## Anatomy
+
+```tsx
+import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
+```
+
+```tsx
+<IconButton aria-label="Close">
+  <span aria-hidden="true" className="i-ri-close-line size-4" />
+</IconButton>
+```
+
+## Examples
+
+### Variants and tones
+
+The default variant is neutral and suits dense toolbars. `primary`, `secondary`, `secondary-accent`, `tertiary`, `ghost` and `ghost-accent` match `Button`. Every variant except the two accent ones also takes `tone="destructive"`. A disabled button keeps its variant and dims.
+
+<Demo preview={<IconButtonVariantsDemo />}>
+  <include meta='title="variants.tsx"'>./demos/variants.tsx</include>
+</Demo>
+
+### Sizes
+
+`xs` through `xl` set the button box and radius. Size the glyph in its own class; the larger sizes fit a `size-4` or `size-5` icon.
+
+<Demo preview={<IconButtonSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### Composing with a stateful primitive
+
+`Toggle` owns the pressed state of the pin button and `Menu` owns the open state of the "more" button; each renders `IconButton` through `render`. The pin button keeps a constant name and reports its state through `aria-pressed`. The "more" button has no tooltip.
+
+<Demo preview={<IconButtonCompositionDemo />}>
+  <include meta='title="composition.tsx"'>./demos/composition.tsx</include>
+</Demo>
+
+### Icon link
+
+A link that looks like an icon button stays a native anchor with the classes from `iconButtonVariants`. The anchor carries its own `aria-label`.
+
+<Demo preview={<IconButtonLinkDemo />}>
+  <include meta='title="link.tsx"'>./demos/link.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                                                                         |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- |
+| `Enter`, `Space` | Activates the button.                                                                                          |
+| `Tab`            | Moves focus to the next control. A disabled button leaves the tab order unless `focusableWhenDisabled` is set. |
+
+## API reference
+
+<ApiReference module="icon-button" />
