@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioItem } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EffectColor } from './chunk-structure/types'
 
@@ -25,7 +25,7 @@ type OptionCardProps<T> = {
   disabled?: boolean
   children?: ReactNode
   showChildren?: boolean
-  ref?: React.Ref<HTMLDivElement>
+  ref?: Ref<HTMLDivElement>
 }
 const OptionCard = <T,>({
   id,
@@ -44,8 +44,8 @@ const OptionCard = <T,>({
   ref,
 }: OptionCardProps<T>) => {
   const { t } = useTranslation(['datasetCreation'])
-  const titleId = React.useId()
-  const descriptionId = React.useId()
+  const titleId = useId()
+  const descriptionId = useId()
 
   return (
     <div
@@ -125,4 +125,4 @@ const OptionCard = <T,>({
   )
 }
 
-export default React.memo(OptionCard) as typeof OptionCard
+export default memo(OptionCard) as typeof OptionCard

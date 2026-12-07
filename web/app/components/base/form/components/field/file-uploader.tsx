@@ -2,7 +2,6 @@ import type { FileUploaderInAttachmentWrapperProps } from '../../../file-uploade
 import type { FileEntity } from '../../../file-uploader/types'
 import type { LabelProps } from '../label'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import FileUploaderInAttachmentWrapper from '../../../file-uploader/file-uploader-in-attachment'
 import { useFieldContext } from '../../form-context'
 import Label from '../label'

@@ -4,9 +4,9 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../../test-utils/a11y-test'
 import { Button } from '../../../button'
 import { DirectionProvider } from '../../../direction-provider'
-import { expectA11yThemes } from '../../../internal/a11y-test'
 import {
   DateTimePicker,
   DateTimePickerContent,
@@ -23,6 +23,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '../index'
@@ -75,10 +76,10 @@ it('updates a controlled date via keyboard navigation and returns focus to the t
     return (
       <DatePicker value={value} onValueChange={setValue}>
         <DatePickerLabel>Start date</DatePickerLabel>
-        <div className="flex items-center gap-1">
+        <DatePickerGroup>
           <DatePickerTrigger />
           <DatePickerClear aria-label="Clear start date" />
-        </div>
+        </DatePickerGroup>
         <DatePickerContent />
       </DatePicker>
     )
@@ -259,10 +260,10 @@ describe('accessibility', () => {
       render: () => (
         <DatePicker defaultValue="2025-01-15">
           <DatePickerLabel>Start date</DatePickerLabel>
-          <div className="flex items-center gap-1">
+          <DatePickerGroup>
             <DatePickerTrigger />
             <DatePickerClear aria-label="Clear start date" />
-          </div>
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       ),

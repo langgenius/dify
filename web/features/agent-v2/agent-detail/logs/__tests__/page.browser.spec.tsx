@@ -21,6 +21,7 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { TEST_AGENT_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -51,6 +52,7 @@ beforeEach(() => {
 const fake = setupFakeApi({
   console: {
     features: { get: () => createFeaturesFixture() },
+    systemFeatures: { get: () => createSystemFeaturesFixture() },
     workspaces: { current: { summary: { get: () => initialWorkspaceSummary } } },
     agent: {
       byAgentId: {

@@ -6,15 +6,22 @@ import type { AnnotationReplyConfig } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
@@ -217,9 +224,9 @@ function Annotation({ appDetail }: AnnotationProps) {
                         })}
                         onClick={() => setIsShowEdit(true)}
                       >
-                        <RiEqualizer2Line
+                        <span
                           aria-hidden="true"
-                          className="size-4 text-text-tertiary"
+                          className="i-ri-equalizer-2-line size-4 text-text-tertiary"
                         />
                       </IconButton>
                     </div>
@@ -252,21 +259,17 @@ function Annotation({ appDetail }: AnnotationProps) {
             page={currPage + 1}
             totalPages={totalPages}
             onPageChange={(page) => setCurrPage(page - 1)}
-            labels={{
-              previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-              next: t(($) => $['pagination.next'], { ns: 'common' }),
-              editPageNumber: (page, totalPages) =>
-                t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-              pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-            }}
-            pageSize={{
-              value: limit,
-              options: [10, 25, 50],
-              onValueChange: setLimit,
-              label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-              ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-            }}
-          />
+          >
+            <PaginationContent>
+              <PaginationNavigation>
+                <PaginationPrevious />
+                <PaginationPageJump />
+                <PaginationNext />
+              </PaginationNavigation>
+              <PaginationPageList />
+              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+            </PaginationContent>
+          </Pagination>
         ) : null}
 
         {isShowEdit && (
@@ -316,4 +319,4 @@ function Annotation({ appDetail }: AnnotationProps) {
     </div>
   )
 }
-export default React.memo(Annotation)
+export default memo(Annotation)

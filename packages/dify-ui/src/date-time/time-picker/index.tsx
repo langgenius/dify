@@ -4,6 +4,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -21,6 +23,8 @@ import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -85,8 +89,8 @@ type ContextValue = Omit<
   commit: (value: string | null, details: TimePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useTimePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('TimePicker parts require TimePicker.')
   return context
 }
@@ -134,7 +138,7 @@ function TimePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -157,7 +161,7 @@ function TimePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type TimePickerTriggerProps = PickerTriggerProps
@@ -165,26 +169,24 @@ type TimePickerContentProps = PickerContentProps
 type TimePickerClearProps = PickerClearProps
 type TimePickerLabelProps = PickerLabelProps
 type TimePickerValueProps = PickerValueProps
-function TimePickerTrigger({ children, ...props }: TimePickerTriggerProps) {
-  return (
-    <PickerTrigger {...props}>
-      {children ?? (
-        <React.Fragment>
-          <PickerValue />
-          <span
-            aria-hidden="true"
-            className="i-ri-time-line size-4 shrink-0 text-text-tertiary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
-          />
-        </React.Fragment>
-      )}
-    </PickerTrigger>
-  )
+function TimePickerTrigger(props: TimePickerTriggerProps) {
+  return <PickerTrigger {...props} glyph="i-dify-ui-ri-time-line" />
 }
 const TimePickerClear = PickerClear
+type TimePickerGroupProps = PickerGroupProps
+type TimePickerIconProps = PickerIconProps
+const TimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function TimePickerIcon(props: TimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-time-line" />
+}
 const TimePickerLabel = PickerLabel
 const TimePickerValue = PickerValue
 function TimePickerContent(props: TimePickerContentProps) {
-  const { value, timeZone, labels } = useContext()
+  const { value, timeZone, labels } = useTimePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={`${value ?? ''}-${timeZone ?? ''}`} />
@@ -208,7 +210,7 @@ function Session() {
     hourCycle,
     timeZone,
     minuteStep = 1,
-  } = useContext()
+  } = useTimePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [draft, setDraft] = React.useState(() => value ?? currentTime(timeZone, minuteStep))
   const unavailable = Boolean(
@@ -280,6 +282,8 @@ export {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
+  TimePickerIcon,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
@@ -289,6 +293,8 @@ export type {
   TimePickerChangeEventReason,
   TimePickerClearProps,
   TimePickerContentProps,
+  TimePickerGroupProps,
+  TimePickerIconProps,
   TimePickerLabelProps,
   TimePickerProps,
   TimePickerTriggerProps,

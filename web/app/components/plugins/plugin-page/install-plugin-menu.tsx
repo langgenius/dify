@@ -13,7 +13,6 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { RiAddCircleFill, RiArrowDownSLine } from '@remixicon/react'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useRef, useState } from 'react'
@@ -30,7 +29,7 @@ import {
   MarketplaceInstallSourceIcon,
 } from './install-source-icons'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onSwitchToMarketplaceTab: () => void
   popupClassName?: string
@@ -40,7 +39,7 @@ type Props = Readonly<{
   triggerVariant?: ButtonProps['variant']
   installContextCategory?: PluginCategoryEnum
   showTriggerArrow?: boolean
-}>
+}
 
 type InstallMethod = {
   icon: React.ComponentType<{ className?: string }>
@@ -158,11 +157,13 @@ const InstallPluginMenu = ({
                   triggerClassName,
                 )}
               >
-                <RiAddCircleFill className="size-4 shrink-0" />
+                <span aria-hidden="true" className="i-ri-add-circle-fill size-4 shrink-0" />
                 <span className={cn(!showTriggerArrow && 'min-w-0 flex-1 text-start')}>
                   {buttonLabel}
                 </span>
-                {showTriggerArrow && <RiArrowDownSLine className="size-4" />}
+                {showTriggerArrow && (
+                  <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+                )}
               </Button>
             }
           />

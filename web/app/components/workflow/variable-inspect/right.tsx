@@ -3,6 +3,7 @@ import type { GenRes } from '@/service/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { noop } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -32,12 +33,12 @@ import Empty from './empty'
 import styles from './panel.module.css'
 import ValueContent from './value-content'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   currentNodeVar?: currentVarType
   handleOpenMenu: () => void
   isValueFetching?: boolean
-}>
+}
 
 const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Props) => {
   const { t } = useTranslation(['common', 'workflowDebug', 'appGeneration'])
@@ -51,12 +52,12 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
 
   const handleValueChange = (varId: string, value: any) => {
     if (!currentNodeVar) return
-    editInspectVarValue(currentNodeVar.nodeId, varId, value)
+    void editInspectVarValue(currentNodeVar.nodeId, varId, value).catch(noop)
   }
 
   const resetValue = () => {
     if (!currentNodeVar) return
-    resetToLastRunVar(currentNodeVar.nodeId, currentNodeVar.var.id)
+    void resetToLastRunVar(currentNodeVar.nodeId, currentNodeVar.var.id).catch(noop)
   }
 
   const handleClose = () => {

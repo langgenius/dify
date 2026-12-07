@@ -32,8 +32,8 @@ const OnlineUsers = () => {
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const {
-    onlineUsers,
     cursors,
+    onlineUsers,
     isConnected,
     isEnabled: isCollaborationEnabled,
   } = useCollaboration(appId, canEdit)
@@ -193,7 +193,7 @@ const OnlineUsers = () => {
         render={
           <CollaboratorPill
             overflowCount={remainingCount}
-            className="cursor-pointer hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            className="cursor-pointer hover:bg-state-base-hover"
           >
             {visibleUsers.map((user) =>
               renderPillAvatar(user, <span className="relative flex rounded-full" />),

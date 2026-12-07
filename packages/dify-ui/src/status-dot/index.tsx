@@ -97,6 +97,10 @@ function StatusDot({ className, status = 'success', size = 'medium', ...props }:
   )
 }
 
+/**
+ * A loading placeholder in the shape of a status dot, hidden from assistive technology.
+ * Renders a `<span>` element.
+ */
 function StatusDotSkeleton({ className, size = 'medium', ...props }: StatusDotSkeletonProps) {
   return (
     <span

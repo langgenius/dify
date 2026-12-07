@@ -8,7 +8,6 @@ import {
   FieldValidity,
 } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
-import { InputGroup, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import {
   Select,
   SelectContent,
@@ -21,6 +20,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
 
 type ExternalConnectionFieldsProps = {
   settings: ExternalConnectionSettings
@@ -83,7 +83,7 @@ export function ExternalConnectionFields({
           onValueChange={(value) => updateSetting('endpoint', value)}
           placeholder="https://"
           type="url"
-          autoComplete="url"
+          autoComplete="off"
           maxLength={4096}
           required
         />
@@ -141,21 +141,17 @@ export function ExternalConnectionFields({
           }}
         >
           <FieldLabel>{t(($) => $['external.connection.token'])}</FieldLabel>
-          <InputGroup>
-            <InputGroupInput
-              type="password"
-              autoComplete="off"
-              placeholder={
-                verified && settings.token === ''
-                  ? '••••••••••••'
-                  : t(($) => $['external.connection.tokenPlaceholder'])
-              }
-              value={settings.token}
-              onValueChange={(value) => updateSetting('token', value)}
-              required={!hasCredential && !verified}
-              maxLength={8192}
-            />
-          </InputGroup>
+          <SecretInput
+            placeholder={
+              verified && settings.token === ''
+                ? '••••••••••••'
+                : t(($) => $['external.connection.tokenPlaceholder'])
+            }
+            value={settings.token}
+            onValueChange={(value) => updateSetting('token', value)}
+            required={!hasCredential && !verified}
+            maxLength={8192}
+          />
           {hasCredential && !verified && (
             <FieldDescription>{t(($) => $['external.connection.keepToken'])}</FieldDescription>
           )}

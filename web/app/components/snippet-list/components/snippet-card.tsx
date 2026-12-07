@@ -29,12 +29,12 @@ import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import { formatTime } from '@/utils/time'
 
-type Props = Readonly<{
+type Props = {
   snippet: SnippetListItem
   onOpenTagManagement?: () => void
   onRefresh?: () => void
   onTagsChange?: () => void
-}>
+}
 
 const SnippetCard = ({
   snippet,

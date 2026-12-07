@@ -2,7 +2,6 @@ import type { IconInfo } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
@@ -101,7 +100,7 @@ const Publisher = () => {
           render={
             <Button className="px-2" variant="primary" disabled={!canPipelineRelease}>
               <span>{t(($) => $['common.publish'], { ns: 'workflow' })}</span>
-              <RiArrowDownSLine className="size-4" />
+              <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
             </Button>
           }
         />

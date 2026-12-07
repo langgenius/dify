@@ -1,18 +1,3 @@
-[data-dify-scroll-area]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border: 0 solid transparent;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-[data-dify-scroll-area]:has(> [data-dify-scroll-area-viewport]:focus-visible)::after {
-  border-width: 2px;
-  border-color: var(--color-state-accent-solid);
-}
-
 [data-dify-spinner] > rect {
   animation: dify-spinner-opacity 2s linear infinite;
 }

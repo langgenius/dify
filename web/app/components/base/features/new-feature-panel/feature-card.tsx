@@ -1,20 +1,21 @@
+import type { ReactNode } from 'react'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { useId } from 'react'
 
-type Props = Readonly<{
-  icon: React.ReactNode
-  title: React.ReactNode
-  tooltip?: React.ReactNode
+type Props = {
+  icon: ReactNode
+  title: ReactNode
+  tooltip?: ReactNode
   value: boolean | undefined
   description?: string
-  children?: React.ReactNode
+  children?: ReactNode
   disabled?: boolean
   loading?: boolean
   onChange?: (state: boolean) => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
-}>
+}
 
 const FeatureCard = ({
   icon,
@@ -29,7 +30,7 @@ const FeatureCard = ({
   onMouseEnter,
   onMouseLeave,
 }: Props) => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   return (
     <div

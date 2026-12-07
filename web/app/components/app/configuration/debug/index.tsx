@@ -1,7 +1,6 @@
 'use client'
 
 import type { AppModelConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { DebugWithSingleModelRefType } from './debug-with-single-model'
 import type { ModelAndParameter } from './types'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
@@ -23,10 +22,8 @@ import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { cloneDeep } from 'es-toolkit/object'
 import { produce, setAutoFreeze } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import ChatUserInput from '@/app/components/app/configuration/debug/chat-user-input'
 import PromptValuePanel from '@/app/components/app/configuration/prompt-value-panel'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -40,7 +37,7 @@ import {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { sendCompletionMessage } from '@/service/debug'
@@ -65,7 +62,7 @@ type IDebug = {
   onMultipleModelConfigsChange: (multiple: boolean, modelConfigs: ModelAndParameter[]) => void
 }
 
-const Debug: FC<IDebug> = ({
+const Debug = ({
   isPreview = false,
   onSetting,
   inputs,
@@ -73,7 +70,7 @@ const Debug: FC<IDebug> = ({
   debugWithMultipleModel,
   multipleModelConfigs,
   onMultipleModelConfigsChange,
-}) => {
+}: IDebug) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'modelProvider'])
   const {
     canTestAndRun = false,
@@ -98,7 +95,7 @@ const Debug: FC<IDebug> = ({
     hasSetContextVar,
     datasetConfigs,
     externalDataToolsConfig,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
   const { eventEmitter } = useEventEmitterContextContext()
   const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   useEffect(() => {
@@ -112,7 +109,7 @@ const Debug: FC<IDebug> = ({
     useBoolean(false)
   const [isShowCannotQueryDataset, setShowCannotQueryDataset] = useState(false)
 
-  const debugWithSingleModelRef = React.useRef<DebugWithSingleModelRefType>(null!)
+  const debugWithSingleModelRef = useRef<DebugWithSingleModelRefType>(null!)
   const handleClearConversation = () => {
     debugWithSingleModelRef.current?.handleRestart()
   }
@@ -625,23 +622,21 @@ const Debug: FC<IDebug> = ({
           )}
         </div>
       )}
-      {selectedLogItem &&
-        (selectedLogItem.agent_thoughts?.length ? (
-          <AgentLogModal
-            appId={appId}
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ) : (
-          <PromptLogModal
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ))}
+      <AgentLogModal
+        open={Boolean(selectedLogItem?.agent_thoughts?.length)}
+        appId={appId}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={Boolean(selectedLogItem && !selectedLogItem.agent_thoughts?.length)}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
       {formattingChanged && <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />}
     </>
   )
 }
-export default React.memo(Debug)
+export default memo(Debug)

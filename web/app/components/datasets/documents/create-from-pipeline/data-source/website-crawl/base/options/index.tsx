@@ -1,7 +1,6 @@
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayLargeLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import { useEffect, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -97,7 +96,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
           aria-labelledby={runButtonLabelId}
           className="shrink-0"
         >
-          <RiPlayLargeLine aria-hidden className="size-4" />
+          <span aria-hidden="true" className="i-ri-play-large-line size-4" />
           <span id={runButtonLabelId}>
             {!isRunning
               ? t(($) => $[`${I18N_PREFIX}.run`], { ns: 'datasetCreation' })

@@ -746,9 +746,13 @@ class TestAppDslService:
             icon_type=IconType.EMOJI,
             icon="old-icon",
             icon_background="#111111",
+            enable_site=False,
+            enable_api=False,
             updated_by=None,
             updated_at=None,
         )
+        db_session_with_containers.add(app)
+        db_session_with_containers.flush()
         service = AppDslService(db_session_with_containers)
         updated = service._create_or_update_app(
             app=app,
@@ -1235,7 +1239,9 @@ class TestAppDslService:
         assert source_config_file.id not in yaml_content
 
         mock_external_service_dependencies["app_was_created"].send.side_effect = (
-            lambda app, *, account, session, **_kwargs: create_site_record(app=app, account=account, session=session)
+            lambda app, *, account, session, **_kwargs: create_site_record(
+                app=app, interface_language=account.interface_language, session=session
+            )
         )
         result = AppDslService(db_session_with_containers).import_app(
             account=account,
