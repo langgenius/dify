@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Dependency, Plugin, PluginCategoryEnum, PluginManifestInMarket } from '../../types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -25,7 +24,7 @@ type InstallFromMarketplaceProps = {
   onClose: () => void
 }
 
-const InstallFromMarketplace: FC<InstallFromMarketplaceProps> = ({
+const InstallFromMarketplace = ({
   open = true,
   uniqueIdentifier,
   manifest,
@@ -34,7 +33,7 @@ const InstallFromMarketplace: FC<InstallFromMarketplaceProps> = ({
   installContextCategory,
   onSuccess,
   onClose,
-}) => {
+}: InstallFromMarketplaceProps) => {
   const { popupRef, foldAnimInto, foldIntoTaskTrigger, setIsInstalling, handleStartToInstall } =
     useHideLogic(onClose)
 

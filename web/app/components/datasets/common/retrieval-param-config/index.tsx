@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -24,21 +23,21 @@ import { RETRIEVE_METHOD } from '@/types/app'
 import ProgressIndicator from '../../create/assets/progress-indicator.svg'
 import Reranking from '../../create/assets/rerank.svg'
 
-type Props = Readonly<{
+type Props = {
   type: RETRIEVE_METHOD
   value: RetrievalConfig
   showMultiModalTip?: boolean
   disabled?: boolean
   onChange: (value: RetrievalConfig) => void
-}>
+}
 
-const RetrievalParamConfig: FC<Props> = ({
+const RetrievalParamConfig = ({
   type,
   value,
   showMultiModalTip = false,
   disabled = false,
   onChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation([
     'common',
     'dataset',

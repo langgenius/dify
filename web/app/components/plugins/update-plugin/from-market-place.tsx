@@ -27,13 +27,13 @@ import DowngradeWarningContent from './downgrade-warning'
 
 const i18nPrefix = 'upgrade'
 
-type Props = Readonly<{
+type Props = {
   payload: UpdateFromMarketPlacePayload
   pluginId: string
   onRefresh: () => void | Promise<void>
   onSuccess: () => void
   warnAboutAutoUpdate?: boolean
-}>
+}
 
 const updateMutationKey = (payload: UpdateFromMarketPlacePayload) => [
   'plugin-marketplace-update',

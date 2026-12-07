@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,12 +15,12 @@ type ExternalApiSelectProps = {
   onSelect: (item: ApiItem) => void
 }
 
-const ExternalApiSelect: FC<ExternalApiSelectProps> = ({
+const ExternalApiSelect = ({
   'aria-labelledby': ariaLabelledBy,
   items,
   value,
   onSelect,
-}) => {
+}: ExternalApiSelectProps) => {
   const { t } = useTranslation(['dataset'])
   const [isOpen, setIsOpen] = useState(false)
   const selectedItem = items.find((item) => item.value === value)

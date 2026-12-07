@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginCategoryEnum, PluginDeclaration } from '../../types'
 import { memo, useCallback } from 'react'
 import { InstallStep } from '../../types'
@@ -7,7 +6,7 @@ import Installed from '../base/installed'
 import useRefreshPluginList from '../hooks/use-refresh-plugin-list'
 import Install from './steps/install'
 
-type Props = Readonly<{
+type Props = {
   step: InstallStep
   onStepChange: (step: InstallStep) => void
   onStartToInstall: () => void
@@ -18,9 +17,9 @@ type Props = Readonly<{
   errorMsg: string | null
   installContextCategory?: PluginCategoryEnum
   onError: (errorMsg: string) => void
-}>
+}
 
-const ReadyToInstall: FC<Props> = ({
+const ReadyToInstall = ({
   step,
   onStepChange,
   onStartToInstall,
@@ -31,7 +30,7 @@ const ReadyToInstall: FC<Props> = ({
   errorMsg,
   installContextCategory,
   onError,
-}) => {
+}: Props) => {
   const { refreshPluginList } = useRefreshPluginList()
 
   const handleInstalled = useCallback(

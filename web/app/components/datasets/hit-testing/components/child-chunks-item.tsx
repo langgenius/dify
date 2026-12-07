@@ -1,6 +1,5 @@
 'use client'
 import type { HitTestingChildChunk } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { SliceContent } from '../../formatted-text/flavours/shared'
 import { Score } from './score'
@@ -10,7 +9,7 @@ type Props = {
   readonly isShowAll: boolean
 }
 
-const ChildChunks: FC<Props> = ({ payload, isShowAll }) => {
+const ChildChunks = ({ payload, isShowAll }: Props) => {
   const { score, content, position } = payload
   return (
     <div className={!isShowAll ? 'line-clamp-2 break-all' : ''}>

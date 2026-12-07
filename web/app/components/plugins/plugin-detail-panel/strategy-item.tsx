@@ -9,11 +9,11 @@ import { useId, useState } from 'react'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import StrategyDetailPanel from './strategy-detail'
 
-type Props = Readonly<{
+type Props = {
   provider: AgentStrategyProviderIdentity
   tenantId: string
   detail: AgentStrategyEntity
-}>
+}
 
 const StrategyItem = ({ provider, tenantId, detail }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()

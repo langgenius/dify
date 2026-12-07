@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { Plugin, PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
@@ -31,7 +30,7 @@ type LoadedProps = {
 
 const i18nPrefix = 'installModal'
 
-const Loaded: FC<LoadedProps> = ({
+const Loaded = ({
   updatePayload,
   uniqueIdentifier,
   payload,
@@ -42,7 +41,7 @@ const Loaded: FC<LoadedProps> = ({
   onStartToInstall,
   onInstalled,
   onFailed,
-}) => {
+}: LoadedProps) => {
   const { t } = useTranslation(['plugin'])
   const installButtonLabelId = useId()
   const toInstallVersion = payload.version

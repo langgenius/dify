@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -34,7 +33,7 @@ type IBatchActionProps = {
   onCancel: () => void
 }
 
-const BatchAction: FC<IBatchActionProps> = ({
+const BatchAction = ({
   className,
   selectedIds,
   disabled = false,
@@ -47,7 +46,7 @@ const BatchAction: FC<IBatchActionProps> = ({
   onEditMetadata,
   onBatchReIndex,
   onCancel,
-}) => {
+}: IBatchActionProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),

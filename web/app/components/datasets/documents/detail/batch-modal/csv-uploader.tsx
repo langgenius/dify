@@ -1,6 +1,5 @@
 'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
-import type { FC } from 'react'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,11 +14,11 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
-type Props = Readonly<{
+type Props = {
   file: FileItem | undefined
   updateFile: (file?: FileItem) => void
-}>
-const CSVUploader: FC<Props> = ({ file, updateFile }) => {
+}
+const CSVUploader = ({ file, updateFile }: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())

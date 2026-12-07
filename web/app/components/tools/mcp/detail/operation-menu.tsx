@@ -1,19 +1,18 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   inCard?: boolean
   onOpenChange?: (open: boolean) => void
   onEdit: () => void
   onRemove: () => void
-}>
+}
 
-const OperationMenu: FC<Props> = ({ inCard, onOpenChange, onEdit, onRemove }) => {
+const OperationMenu = ({ inCard, onOpenChange, onEdit, onRemove }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
 
   return (

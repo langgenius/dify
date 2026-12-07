@@ -14,7 +14,7 @@ import McpToolNotSupportTooltip from '@/app/components/workflow/nodes/_base/comp
 import { SwitchPluginVersion } from '@/app/components/workflow/nodes/_base/components/switch-plugin-version'
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 
-type Props = Readonly<{
+type Props = {
   triggerRef?: Ref<HTMLButtonElement>
   triggerLabel?: string
   icon?: string | { content?: string; background?: string }
@@ -36,7 +36,7 @@ type Props = Readonly<{
   versionMismatch?: boolean
   open: boolean
   authRemoved?: boolean
-}>
+}
 
 export function ToolItem({
   triggerRef,

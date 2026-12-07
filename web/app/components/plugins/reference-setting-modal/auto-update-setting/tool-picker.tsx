@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ActivePluginType } from '../../marketplace/constants'
 import type { PluginCategoryEnum } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,23 +14,23 @@ import { PluginSource } from '../../types'
 import NoDataPlaceholder from './no-data-placeholder'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
+type Props = {
   trigger: ReactNode
   value: string[]
   onChange: (value: string[]) => void
   isShow: boolean
   onShowChange: (isShow: boolean) => void
   integrationCategory?: PluginCategoryEnum
-}>
+}
 
-const ToolPicker: FC<Props> = ({
+const ToolPicker = ({
   trigger,
   value,
   onChange,
   isShow,
   onShowChange,
   integrationCategory,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['plugin'])
 
   const allTabs = [

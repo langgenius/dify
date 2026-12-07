@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InstallStatus, Plugin, VersionProps } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
@@ -10,15 +9,15 @@ import useGetIcon from '../../base/use-get-icon'
 import Version from '../../base/version'
 import { getMarketplaceReleaseIcons } from '../../utils'
 
-type Props = Readonly<{
+type Props = {
   list: Plugin[]
   installStatus: InstallStatus[]
   versionInfo?: VersionProps[]
   onCancel: () => void
   isHideButton?: boolean
-}>
+}
 
-const Installed: FC<Props> = ({ list, installStatus, versionInfo, onCancel, isHideButton }) => {
+const Installed = ({ list, installStatus, versionInfo, onCancel, isHideButton }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const { getIconUrl } = useGetIcon()
   return (

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -16,10 +15,7 @@ type SubscriptionSelectorProps = {
   onSelect?: ({ id, name }: { id: string; name: string }) => void
 }
 
-export const SubscriptionSelectorView: FC<SubscriptionSelectorProps> = ({
-  selectedId,
-  onSelect,
-}) => {
+export const SubscriptionSelectorView = ({ selectedId, onSelect }: SubscriptionSelectorProps) => {
   const titleId = useId()
 
   const { t } = useTranslation(['common', 'pluginTrigger'])

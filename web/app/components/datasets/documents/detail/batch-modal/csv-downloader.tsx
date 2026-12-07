@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -20,7 +19,7 @@ const CSV_TEMPLATE_QA_CN = [
 const CSV_TEMPLATE_EN = [['segment content'], ['content1'], ['content2']]
 const CSV_TEMPLATE_CN = [['分段内容'], ['内容 1'], ['内容 2']]
 
-const CSVDownload: FC<{ docForm: ChunkingMode }> = ({ docForm }) => {
+const CSVDownload = ({ docForm }: { docForm: ChunkingMode }) => {
   const { t } = useTranslation(['datasetDocuments', 'share'])
   const locale = useLocale()
 

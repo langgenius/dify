@@ -18,13 +18,13 @@ import { toast } from '@/app/notifications'
 import { deleteTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
 import { useSubscriptionList } from './use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
   onClose: (deleted: boolean) => void
   isShow: boolean
   currentId: string
   currentName: string
   workflowsInUse: number
-}>
+}
 
 const tPrefix = 'subscription.list.item.actions.deleteConfirm'
 

@@ -11,12 +11,12 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { languages } from '@/i18n/language'
 
-type Props = Readonly<{
+type Props = {
   currentModel: any
   language: string
   voice: string
   onChange: (language: string, voice: string) => void
-}>
+}
 
 const supportedLanguages = languages.filter((item) => item.supported)
 

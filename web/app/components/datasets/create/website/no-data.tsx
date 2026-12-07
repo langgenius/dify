@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,12 +13,12 @@ import s from './index.module.css'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   onConfig: () => void
   provider: DataSourceProvider
-}>
+}
 
-const NoData: FC<Props> = ({ onConfig, provider }) => {
+const NoData = ({ onConfig, provider }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   const providerConfig: Record<

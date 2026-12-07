@@ -1,5 +1,4 @@
 import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,14 +13,14 @@ type IKeywordsProps = {
   actionType?: 'edit' | 'add' | 'view'
 }
 
-const Keywords: FC<IKeywordsProps> = ({
+const Keywords = ({
   segInfo,
   className,
   keywords,
   onKeywordsChange,
   isEditMode,
   actionType = 'view',
-}) => {
+}: IKeywordsProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   return (
     <div className={cn('flex flex-col', className)}>

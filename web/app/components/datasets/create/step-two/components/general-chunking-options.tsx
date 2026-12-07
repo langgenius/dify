@@ -1,7 +1,7 @@
 'use client'
 
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC, MouseEventHandler } from 'react'
+import type { MouseEventHandler } from 'react'
 import type { SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
@@ -24,7 +24,7 @@ type TextLabelProps = {
   children: React.ReactNode
 }
 
-const TextLabel: FC<TextLabelProps> = ({ children }) => {
+const TextLabel = ({ children }: TextLabelProps) => {
   return <label className="system-sm-semibold text-text-secondary">{children}</label>
 }
 
@@ -57,7 +57,7 @@ type GeneralChunkingOptionsProps = {
   onSummaryIndexSettingChange?: (payload: SummaryIndexSettingType) => void
 }
 
-export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
+export const GeneralChunkingOptions = ({
   segmentIdentifier,
   maxChunkLength,
   overlap,
@@ -80,7 +80,7 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
   showSummaryIndexSetting,
   summaryIndexSetting,
   onSummaryIndexSettingChange,
-}) => {
+}: GeneralChunkingOptionsProps) => {
   const qaLabelId = useId()
 
   const { t } = useTranslation(['datasetCreation'])

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,7 +12,7 @@ type StatusHeaderProps = {
   isResumeLoading?: boolean
 }
 
-const StatusHeader: FC<StatusHeaderProps> = memo(
+const StatusHeader = memo(
   ({
     isEmbedding,
     isCompleted,
@@ -23,7 +22,7 @@ const StatusHeader: FC<StatusHeaderProps> = memo(
     onResume,
     isPauseLoading,
     isResumeLoading,
-  }) => {
+  }: StatusHeaderProps) => {
     const { t } = useTranslation(['datasetDocuments'])
 
     const getStatusText = () => {

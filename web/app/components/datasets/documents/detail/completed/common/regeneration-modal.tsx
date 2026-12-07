@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -16,7 +15,7 @@ type IDefaultContentProps = {
   onConfirm: () => void
 }
 
-const DefaultContent: FC<IDefaultContentProps> = memo(({ onCancel, onConfirm }) => {
+const DefaultContent = memo(({ onCancel, onConfirm }: IDefaultContentProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
 
   return (
@@ -41,7 +40,7 @@ const DefaultContent: FC<IDefaultContentProps> = memo(({ onCancel, onConfirm }) 
 
 DefaultContent.displayName = 'DefaultContent'
 
-const RegeneratingContent: FC = memo(() => {
+const RegeneratingContent = memo(() => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
 
   return (
@@ -73,7 +72,7 @@ type IRegenerationCompletedContentProps = {
   onClose: () => void
 }
 
-const RegenerationCompletedContent: FC<IRegenerationCompletedContentProps> = memo(({ onClose }) => {
+const RegenerationCompletedContent = memo(({ onClose }: IRegenerationCompletedContentProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [countdown] = useCountDown({
     leftTime: 5000,
@@ -110,12 +109,7 @@ type IRegenerationModalProps = {
   onClose: () => void
 }
 
-const RegenerationModal: FC<IRegenerationModalProps> = ({
-  isShow,
-  onConfirm,
-  onCancel,
-  onClose,
-}) => {
+const RegenerationModal = ({ isShow, onConfirm, onCancel, onClose }: IRegenerationModalProps) => {
   const [loading, setLoading] = useState(false)
   const [updateSucceeded, setUpdateSucceeded] = useState(false)
   const { eventEmitter } = useEventEmitterContextContext()

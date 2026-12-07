@@ -15,7 +15,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   value: ToolValue[]
   label: string
@@ -27,7 +27,7 @@ type Props = Readonly<{
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId?: string
-}>
+}
 
 const getToolKey = (tool: ToolValue) => `${tool.provider_name}:${tool.tool_name}`
 

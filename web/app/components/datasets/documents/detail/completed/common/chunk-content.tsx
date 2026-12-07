@@ -1,5 +1,5 @@
 import type { TextareaProps } from '@langgenius/dify-ui/textarea'
-import type { FC, RefObject } from 'react'
+import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { memo, useEffect, useId, useRef, useState } from 'react'
@@ -14,7 +14,7 @@ type IAutoResizeTextAreaProps = Omit<TextareaProps, 'defaultValue' | 'onValueCha
   focusOnMount?: boolean
 }
 
-const AutoResizeTextArea: FC<IAutoResizeTextAreaProps> = memo(
+const AutoResizeTextArea = memo(
   ({
     className,
     placeholder,
@@ -25,7 +25,7 @@ const AutoResizeTextArea: FC<IAutoResizeTextAreaProps> = memo(
     labelRef,
     focusOnMount,
     ...rest
-  }) => {
+  }: IAutoResizeTextAreaProps) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     const observerRef = useRef<ResizeObserver>(null)
     const [maxHeight, setMaxHeight] = useState(0)
@@ -93,8 +93,8 @@ type IQATextAreaProps = {
   isEditMode?: boolean
 }
 
-const QATextArea: FC<IQATextAreaProps> = memo(
-  ({ question, answer, onQuestionChange, onAnswerChange, isEditMode = true }) => {
+const QATextArea = memo(
+  ({ question, answer, onQuestionChange, onAnswerChange, isEditMode = true }: IQATextAreaProps) => {
     const { t } = useTranslation(['datasetDocuments'])
     const containerRef = useRef<HTMLDivElement>(null)
     const labelRef = useRef<HTMLDivElement>(null)
@@ -150,14 +150,14 @@ type IChunkContentProps = {
   docForm: ChunkingMode
 }
 
-const ChunkContent: FC<IChunkContentProps> = ({
+const ChunkContent = ({
   question,
   answer,
   onQuestionChange,
   onAnswerChange,
   isEditMode,
   docForm,
-}) => {
+}: IChunkContentProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const contentTextareaRef = useRef<HTMLTextAreaElement>(null)
 

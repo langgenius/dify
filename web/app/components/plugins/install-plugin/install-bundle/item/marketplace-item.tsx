@@ -1,18 +1,18 @@
 'use client'
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { Plugin, VersionProps } from '../../../types'
 import { memo } from 'react'
 import Loading from '../../base/loading'
 import LoadedItem from './loaded-item'
 
-type Props = Readonly<{
+type Props = {
   value: ComponentProps<typeof LoadedItem>['value']
   payload?: Plugin
   version: string
   versionInfo: VersionProps
-}>
+}
 
-const MarketPlaceItem: FC<Props> = ({ value, payload, version, versionInfo }) => {
+const MarketPlaceItem = ({ value, payload, version, versionInfo }: Props) => {
   if (!payload) return <Loading />
   return (
     <LoadedItem

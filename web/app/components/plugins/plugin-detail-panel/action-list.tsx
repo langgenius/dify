@@ -9,9 +9,9 @@ import {
 } from '@/app/components/tools/utils/query-select'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
 const ActionList = ({ detail }: Props) => {
   const { t } = useTranslation(['plugin'])

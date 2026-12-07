@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import StatusWithAction from './status-with-action'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-}>
+}
 
-const AutoDisabledDocument: FC<Props> = ({ datasetId }) => {
+const AutoDisabledDocument = ({ datasetId }: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
   const autoDisableLogsQuery = consoleQuery.datasets.byDatasetId.autoDisableLogs.get.queryOptions({
     input: { params: { dataset_id: datasetId } },

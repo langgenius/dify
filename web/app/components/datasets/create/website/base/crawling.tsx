@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   crawledNum: number
   totalNum: number
-}>
+}
 
-const Crawling: FC<Props> = ({ className = '', crawledNum, totalNum }) => {
+const Crawling = ({ className = '', crawledNum, totalNum }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   return (

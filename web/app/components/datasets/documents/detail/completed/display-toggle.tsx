@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +7,7 @@ type DisplayToggleProps = {
   toggleCollapsed: () => void
 }
 
-const DisplayToggle: FC<DisplayToggleProps> = ({ isCollapsed, toggleCollapsed }) => {
+const DisplayToggle = ({ isCollapsed, toggleCollapsed }: DisplayToggleProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const label = isCollapsed
     ? t(($) => $['segment.expandChunks'], { ns: 'datasetDocuments' })

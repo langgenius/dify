@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
@@ -26,13 +25,13 @@ type EmbeddingDetailProps = {
   retrievalMethod?: RETRIEVE_METHOD
   detailUpdate: VoidFunction
 }
-const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
+const EmbeddingDetail = ({
   datasetId: dstId,
   documentId: docId,
   detailUpdate,
   indexingType,
   retrievalMethod,
-}) => {
+}: EmbeddingDetailProps) => {
   const { t } = useTranslation(['common'])
   const contextDatasetId = useDocumentContext((s) => s.datasetId)
   const contextDocumentId = useDocumentContext((s) => s.documentId)

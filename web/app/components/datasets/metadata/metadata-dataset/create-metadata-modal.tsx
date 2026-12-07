@@ -5,13 +5,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { isValidElement } from 'react'
 import { CreateContent } from './create-content'
 
-type Props = Readonly<{
+type Props = {
   open: boolean
   setOpen: (open: boolean) => void
   trigger: ReactNode
   popupLeft?: number
-}> &
-  CreateContentProps
+} & CreateContentProps
 
 export function CreateMetadataModal({
   open,

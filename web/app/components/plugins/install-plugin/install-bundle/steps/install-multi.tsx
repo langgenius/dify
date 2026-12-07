@@ -13,7 +13,7 @@ import { getPluginKey } from './hooks/use-install-multi-state'
 
 type InstallMultiState = ReturnType<typeof useInstallMultiState>
 
-type Props = Readonly<{
+type Props = {
   allPlugins: Dependency[]
   plugins: InstallMultiState['plugins']
   errorIndexes: InstallMultiState['errorIndexes']
@@ -21,7 +21,7 @@ type Props = Readonly<{
   onGitHubPluginFetched: InstallMultiState['handleGitHubPluginFetched']
   onGitHubPluginFetchError: InstallMultiState['handleGitHubPluginFetchError']
   isFromMarketPlace?: boolean
-}>
+}
 
 const InstallByDSLList = ({
   allPlugins,

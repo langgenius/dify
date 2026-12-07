@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,12 +7,12 @@ import Input from './text-input'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   isRunning: boolean
   onRun: (url: string) => void
-}>
+}
 
-const UrlInput: FC<Props> = ({ isRunning, onRun }) => {
+const UrlInput = ({ isRunning, onRun }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
   const docLink = useDocLink()
   const [url, setUrl] = useState('')

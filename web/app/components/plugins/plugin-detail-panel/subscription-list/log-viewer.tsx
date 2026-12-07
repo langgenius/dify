@@ -8,10 +8,10 @@ import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { toast } from '@/app/notifications'
 
-type Props = Readonly<{
+type Props = {
   logs: TriggerLogEntity[]
   className?: string
-}>
+}
 
 const LogTypeEnum = {
   REQUEST: 'request',

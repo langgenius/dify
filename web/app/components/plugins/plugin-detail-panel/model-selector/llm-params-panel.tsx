@@ -14,13 +14,13 @@ import { getSupportedPresetConfig } from '@/app/components/header/account-settin
 import { modelParameterRulesQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { PROVIDER_WITH_PRESET_TONE, STOP_PARAMETER_RULE } from '@/config'
 
-type Props = Readonly<{
+type Props = {
   isAdvancedMode: boolean
   provider: string
   modelId: string
   completionParams: FormValue
   onCompletionParamsChange: (newParams: FormValue) => void
-}>
+}
 
 const LLMParamsPanel = ({
   isAdvancedMode,

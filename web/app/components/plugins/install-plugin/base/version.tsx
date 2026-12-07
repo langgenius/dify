@@ -1,10 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { VersionProps } from '../../types'
 import { memo } from 'react'
 import Badge from '@/app/components/base/badge/index'
 
-const Version: FC<VersionProps> = ({ hasInstalled, installedVersion, toInstallVersion }) => {
+const Version = ({ hasInstalled, installedVersion, toInstallVersion }: VersionProps) => {
   return (
     <>
       {!hasInstalled ? (

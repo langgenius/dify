@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { StepperProps } from '../stepper'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo } from 'react'
@@ -17,7 +16,7 @@ const STEP_T_MAP = {
   3: 'steps.three',
 } as const
 
-export const TopBar: FC<TopBarProps> = (props) => {
+export const TopBar = (props: TopBarProps) => {
   const { className, datasetId, ...rest } = props
   const { t } = useTranslation(['datasetCreation'])
 

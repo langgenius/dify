@@ -1,6 +1,5 @@
 'use client'
 import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { Plugin, PluginManifestInMarket } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -21,7 +20,7 @@ import { pluginManifestInMarketToPluginProps } from '../../utils'
 
 const i18nPrefix = 'installModal'
 
-type Props = Readonly<{
+type Props = {
   uniqueIdentifier: string
   payload: PluginManifestInMarket | Plugin
   onCancel: () => void
@@ -29,9 +28,9 @@ type Props = Readonly<{
   onTaskStarted: () => void
   onInstalled: (notRefresh?: boolean) => void
   onFailed: (message?: string) => void
-}>
+}
 
-const Installed: FC<Props> = ({
+const Installed = ({
   uniqueIdentifier,
   payload,
   onCancel,
@@ -39,7 +38,7 @@ const Installed: FC<Props> = ({
   onTaskStarted,
   onInstalled,
   onFailed,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version || payload.latest_version
   const pluginId = (payload as Plugin).plugin_id

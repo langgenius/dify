@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -19,7 +18,7 @@ type ILanguageSelectProps = {
   disabled?: boolean
 }
 
-const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, disabled }) => {
+const LanguageSelect = ({ currentLanguage, onSelect, disabled }: ILanguageSelectProps) => {
   const supportedLanguages = languages.filter((language) => language.supported)
 
   return (

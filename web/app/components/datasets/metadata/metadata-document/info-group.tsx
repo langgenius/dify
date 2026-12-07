@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -14,7 +14,7 @@ import { DatasetMetadataPicker } from '../metadata-dataset/dataset-metadata-pick
 import { DataType } from '../types'
 import Field from './field'
 
-type Props = Readonly<{
+type Props = {
   dataSetId: string
   className?: string
   noHeader?: boolean
@@ -29,9 +29,9 @@ type Props = Readonly<{
   onDelete?: (item: MetadataItemWithValue) => void
   onSelect?: (item: MetadataItemWithValue) => void
   onAdd?: (item: BuiltInMetadataItem) => void
-}>
+}
 
-const InfoGroup: FC<Props> = ({
+const InfoGroup = ({
   dataSetId,
   className,
   noHeader,
@@ -46,7 +46,7 @@ const InfoGroup: FC<Props> = ({
   onDelete,
   onSelect,
   onAdd,
-}) => {
+}: Props) => {
   const titleId = useId()
 
   const router = useRouter()

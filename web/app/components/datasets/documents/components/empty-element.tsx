@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import { FolderPlusIcon, NotionIcon, ThreeDotsIcon } from './icons'
@@ -10,7 +9,7 @@ type EmptyElementProps = {
   type?: 'upload' | 'sync'
 }
 
-const EmptyElement: FC<EmptyElementProps> = ({ canAdd = false, onClick, type = 'upload' }) => {
+const EmptyElement = ({ canAdd = false, onClick, type = 'upload' }: EmptyElementProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   return (
     <div className="flex h-full items-center justify-center">

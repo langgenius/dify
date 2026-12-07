@@ -1,7 +1,6 @@
 'use client'
 
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { FileItem } from '@/models/datasets'
 import type { SegmentImportStatus } from '@/types/dataset'
 import {
@@ -66,7 +65,7 @@ const NON_TERMINAL_DISPLAY_STATUSES = new Set<(typeof DisplayStatusList)[number]
   DisplayStatusList.filter((s) => s === 'queuing' || s === 'indexing' || s === 'paused'),
 )
 
-const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
+const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deletion = useMutation(
     consoleQuery.datasets.byDatasetId.documents.delete.mutationOptions({

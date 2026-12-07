@@ -1,17 +1,17 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import { memo, useCallback } from 'react'
 
-type Props = Readonly<{
+type Props = {
   value: string | number
   onChange: (value: string | number) => void
   placeholder?: string
   isNumber?: boolean
-}>
+}
 
 const MIN_VALUE = 0
 
-const Input: FC<Props> = ({ value, onChange, placeholder = '', isNumber = false }) => {
+const Input = ({ value, onChange, placeholder = '', isNumber = false }: Props) => {
   const handleChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       const value = e.target.value

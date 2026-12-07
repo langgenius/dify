@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
@@ -25,14 +24,14 @@ const I18N_PREFIX = 'stepOne.website'
 
 type CrawlFailure = { error: unknown } | { message?: string }
 
-type Props = Readonly<{
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-}>
+}
 const Step = {
   init: 'init',
   running: 'running',
@@ -58,14 +57,14 @@ type CrawlFinishedResult = {
     data: CrawlResultItem[]
   }
 }
-const FireCrawl: FC<Props> = ({
+const FireCrawl = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
   onJobIdChange,
   crawlOptions,
   onCrawlOptionsChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
   const describeRequestError = useRequestErrorDescriber()
   const [step, setStep] = useState<Step>(Step.init)

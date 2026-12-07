@@ -27,10 +27,10 @@ import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import EndpointModal from './endpoint-modal'
 
-type Props = Readonly<{
+type Props = {
   pluginDetail: PluginDetail
   data: EndpointListItemResponse
-}>
+}
 
 const EndpointCard = ({ pluginDetail, data }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])

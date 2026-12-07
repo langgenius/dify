@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useMemo } from 'react'
 
@@ -11,14 +10,14 @@ type ISegmentIndexTagProps = {
   labelClassName?: string
 }
 
-export const SegmentIndexTag: FC<ISegmentIndexTagProps> = ({
+export const SegmentIndexTag = ({
   positionId,
   label,
   className,
   labelPrefix = 'Chunk',
   iconClassName,
   labelClassName,
-}) => {
+}: ISegmentIndexTagProps) => {
   const localPositionId = useMemo(() => {
     const positionIdStr = String(positionId)
     if (positionIdStr.length >= 2) return `${labelPrefix}-${positionId}`

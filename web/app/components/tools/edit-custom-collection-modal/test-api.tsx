@@ -1,6 +1,5 @@
 'use client'
 import type { ApiProviderSchemaType } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type {
   Credential,
   CustomCollectionBackend,
@@ -29,15 +28,15 @@ import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 import ConfigCredentials from './config-credentials'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   positionCenter?: boolean
   customCollection: CustomCollectionBackend
   tool: CustomParamSchema
   onHide: () => void
-}>
+}
 
-const TestApi: FC<Props> = ({ open = true, positionCenter, customCollection, tool, onHide }) => {
+const TestApi = ({ open = true, positionCenter, customCollection, tool, onHide }: Props) => {
   return (
     <Drawer
       open={open}

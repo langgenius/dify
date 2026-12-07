@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import {
   DialogBody,
   DialogHeader,
@@ -12,13 +11,13 @@ import KeyValueItem from '../base/key-value-item'
 import { convertRepoToUrl } from '../install-plugin/utils'
 
 const i18nPrefix = 'pluginInfoModal'
-type Props = Readonly<{
+type Props = {
   repository?: string
   release?: string
   packageName?: string
-}>
+}
 
-const PluginInfoContent: FC<Props> = ({ repository, release, packageName }) => {
+const PluginInfoContent = ({ repository, release, packageName }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const labelWidthClassName = 'w-[96px]'
   return (

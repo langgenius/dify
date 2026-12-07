@@ -61,11 +61,11 @@ import { basePath } from '@/utils/var'
 import { AuthHeaderPrefix, AuthType, CollectionType } from '../types'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
+type Props = {
   collection: Collection
   onHide: () => void
   onRefreshData: () => void
-}>
+}
 
 const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const { t } = useTranslation(['common', 'plugin', 'tools'])

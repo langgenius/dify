@@ -14,14 +14,14 @@ import { getErrorMessage } from '@/utils/error-message'
 import EndpointCard from './endpoint-card'
 import EndpointModal from './endpoint-modal'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
-type EndpointListContentProps = Readonly<{
+type EndpointListContentProps = {
   declaration: EndpointProviderDeclarationResponse
   detail: PluginDetail
-}>
+}
 
 const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) => {
   const { t } = useTranslation(['common', 'plugin'])

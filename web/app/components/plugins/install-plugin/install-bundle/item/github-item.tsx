@@ -1,5 +1,5 @@
 'use client'
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { GitHubItemAndMarketPlaceDependency, Plugin, VersionProps } from '../../../types'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useEffect, useEffectEvent, useMemo } from 'react'
@@ -8,15 +8,15 @@ import Loading from '../../base/loading'
 import { pluginDeclarationToCardPluginProps } from '../../utils'
 import LoadedItem from './loaded-item'
 
-type Props = Readonly<{
+type Props = {
   value: ComponentProps<typeof LoadedItem>['value']
   dependency: GitHubItemAndMarketPlaceDependency
   versionInfo: VersionProps
   onFetchedPayload: (payload: Plugin) => void
   onFetchError: () => void
-}>
+}
 
-const Item: FC<Props> = ({ value, dependency, versionInfo, onFetchedPayload, onFetchError }) => {
+const Item = ({ value, dependency, versionInfo, onFetchedPayload, onFetchError }: Props) => {
   const info = dependency.value
   const { data, error } = useQuery(
     consoleQuery.workspaces.current.plugin.upload.github.post.queryOptions({

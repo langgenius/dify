@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -47,7 +46,7 @@ const Line = memo(({ className }: LineProps) => {
 
 Line.displayName = 'Line'
 
-const Empty: FC<IEmptyProps> = ({ onClearFilter }) => {
+const Empty = ({ onClearFilter }: IEmptyProps) => {
   const { t } = useTranslation(['datasetDocuments'])
 
   return (

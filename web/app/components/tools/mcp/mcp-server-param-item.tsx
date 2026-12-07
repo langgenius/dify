@@ -9,11 +9,11 @@ export type MCPServerParam = {
   type?: string
 }
 
-type Props = Readonly<{
+type Props = {
   data: MCPServerParam
   value: string
   onChange: (value: string) => void
-}>
+}
 
 const MCPServerParamItem = ({ data, value, onChange }: Props) => {
   const { t } = useTranslation(['tools'])

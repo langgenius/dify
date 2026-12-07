@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Dependency, InstallStatusResponse } from '../../../types'
 import type { InstallBundleCompleteCallback } from '../index'
 import { Button } from '@langgenius/dify-ui/button'
@@ -17,23 +16,23 @@ import InstallMulti from './install-multi'
 
 const i18nPrefix = 'installModal'
 
-type Props = Readonly<{
+type Props = {
   allPlugins: Dependency[]
   onStartToInstall?: () => void
   onInstalled: InstallBundleCompleteCallback
   onCancel: () => void
   isFromMarketPlace?: boolean
   isHideButton?: boolean
-}>
+}
 
-const Install: FC<Props> = ({
+const Install = ({
   allPlugins,
   onStartToInstall,
   onInstalled,
   onCancel,
   isFromMarketPlace,
   isHideButton,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const summaryId = useId()
   const { refreshPluginList } = useRefreshPluginList()

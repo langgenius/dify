@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginCategoryEnum, PluginDeclaration, UpdateFromGitHubPayload } from '../../types'
 import type { InstallState } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -42,14 +41,14 @@ type InstallFromGitHubProps = {
   onFinishInstalling: () => void
 }
 
-const InstallFromGitHub: FC<InstallFromGitHubProps> = ({
+const InstallFromGitHub = ({
   updatePayload,
   installContextCategory,
   onClose,
   onSuccess,
   onStartInstalling,
   onFinishInstalling,
-}) => {
+}: InstallFromGitHubProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const { getIconUrl } = useGetIcon()
   const { refreshPluginList } = useRefreshPluginList()

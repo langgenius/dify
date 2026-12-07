@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginCategoryEnum } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useBoolean } from 'ahooks'
@@ -13,14 +12,14 @@ import { AUTO_UPDATE_MODE } from './types'
 
 const i18nPrefix = 'autoUpdate'
 
-type Props = Readonly<{
+type Props = {
   updateMode: AUTO_UPDATE_MODE
   value: string[] // plugin ids
   onChange: (value: string[]) => void
   integrationCategory?: PluginCategoryEnum
-}>
+}
 
-const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCategory }) => {
+const PluginsPicker = ({ updateMode, value, onChange, integrationCategory }: Props) => {
   const { t } = useTranslation(['plugin'])
   const { data } = useInstalledPluginList()
   const pluginsById = useMemo(() => {

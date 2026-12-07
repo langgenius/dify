@@ -1,5 +1,4 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -26,13 +25,13 @@ type IChildSegmentDetailProps = {
 /**
  * Show all the contents of the segment
  */
-const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
+const ChildSegmentDetail = ({
   chunkId,
   childChunkInfo,
   onUpdate,
   onCancel,
   docForm,
-}) => {
+}: IChildSegmentDetailProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const canEdit = useDocumentContext((s) => s.canEdit)
