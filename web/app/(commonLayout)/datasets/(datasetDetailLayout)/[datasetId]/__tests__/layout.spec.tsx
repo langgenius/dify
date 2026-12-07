@@ -2,9 +2,8 @@ import type { DehydratedState } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { environmentManager, QueryClient, useQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
-import { useContext } from 'use-context-selector'
 import DatasetDetailSidebarLayout from '@/app/(commonLayout)/@detailSidebar/datasets/[datasetId]/layout'
-import DatasetDetailContext from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -106,7 +105,7 @@ describe('DatasetDetailLayout (RSC hydration)', () => {
     mocks.getDataset.mockResolvedValue(dataset)
 
     function DatasetChild() {
-      const { dataset: contextDataset } = useContext(DatasetDetailContext)
+      const { dataset: contextDataset } = useDatasetDetailContext()
       return <div>{contextDataset?.name} child</div>
     }
 
@@ -158,7 +157,7 @@ describe('DatasetDetailLayout (RSC hydration)', () => {
     }
 
     function DatasetChild() {
-      const { dataset: contextDataset } = useContext(DatasetDetailContext)
+      const { dataset: contextDataset } = useDatasetDetailContext()
       return <div>{contextDataset?.name} child</div>
     }
 

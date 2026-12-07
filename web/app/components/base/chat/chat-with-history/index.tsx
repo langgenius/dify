@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import { createTheme } from '../embedded-chatbot/theme/theme'
@@ -198,7 +199,8 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
     address?.kind === 'default'
 
   return (
-    <ChatWithHistoryContext.Provider
+    <ContextSelectorProvider
+      context={ChatWithHistoryContext}
       value={{
         appData,
         appParams,
@@ -267,7 +269,7 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
       ) : (
         chat
       )}
-    </ChatWithHistoryContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

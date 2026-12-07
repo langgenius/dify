@@ -10,5 +10,5 @@ type FileProviderProps = {
 export const FileContextProvider = ({ children, value, onChange }: FileProviderProps) => {
   const [store] = useState(() => createFileStore(value, onChange))
 
-  return <FileContext.Provider value={store}>{children}</FileContext.Provider>
+  return <FileContext value={store}>{children}</FileContext>
 }

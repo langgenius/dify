@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import type { EventEmitterValue } from './event-emitter'
 import { useEventEmitter } from 'ahooks'
 import { EventEmitterContext } from './event-emitter'
+import { ContextSelectorProvider } from './selector-provider'
 
 type EventEmitterContextProviderProps = {
   children: ReactNode
@@ -13,6 +14,8 @@ export const EventEmitterContextProvider = ({ children }: EventEmitterContextPro
   const eventEmitter = useEventEmitter<EventEmitterValue>()
 
   return (
-    <EventEmitterContext.Provider value={{ eventEmitter }}>{children}</EventEmitterContext.Provider>
+    <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
+      {children}
+    </ContextSelectorProvider>
   )
 }

@@ -1,5 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentPropsWithRef, FC, ReactElement } from 'react'
+import type { ComponentProps, FC, ReactElement } from 'react'
 import type { FormValue, ModelParameterRule } from '../declarations'
 import type {
   ModelSelectorModelPredicate,
@@ -32,7 +32,7 @@ import PresetsParameter from './presets-parameter'
 import { getSupportedPresetConfig } from './presets-parameter-utils'
 
 export type ModelParameterModalProps = Pick<PopoverContentProps, 'side' | 'align'> & {
-  trigger?: ReactElement<ComponentPropsWithRef<'button'>>
+  trigger?: ReactElement<ComponentProps<'button'>>
   onClose?: () => void
   triggerContainerClassName?: string
   popupClassName?: string

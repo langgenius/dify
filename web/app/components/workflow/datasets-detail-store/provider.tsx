@@ -44,7 +44,7 @@ const DatasetsDetailProvider: FC<DatasetsDetailProviderProps> = ({ nodes, childr
     syncDatasetsDetail()
   }, [datasetIdsKey])
 
-  return <DatasetsDetailContext.Provider value={store}>{children}</DatasetsDetailContext.Provider>
+  return <DatasetsDetailContext value={store}>{children}</DatasetsDetailContext>
 }
 
 export default DatasetsDetailProvider

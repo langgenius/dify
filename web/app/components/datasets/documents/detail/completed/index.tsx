@@ -16,6 +16,7 @@ import {
   PaginationPageSize,
   PaginationPrevious,
 } from '@/app/components/base/pagination'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { useDocumentContext } from '../context'
 import BatchAction from './common/batch-action'
 import { DrawerGroup } from './components/drawer-group'
@@ -155,7 +156,7 @@ const Completed: FC<ICompletedProps> = ({
   )
 
   return (
-    <SegmentListContext.Provider value={contextValue}>
+    <ContextSelectorProvider context={SegmentListContext} value={contextValue}>
       {/* Segment list */}
       {segmentListDataHook.isFullDocMode ? (
         <FullDocModeContent
@@ -268,7 +269,7 @@ const Completed: FC<ICompletedProps> = ({
           onCancel={selectionState.onCancelBatchOperation}
         />
       )}
-    </SegmentListContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

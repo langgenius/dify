@@ -28,6 +28,7 @@ import {
   DEFAULT_COMPLETION_PROMPT_CONFIG,
 } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { tryAppDatasetsQueryOptions } from '@/service/try-app-queries'
@@ -608,7 +609,7 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
     setRerankSettingModalOpen: noop,
   }
   return (
-    <ConfigContext.Provider value={value as any}>
+    <ContextSelectorProvider context={ConfigContext} value={value as any}>
       <FeaturesProvider features={featuresData}>
         <div className="flex size-full flex-col bg-components-panel-on-panel-item-bg">
           <div className="relative flex h-50 grow">
@@ -639,7 +640,7 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
           </div>
         </div>
       </FeaturesProvider>
-    </ConfigContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 export default React.memo(BasicAppPreview)

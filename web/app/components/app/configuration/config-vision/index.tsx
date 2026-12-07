@@ -8,13 +8,12 @@ import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 // import { Resolution } from '@/types/app'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 // import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { Resolution } from '@/types/app'
 import ParamConfig from './param-config'
 
@@ -23,7 +22,7 @@ const ConfigVision: FC = () => {
 
   const { t } = useTranslation(['fileUpload'])
   const titleId = useId()
-  const { isShowVisionConfig, isAllowVideoUpload, readonly } = useContext(ConfigContext)
+  const { isShowVisionConfig, isAllowVideoUpload, readonly } = useDebugConfigurationContext()
   const file = useFeatures((s) => s.features.file)
   const featuresStore = useFeaturesStore()
 
