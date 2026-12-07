@@ -9,10 +9,10 @@ import { useTranslation } from 'react-i18next'
 import { DeleteConfirm } from './delete-confirm'
 import { EditModal } from './edit'
 
-type Props = Readonly<{
+type Props = {
   data: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const SubscriptionCard = ({ data, pluginDetail }: Props) => {
   const { t } = useTranslation(['common', 'pluginTrigger'])
@@ -98,9 +98,12 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
         />
       )}
 
-      {isShowEditModal && (
-        <EditModal onClose={hideEditModal} subscription={data} pluginDetail={pluginDetail} />
-      )}
+      <EditModal
+        open={isShowEditModal}
+        onClose={hideEditModal}
+        subscription={data}
+        pluginDetail={pluginDetail}
+      />
     </>
   )
 }

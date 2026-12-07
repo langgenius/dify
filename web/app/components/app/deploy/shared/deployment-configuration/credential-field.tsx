@@ -15,7 +15,7 @@ import {
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
-import { useResolvedTheme } from '@/features/theme/hooks'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { credentialFieldId } from './utils/field-id'
 import { credentialProviderName } from './utils/workflow-deployment-input'
 import { WorkflowDependencyPreview } from './workflow-source-popover'
@@ -34,17 +34,15 @@ export function CredentialField({
   const { t } = useTranslation(['deployments'])
   const { t: tPlugin } = useTranslation(['plugin'])
   const { getIconUrl } = useGetIcon()
-  const theme = useResolvedTheme()
+  const lightIcon = slot.icon || slot.icon_dark
   const inputId = credentialFieldId(slot)
   const name = credentialProviderName(slot.provider_id)
-  const iconFileName = theme === 'dark' ? slot.icon_dark || slot.icon : slot.icon || slot.icon_dark
-  const iconSrc = iconFileName ? getIconUrl(iconFileName) : undefined
   const category =
     slot.category === PluginCategory.PLUGIN_CATEGORY_MODEL
-      ? tPlugin(($) => $['categorySingle.model'])
+      ? 'model'
       : slot.category === PluginCategory.PLUGIN_CATEGORY_TOOL
-        ? tPlugin(($) => $['categorySingle.tool'])
-        : ''
+        ? 'tool'
+        : undefined
 
   return (
     <Field name={inputId}>
@@ -56,21 +54,19 @@ export function CredentialField({
       >
         <div className="flex min-w-0 items-center justify-between gap-2 py-0.5">
           <div className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="size-5 shrink-0 overflow-hidden rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge">
-              {iconSrc ? (
-                <img alt="" src={iconSrc} className="size-full object-contain" />
-              ) : (
-                <span
-                  aria-hidden
-                  className="i-ri-plug-2-line flex size-full items-center justify-center text-text-tertiary"
-                />
-              )}
-            </span>
+            <PluginIdentityIcon
+              size={20}
+              src={lightIcon ? getIconUrl(lightIcon) : undefined}
+              darkSrc={slot.icon_dark ? getIconUrl(slot.icon_dark) : undefined}
+              category={category}
+            />
             <SelectLabel className="min-w-0 system-sm-medium wrap-anywhere text-text-primary">
               {name}
             </SelectLabel>
             {category && (
-              <span className="shrink-0 system-xs-regular text-text-tertiary">{category}</span>
+              <span className="shrink-0 system-xs-regular text-text-tertiary">
+                {tPlugin(($) => $[`categorySingle.${category}`])}
+              </span>
             )}
           </div>
           <WorkflowDependencyPreview subjectName={name} paths={paths} />

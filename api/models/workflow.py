@@ -1,11 +1,11 @@
 import copy
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Optional, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, Optional, TypedDict, cast, overload
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from warnings import deprecated
 
@@ -41,10 +41,11 @@ from core.workflow.variable_prefixes import (
     SYSTEM_VARIABLE_NODE_ID,
 )
 from enums import WorkflowKind
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
 from factories.variable_factory import TypeMismatchError, build_segment_with_type
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
-from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause
+from graphon.entities.pause_reason import HitlRequired, PauseReasonType, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -74,7 +75,7 @@ from libs import helper
 
 from .account import Account
 from .base import DefaultFieldsDCMixin, TypeBase
-from .enums import CreatorUserRole, DraftVariableType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
+from .enums import DraftVariableType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 
 # UploadFile and workflow execution models use TypeBase; importing the class object keeps
 # their relationship joins explicit.
@@ -533,13 +534,20 @@ class Workflow(TypeBase):
             yield from ((node["id"], node["data"]) for node in graph_dict["nodes"])
 
     def has_trigger_node(self) -> bool:
-        """Whether the graph has a trigger entry, which rules out Web App, Service API, OpenAPI, and MCP runs."""
+        """Whether the graph has a trigger entry, excluding manual invocations and evaluation."""
         return any(
             isinstance(node_type := node_data.get("type"), str) and is_trigger_node_type(node_type)
             for _, node_data in self.walk_nodes()
         )
 
+    @overload
+    def user_input_form(self, to_old_structure: Literal[True]) -> list[dict[str, Any]]: ...
+
+    @overload
+    def user_input_form(self, to_old_structure: bool = False) -> list[Any]: ...
+
     def user_input_form(self, to_old_structure: bool = False) -> list[Any]:
+        """Read Start variables; legacy callers receive one single-key dictionary per variable."""
         # get start node from graph
         if not self.graph:
             return []
@@ -618,6 +626,17 @@ class Workflow(TypeBase):
 
     @environment_variables.setter
     def environment_variables(self, value: Sequence[VariableBase]):
+        self.set_environment_variables(value)
+
+    def set_environment_variables(
+        self, value: Sequence[VariableBase], *, encrypt_secret: Callable[[str], str] | None = None
+    ) -> None:
+        """Store the environment variables, encrypting secret values.
+
+        ``encrypt_secret`` replaces the default encryption, which looks the tenant's key up through
+        the request session; a caller that writes in a session of its own passes one prepared
+        before its transaction.
+        """
         if not value:
             self._environment_variables = "{}"
             return
@@ -645,7 +664,12 @@ class Workflow(TypeBase):
         # encrypt secret variables value
         def encrypt_func(var: VariableBase) -> VariableBase:
             if isinstance(var, SecretVariable):
-                return var.model_copy(update={"value": encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)})
+                encrypted = (
+                    encrypt_secret(var.value)
+                    if encrypt_secret is not None
+                    else encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)
+                )
+                return var.model_copy(update={"value": encrypted})
             else:
                 return var
 
@@ -823,6 +847,15 @@ class WorkflowRun(TypeBase):
         sa.PrimaryKeyConstraint("id", name="workflow_run_pkey"),
         sa.Index("workflow_run_triggerd_from_idx", "tenant_id", "app_id", "triggered_from"),
         sa.Index("workflow_run_created_at_id_idx", "created_at", "id"),
+        sa.Index(
+            "workflow_run_end_user_recent_idx",
+            "tenant_id",
+            "app_id",
+            "created_by_role",
+            "created_by",
+            "triggered_from",
+            "created_at",
+        ),
         sa.Index("workflow_run_task_id_idx", "task_id", postgresql_where=sa.text("task_id IS NOT NULL")),
     )
 
@@ -837,6 +870,7 @@ class WorkflowRun(TypeBase):
     # Historical runs can lack a task ID until pause replay.
     task_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     stop_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    connection_context: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
     status: Mapped[WorkflowExecutionStatus] = mapped_column(
         EnumText(WorkflowExecutionStatus, length=255),
         nullable=False,
@@ -2271,6 +2305,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
         pause_reason: GraphonPauseReason | DifyPauseReason,
     ) -> "WorkflowPauseReason":
         match pause_reason:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             case HitlRequired():
                 node_version, form_id = default_session_binding.resolve_form_id_from_session_id(
                     session_id=pause_reason.session_id
@@ -2306,6 +2341,7 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
                 node_title="",
             )
         elif self.type_ == PauseReasonType.HITL_REQUIRED:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             return HitlRequired(
                 session_id=default_session_binding.issue_session_id_for_form(node_version="1", form_id=self.form_id),
                 node_id=self.node_id,

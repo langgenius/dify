@@ -15,6 +15,7 @@ import { execSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import * as vm from 'node:vm'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -99,12 +100,9 @@ function parseTsContent(content: string): NestedTranslation {
   // Remove trailing semicolon if present
   if (cleaned.endsWith(';')) cleaned = cleaned.slice(0, -1)
 
-  // Use Function constructor to safely evaluate the object literal
-  // This handles JS object syntax like unquoted keys, template literals, etc.
+  // Evaluate the object literal in an isolated VM context to handle unquoted keys and JS syntax.
   try {
-    // oxlint-disable-next-line no-new-func
-    const fn = new Function(`return (${cleaned})`)
-    return fn() as NestedTranslation
+    return vm.runInNewContext(`(${cleaned})`) as NestedTranslation
   } catch (e) {
     console.error('Failed to parse TS content:', e)
     console.error('Content preview:', cleaned.slice(0, 200))

@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { AccessControlTemplateLanguage } from '@/i18n/language'
 import type {
   RemoveResourceAccessPolicyMemberBindingsRequest,
@@ -5,11 +6,15 @@ import type {
 } from '@/models/access-control'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { normalizeAppAccessMatrix, normalizeAppUserAccessPolicies } from './normalizers'
 
 const NAME_SPACE = 'app-access-config'
 const appRbacContract = consoleQuery.workspaces.current.rbac.apps.byAppId
 const appRbacClient = consoleClient.workspaces.current.rbac.apps.byAppId
+
+const invalidateAppAccessQueries = (queryClient: QueryClient, appId: string) =>
+  invalidateQueryKeys(queryClient, [appRbacContract.key({ input: { params: { app_id: appId } } })])
 
 export const useAppAccessRules = (appId: string, language: AccessControlTemplateLanguage) => {
   return useQuery({
@@ -91,19 +96,8 @@ export const useUpdateAppUserAccessSettings = (appId: string) => {
           access_policy_ids: payload.accessPolicyIds,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this app can change with membership.
+    onSuccess: () => invalidateAppAccessQueries(queryClient, appId),
   })
 }
 
@@ -126,19 +120,8 @@ export const useRemoveAppAccessPolicyMemberBindings = (appId: string) => {
           }),
         ),
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this app can change with membership.
+    onSuccess: () => invalidateAppAccessQueries(queryClient, appId),
   })
 }
 
@@ -156,18 +139,7 @@ export const useUpdateAppAutomaticIncludeWorkspaceMembers = (appId: string) => {
           automatic_include_workspace_members: automaticIncludeWorkspaceMembers,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelistConfig.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this app can change with membership.
+    onSuccess: () => invalidateAppAccessQueries(queryClient, appId),
   })
 }

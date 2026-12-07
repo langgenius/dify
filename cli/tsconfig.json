@@ -1,16 +1,16 @@
 {
   "extends": "@dify/tsconfig/node.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "moduleResolution": "bundler",
+    "noEmit": true, // we already have bundlers to handle this.
+    "outDir": "dist",
     "paths": {
       "@/*": ["./src/*"],
       "@test/*": ["./test/*"]
     },
-    "types": ["node"],
-    "allowImportingTsExtensions": true,
-    "noEmit": true, // we already have bundlers to handle this.
-    "outDir": "dist",
-    "sourceMap": true
+    "sourceMap": true,
+    "types": ["node"]
   },
   "include": ["*.ts", "bin/**/*.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules", "dist"]

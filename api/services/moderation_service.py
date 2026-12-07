@@ -7,13 +7,15 @@ only the app pipeline may apply that replacement. Backend failures propagate:
 unavailable moderation must never imply approval.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol
 
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, ConfigDict
 
 from machinery.context import AppRequestContext
+from services.moderation_tracing import get_moderation_tracer, serialize_flagged_segments
 
 type ModerationPhase = Literal["input", "output"]
 type ModerationAction = Literal["direct_output", "overridden"]
@@ -64,10 +66,9 @@ class ModerationVerdict:
 class ModerationGateway(Protocol):
     """Evaluate content in the supplied tenant scope through an explicit credential boundary.
 
-    Tenant-backed adapters use only that tenant's extension/model credentials.
-    Platform-funded adapters use platform credentials and never reserve or deduct
-    user credits. All adapters propagate lookup, transport, and malformed-verdict
-    failures. No persistence transaction spans external I/O.
+    App adapters use only the scoped tenant's extension or model credentials.
+    Lookup, transport, and malformed-verdict failures propagate. No persistence
+    transaction spans external I/O.
     """
 
     def check(
@@ -78,6 +79,28 @@ class ModerationGateway(Protocol):
         request: ModerationRequest,
         phase: ModerationPhase,
     ) -> ModerationVerdict: ...
+
+
+class ModerationSegmentChecker(Protocol):
+    """Approve all independent text segments in an admitted scope, or raise without changing them."""
+
+    def check_segments(
+        self,
+        context: AppRequestContext,
+        *,
+        rule: ModerationRule,
+        segments: Iterable[str],
+        phase: ModerationPhase,
+    ) -> None: ...
+
+
+def moderation_phase_config(rule: ModerationRule, phase: ModerationPhase) -> Mapping[str, Any]:
+    """Return a phase configuration only if its enablement is an explicit boolean."""
+    key = f"{phase}s_config"
+    config = rule.config.get(key)
+    if not isinstance(config, Mapping) or not isinstance(config.get("enabled"), bool):
+        raise ValueError(f"{key}.enabled must be a bool")
+    return config
 
 
 class ModerationError(Exception):
@@ -121,6 +144,18 @@ class ModerationService:
         if verdict.flagged:
             raise ModerationRejectedError(phase, verdict.message)
 
+    def check_segments(
+        self,
+        context: AppRequestContext,
+        *,
+        rule: ModerationRule,
+        segments: Iterable[str],
+        phase: ModerationPhase,
+    ) -> None:
+        """Check independent segments in order, stopping at the first rejection or failure."""
+        for text in segments:
+            self.check(context, rule=rule, text=text, phase=phase)
+
     def evaluate(
         self,
         context: AppRequestContext,
@@ -139,18 +174,62 @@ class ModerationService:
         """
         if not context.tenant_id:
             raise ValueError("Moderation requires a tenant scope.")
-        phase_config = rule.config.get(f"{phase}s_config")
-        if not isinstance(phase_config, Mapping) or not isinstance(phase_config.get("enabled"), bool):
-            raise ValueError(f"{phase}s_config.enabled must be a bool")
-        if not phase_config["enabled"]:
+        if not moderation_phase_config(rule, phase)["enabled"]:
             return ModerationVerdict(flagged=False, message="")
         backend_request = request
         if phase == "input" and request.inputs is not None:
             backend_request = replace(
                 request, inputs={key: value for key, value in request.inputs.items() if isinstance(value, str)}
             )
-        verdict = self._gateway.check(context, rule=rule, request=backend_request, phase=phase)
-        replacement = verdict.replacement
+        with get_moderation_tracer().start_as_current_span(
+            "moderation.evaluate",
+            kind=SpanKind.INTERNAL,
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            if span.is_recording():
+                span.set_attribute("dify.tenant_id", context.tenant_id)
+                if context.app_id:
+                    span.set_attribute("dify.app_id", context.app_id)
+                span.set_attribute("dify.moderation.rule_type", rule.type)
+                span.set_attribute("dify.moderation.phase", phase)
+            try:
+                verdict = self._gateway.check(context, rule=rule, request=backend_request, phase=phase)
+            except Exception as error:
+                # Never record raw third-party gateway exceptions on spans.
+                span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+                raise
+            replacement = verdict.replacement
+            if span.is_recording():
+                span.set_attribute("dify.moderation.flagged", verdict.flagged)
+                if replacement is not None:
+                    span.set_attribute("dify.moderation.action", replacement.action)
+                if verdict.flagged:
+                    text = (
+                        backend_request.text
+                        if backend_request.inputs is None
+                        else "\n".join(
+                            [*(f"{k}: {v}" for k, v in backend_request.inputs.items() if v), backend_request.query]
+                        ).strip()
+                    )
+                    flagged_json = serialize_flagged_segments(
+                        [
+                            {
+                                "source": rule.type,
+                                "action": replacement.action if replacement is not None else None,
+                                "preset_response": (
+                                    replacement.preset_response
+                                    if replacement is not None and replacement.preset_response
+                                    else verdict.message
+                                )
+                                or None,
+                                "text": text,
+                            }
+                        ]
+                    )
+                    if flagged_json:
+                        span.set_attribute("dify.moderation.flagged_segments", flagged_json)
+            span.set_status(Status(StatusCode.OK))
         if (
             phase == "input"
             and request.inputs is not None

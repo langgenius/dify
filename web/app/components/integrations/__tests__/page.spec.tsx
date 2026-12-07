@@ -1,8 +1,10 @@
 import type { ComponentProps, ReactElement } from 'react'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import {
   createProviderSummaryFixture,
@@ -49,8 +51,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -65,17 +66,15 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProviders.get': async () => [],
       'workspaces.current.tools.api.get': async () => [],
       'workspaces.current.tools.workflow.get': async () => [],
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.permission.fetch.get': api.permission,
-      'workspaces.current.plugin.permission.change.post': api.savePermission,
-      'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
-      'workspaces.current.plugin.autoUpgrade.change.post': api.saveAutoUpgrade,
       'workspaces.current.plugin.debuggingKey.get': api.debug,
       'workspaces.current.plugin.marketplace.pkg.get': async () => ({
         manifest: { ...createPluginEntity().declaration, category: PluginCategoryEnum.trigger },
       }),
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.plugin.permission.fetch.get': api.permission,
+      'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
+      'workspaces.current.plugin.permission.change.post': api.savePermission,
+      'workspaces.current.plugin.autoUpgrade.change.post': api.saveAutoUpgrade,
     }),
   }
 })
@@ -85,23 +84,16 @@ vi.mock('@/service/plugins', async (importOriginal) => ({
   uploadFile: api.upload,
 }))
 vi.mock('@/service/marketplace', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/marketplace')>()
-  return {
-    ...actual,
-    marketplaceClient: {
-      ...actual.marketplaceClient,
-      collectionPlugins: async () => ({ data: { plugins: [] } }),
-      collections: async () => ({ data: { collections: [] } }),
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    collectionPlugins: async () => ({ data: { plugins: [] } }),
+    collections: async () => ({ data: { collections: [] } }),
+    searchAdvanced: async ({ params }) => {
+      if (params.kind === 'plugins') return { data: { plugins: [], total: 0 } }
+      throw new Error(`Unexpected marketplace search: ${params.kind}`)
     },
-  }
+  })
 })
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  postMarketplace: async (url: string) => {
-    if (url === '/plugins/search/advanced') return { data: { plugins: [], total: 0 } }
-    throw new Error(`Unexpected marketplace request: ${url}`)
-  },
-}))
 
 const permissions = [
   'plugin.install',
@@ -455,10 +447,11 @@ it('shows a real remote debug connection from the sidebar', async () => {
   await user.click(await screen.findByRole('button', { name: 'plugin.debugInfo.title' }))
   const dialog = screen.getByRole('dialog', { name: 'plugin.debugInfo.title' })
   expect(within(dialog).getByText('localhost:5003')).toBeInTheDocument()
-  expect(within(dialog).getByRole('link', { name: 'plugin.debugInfo.viewDocs' })).toHaveAttribute(
-    'href',
-    expect.stringContaining('remote-debug-a-plugin'),
-  )
+  expect(
+    within(dialog).getByRole('link', {
+      name: 'plugin.debugInfo.viewDocs common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', expect.stringContaining('remote-debug-a-plugin'))
 })
 
 it('hides install, debug, and settings actions for a reader without requesting debug credentials', async () => {
@@ -503,6 +496,35 @@ it('persists legacy permission changes and immediately hides installations when 
   ).toBeChecked()
 })
 
+it('waits for a pending permission save, so the next change keeps the one before it', async () => {
+  const user = userEvent.setup()
+  const firstSave = createDeferred<Awaited<ReturnType<typeof api.savePermission>>>()
+  api.savePermission.mockReturnValueOnce(firstSave.promise)
+  renderPage({ props: { section: 'trigger' }, rbacEnabled: false })
+  await user.click(await screen.findByRole('button', { name: 'plugin.privilege.permissions' }))
+  const dialog = screen.getByRole('dialog', { name: 'plugin.privilege.permissions' })
+  const radio = (name: string) => within(dialog).getByRole('radio', { name })
+
+  await user.click(radio('plugin.privilege.quickWhoCanInstall: plugin.privilege.noone'))
+  await waitFor(() =>
+    expect(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins')).toBeDisabled(),
+  )
+  // A second change while the first is pending would build on the value before it.
+  await user.click(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins'))
+  expect(api.savePermission).toHaveBeenCalledTimes(1)
+
+  await act(async () => firstSave.resolve({ result: 'success' } as never))
+  await waitFor(() =>
+    expect(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins')).toBeEnabled(),
+  )
+  await user.click(radio('plugin.privilege.quickWhoCanDebug: plugin.privilege.admins'))
+  await waitFor(() =>
+    expect(api.savePermission).toHaveBeenLastCalledWith({
+      body: { install_permission: 'noone', debug_permission: 'admins' },
+    }),
+  )
+})
+
 it('restores the selected legacy permission when saving fails', async () => {
   const user = userEvent.setup()
   api.savePermission.mockRejectedValueOnce(new Error('Unavailable'))
@@ -524,44 +546,59 @@ it('restores the selected legacy permission when saving fails', async () => {
   expect(screen.getByRole('button', { name: 'plugin.installAction' })).toBeEnabled()
 })
 
-it.each([true, false])(
-  'waits for permission before consuming a marketplace URL; installation allowed: %s',
-  async (allowed) => {
-    const user = userEvent.setup()
-    const permission = createDeferred<Awaited<ReturnType<typeof api.permission>>>()
-    api.permission.mockReturnValueOnce(permission.promise)
-    const packageId = 'test/trigger:1.0.0@package'
-    const view = renderPage({
-      props: { section: 'trigger' },
-      rbacEnabled: false,
-      searchParams: { 'package-ids': JSON.stringify([packageId]) },
-    })
-    await screen.findByText('plugin.list.noTriggerFound')
-    expect(api.manifest).not.toHaveBeenCalled()
-    expect(view.onUrlUpdate).not.toHaveBeenCalled()
-    await act(async () =>
-      permission.resolve({
-        install_permission: allowed ? 'everyone' : 'noone',
-        debug_permission: 'everyone',
-      }),
-    )
-    if (allowed) {
-      const dialog = await screen.findByRole('dialog', {
-        name: 'plugin.installModal.installPlugin',
-      })
-      expect(within(dialog).getByText('Trigger Package')).toBeInTheDocument()
-      expect(api.manifest).toHaveBeenCalledWith(encodeURIComponent(packageId))
-      await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    } else {
-      expect(api.manifest).not.toHaveBeenCalled()
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    }
-    await waitFor(() =>
-      expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
-    )
-  },
-)
+const setupPendingPermissionPackage = () => {
+  const permission = createDeferred<Awaited<ReturnType<typeof api.permission>>>()
+  api.permission.mockReturnValueOnce(permission.promise)
+  const packageId = 'test/trigger:1.0.0@package'
+  const view = renderPage({
+    props: { section: 'trigger' },
+    rbacEnabled: false,
+    searchParams: { 'package-ids': JSON.stringify([packageId]) },
+  })
+  return { permission, packageId, view }
+}
+
+it('waits for permission before opening the installer from a marketplace URL when allowed', async () => {
+  const user = userEvent.setup()
+  const { permission, packageId, view } = setupPendingPermissionPackage()
+  await screen.findByText('plugin.list.noTriggerFound')
+  expect(api.manifest).not.toHaveBeenCalled()
+  expect(view.onUrlUpdate).not.toHaveBeenCalled()
+  await act(async () =>
+    permission.resolve({
+      install_permission: 'everyone',
+      debug_permission: 'everyone',
+    }),
+  )
+  const dialog = await screen.findByRole('dialog', {
+    name: 'plugin.installModal.installPlugin',
+  })
+  expect(within(dialog).getByText('Trigger Package')).toBeInTheDocument()
+  expect(api.manifest).toHaveBeenCalledWith(packageId)
+  await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await waitFor(() =>
+    expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
+  )
+})
+
+it('waits for permission and clears a marketplace URL without installing when disallowed', async () => {
+  const { permission, view } = setupPendingPermissionPackage()
+  await screen.findByText('plugin.list.noTriggerFound')
+  expect(api.manifest).not.toHaveBeenCalled()
+  expect(view.onUrlUpdate).not.toHaveBeenCalled()
+  await act(async () =>
+    permission.resolve({
+      install_permission: 'noone',
+      debug_permission: 'everyone',
+    }),
+  )
+  expect(api.manifest).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(view.onUrlUpdate.mock.lastCall?.[0].searchParams.has('package-ids')).toBe(false),
+  )
+})
 
 it('opens the real local installer for a dropped tool package and clears it when cancelled', async () => {
   const user = userEvent.setup()
@@ -603,13 +640,6 @@ it.each([
     restrictLocalPackages: false,
     filename: 'tool.difypkg',
   },
-  {
-    reason: 'unsupported file',
-    section: 'builtin' as const,
-    workspacePermissionKeys: permissions,
-    restrictLocalPackages: false,
-    filename: 'notes.txt',
-  },
 ])(
   'ignores a package drop excluded by $reason',
   async ({ section, workspacePermissionKeys, restrictLocalPackages, filename }) => {
@@ -628,3 +658,44 @@ it.each([
     expect(api.upload).not.toHaveBeenCalled()
   },
 )
+
+describe('rejected package drops', () => {
+  const dropOnTools = (files: File[]) =>
+    fireEvent.drop(screen.getByRole('heading', { name: 'navigation.toolsPage.toolPlugin' }), {
+      dataTransfer: { files, types: ['Files'] },
+    })
+
+  beforeEach(() => {
+    render(<AppToaster timeout={0} />)
+  })
+  afterEach(() => toast.dismiss())
+
+  it('reports an unsupported file without installing it', async () => {
+    renderPage({ props: { section: 'builtin' } })
+    await screen.findByRole('button', { name: 'plugin.installAction' })
+
+    dropOnTools([new File(['notes'], 'notes.txt')])
+
+    expect(
+      await screen.findByText('datasetCreation.stepOne.uploader.validation.typeError'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' })).toBeNull()
+    expect(api.upload).not.toHaveBeenCalled()
+  })
+
+  it('reports a multi-package drop without installing either package', async () => {
+    renderPage({ props: { section: 'builtin' } })
+    await screen.findByRole('button', { name: 'plugin.installAction' })
+
+    dropOnTools([
+      new File(['package'], 'first.difypkg', { type: 'application/octet-stream' }),
+      new File(['package'], 'second.difypkg', { type: 'application/octet-stream' }),
+    ])
+
+    expect(
+      await screen.findByText('datasetCreation.stepOne.uploader.validation.count'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' })).toBeNull()
+    expect(api.upload).not.toHaveBeenCalled()
+  })
+})

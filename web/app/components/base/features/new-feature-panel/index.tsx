@@ -25,7 +25,7 @@ import {
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 
-type Props = Readonly<{
+type Props = {
   show: boolean
   isChatMode: boolean
   disabled: boolean
@@ -42,7 +42,7 @@ type Props = Readonly<{
   title?: ReactNode
   description?: ReactNode
   drawerClassName?: string
-}>
+}
 
 const NewFeaturePanel = ({
   show,

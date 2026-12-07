@@ -1,12 +1,12 @@
 'use client'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
-import type { FC } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import UsageInfo from '@/app/components/billing/usage-info'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -16,18 +16,26 @@ import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import VectorSpaceInfo from '../usage-info/vector-space-info'
-import { Professional, Sandbox, Team } from './assets'
+import Professional from './assets/professional'
+import Sandbox from './assets/sandbox'
+import Team from './assets/team'
 
-type Props = Readonly<{
+type Props = {
   loc: string
-}>
+}
 
 const selectEducationPlanStatus = ({ allow_refresh, is_student }: EducationStatusResponse) => ({
   isAboutToExpire: allow_refresh,
   isEducationAccount: is_student,
 })
 
-const PlanComp: FC<Props> = ({ loc }) => {
+export function PlanLoading() {
+  return (
+    <LoadingPlaceholder className="rounded-2xl border-[0.5px] border-effects-highlight-lightmode-off bg-background-section-burn" />
+  )
+}
+
+const PlanComp = ({ loc }: Props) => {
   const { t } = useTranslation(['billing', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -36,6 +44,11 @@ const PlanComp: FC<Props> = ({ loc }) => {
   const isCloudEdition = deploymentEdition === 'CLOUD'
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
+  const {
+    data: vectorSpace,
+    isPending: isVectorSpacePending,
+    isFetched: hasFetchedVectorSpace,
+  } = useQuery(consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }))
   const enableEducationPlan = features.education.enabled
   const { data: educationStatus } = useQuery(
     consoleQuery.account.education.get.queryOptions({
@@ -48,6 +61,8 @@ const PlanComp: FC<Props> = ({ loc }) => {
   const appRunsQuota = getAppRunsQuota(features.api_rate_limit, type)
 
   const { handleEducationDiscount, isEducationDiscountLoading } = useEducationDiscount()
+  if (isVectorSpacePending && !hasFetchedVectorSpace) return <PlanLoading />
+
   return (
     <div className="@container/plan relative min-w-0 rounded-2xl border-[0.5px] border-effects-highlight-lightmode-off bg-background-section-burn">
       <div className="p-6 pb-2">
@@ -127,7 +142,7 @@ const PlanComp: FC<Props> = ({ loc }) => {
           name={t(($) => $['usagePage.documentsUploadQuota'], { ns: 'billing' })}
           quota={getCountQuota(features.documents_upload_quota)}
         />
-        <VectorSpaceInfo />
+        <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} vectorSpace={vectorSpace} />
         <UsageInfo
           iconClassName="i-ri-file-edit-line"
           name={t(($) => $['usagePage.annotationQuota'], { ns: 'billing' })}
@@ -153,4 +168,4 @@ const PlanComp: FC<Props> = ({ loc }) => {
     </div>
   )
 }
-export default React.memo(PlanComp)
+export default memo(PlanComp)

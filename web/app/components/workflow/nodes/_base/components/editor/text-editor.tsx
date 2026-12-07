@@ -1,23 +1,22 @@
 'use client'
-import type { FC } from 'react'
+import type { JSX } from 'react'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import Base from './base'
 
-type Props = Readonly<{
+type Props = {
   value: string
   onChange: (value: string) => void
-  title: React.JSX.Element | string
-  headerRight?: React.JSX.Element
+  title: JSX.Element | string
+  headerRight?: JSX.Element
   minHeight?: number
   onBlur?: () => void
   placeholder?: string
   readonly?: boolean
   isInNode?: boolean
-}>
+}
 
-const TextEditor: FC<Props> = ({
+const TextEditor = ({
   value,
   onChange,
   title,
@@ -27,7 +26,7 @@ const TextEditor: FC<Props> = ({
   placeholder,
   readonly,
   isInNode,
-}) => {
+}: Props) => {
   const [isFocus, { setTrue: setIsFocus, setFalse: setIsNotFocus }] = useBoolean(false)
 
   const handleBlur = useCallback(() => {
@@ -50,7 +49,7 @@ const TextEditor: FC<Props> = ({
           onChange={(e) => onChange(e.target.value)}
           onFocus={setIsFocus}
           onBlur={handleBlur}
-          className="h-full w-full resize-none border-none bg-transparent px-3 text-[13px] leading-4.5 font-normal text-gray-900 placeholder:text-gray-300 focus:outline-hidden"
+          className="h-full w-full resize-none border-none bg-transparent px-3 text-[13px] leading-4.5 font-normal text-text-primary placeholder:text-components-input-text-placeholder focus:outline-hidden"
           placeholder={placeholder}
           readOnly={readonly}
         />
@@ -58,4 +57,4 @@ const TextEditor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(TextEditor)
+export default memo(TextEditor)

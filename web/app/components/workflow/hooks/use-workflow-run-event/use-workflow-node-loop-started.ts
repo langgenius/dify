@@ -2,11 +2,14 @@ import type { LoopStartedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { startNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
+import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 
 export const useWorkflowNodeLoopStarted = () => {
   const store = useStoreApi()
+  const collaborativeWorkflow = useCollaborativeWorkflow()
   const reactflow = useReactFlow()
   const workflowStore = useWorkflowStore()
 
@@ -20,14 +23,11 @@ export const useWorkflowNodeLoopStarted = () => {
     ) => {
       const { data } = params
       const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
-      const { getNodes, setNodes, edges, setEdges, transform } = store.getState()
+      const { getNodes, edges, transform } = store.getState()
       const nodes = getNodes()
       setWorkflowRunningData(
         produce(workflowRunningData!, (draft) => {
-          draft.tracing!.push({
-            ...data,
-            status: NodeRunningStatus.Running,
-          })
+          startNodeTrace(draft.tracing!, data)
         }),
       )
 
@@ -37,7 +37,8 @@ export const useWorkflowNodeLoopStarted = () => {
       const position = currentNode!.position
       const zoom = transform[2]
 
-      if (!currentNode!.parentId) {
+      const state = workflowStore.getState()
+      if (!currentNode!.parentId && state.autoFollowExecution) {
         setViewport({
           x:
             (containerParams.clientWidth - 400 - currentNode!.width! * zoom) / 2 -
@@ -51,7 +52,7 @@ export const useWorkflowNodeLoopStarted = () => {
         draft[currentNodeIndex]!.data._loopLength = data.metadata.loop_length
         draft[currentNodeIndex]!.data._waitingRun = false
       })
-      setNodes(newNodes)
+      collaborativeWorkflow.setNodes(newNodes, false)
       const newEdges = produce(edges, (draft) => {
         const incomeEdges = draft.filter((edge) => edge.target === data.node_id)
 
@@ -65,9 +66,9 @@ export const useWorkflowNodeLoopStarted = () => {
           }
         })
       })
-      setEdges(newEdges)
+      collaborativeWorkflow.setEdges(newEdges, false)
     },
-    [workflowStore, store, reactflow],
+    [collaborativeWorkflow, workflowStore, store, reactflow],
   )
 
   return {

@@ -1,3 +1,5 @@
+import ast
+
 import pytest
 
 from dev import generate_billing_client as generator
@@ -116,7 +118,8 @@ def test_rendered_module_types_fields_and_operations() -> None:
     assert "renewed_at: datetime\n" in source
     assert "def subscription_get_subscription_info() -> GetSubscriptionInfoReply:" in source
     assert '"/subscription/info",' in source
-    assert 'type BillingSubscriptionErrorReason = Literal["", "CODEC", "MISSING_PLAN"]' in source
+    declarations = ast.unparse(ast.parse(source))
+    assert "type BillingSubscriptionErrorReason = Literal['', 'CODEC', 'MISSING_PLAN']" in declarations
     assert "def _is_billing_subscription_error_reason(value: str) -> TypeIs[BillingSubscriptionErrorReason]:" in source
     assert "errors=BILLING_SUBSCRIPTION_ERRORS," in source
     assert "class BillingSubscriptionUpstreamError(BillingUpstreamError):" in source

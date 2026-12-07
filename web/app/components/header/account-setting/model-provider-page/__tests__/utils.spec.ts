@@ -61,7 +61,7 @@ describe('utils', () => {
 
   describe('modelProviderDetailsQueryOptions', () => {
     it('should map credential schemas and nullable provider fields to the UI provider', () => {
-      const select = modelProviderDetailsQueryOptions().select!
+      const select = modelProviderDetailsQueryOptions().select
       const { data } = select({
         data: [
           createProviderResponseFixture({

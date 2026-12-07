@@ -7,17 +7,12 @@ import type {
 import type { UIEvent } from 'react'
 import type { AgentOrchestrateAddActionOptions } from '../add-actions-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -35,6 +30,7 @@ import { getSkillErrorCode, getSkillErrorDetailString } from '@/features/skills/
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { useRegisterAgentOrchestrateAddAction } from '../add-actions-context'
 import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
@@ -67,7 +63,7 @@ function AgentSkillAddMenuItem({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex w-full min-w-0 items-start gap-3 rounded-lg px-2 py-2 text-start outline-hidden hover:not-disabled:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+      className="flex w-full min-w-0 items-start gap-3 rounded-lg px-2 py-2 text-start outline-hidden hover:not-disabled:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
     >
       <span
         aria-hidden
@@ -76,11 +72,7 @@ function AgentSkillAddMenuItem({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate system-sm-medium text-text-secondary">{label}</span>
-          {badge && (
-            <span className="shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.5 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-              {badge}
-            </span>
-          )}
+          {badge && <Badge>{badge}</Badge>}
         </span>
         <span className="line-clamp-2 system-xs-regular text-text-tertiary">{description}</span>
       </span>
@@ -130,7 +122,7 @@ function WorkspaceSkillRow({
       onFocus={() => onPreview(skill)}
       onMouseEnter={() => onPreview(skill)}
       className={cn(
-        'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg ps-3 pe-2.5 text-start outline-hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg ps-3 pe-2.5 text-start outline-hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         selected && 'bg-state-base-hover',
         isPending && 'cursor-wait opacity-60',
       )}
@@ -176,12 +168,7 @@ function WorkspaceSkillPreview({ skill }: { skill?: SkillResponse }) {
       {!!skill.tags?.length && (
         <div className="flex flex-wrap gap-1">
           {skill.tags.slice(0, 5).map((tag) => (
-            <span
-              key={tag}
-              className="rounded-[5px] border border-divider-subtle bg-components-badge-bg-dimm px-1.5 py-0.5 system-2xs-medium-uppercase text-text-tertiary"
-            >
-              {tag}
-            </span>
+            <Badge key={tag}>{tag}</Badge>
           ))}
         </div>
       )}
@@ -322,7 +309,7 @@ function WorkspaceSkillSelector({
         </div>
         <Link
           href="/skills"
-          className="flex h-8 items-center gap-0.5 border-t border-divider-subtle px-4 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex h-8 items-center gap-0.5 border-t border-divider-subtle px-4 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <span>{t(($) => $['agentDetail.configure.skills.workspaceSelector.manage'])}</span>
           <span aria-hidden className="i-ri-arrow-right-up-line size-3" />
@@ -365,7 +352,7 @@ function WorkspaceAgentSkillItem({
         href={`/skills/${skill.id}`}
         target="_blank"
         rel="noreferrer"
-        className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span
           aria-hidden
@@ -446,9 +433,9 @@ export function AgentSkills() {
   const { t } = useTranslation(['agentV2'])
   const { t: tSkill } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
 
   const skillsListId = 'agent-configure-skills-list'
-  const queryClient = useQueryClient()
   const readOnly = useAgentOrchestrateReadOnly()
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [addMenuView, setAddMenuView] = useState<'menu' | 'workspace-selector'>('menu')
@@ -485,26 +472,13 @@ export function AgentSkills() {
   const { isPending: isReplacingAgentSkillBindings, mutate: replaceAgentSkillBindings } =
     useMutation(
       consoleQuery.workspaces.current.agents.byAgentId.skills.put.mutationOptions({
-        context: { silent: true },
+        meta: { errorToast: false },
       }),
     )
   const workspaceSkills = agentSkillBindingsQuery.data?.data ?? []
   const boundSkillIds =
     agentSkillBindingsQuery.data?.skill_ids ?? workspaceSkills.map((skill) => skill.id)
   const hasSkills = skills.length > 0 || workspaceSkills.length > 0
-  const invalidateAgentSkillBindings = useCallback(() => {
-    void queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.agents.byAgentId.skills.get.key({
-        type: 'query',
-        input: {
-          params: {
-            agent_id: apiContext.agentId,
-          },
-        },
-      }),
-    })
-  }, [apiContext.agentId, queryClient])
-
   const replaceWorkspaceSkillBindings = useCallback(
     (skillIds: string[], onSuccess?: () => void) => {
       if (readOnly || !hasLoadedAgentSkillBindings) return
@@ -535,20 +509,14 @@ export function AgentSkills() {
               )
               return
             }
-            toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']))
+            toast.error(
+              describeRequestError(
+                error,
+                t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']),
+              ),
+            )
           },
           onSuccess: () => {
-            invalidateAgentSkillBindings()
-            void queryClient.invalidateQueries({
-              queryKey: consoleQuery.agent.byAgentId.composer.get.key({
-                type: 'query',
-                input: {
-                  params: {
-                    agent_id: apiContext.agentId,
-                  },
-                },
-              }),
-            })
             onSuccess?.()
           },
         },
@@ -556,9 +524,8 @@ export function AgentSkills() {
     },
     [
       apiContext.agentId,
+      describeRequestError,
       hasLoadedAgentSkillBindings,
-      invalidateAgentSkillBindings,
-      queryClient,
       readOnly,
       replaceAgentSkillBindings,
       t,

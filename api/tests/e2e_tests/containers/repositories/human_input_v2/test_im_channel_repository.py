@@ -29,6 +29,7 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     DeploymentIMChannelWriter,
     WorkspaceIMChannelWriter,
 )
+from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 
 type _WriterFactory = Callable[[Session], IMChannelWriter]
 
@@ -37,10 +38,10 @@ type _WriterFactory = Callable[[Session], IMChannelWriter]
 def im_channel_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
     if request.param == "postgresql":
         testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer("postgres:15-alpine")
+        container = testcontainers_postgres.PostgresContainer(get_test_postgres_image())
     else:
         testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer("mysql:8.0")
+        container = testcontainers_mysql.MySqlContainer(get_test_mysql_image())
 
     container.start()
     raw_url = container.get_connection_url()

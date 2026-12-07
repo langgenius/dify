@@ -12,23 +12,25 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useMutation } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { toast } from '@/app/notifications'
-import { useUpdateTriggerSubscription } from '@/service/use-triggers'
+import { updateTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
 import { getErrorMessage } from '@/utils/error-message'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
+  open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const normalizeFormType = (type: string): FormTypeEnum => {
   switch (type) {
@@ -51,13 +53,34 @@ const normalizeFormType = (type: string): FormTypeEnum => {
   }
 }
 
-export const ManualEditModal = ({ onClose, subscription, pluginDetail }: Props) => {
+export const ManualEditModal = ({ open = true, onClose, subscription, pluginDetail }: Props) => {
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <DialogContent backdropProps={{ forceRender: true }}>
+        <ManualEditModalContent
+          onClose={onClose}
+          subscription={subscription}
+          pluginDetail={pluginDetail}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
   const detail = usePluginStore((state) => state.detail)
   const { refetch } = useSubscriptionList()
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useUpdateTriggerSubscription({
-    silent: true,
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
+    ...updateTriggerSubscriptionMutationOptions(),
+    meta: { errorToast: false },
   })
 
   const propertiesSchema = useMemo<ParametersSchema[]>(
@@ -144,36 +167,28 @@ export const ManualEditModal = ({ onClose, subscription, pluginDetail }: Props) 
     : t(($) => $['operation.save'], { ns: 'common' })
 
   return (
-    <Dialog
-      open
-      disablePointerDismissal
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody>
-          {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
-          <BaseForm
-            formSchemas={formSchemas}
-            ref={formRef}
-            labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-            formClassName="space-y-4"
-          />
-        </DialogBody>
-        <DialogFooter>
-          <Button onClick={onClose} disabled={isUpdating}>
-            {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
-          <Button variant="primary" onClick={handleConfirm} disabled={isUpdating}>
-            {confirmButtonText}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
+        <BaseForm
+          formSchemas={formSchemas}
+          ref={formRef}
+          labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
+          formClassName="space-y-4"
+        />
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={onClose} disabled={isUpdating}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </Button>
+        <Button variant="primary" onClick={handleConfirm} disabled={isUpdating}>
+          {confirmButtonText}
+        </Button>
+      </DialogFooter>
+    </>
   )
 }

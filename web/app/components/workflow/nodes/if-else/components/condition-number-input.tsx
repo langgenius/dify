@@ -9,7 +9,6 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import { capitalize } from 'es-toolkit/string'
 import { memo, useCallback, useRef, useState } from 'react'
@@ -17,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { VarType } from '@/app/components/workflow/types'
-import { variableTransformer } from '@/app/components/workflow/utils'
+import { variableTransformer } from '@/app/components/workflow/utils/variable'
 import VariableTag from '../../_base/components/variable-tag'
 
 const options = [VarKindType.variable, VarKindType.constant]
@@ -58,7 +57,7 @@ const ConditionNumberInput = ({
       <Menu>
         <MenuTrigger render={<Button className="shrink-0" variant="ghost" size="small" />}>
           {capitalize(numberVarType)}
-          <RiArrowDownSLine className="size-3.5" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
         </MenuTrigger>
         <MenuContent
           align="start"

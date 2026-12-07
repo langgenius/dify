@@ -6,7 +6,9 @@ from flask import Flask
 
 from configs import DifyConfig
 from core.helper import ssrf_proxy
+from dify_app import DifyApp
 from extensions import ext_mail
+from libs.email_i18n import FlaskMailSender
 
 
 @pytest.mark.parametrize("from_", ["", "Support <support@example.com>"])
@@ -98,3 +100,38 @@ def test_rasket_preserves_mail_validation(monkeypatch: pytest.MonkeyPatch, field
     payload[field] = ""
     with pytest.raises(ValueError, match=f"mail {field.rstrip('_')} is not set"):
         mail.send(**payload)
+
+
+def test_localized_sender_uses_rasket_after_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The existing default sender uses the configured extension singleton."""
+    config = DifyConfig(
+        MAIL_TYPE="rasket",
+        RASKET_API_KEY="rk_test_key",
+        MAIL_DEFAULT_SEND_FROM="sender@example.com",
+    )
+    monkeypatch.setattr(ext_mail, "dify_config", config)
+    monkeypatch.setattr(ext_mail.mail, "_client", None)
+    monkeypatch.setattr(ext_mail.mail, "_default_send_from", None)
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(202)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        monkeypatch.setattr(ssrf_proxy, "_get_ssrf_client", lambda _ssl_verify_enabled: client)
+        sender = FlaskMailSender()
+        sender.send_email("user@example.com", "Hi", "<b>Hi</b>")
+        assert requests == []
+
+        ext_mail.init_app(DifyApp(__name__))
+        sender.send_email("user@example.com", "Hi", "<b>Hi</b>")
+
+    [request] = requests
+    assert str(request.url) == "https://api.rasket.com/emails"
+    assert json.loads(request.content) == {
+        "from": "sender@example.com",
+        "to": ["user@example.com"],
+        "subject": "Hi",
+        "html": "<b>Hi</b>",
+    }

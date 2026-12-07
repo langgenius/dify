@@ -1,16 +1,12 @@
-from contextlib import nullcontext
-from datetime import datetime, timedelta
-from types import SimpleNamespace
-from typing import Literal
-from unittest.mock import MagicMock
+from datetime import datetime
 
-import httpx
 import pytest
-from dify_agent.client import Client
-from dify_agent.protocol import DestroyExecutionBindingRequest
-from sqlalchemy import event, select
-from sqlalchemy.orm import Session, sessionmaker
+from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from clients.agent_backend.factory import create_workspace_client
+from core.agent.workspace import AgentWorkspaceError, AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from models.agent import (
     AgentConfigVersionKind,
     AgentHomeSnapshot,
@@ -19,12 +15,8 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
-from services.agent.workspace_service import (
-    AgentWorkspaceError,
-    AgentWorkspaceNotFoundError,
-    AgentWorkspaceService,
-    WorkspaceOwnerScope,
-)
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from services.agent.workspace_service import AgentWorkspaceService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -37,13 +29,18 @@ def _scope() -> WorkspaceOwnerScope:
     )
 
 
-def _backend_client() -> MagicMock:
-    client = MagicMock()
-    client.create_execution_binding_sync.return_value = SimpleNamespace(
-        binding_ref="binding-ref",
-        workspace_ref="workspace-ref",
-    )
-    return client
+class _AllocationRecorder:
+    """Record requests and return backend references without network I/O."""
+
+    def __init__(self) -> None:
+        self.requests: list[CreateExecutionBindingRequest] = []
+
+    def __call__(self, request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        self.requests.append(request)
+        return CreateExecutionBindingResponse(
+            binding_ref="binding-ref",
+            workspace_ref=request.existing_workspace_ref or "workspace-ref",
+        )
 
 
 def _workspace(
@@ -109,14 +106,12 @@ def test_workspace_client_honors_the_configured_snapshot_timeout(monkeypatch: py
         AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS=123.5,
     )
 
-    client = AgentWorkspaceService._client()
+    with create_workspace_client() as client:
+        assert client._timeout == 123.5
 
-    assert client._timeout == 123.5
 
-
-def test_create_binding_success_persists_new_workspace_and_binding(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_binding_success_persists_new_workspace_and_binding(sqlite_session: Session) -> None:
+    """Stage a Workspace and Binding using the approved Home reference and generated identifiers."""
     sqlite_session.add(
         AgentHomeSnapshot(
             id="home-1",
@@ -127,11 +122,11 @@ def test_create_binding_success_persists_new_workspace_and_binding(
         )
     )
     sqlite_session.commit()
-    client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    allocate = _AllocationRecorder()
 
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id="home-1",
@@ -145,21 +140,21 @@ def test_create_binding_success_persists_new_workspace_and_binding(
     assert workspace is not None
     assert stored_binding is not None
     assert binding.workspace_id == workspace.id
-    assert stored_binding.backend_binding_ref == "binding-ref"
-    request = client.create_execution_binding_sync.call_args.args[0]
+    assert binding.backend_binding_ref == stored_binding.backend_binding_ref == "binding-ref"
+    (request,) = allocate.requests
+    assert request.binding_id == binding.id
     assert request.existing_workspace_ref is None
     assert request.workspace_id == workspace.id
     assert request.home_snapshot_ref == "home-ref"
 
 
-def test_create_binding_without_home_snapshot_uses_backend_default(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+def test_create_binding_without_home_snapshot_uses_backend_default(sqlite_session: Session) -> None:
+    """An unspecified Home leaves both the ledger link and allocation reference unset."""
+    allocate = _AllocationRecorder()
 
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id=None,
@@ -171,32 +166,55 @@ def test_create_binding_without_home_snapshot_uses_backend_default(
     stored_binding = sqlite_session.get(AgentWorkspaceBinding, binding.id)
     assert stored_binding is not None
     assert stored_binding.base_home_snapshot_id is None
-    request = client.create_execution_binding_sync.call_args.args[0]
+    (request,) = allocate.requests
     assert request.home_snapshot_ref is None
 
 
-def test_create_binding_rejects_missing_explicit_home_snapshot_before_backend_call(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(("other-tenant", "agent-1", AgentWorkingResourceStatus.ACTIVE), id="foreign-tenant"),
+        pytest.param(("tenant-1", "other-agent", AgentWorkingResourceStatus.ACTIVE), id="foreign-agent"),
+        pytest.param(("tenant-1", "agent-1", AgentWorkingResourceStatus.RETIRED), id="retired"),
+    ],
+)
+def test_create_binding_rejects_unavailable_explicit_home_snapshot(
+    sqlite_session: Session, snapshot: tuple[str, str, AgentWorkingResourceStatus] | None
 ) -> None:
-    client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    """Require an active Home owned by the tenant and Agent before allocation or ledger writes."""
+    if snapshot is not None:
+        tenant_id, agent_id, status = snapshot
+        sqlite_session.add(
+            AgentHomeSnapshot(
+                id="home-1",
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                snapshot_ref="home-ref",
+                status=status,
+            )
+        )
+        sqlite_session.commit()
+    allocate = _AllocationRecorder()
 
     with pytest.raises(AgentWorkspaceNotFoundError, match="base Home Snapshot is unavailable"):
         AgentWorkspaceService.create_binding(
-            session=sqlite_session,
+            store=AgentWorkspaceRepository(session=sqlite_session),
+            allocate=allocate,
             scope=_scope(),
             agent_id="agent-1",
-            base_home_snapshot_id="missing-home",
+            base_home_snapshot_id="home-1",
             agent_config_version_id="config-1",
             agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
         )
 
-    client.create_execution_binding_sync.assert_not_called()
+    assert allocate.requests == []
+    assert sqlite_session.scalar(select(AgentWorkspace.id)) is None
+    assert sqlite_session.scalar(select(AgentWorkspaceBinding.id)) is None
 
 
-def test_create_second_binding_reuses_existing_workspace(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_second_binding_reuses_existing_workspace(sqlite_session: Session) -> None:
+    """Keep the existing owned Workspace when staging a second participant."""
     workspace = _workspace()
     first_binding = _binding()
     home = AgentHomeSnapshot(
@@ -208,11 +226,11 @@ def test_create_second_binding_reuses_existing_workspace(
     )
     sqlite_session.add_all([workspace, first_binding, home])
     sqlite_session.commit()
-    client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    allocate = _AllocationRecorder()
 
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id="home-1",
@@ -227,9 +245,34 @@ def test_create_second_binding_reuses_existing_workspace(
         first_binding.id,
         binding.id,
     }
-    request = client.create_execution_binding_sync.call_args.args[0]
+    (request,) = allocate.requests
     assert request.existing_workspace_ref == "workspace-ref"
     assert request.workspace_id == workspace.id
+
+
+def test_create_binding_rejects_changed_backend_workspace_ref(sqlite_session: Session) -> None:
+    """An allocation for another workspace must leave the owner ledger untouched."""
+    workspace = _workspace()
+    sqlite_session.add(workspace)
+    sqlite_session.commit()
+
+    def allocate(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        assert request.existing_workspace_ref == workspace.backend_workspace_ref
+        return CreateExecutionBindingResponse(binding_ref="binding-ref", workspace_ref="different-workspace")
+
+    with pytest.raises(AgentWorkspaceError, match="backend changed the existing Workspace ref"):
+        AgentWorkspaceService.create_binding(
+            store=AgentWorkspaceRepository(session=sqlite_session),
+            allocate=allocate,
+            scope=_scope(),
+            agent_id="agent-1",
+            base_home_snapshot_id=None,
+            agent_config_version_id="config-1",
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+        )
+
+    assert sqlite_session.scalars(select(AgentWorkspace)).all() == [workspace]
+    assert sqlite_session.scalars(select(AgentWorkspaceBinding)).all() == []
 
 
 def test_get_active_binding_resolves_exact_participant(sqlite_session: Session) -> None:
@@ -251,8 +294,7 @@ def test_get_active_binding_resolves_exact_participant(sqlite_session: Session) 
     sqlite_session.add_all([conversation_workspace, build_workspace, conversation_binding, build_binding])
     sqlite_session.commit()
 
-    resolved = AgentWorkspaceService.get_active_binding(
-        session=sqlite_session,
+    resolved = AgentWorkspaceRepository(session=sqlite_session).get_active_binding(
         tenant_id="tenant-1",
         binding_id=conversation_binding.id,
         expected_owner_scope=_scope(),
@@ -276,8 +318,7 @@ def test_get_active_binding_rejects_wrong_owner(sqlite_session: Session) -> None
     sqlite_session.add_all([build_workspace, build_binding])
     sqlite_session.commit()
 
-    resolved = AgentWorkspaceService.get_active_binding(
-        session=sqlite_session,
+    resolved = AgentWorkspaceRepository(session=sqlite_session).get_active_binding(
         tenant_id="tenant-1",
         binding_id=build_binding.id,
         expected_owner_scope=_scope(),
@@ -293,8 +334,7 @@ def test_retire_non_final_binding_keeps_workspace_active(sqlite_session: Session
     sqlite_session.add_all([workspace, binding, other_binding])
     sqlite_session.commit()
 
-    retired_id = AgentWorkspaceService.retire_binding(
-        session=sqlite_session,
+    retired_id = AgentWorkspaceRepository(session=sqlite_session).retire_binding(
         tenant_id="tenant-1",
         binding_id=binding.id,
     )
@@ -312,7 +352,7 @@ def test_retire_final_binding_retires_workspace(sqlite_session: Session) -> None
     sqlite_session.add_all([workspace, binding])
     sqlite_session.commit()
 
-    AgentWorkspaceService.retire_binding(session=sqlite_session, tenant_id="tenant-1", binding_id=binding.id)
+    AgentWorkspaceRepository(session=sqlite_session).retire_binding(tenant_id="tenant-1", binding_id=binding.id)
 
     assert binding.status is AgentWorkingResourceStatus.RETIRED
     assert workspace.status is AgentWorkingResourceStatus.RETIRED
@@ -326,8 +366,7 @@ def test_retire_workspace_retires_all_active_bindings(sqlite_session: Session) -
     sqlite_session.add_all([workspace, *bindings])
     sqlite_session.commit()
 
-    retired_id = AgentWorkspaceService.retire_workspace(
-        session=sqlite_session,
+    retired_id = AgentWorkspaceRepository(session=sqlite_session).retire_workspace(
         tenant_id="tenant-1",
         workspace_id=workspace.id,
     )
@@ -345,8 +384,7 @@ def test_resolve_active_binding_for_scope_returns_matching_participant(sqlite_se
     sqlite_session.add_all([workspace, binding])
     sqlite_session.commit()
 
-    resolved = AgentWorkspaceService.resolve_active_binding_for_scope(
-        session=sqlite_session,
+    resolved = AgentWorkspaceRepository(session=sqlite_session).resolve_active_binding_for_scope(
         scope=WorkspaceOwnerScope(
             tenant_id="tenant-1",
             app_id="app-1",
@@ -382,8 +420,7 @@ def test_retire_all_for_conversation_retires_only_matching_conversation_workspac
     sqlite_session.add_all([matching, other_conversation, workflow_run])
     sqlite_session.commit()
 
-    retired_ids = AgentWorkspaceService.retire_all_for_conversation(
-        session=sqlite_session,
+    retired_ids = AgentWorkspaceRepository(session=sqlite_session).retire_all_for_conversation(
         tenant_id="tenant-1",
         app_id="app-1",
         conversation_id="conversation-1",
@@ -416,8 +453,7 @@ def test_retire_all_for_app_retires_only_active_workspaces_for_that_app(sqlite_s
     sqlite_session.add_all([active, already_retired, other_app, active_binding, other_binding])
     sqlite_session.commit()
 
-    retired_ids = AgentWorkspaceService.retire_all_for_app(
-        session=sqlite_session,
+    retired_ids = AgentWorkspaceRepository(session=sqlite_session).retire_all_for_app(
         tenant_id="tenant-1",
         app_id="app-1",
     )
@@ -430,335 +466,6 @@ def test_retire_all_for_app_retires_only_active_workspaces_for_that_app(sqlite_s
     assert other_binding.status is AgentWorkingResourceStatus.ACTIVE
 
 
-def test_collect_binding_without_retired_workspace_destroys_binding_only(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    binding = _binding(status=AgentWorkingResourceStatus.RETIRED)
-    workspace = _workspace()
-    sqlite_session.add_all([workspace, binding])
-    sqlite_session.commit()
-    client = MagicMock()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
-
-    AgentWorkspaceService.collect_retired_binding(tenant_id="tenant-1", binding_id=binding.id)
-
-    request = client.destroy_execution_binding_sync.call_args.args[0]
-    assert request.binding_ref == binding.backend_binding_ref
-    assert request.destroy_workspace is False
-    assert request.workspace_ref is None
-    with sqlite_session_factory() as observer:
-        assert observer.get(AgentWorkspaceBinding, binding.id) is None
-        assert observer.get(AgentWorkspace, workspace.id) is not None
-
-
-def test_collect_workspace_destroys_workspace_then_remaining_bindings(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-) -> None:
-    workspace = _workspace(status=AgentWorkingResourceStatus.RETIRED)
-    anchor = _binding(status=AgentWorkingResourceStatus.RETIRED)
-    remaining = _binding(
-        binding_id="binding-2",
-        agent_id="agent-2",
-        status=AgentWorkingResourceStatus.RETIRED,
-    )
-    anchor.created_at = datetime(2026, 7, 23, 10)
-    remaining.created_at = anchor.created_at + timedelta(minutes=1)
-    sqlite_session.add_all([workspace, anchor, remaining])
-    sqlite_session.commit()
-    client = MagicMock()
-    commit = MagicMock(wraps=sqlite_session.commit)
-    monkeypatch.setattr(
-        "services.agent.workspace_service.session_factory.create_session", lambda: nullcontext(sqlite_session)
-    )
-    monkeypatch.setattr(sqlite_session, "commit", commit)
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
-
-    AgentWorkspaceService.collect_retired_workspace(tenant_id="tenant-1", workspace_id=workspace.id)
-
-    requests = [call.args[0] for call in client.destroy_execution_binding_sync.call_args_list]
-    assert len(requests) == 2
-    assert requests[0].binding_ref == anchor.backend_binding_ref
-    assert requests[0].workspace_ref == workspace.backend_workspace_ref
-    assert requests[0].destroy_workspace is True
-    assert requests[1].binding_ref == remaining.backend_binding_ref
-    assert requests[1].destroy_workspace is False
-    assert sqlite_session.get(AgentWorkspace, workspace.id) is None
-    assert sqlite_session.get(AgentWorkspaceBinding, anchor.id) is None
-    assert sqlite_session.get(AgentWorkspaceBinding, remaining.id) is None
-    commit.assert_called_once()
-
-
-@pytest.mark.parametrize("sqlite_session", [(AgentWorkspace, AgentWorkspaceBinding)], indirect=True)
-def test_collect_workspace_remaining_failure_preserves_ledgers_and_replay_converges(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    workspace = _workspace(status=AgentWorkingResourceStatus.RETIRED)
-    anchor = _binding(status=AgentWorkingResourceStatus.RETIRED)
-    remaining = [
-        _binding(
-            binding_id=f"binding-{index}",
-            agent_id=f"agent-{index}",
-            status=AgentWorkingResourceStatus.RETIRED,
-        )
-        for index in (2, 3)
-    ]
-    anchor.created_at = datetime(2026, 7, 23, 10)
-    for index, binding in enumerate(remaining, start=1):
-        binding.created_at = anchor.created_at + timedelta(minutes=index)
-    sqlite_session.add_all([workspace, anchor, *remaining])
-    sqlite_session.commit()
-    workspace_id = workspace.id
-    binding_ids = [anchor.id, *(binding.id for binding in remaining)]
-    error = RuntimeError("middle Binding destroy failed")
-    client = MagicMock()
-    client.destroy_execution_binding_sync.side_effect = [None, error, None]
-    monkeypatch.setattr(
-        "services.agent.workspace_service.session_factory.create_session", lambda: nullcontext(sqlite_session)
-    )
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
-
-    with pytest.raises(RuntimeError) as exc_info:
-        AgentWorkspaceService.collect_retired_workspace(tenant_id="tenant-1", workspace_id=workspace_id)
-
-    assert exc_info.value is error
-    assert client.destroy_execution_binding_sync.call_count == 3
-    first_attempt = [call.args[0] for call in client.destroy_execution_binding_sync.call_args_list]
-    assert [request.destroy_workspace for request in first_attempt] == [True, False, False]
-    assert sqlite_session.get(AgentWorkspace, workspace_id) is not None
-    assert all(sqlite_session.get(AgentWorkspaceBinding, binding_id) is not None for binding_id in binding_ids)
-
-    client.reset_mock()
-    client.destroy_execution_binding_sync.side_effect = None
-    AgentWorkspaceService.collect_retired_workspace(tenant_id="tenant-1", workspace_id=workspace_id)
-
-    assert client.destroy_execution_binding_sync.call_count == 3
-    assert sqlite_session.get(AgentWorkspace, workspace_id) is None
-    assert all(sqlite_session.get(AgentWorkspaceBinding, binding_id) is None for binding_id in binding_ids)
-
-
-def test_collect_retired_workspace_without_retired_binding_raises(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    workspace = _workspace(status=AgentWorkingResourceStatus.RETIRED)
-    sqlite_session.add(workspace)
-    sqlite_session.commit()
-    monkeypatch.setattr(
-        "services.agent.workspace_service.session_factory.create_session",
-        lambda: nullcontext(sqlite_session),
-    )
-
-    with pytest.raises(AgentWorkspaceError, match="tenant_id=tenant-1, workspace_id=workspace-1"):
-        AgentWorkspaceService.collect_retired_workspace(
-            tenant_id="tenant-1",
-            workspace_id=workspace.id,
-        )
-
-
-def test_binding_collection_database_failure_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
-    context = MagicMock()
-    session = context.__enter__.return_value
-    error = RuntimeError("database unavailable")
-    session.scalar.side_effect = error
-    monkeypatch.setattr("services.agent.workspace_service.session_factory.create_session", lambda: context)
-
-    with pytest.raises(RuntimeError) as exc_info:
-        AgentWorkspaceService.collect_retired_binding(tenant_id="tenant-1", binding_id="binding-1")
-
-    assert exc_info.value is error
-
-
-@pytest.mark.parametrize("sqlite_session", [(AgentWorkspace, AgentWorkspaceBinding)], indirect=True)
-def test_binding_collection_backend_failure_propagates_and_preserves_retired_binding(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    workspace = _workspace()
-    binding = _binding(status=AgentWorkingResourceStatus.RETIRED)
-    sqlite_session.add_all([workspace, binding])
-    sqlite_session.commit()
-    error = RuntimeError("Agent backend unavailable")
-    client = MagicMock()
-    client.destroy_execution_binding_sync.side_effect = error
-    monkeypatch.setattr(
-        "services.agent.workspace_service.session_factory.create_session", lambda: nullcontext(sqlite_session)
-    )
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
-
-    with pytest.raises(RuntimeError) as exc_info:
-        AgentWorkspaceService.collect_retired_binding(tenant_id="tenant-1", binding_id=binding.id)
-
-    assert exc_info.value is error
-    stored_binding = sqlite_session.get(AgentWorkspaceBinding, binding.id)
-    assert stored_binding is not None
-    assert stored_binding.status is AgentWorkingResourceStatus.RETIRED
-
-
-@pytest.mark.parametrize("sqlite_session", [(AgentWorkspace, AgentWorkspaceBinding)], indirect=True)
-def test_workspace_collection_backend_failure_propagates_and_preserves_retired_resources(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    workspace = _workspace(status=AgentWorkingResourceStatus.RETIRED)
-    anchor = _binding(status=AgentWorkingResourceStatus.RETIRED)
-    sqlite_session.add_all([workspace, anchor])
-    sqlite_session.commit()
-    error = RuntimeError("Agent backend unavailable")
-    client = MagicMock()
-    client.destroy_execution_binding_sync.side_effect = error
-    monkeypatch.setattr(
-        "services.agent.workspace_service.session_factory.create_session", lambda: nullcontext(sqlite_session)
-    )
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
-
-    with pytest.raises(RuntimeError) as exc_info:
-        AgentWorkspaceService.collect_retired_workspace(tenant_id="tenant-1", workspace_id=workspace.id)
-
-    assert exc_info.value is error
-    stored_workspace = sqlite_session.get(AgentWorkspace, workspace.id)
-    stored_anchor = sqlite_session.get(AgentWorkspaceBinding, anchor.id)
-    assert stored_workspace is not None
-    assert stored_workspace.status is AgentWorkingResourceStatus.RETIRED
-    assert stored_anchor is not None
-    assert stored_anchor.status is AgentWorkingResourceStatus.RETIRED
-
-
-@pytest.mark.parametrize("resource", ["binding", "workspace"])
-def test_collection_commit_failure_preserves_ledgers_and_replay_converges(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-    resource: Literal["binding", "workspace"],
-) -> None:
-    """After physical cleanup, a failed commit retains the ledger for an idempotent retry.
-
-    Observe persisted rows from fresh sessions, then replay the public collector;
-    successful replay removes only the retired resources and redelivery does no I/O.
-    """
-    workspace = _workspace(
-        status=AgentWorkingResourceStatus.RETIRED if resource == "workspace" else AgentWorkingResourceStatus.ACTIVE
-    )
-    anchor = _binding(status=AgentWorkingResourceStatus.RETIRED)
-    unrelated_workspace = _workspace(workspace_id="unrelated-workspace", owner_id="unrelated-conversation")
-    unrelated_binding = _binding(binding_id="unrelated-binding", workspace_id=unrelated_workspace.id)
-    sqlite_session.add_all([workspace, anchor, unrelated_workspace, unrelated_binding])
-    sqlite_session.commit()
-    requests: list[DestroyExecutionBindingRequest] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        """Accept the real SDK destroy request without contacting an Agent backend."""
-        assert request.method == "POST"
-        assert request.url.path == "/execution-bindings/destroy"
-        requests.append(DestroyExecutionBindingRequest.model_validate_json(request.content))
-        return httpx.Response(204)
-
-    def collect() -> None:
-        """Collect the seeded retired resource through its public service entry point."""
-        if resource == "workspace":
-            AgentWorkspaceService.collect_retired_workspace(tenant_id="tenant-1", workspace_id=workspace.id)
-        else:
-            AgentWorkspaceService.collect_retired_binding(tenant_id="tenant-1", binding_id=anchor.id)
-
-    error = RuntimeError("ledger commit failed")
-
-    def fail_commit(session: Session) -> None:
-        """Reject the final ledger commit after the real SQL deletes have executed."""
-        if resource == "binding" or session.get(AgentWorkspace, workspace.id) is None:
-            raise error
-
-    with httpx.Client(transport=httpx.MockTransport(handle)) as http_client:
-        monkeypatch.setattr(
-            AgentWorkspaceService,
-            "_client",
-            lambda: Client(base_url="http://agent.example", sync_http_client=http_client),
-        )
-        event.listen(sqlite_session_factory, "before_commit", fail_commit)
-        try:
-            with pytest.raises(RuntimeError) as exc_info:
-                collect()
-            assert exc_info.value is error
-        finally:
-            event.remove(sqlite_session_factory, "before_commit", fail_commit)
-
-        expected_request = DestroyExecutionBindingRequest(
-            binding_ref=anchor.backend_binding_ref,
-            workspace_ref=workspace.backend_workspace_ref if resource == "workspace" else None,
-            destroy_workspace=resource == "workspace",
-        )
-        assert requests == [expected_request]
-        with sqlite_session_factory() as observer:
-            stored_binding = observer.get(AgentWorkspaceBinding, anchor.id)
-            stored_workspace = observer.get(AgentWorkspace, workspace.id)
-            assert stored_binding is not None
-            assert stored_binding.status is AgentWorkingResourceStatus.RETIRED
-            assert stored_workspace is not None
-            assert stored_workspace.status is workspace.status
-
-        collect()
-        assert requests == [expected_request, expected_request]
-        with sqlite_session_factory() as observer:
-            assert observer.get(AgentWorkspaceBinding, anchor.id) is None
-            stored_workspace = observer.get(AgentWorkspace, workspace.id)
-            if resource == "workspace":
-                assert stored_workspace is None
-            else:
-                assert stored_workspace is not None
-                assert stored_workspace.status is AgentWorkingResourceStatus.ACTIVE
-            stored_unrelated_workspace = observer.get(AgentWorkspace, unrelated_workspace.id)
-            stored_unrelated_binding = observer.get(AgentWorkspaceBinding, unrelated_binding.id)
-            assert stored_unrelated_workspace is not None
-            assert stored_unrelated_workspace.status is AgentWorkingResourceStatus.ACTIVE
-            assert stored_unrelated_binding is not None
-            assert stored_unrelated_binding.status is AgentWorkingResourceStatus.ACTIVE
-
-        collect()
-        assert requests == [expected_request, expected_request]
-
-
-@pytest.mark.parametrize("resource", ["binding", "workspace"])
-@pytest.mark.parametrize("unavailable", ["active", "foreign-tenant"])
-def test_collection_leaves_active_and_foreign_resources_untouched(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-    resource: Literal["binding", "workspace"],
-    unavailable: Literal["active", "foreign-tenant"],
-) -> None:
-    """Active or differently owned resources must survive collection without backend I/O."""
-    status = AgentWorkingResourceStatus.ACTIVE if unavailable == "active" else AgentWorkingResourceStatus.RETIRED
-    workspace = _workspace(status=status)
-    binding = _binding(status=status)
-    sqlite_session.add_all([workspace, binding])
-    sqlite_session.commit()
-    requests: list[httpx.Request] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        """Record any unexpected destructive HTTP request without external network access."""
-        requests.append(request)
-        return httpx.Response(204)
-
-    with httpx.Client(transport=httpx.MockTransport(handle)) as http_client:
-        monkeypatch.setattr(
-            AgentWorkspaceService,
-            "_client",
-            lambda: Client(base_url="http://agent.example", sync_http_client=http_client),
-        )
-        tenant_id = "tenant-1" if unavailable == "active" else "other-tenant"
-        if resource == "workspace":
-            AgentWorkspaceService.collect_retired_workspace(tenant_id=tenant_id, workspace_id=workspace.id)
-        else:
-            AgentWorkspaceService.collect_retired_binding(tenant_id=tenant_id, binding_id=binding.id)
-
-    assert requests == []
-    with sqlite_session_factory() as observer:
-        stored_workspace = observer.get(AgentWorkspace, workspace.id)
-        stored_binding = observer.get(AgentWorkspaceBinding, binding.id)
-        assert stored_workspace is not None
-        assert stored_workspace.status is status
-        assert stored_binding is not None
-        assert stored_binding.status is status
-
-
 def test_binding_creation_ignores_unavailable_metering_configuration(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
@@ -768,10 +475,10 @@ def test_binding_creation_ignores_unavailable_metering_configuration(
         AGENT_SANDBOX_METERING_PROJECT_ID="",
         AGENT_SANDBOX_METERING_START_AT="invalid",
     )
-    client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    allocate = _AllocationRecorder()
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id=None,
@@ -780,7 +487,7 @@ def test_binding_creation_ignores_unavailable_metering_configuration(
     )
     sqlite_session.commit()
     assert binding.backend_binding_ref == "binding-ref"
-    client.create_execution_binding_sync.assert_called_once()
+    assert len(allocate.requests) == 1
 
 
 def test_binding_lookups_ignore_bad_metering_configuration_and_remain_tenant_scoped(
@@ -795,9 +502,9 @@ def test_binding_lookups_ignore_bad_metering_configuration_and_remain_tenant_sco
     workspace, binding = _workspace(), _binding()
     sqlite_session.add_all([workspace, binding])
     sqlite_session.commit()
+    workspaces = AgentWorkspaceRepository(session=sqlite_session)
     assert (
-        AgentWorkspaceService.get_active_binding(
-            session=sqlite_session,
+        workspaces.get_active_binding(
             tenant_id=binding.tenant_id,
             binding_id=binding.id,
             expected_owner_scope=_scope(),
@@ -805,16 +512,14 @@ def test_binding_lookups_ignore_bad_metering_configuration_and_remain_tenant_sco
         is binding
     )
     assert (
-        AgentWorkspaceService.resolve_active_binding_for_scope(
-            session=sqlite_session,
+        workspaces.resolve_active_binding_for_scope(
             scope=_scope(),
             agent_id=binding.agent_id,
         )
         is binding
     )
     assert (
-        AgentWorkspaceService.get_active_binding(
-            session=sqlite_session,
+        workspaces.get_active_binding(
             tenant_id="another-tenant",
             binding_id=binding.id,
             expected_owner_scope=_scope(),

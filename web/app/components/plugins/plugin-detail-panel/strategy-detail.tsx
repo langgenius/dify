@@ -5,7 +5,6 @@ import type {
   AgentStrategyParameterType,
   AgentStrategyProviderIdentity,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -18,21 +17,20 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
-import { API_PREFIX } from '@/config'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 
-type Props = Readonly<{
+type Props = {
+  open?: boolean
   provider: AgentStrategyProviderIdentity
   tenantId: string
   detail: AgentStrategyEntity
   onHide: () => void
-}>
+}
 
 const isSchemaObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -44,7 +42,7 @@ const getOutputType = (schema: unknown): string => {
   return schema.type.slice(0, 1).toLocaleUpperCase() + schema.type.slice(1)
 }
 
-const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
+const StrategyDetail = ({ open = true, provider, tenantId, detail, onHide }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['common', 'tools', 'plugin', 'workflow'])
 
@@ -71,11 +69,11 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
 
   return (
     <Drawer
-      open
+      open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onHide()
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onHide()
       }}
     >
       <DrawerPortal>
@@ -94,22 +92,24 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                     onClick={onHide}
                   >
-                    <RiCloseLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-close-line size-4" />
                   </IconButton>
                 </div>
                 <button
                   type="button"
-                  className="mb-2 flex min-h-6 cursor-pointer items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mb-2 flex min-h-6 items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onHide}
                 >
-                  <RiArrowLeftLine aria-hidden="true" className="size-4" />
+                  <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
                 </button>
                 <div className="flex items-center gap-1">
                   <Icon
                     size="tiny"
                     className="size-6"
-                    src={`${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenantId}&filename=${provider.icon}`}
+                    src={getWorkspacePluginIconUrl(provider.icon, tenantId)}
+                    darkSrc={getWorkspacePluginIconUrl(provider.icon_dark, tenantId)}
+                    category="agent-strategy"
                   />
                   <div className="">{getValueFromI18nObject(provider.label)}</div>
                 </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import type { CreatorProfileViewModel, CreatorSocialPlatform } from './model'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from '#i18n'
 import Partner from '@/app/components/plugins/base/badges/partner'
@@ -49,9 +50,9 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
         <div className="flex flex-wrap items-center gap-1">
           <h1 className="title-2xl-semi-bold text-text-primary">{profile.displayName}</h1>
           {isOrganization && (
-            <span className="rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.5 py-0.5 system-2xs-medium text-text-tertiary uppercase">
+            <Badge>
               {t(($) => $['marketplace.creatorProfile.organization'], { ns: 'plugin' })}
-            </span>
+            </Badge>
           )}
           {isPartner && (
             <Partner
@@ -78,7 +79,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
       {profile.email && (
         <a
           href={`mailto:${profile.email}`}
-          className="flex min-w-0 items-center gap-1.5 py-1 system-sm-regular text-text-secondary outline-hidden hover:text-text-accent focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex min-w-0 items-center gap-1.5 py-1 system-sm-regular text-text-secondary outline-hidden hover:text-text-accent focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <span aria-hidden className="i-ri-mail-line size-4 shrink-0 text-text-tertiary" />
           <span className="truncate">{profile.email}</span>
@@ -100,7 +101,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex min-w-0 items-center gap-1.5 system-sm-regular text-text-secondary outline-hidden transition-colors hover:text-text-accent focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="flex min-w-0 items-center gap-1.5 system-sm-regular text-text-secondary outline-hidden transition-colors hover:text-text-accent focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <SocialIcon platform={link.platform} />
                 <span className="truncate">{link.label}</span>

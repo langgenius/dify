@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import Cookies from 'js-cookie'
 import * as reactI18next from 'react-i18next'
 import { onTestFinished } from 'vite-plus/test'
-import CommonLayoutError from '@/app/(commonLayout)/error'
+import ConsoleError from '@/app/(console)/error'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
@@ -63,8 +63,8 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof consoleClient.workspaces.current.modelProviders.byProvider.models.parameterRules.get
     >(),
-  stream: vi.fn<typeof import('@/service/base').ssePost>(),
-  marketplace: vi.fn<typeof import('@/service/base').postMarketplace>(),
+  stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
+  marketplace: vi.fn(),
   install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
   models: vi.fn<typeof consoleClient.workspaces.current.models.modelTypes.byModelType.get>(),
   modelSummary: vi.fn<typeof consoleClient.workspaces.current.modelProviders.summary.get>(),
@@ -89,15 +89,15 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.defaultModel.get': async () => ({ data: null }),
       'workspaces.current.modelProviders.byProvider.models.parameterRules.get': (input) =>
         api.rules(input),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'ruleGenerate.post': (input) => api.generate(input),
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.plugin.install.marketplace.post': (input) => api.install(input),
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
         debug_permission: PermissionType.everyone,
       }),
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.plugin.install.marketplace.post': (input) => api.install(input),
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'ruleGenerate.post': (input) => api.generate(input),
       'apps.byAppId.get': (input) => api.app(input),
       'apps.byAppId.modelConfig.post': (input) => api.publish(input),
       'workspaces.current.toolProviders.get': (input) => api.tools(input),
@@ -107,11 +107,30 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  ssePost: api.stream,
-  postMarketplace: api.marketplace,
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: api.stream, get: vi.fn() })
+})
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
 }))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+vi.mock('@/service/console-chat-messages', () => streams.consoleChatMessages)
+vi.mock('@/service/debug', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/debug')>()),
+  appCompletionMessagesSender: streams.appCompletionMessagesSender,
+}))
+vi.mock('@/service/share', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/share')>()),
+  chatMessagesSender: streams.chatMessagesSender,
+}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: api.marketplace })
+})
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useParams: () => ({ appId: 'app-1' }),
@@ -186,7 +205,7 @@ function setup({ app = createApp() }: { app?: ReturnType<typeof createApp> } = {
   renderWithConsoleQuery(
     <UrlState>
       <EventEmitterContextProvider>
-        <ErrorBoundary fallback={(error) => <CommonLayoutError error={error} retry={() => {}} />}>
+        <ErrorBoundary fallback={(error) => <ConsoleError error={error} retry={() => {}} />}>
           <Configuration />
         </ErrorBoundary>
         <AppToaster />
@@ -307,48 +326,55 @@ it('restores the last successful publication after cancelling an earlier restore
   expect(api.publish).toHaveBeenCalledTimes(1)
 })
 
+async function setupAppForPermission(
+  permission: (typeof AppACLPermission)[keyof typeof AppACLPermission],
+) {
+  const app = createApp({ permission_keys: [permission] })
+  api.app.mockResolvedValue(app)
+  const { user } = setup({ app })
+  await waitForPage()
+  return { user }
+}
+
 it.each([
-  { permission: AppACLPermission.ViewLayout, editable: false, runnable: false, publishable: false },
-  { permission: AppACLPermission.Edit, editable: true, runnable: false, publishable: false },
-  { permission: AppACLPermission.TestAndRun, editable: false, runnable: true, publishable: false },
-  {
-    permission: AppACLPermission.ReleaseAndVersion,
-    editable: false,
-    runnable: false,
-    publishable: true,
-  },
+  { permission: AppACLPermission.ViewLayout, editable: false },
+  { permission: AppACLPermission.Edit, editable: true },
 ])(
-  'enforces independent edit, run, and release permissions for $permission',
-  async ({ permission, editable, runnable, publishable }) => {
-    const app = createApp({ permission_keys: [permission] })
-    api.app.mockResolvedValue(app)
-    const { user } = setup({ app })
-    await waitForPage()
+  'enforces editability without run or release permissions for $permission',
+  async ({ permission, editable }) => {
+    await setupAppForPermission(permission)
     expect(prompt()).toHaveAttribute('contenteditable', String(editable))
-    const send = screen.getByRole('button', { name: 'common.operation.send' })
-    if (runnable) {
-      await user.type(screen.getByPlaceholderText(/^common.chat.inputPlaceholder/), 'Explain RAG')
-      await user.click(screen.getByRole('button', { name: 'common.operation.send' }))
-      expect(api.stream).toHaveBeenCalledWith(
-        'apps/app-1/chat-messages',
-        expect.objectContaining({ body: expect.objectContaining({ query: 'Explain RAG' }) }),
-        expect.anything(),
-      )
-    } else {
-      expect(send).toBeDisabled()
-      expect(api.stream).not.toHaveBeenCalled()
-    }
-    if (publishable) {
-      await publish(user)
-      expect(api.publish.mock.lastCall![0]).toMatchObject({
-        body: { pre_prompt: 'Explain concepts clearly.' },
-      })
-    } else {
-      expect(screen.getByRole('button', { name: 'workflow.common.publish' })).toBeDisabled()
-      expect(api.publish).not.toHaveBeenCalled()
-    }
+    expect(screen.getByRole('button', { name: 'common.operation.send' })).toBeDisabled()
+    expect(api.stream).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'workflow.common.publish' })).toBeDisabled()
+    expect(api.publish).not.toHaveBeenCalled()
   },
 )
+
+it('allows running without edit or release permissions for TestAndRun', async () => {
+  const { user } = await setupAppForPermission(AppACLPermission.TestAndRun)
+  expect(prompt()).toHaveAttribute('contenteditable', 'false')
+  await user.type(screen.getByPlaceholderText(/^common.chat.inputPlaceholder/), 'Explain RAG')
+  await user.click(screen.getByRole('button', { name: 'common.operation.send' }))
+  expect(api.stream).toHaveBeenCalledWith(
+    'apps/app-1/chat-messages',
+    expect.objectContaining({ body: expect.objectContaining({ query: 'Explain RAG' }) }),
+    expect.anything(),
+  )
+  expect(screen.getByRole('button', { name: 'workflow.common.publish' })).toBeDisabled()
+  expect(api.publish).not.toHaveBeenCalled()
+})
+
+it('allows publishing without edit or run permissions for ReleaseAndVersion', async () => {
+  const { user } = await setupAppForPermission(AppACLPermission.ReleaseAndVersion)
+  expect(prompt()).toHaveAttribute('contenteditable', 'false')
+  expect(screen.getByRole('button', { name: 'common.operation.send' })).toBeDisabled()
+  expect(api.stream).not.toHaveBeenCalled()
+  await publish(user)
+  expect(api.publish.mock.lastCall![0]).toMatchObject({
+    body: { pre_prompt: 'Explain concepts clearly.' },
+  })
+})
 
 it('selects another model and publishes only parameters supported by that model', async () => {
   const { user } = setup()
@@ -603,105 +629,114 @@ it('opens and closes the mobile debug drawer while preserving the configuration 
   expect(await within(await screen.findByRole('dialog')).findByRole('textbox')).toBeInTheDocument()
 })
 
-it.each([false, true])(
-  'shows the legacy Agent migration entry only with Agent v2 enabled=%s',
-  async (enabled) => {
-    flags.agentV2 = enabled
-    const app = createApp({ mode: 'agent-chat' })
-    api.app.mockResolvedValue(app)
-    const { user } = setup({ app })
-    await waitForPage()
-    const badge = screen.queryByRole('button', { name: 'appDebug.legacyAgentBadge.label' })
-    if (!enabled) {
-      expect(badge).not.toBeInTheDocument()
-      return
-    }
-    await user.click(screen.getByRole('button', { name: 'appDebug.legacyAgentBadge.label' }))
-    expect(await screen.findByText('appDebug.legacyAgentBadge.description')).toBeVisible()
-    expect(screen.getByRole('link', { name: /appDebug.legacyAgentBadge.action/ })).toHaveAttribute(
-      'href',
-      '/agents',
-    )
-  },
-)
+async function setupLegacyAgent(agentV2: boolean) {
+  flags.agentV2 = agentV2
+  const app = createApp({ mode: 'agent-chat' })
+  api.app.mockResolvedValue(app)
+  const { user } = setup({ app })
+  await waitForPage()
+  return { user }
+}
 
-it.each([true, false])(
-  'updates removed Agent tools after dependency installation succeeds=%s',
-  async (success) => {
-    const plugin = createMarketplacePluginFixture({
-      org: 'vendor',
-      name: 'search',
-      plugin_id: 'vendor/search',
-      latest_package_identifier: 'vendor/search:1.0.0',
-      label: { en_US: 'Search plugin' },
-    })
-    const unselectedPlugin = createMarketplacePluginFixture({
-      org: 'vendor',
-      name: 'reference',
-      plugin_id: 'vendor/reference',
-      latest_package_identifier: 'vendor/reference:1.0.0',
-      label: { en_US: 'Reference plugin' },
-    })
-    const providerId = 'vendor/search/search'
-    const tool = zAppProviderAgentToolResponse.parse({
-      provider_id: providerId,
-      provider_name: providerId,
-      provider_type: 'builtin',
-      tool_name: 'search',
-      tool_label: 'Search the web',
-      tool_parameters: {},
-      enabled: true,
-    })
-    const unselectedTool = {
-      ...tool,
-      provider_id: 'vendor/reference/reference',
-      provider_name: 'vendor/reference/reference',
-      tool_name: 'lookup',
-      tool_label: 'Read reference',
-    }
-    const tools = [tool, unselectedTool]
-    const base = createApp()
-    const app = createApp({
-      mode: 'agent-chat',
-      deleted_tools: tools.map((tool) => ({
-        provider_id: tool.provider_id,
-        tool_name: tool.tool_name,
-        type: 'builtin',
-      })),
-      model_config: { ...base.model_config!, agent_mode: { enabled: true, tools } },
-    })
-    api.app.mockResolvedValue(app)
-    api.marketplace.mockResolvedValue({
-      data: { list: [plugin, unselectedPlugin].map((plugin) => ({ plugin })) },
-    })
-    if (!success) api.install.mockRejectedValue(new Error('Installation rejected'))
-    const { user } = setup({ app })
-    await waitForPage()
-    expect(screen.getAllByRole('button', { name: 'tools.toolRemoved' })).toHaveLength(2)
-    const dependencies: Dependency[] = [plugin, unselectedPlugin].map((plugin) => ({
-      type: 'marketplace',
-      value: { marketplace_plugin_unique_identifier: plugin.latest_package_identifier },
-    }))
-    act(() => usePluginDependenciesStore.getState().setDependencies(dependencies))
-    const dialog = await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' })
-    const install = within(dialog).getByRole('button', { name: 'plugin.installModal.install' })
-    await waitFor(() => expect(install).toBeEnabled())
-    await user.click(within(dialog).getByRole('checkbox', { name: 'reference' }))
-    await user.click(install)
-    await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
-    expect(api.install).toHaveBeenCalledExactlyOnceWith({
-      body: { plugin_unique_identifiers: [plugin.latest_package_identifier] },
-    })
-    await user.click(screen.getAllByRole('button', { name: 'common.operation.close' }).at(-1)!)
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getAllByRole('button', { name: 'tools.toolRemoved' })).toHaveLength(
-      success ? 1 : 2,
-    )
-    if (success) expect(screen.getByRole('button', { name: 'search' })).toBeInTheDocument()
-    else expect(screen.queryByRole('button', { name: 'search' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'lookup' })).not.toBeInTheDocument()
-  },
-)
+it('hides the legacy Agent migration entry when Agent v2 is disabled', async () => {
+  await setupLegacyAgent(false)
+  expect(
+    screen.queryByRole('button', { name: 'appDebug.legacyAgentBadge.label' }),
+  ).not.toBeInTheDocument()
+})
+
+it('shows the legacy Agent migration entry when Agent v2 is enabled', async () => {
+  const { user } = await setupLegacyAgent(true)
+  await user.click(screen.getByRole('button', { name: 'appDebug.legacyAgentBadge.label' }))
+  expect(await screen.findByText('appDebug.legacyAgentBadge.description')).toBeVisible()
+  expect(screen.getByRole('link', { name: /appDebug.legacyAgentBadge.action/ })).toHaveAttribute(
+    'href',
+    '/agents',
+  )
+})
+
+async function installRemovedAgentTool(succeeds: boolean) {
+  const plugin = createMarketplacePluginFixture({
+    org: 'vendor',
+    name: 'search',
+    plugin_id: 'vendor/search',
+    latest_package_identifier: 'vendor/search:1.0.0',
+    label: { en_US: 'Search plugin' },
+  })
+  const unselectedPlugin = createMarketplacePluginFixture({
+    org: 'vendor',
+    name: 'reference',
+    plugin_id: 'vendor/reference',
+    latest_package_identifier: 'vendor/reference:1.0.0',
+    label: { en_US: 'Reference plugin' },
+  })
+  const providerId = 'vendor/search/search'
+  const tool = zAppProviderAgentToolResponse.parse({
+    provider_id: providerId,
+    provider_name: providerId,
+    provider_type: 'builtin',
+    tool_name: 'search',
+    tool_label: 'Search the web',
+    tool_parameters: {},
+    enabled: true,
+  })
+  const unselectedTool = {
+    ...tool,
+    provider_id: 'vendor/reference/reference',
+    provider_name: 'vendor/reference/reference',
+    tool_name: 'lookup',
+    tool_label: 'Read reference',
+  }
+  const tools = [tool, unselectedTool]
+  const base = createApp()
+  const app = createApp({
+    mode: 'agent-chat',
+    deleted_tools: tools.map((tool) => ({
+      provider_id: tool.provider_id,
+      tool_name: tool.tool_name,
+      type: 'builtin',
+    })),
+    model_config: { ...base.model_config!, agent_mode: { enabled: true, tools } },
+  })
+  api.app.mockResolvedValue(app)
+  api.marketplace.mockResolvedValue({
+    data: { list: [plugin, unselectedPlugin].map((plugin) => ({ plugin })) },
+  })
+  if (!succeeds) api.install.mockRejectedValue(new Error('Installation rejected'))
+  const { user } = setup({ app })
+  await waitForPage()
+  expect(screen.getAllByRole('button', { name: 'tools.toolRemoved' })).toHaveLength(2)
+  const dependencies: Dependency[] = [plugin, unselectedPlugin].map((plugin) => ({
+    type: 'marketplace',
+    value: { marketplace_plugin_unique_identifier: plugin.latest_package_identifier },
+  }))
+  act(() => usePluginDependenciesStore.getState().setDependencies(dependencies))
+  const dialog = await screen.findByRole('dialog', { name: 'plugin.installModal.installPlugin' })
+  const install = within(dialog).getByRole('button', { name: 'plugin.installModal.install' })
+  await waitFor(() => expect(install).toBeEnabled())
+  await user.click(within(dialog).getByRole('checkbox', { name: 'reference' }))
+  await user.click(install)
+  await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+  expect(api.install).toHaveBeenCalledExactlyOnceWith({
+    body: { plugin_unique_identifiers: [plugin.latest_package_identifier] },
+  })
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.close' }).at(-1)!)
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+}
+
+it('updates removed Agent tools after dependency installation succeeds', async () => {
+  await installRemovedAgentTool(true)
+  expect(screen.getAllByRole('button', { name: 'tools.toolRemoved' })).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'search' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'lookup' })).not.toBeInTheDocument()
+})
+
+it('keeps removed Agent tools when dependency installation fails', async () => {
+  await installRemovedAgentTool(false)
+  expect(screen.getAllByRole('button', { name: 'tools.toolRemoved' })).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: 'search' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'lookup' })).not.toBeInTheDocument()
+})
 
 it('adds a prompt variable, edits its label, and publishes the actual form schema', async () => {
   const { user } = setup()
@@ -752,6 +787,7 @@ it('keeps generated variables when the render after Apply waits for a translatio
   const namespaceLoading = vi.spyOn(reactI18next, 'useTranslation').mockImplementation(((
     ...args: Parameters<typeof useTranslation>
   ) => {
+    // oxlint-disable-next-line typescript/only-throw-error -- React Suspense requires throwing a thenable/Promise to suspend rendering.
     if (args[0]?.includes('appAnnotation')) throw namespace.promise
     return useTranslation(...args)
   }) as typeof useTranslation)

@@ -2,8 +2,7 @@
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
@@ -74,7 +73,7 @@ const CardWrapperContent = ({
     return (
       <Link
         href={getPluginDetailPath(plugin)}
-        className="block rounded-xl focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => {
           trackMarketplaceSiteCardClick({
             itemId,
@@ -102,13 +101,13 @@ const CardWrapperContent = ({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
       ) : (
         <button
           type="button"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={showMarketplaceDetail}
         />
       )}
@@ -160,14 +159,13 @@ const CardWrapperContent = ({
           onOpenChange={handleMarketplaceDetailOpenChange}
         />
       )}
-      {isShowInstallFromMarketplace && (
-        <InstallFromMarketplace
-          manifest={plugin}
-          uniqueIdentifier={plugin.latest_package_identifier}
-          onClose={hideInstallFromMarketplace}
-          onSuccess={hideInstallFromMarketplace}
-        />
-      )}
+      <InstallFromMarketplace
+        open={isShowInstallFromMarketplace}
+        manifest={plugin}
+        uniqueIdentifier={plugin.latest_package_identifier}
+        onClose={hideInstallFromMarketplace}
+        onSuccess={hideInstallFromMarketplace}
+      />
     </div>
   )
 }
@@ -186,6 +184,6 @@ function CardWrapperComponent(props: CardWrapperProps) {
 }
 
 // Memoize the component to prevent unnecessary re-renders when props haven't changed
-const CardWrapper = React.memo(CardWrapperComponent)
+const CardWrapper = memo(CardWrapperComponent)
 
 export default CardWrapper

@@ -5,6 +5,7 @@ import type {
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -22,7 +23,7 @@ const api = vi.hoisted(() => ({
   replace: vi.fn(),
   crawl: vi.fn<typeof import('@/service/datasets').createFirecrawlTask>(),
   crawlStatus: vi.fn<typeof import('@/service/datasets').checkFirecrawlTaskStatus>(),
-  upload: vi.fn<typeof import('@/service/base').upload>(),
+  upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   sources:
     vi.fn<
       typeof import('@/service/console').consoleClient.auth.plugin.datasource.defaultList.get
@@ -31,19 +32,17 @@ const api = vi.hoisted(() => ({
   add: vi.fn<
     typeof import('@/service/console').consoleClient.datasets.byDatasetId.documents.post
   >(),
-  status: vi.fn<typeof import('@/service/datasets').fetchIndexingStatusBatch>(),
+  status:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.datasets.byDatasetId.batch.byBatch.indexingStatus.get
+    >(),
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useRouter: () => ({ replace: api.replace, push: vi.fn() }),
 }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  upload: api.upload,
-}))
 vi.mock('@/service/datasets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/datasets')>()),
-  fetchIndexingStatusBatch: api.status,
   createFirecrawlTask: api.crawl,
   checkFirecrawlTaskStatus: api.crawlStatus,
 }))
@@ -56,11 +55,16 @@ vi.mock('@/config', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   const { createFileUploadConfigFixture } = await import('@/test/fixtures/file-upload-config')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': api.upload,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.batch.byBatch.indexingStatus.get': (input) => api.status(input),
       'features.vectorSpace.get': () => ({ size: 0, limit: -1 }),
       'auth.plugin.datasource.defaultList.get': api.sources,
       'notion.preImport.pages.get': async () => ({
@@ -159,10 +163,9 @@ function setup({
   const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const view = renderWithConsoleQuery(
     <UrlProvider>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts require their Provider rather than React 19 context rendering. */}
-      <DatasetDetailContext.Provider value={{ dataset }}>
+      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
         <DatasetUpdateForm datasetId={dataset?.id} />
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </UrlProvider>,
     {
       queryClient,
@@ -176,9 +179,11 @@ function setup({
 
 beforeEach(() => {
   api.replace.mockReset()
-  api.crawl.mockReset().mockResolvedValue({ job_id: 'crawl-job' })
+  api.crawl.mockReset().mockResolvedValue({ job_id: 'crawl-job', status: 'active' })
   api.crawlStatus.mockReset().mockResolvedValue({
+    job_id: 'crawl-job',
     status: 'completed',
+    current: 1,
     total: 1,
     data: [
       {
@@ -192,7 +197,7 @@ beforeEach(() => {
   api.sources.mockReset().mockResolvedValue({ result: [] })
   api.upload
     .mockReset()
-    .mockResolvedValue({ id: 'uploaded-file', name: 'handbook.txt', extension: 'txt' })
+    .mockResolvedValue({ id: 'uploaded-file', name: 'handbook.txt', extension: 'txt', size: 14 })
   api.create.mockReset().mockResolvedValue(creation)
   api.add.mockReset().mockResolvedValue(creation)
   api.status.mockReset().mockResolvedValue({
@@ -216,7 +221,8 @@ beforeEach(() => {
 })
 
 async function uploadFile(user: ReturnType<typeof userEvent.setup>) {
-  const input = await screen.findByLabelText('datasetCreation.stepOne.uploader.browse')
+  await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
   await user.upload(input, new File(['Source content'], 'handbook.txt', { type: 'text/plain' }))
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'datasetCreation.stepOne.button' })).toBeEnabled(),
@@ -236,8 +242,7 @@ it('keeps uploaded files when returning to the source step, then carries the cre
   api.create.mockReturnValue(pending.promise)
   const { user } = setup()
   await uploadFile(user)
-  const uploaded = api.upload.mock.calls[0]?.[0].data
-  expect(uploaded?.get('file')).toBeInstanceOf(File)
+  expect(api.upload.mock.calls[0]?.[0].body.file).toBeInstanceOf(File)
   await openConfiguration(user)
   await user.click(screen.getByRole('button', { name: 'datasetCreation.stepTwo.previousStep' }))
   expect(
@@ -268,7 +273,9 @@ it('keeps uploaded files when returning to the source step, then carries the cre
     await screen.findByRole('heading', { name: 'datasetCreation.stepThree.creationTitle' }),
   ).toBeInTheDocument()
   expect(screen.getByText('Team handbook')).toBeInTheDocument()
-  expect(api.status).toHaveBeenCalledWith({ datasetId: 'new-dataset', batchId: 'batch-1' })
+  expect(api.status).toHaveBeenCalledWith({
+    params: { dataset_id: 'new-dataset', batch: 'batch-1' },
+  })
   expect(await screen.findByText('datasetDocuments.embedding.completed')).toHaveAttribute(
     'role',
     'status',
@@ -330,20 +337,26 @@ it('adds documents using the existing dataset permission and identity', async ()
   expect(
     await screen.findByRole('heading', { name: 'datasetCreation.stepThree.additionTitle' }),
   ).toBeInTheDocument()
-  expect(api.status).toHaveBeenCalledWith({ datasetId: 'existing-dataset', batchId: 'batch-1' })
+  expect(api.status).toHaveBeenCalledWith({
+    params: { dataset_id: 'existing-dataset', batch: 'batch-1' },
+  })
 })
 
 it('waits for permissions before redirecting a user who cannot add documents', async () => {
   const dataset = createDatasetFixture({ id: 'restricted-dataset', permission_keys: [] })
   const { queryClient } = setup({ dataset, pendingPermissions: true })
   expect(api.replace).not.toHaveBeenCalled()
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   const { seedWorkspacePermissionsQuery } = await import('@/test/console/workspace-permissions')
   act(() => seedWorkspacePermissionsQuery(queryClient, []))
   await waitFor(() =>
     expect(api.replace).toHaveBeenCalledWith('/datasets/restricted-dataset/documents'),
   )
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
 })
 
 it('opens datasource settings from the real Notion connection action', async () => {
@@ -361,10 +374,12 @@ it('shows the source step after datasource authorization finishes loading', asyn
   const pending = createDeferred<Awaited<ReturnType<typeof api.sources>>>()
   api.sources.mockReturnValue(pending.promise)
   setup()
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   await act(async () => pending.resolve({ result: [] }))
   expect(
-    await screen.findByLabelText('datasetCreation.stepOne.uploader.browse'),
+    await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
   ).toBeInTheDocument()
 })
 
@@ -372,7 +387,9 @@ it('replaces the creation form with the unavailable message when datasource load
   api.sources.mockRejectedValue(new Error('Datasource service unavailable'))
   setup()
   expect(await screen.findByText('datasetCreation.error.unavailable')).toBeInTheDocument()
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
 })
 
 function source(provider: string): Awaited<ReturnType<typeof api.sources>>['result'][number] {

@@ -826,6 +826,7 @@ def test_metering_configuration_is_checked_only_by_collection_endpoint(overrides
         "e2b_api_key": "provider-key",
         "e2b_project_id": "project",
         "inner_api_key": "inner-key",
+        "sandbox_files_base_url": "http://files.example",
         "_env_file": None,
     }
     config.update(overrides)
@@ -842,6 +843,7 @@ def test_metering_defaults_off_and_reads_env_when_explicitly_enabled(monkeypatch
     monkeypatch.setenv("DIFY_AGENT_E2B_API_KEY", "provider-key")
     monkeypatch.setenv("DIFY_AGENT_E2B_PROJECT_ID", "project")
     monkeypatch.setenv("DIFY_AGENT_INNER_API_KEY", "inner-key")
+    monkeypatch.setenv("DIFY_AGENT_SANDBOX_FILES_BASE_URL", "http://files.example")
     settings = ServerSettings(_env_file=None)
     assert settings.sandbox_metering_enabled
     assert settings.sandbox_metering_max_pages == 1000
@@ -857,3 +859,67 @@ def test_invalid_optional_metering_number_does_not_block_settings_startup(
     monkeypatch.setenv("DIFY_AGENT_SANDBOX_METERING_MAX_PAGES", value)
     settings = ServerSettings(_env_file=None)
     assert settings.sandbox_metering_max_pages == value
+
+
+def test_server_settings_agent_stub_channel_mode_and_validation_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in tuple(os.environ):
+        if name.startswith("DIFY_AGENT_"):
+            monkeypatch.delenv(name)
+
+    # Default mode is "auto" and allows omitting both agent_stub_api_base_url and server_secret_key.
+    default_settings = ServerSettings(_env_file=None)
+    assert default_settings.agent_stub_channel_mode == "auto"
+
+    # Reads DIFY_AGENT_STUB_CHANNEL_MODE from env.
+    monkeypatch.setenv("DIFY_AGENT_STUB_CHANNEL_MODE", "tunnel")
+    env_settings = ServerSettings(_env_file=None)
+    assert env_settings.agent_stub_channel_mode == "tunnel"
+    monkeypatch.delenv("DIFY_AGENT_STUB_CHANNEL_MODE")
+
+    # tunnel mode does NOT require server_secret_key even if agent_stub_api_base_url is set.
+    tunnel_with_url = ServerSettings(
+        _env_file=None,
+        agent_stub_channel_mode="tunnel",
+        agent_stub_api_base_url="https://stub.example/agent-stub",
+        server_secret_key=None,
+    )
+    assert tunnel_with_url.agent_stub_channel_mode == "tunnel"
+
+    # auto / direct require server_secret_key when agent_stub_api_base_url is set.
+    for mode in ("auto", "direct"):
+        with pytest.raises(ValidationError, match="DIFY_AGENT_SERVER_SECRET_KEY"):
+            ServerSettings(
+                _env_file=None,
+                agent_stub_channel_mode=mode,  # type: ignore[arg-type]
+                agent_stub_api_base_url="https://stub.example/agent-stub",
+                server_secret_key=None,
+            )
+
+    # sandbox_files_base_url: NOT required when local without endpoint and no agent_stub_api_base_url.
+    local_no_ep = ServerSettings(_env_file=None, inner_api_key="inner-secret")
+    assert local_no_ep.sandbox_files_base_url is None
+
+    # sandbox_files_base_url: NOT required in direct mode when agent_stub_api_base_url is None even with backend.
+    direct_no_url = ServerSettings(
+        _env_file=None,
+        agent_stub_channel_mode="direct",
+        runtime_backend="e2b",
+        inner_api_key="inner-secret",
+    )
+    assert direct_no_url.sandbox_files_base_url is None
+
+    # sandbox_files_base_url: REQUIRED in auto/tunnel when inner_api_key + configured backend.
+    for kwargs in (
+        {"runtime_backend": "local", "local_sandbox_endpoint": "http://127.0.0.1:5004"},
+        {"runtime_backend": "e2b"},
+        {"runtime_backend": "enterprise"},
+        {"runtime_backend": "openshell"},
+    ):
+        for mode in ("auto", "tunnel"):
+            with pytest.raises(ValidationError, match="DIFY_AGENT_SANDBOX_FILES_BASE_URL"):
+                ServerSettings(
+                    _env_file=None,
+                    agent_stub_channel_mode=mode,  # type: ignore[arg-type]
+                    inner_api_key="inner-secret",
+                    **kwargs,
+                )

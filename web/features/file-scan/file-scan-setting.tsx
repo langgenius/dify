@@ -22,11 +22,10 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -113,7 +112,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
   const typeLabel = useFileScanProviderTypeLabel()
   const titleId = useId()
   const enableDescriptionId = useId()
-  const canManageScanners = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const { canManageCredential: canManageScanners } = useCredentialPermissions()
   const { current, disabled, isError, product, refetch, saveError, scannerMissing, update } =
     controller
   const providersQuery = useQuery(consoleQuery.fileScan.providers.get.queryOptions())
@@ -122,7 +121,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
   const layout = layoutClassNames[product]
   const rowClassName = cn('flex min-w-0 flex-col items-stretch gap-2', layout.row)
   const labelClassName = cn(
-    'mb-0 flex min-h-7 shrink-0 items-center py-0 pt-1 system-sm-semibold text-text-secondary',
+    'flex min-h-7 shrink-0 items-center py-0 pt-1 system-sm-semibold text-text-secondary',
     layout.label,
   )
 

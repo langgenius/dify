@@ -12,25 +12,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { AppMetadataForm } from '@/app/components/app/app-metadata'
-import DSLConfirmModal from '@/app/components/app/create-from-dsl-modal/dsl-confirm-modal'
 import AppTypeSelector from '@/app/components/app/type-selector'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getTemplateImportSource } from '@/app/components/explore/template-import'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useCanImportAgents } from '@/features/agent-v2/permissions'
-import { useImportDSL } from '@/hooks/use-import-dsl'
+import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
+import { useImportDSL } from '@/features/app-creation/use-import-dsl'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import AppCard from '../app-card'
-import Sidebar, { AppCategories, AppCategoryLabel } from './sidebar'
+import { AppCategories } from './constants'
+import Sidebar, { AppCategoryLabel } from './sidebar'
 
 const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
 
@@ -59,7 +59,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   const [keywords, setKeywords] = useState('')
   const debouncedKeywords = useDebouncedValue(keywords, 500)
   const searchKeywords = keywords ? debouncedKeywords : ''
-  const searchInputRef = React.useRef<HTMLInputElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   const handleClearSearch = () => {
     setKeywords('')
@@ -67,7 +67,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   }
 
   const [currentType, setCurrentType] = useState<AppType[]>([])
-  const [currCategory, setCurrCategory] = useState<AppCategories | string>(allCategoriesEn)
+  const [currCategory, setCurrCategory] = useState<string>(allCategoriesEn)
 
   const { data, isLoading } = useQuery(
     consoleQuery.explore.apps.get.queryOptions({
@@ -128,11 +128,13 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     )
   }, [searchKeywords, filteredList])
 
-  const [currApp, setCurrApp] = React.useState<RecommendedAppResponse | null>(null)
-  const [previewApp, setPreviewApp] = React.useState<RecommendedAppResponse | null>(null)
-  const [isShowCreateModal, setIsShowCreateModal] = React.useState(false)
-  const createNameRef = React.useRef<HTMLInputElement>(null)
-  const [showDSLConfirmModal, setShowDSLConfirmModal] = React.useState(false)
+  const [currApp, setCurrApp] = useState<RecommendedAppResponse | null>(null)
+  const [previewApp, setPreviewApp] = useState<RecommendedAppResponse | null>(null)
+  const [retainedPreviewApp, setRetainedPreviewApp] = useState<RecommendedAppResponse | null>(null)
+  if (previewApp && previewApp !== retainedPreviewApp) setRetainedPreviewApp(previewApp)
+  const [isShowCreateModal, setIsShowCreateModal] = useState(false)
+  const createNameRef = useRef<HTMLInputElement>(null)
+  const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
   const onCreate = async ({
     name,
     icon_type,
@@ -144,10 +146,9 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     try {
       const detail = await queryClient.query({
         ...consoleQuery.explore.apps.byAppId.get.queryOptions({
-          context: { silent: true },
+          meta: { errorToast: false },
           input: { params: { app_id: currApp.app_id } },
         }),
-        staleTime: 0,
       })
       if (
         !canCreateTemplate(detail.mode) ||
@@ -248,7 +249,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
                 <IconButton
                   size="sm"
                   aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:ring-inset"
+                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:-outline-offset-2"
                   onClick={handleClearSearch}
                 >
                   <span aria-hidden className="i-ri-close-circle-fill size-3.5" />
@@ -350,25 +351,25 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
           )}
         </DialogContent>
       </Dialog>
-      {showDSLConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={() => setShowDSLConfirmModal(false)}
-          onConfirm={onConfirmDSL}
-          confirmLoading={isFetching}
-        />
-      )}
-      {previewApp && (
+      <DSLConfirmModal
+        open={showDSLConfirmModal}
+        versions={versions}
+        onCancel={() => setShowDSLConfirmModal(false)}
+        onConfirm={onConfirmDSL}
+        confirmLoading={isFetching}
+      />
+      {retainedPreviewApp && (
         <TryApp
-          appId={previewApp.app_id}
-          canTrial={previewApp.can_trial}
-          categories={previewApp.categories}
-          templateName={previewApp.app?.name}
-          templateMode={previewApp.app?.mode}
-          canCreate={canCreateTemplate(previewApp.app?.mode)}
+          open={Boolean(previewApp)}
+          appId={retainedPreviewApp.app_id}
+          canTrial={retainedPreviewApp.can_trial}
+          categories={retainedPreviewApp.categories}
+          templateName={retainedPreviewApp.app?.name}
+          templateMode={retainedPreviewApp.app?.mode}
+          canCreate={canCreateTemplate(retainedPreviewApp.app?.mode)}
           onClose={() => setPreviewApp(null)}
           onCreate={() => {
-            setCurrApp(previewApp)
+            setCurrApp(retainedPreviewApp)
             setPreviewApp(null)
             setIsShowCreateModal(true)
           }}
@@ -378,7 +379,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   )
 }
 
-export default React.memo(Apps)
+export default memo(Apps)
 
 function NoTemplateFound() {
   const { t } = useTranslation(['app'])

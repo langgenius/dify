@@ -1,13 +1,12 @@
 'use client'
-import type { FC } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { CodeLanguage } from '../../../code/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditorHeightResizeWrap from '@/app/components/app/configuration/config-prompt/prompt-editor-height-resize-wrap'
 import FileListInLog from '@/app/components/base/file-uploader/file-list-in-log'
@@ -16,12 +15,12 @@ import CodeGeneratorButton from '../code-generator-button'
 import ToggleExpandBtn from '../toggle-expand-btn'
 import Wrap from './wrap'
 
-type Props = Readonly<{
+type Props = {
   nodeId?: string
   className?: string
-  title: React.JSX.Element | string
-  headerRight?: React.JSX.Element
-  children: React.JSX.Element
+  title: JSX.Element | string
+  headerRight?: JSX.Element
+  children: JSX.Element
   minHeight?: number
   value: string
   isFocus: boolean
@@ -34,13 +33,13 @@ type Props = Readonly<{
   }[]
   showFileList?: boolean
   showCodeGenerator?: boolean
-  tip?: React.JSX.Element
+  tip?: JSX.Element
   nodesOutputVars?: NodeOutPutVar[]
   availableNodes?: Node[]
-  footer?: React.ReactNode
-}>
+  footer?: ReactNode
+}
 
-const Base: FC<Props> = ({
+const Base = ({
   nodeId,
   className,
   title,
@@ -57,7 +56,7 @@ const Base: FC<Props> = ({
   showCodeGenerator = false,
   tip,
   footer,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common'])
   const ref = useRef<HTMLDivElement>(null)
   const { wrapClassName, wrapStyle, isExpand, setIsExpand, editorExpandHeight } = useToggleExpend({
@@ -69,7 +68,7 @@ const Base: FC<Props> = ({
   const editorContentMinHeight = minHeight - 28
   const [editorContentHeight, setEditorContentHeight] = useState(editorContentMinHeight)
 
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [isCopied, setIsCopied] = useState(false)
   const handleCopy = useCallback(() => {
     copy(value)
     setIsCopied(true)
@@ -93,6 +92,7 @@ const Base: FC<Props> = ({
         <div className="flex h-7 items-center justify-between ps-3 pe-2 pt-1">
           <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
           <div
+            role="presentation"
             className="flex items-center"
             onClick={(e) => {
               e.nativeEvent.stopImmediatePropagation()
@@ -116,10 +116,7 @@ const Base: FC<Props> = ({
               onClick={handleCopy}
             >
               {!isCopied ? (
-                <span
-                  aria-hidden="true"
-                  className="i-custom-vender-line-files-copy size-4 cursor-pointer"
-                />
+                <span aria-hidden="true" className="i-custom-vender-line-files-copy size-4" />
               ) : (
                 <span aria-hidden="true" className="i-custom-vender-line-files-copy-check size-4" />
               )}
@@ -144,4 +141,4 @@ const Base: FC<Props> = ({
     </Wrap>
   )
 }
-export default React.memo(Base)
+export default memo(Base)

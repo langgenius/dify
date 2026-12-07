@@ -2,18 +2,17 @@ import type { IconInfo } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import PublishAsKnowledgePipelineModal from '../../publish-as-knowledge-pipeline-modal'
@@ -27,10 +26,9 @@ const Publisher = () => {
   const canPipelineRelease = useHooksStore((s) => s.accessControl.canReleaseAndVersion)
   const docLink = useDocLink()
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
-  const queryClient = useQueryClient()
   const { mutateAsync: publishAsCustomizedPipeline } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.customized.publish.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const [showPublishAsKnowledgePipelineModal, setShowPublishAsKnowledgePipelineModal] =
@@ -70,22 +68,17 @@ const Publisher = () => {
                 <span className="system-xs-regular text-text-secondary">
                   {t(($) => $['publishTemplate.success.tip'], { ns: 'datasetPipeline' })}
                 </span>
-                <Link
+                <TextLink
                   href={docLink()}
                   target="_blank"
-                  className="inline-block system-xs-medium-uppercase text-text-accent"
+                  className="inline-block system-xs-medium-uppercase"
                 >
                   {t(($) => $['publishTemplate.success.learnMore'], { ns: 'datasetPipeline' })}
-                </Link>
+                </TextLink>
               </div>
             ),
           },
         )
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.rag.pipeline.templates.get.queryKey({
-            input: { query: { type: 'customized' } },
-          }),
-        })
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -96,14 +89,7 @@ const Publisher = () => {
         hidePublishAsKnowledgePipelineModal()
       }
     },
-    [
-      docLink,
-      hidePublishAsKnowledgePipelineModal,
-      queryClient,
-      pipelineId,
-      publishAsCustomizedPipeline,
-      t,
-    ],
+    [docLink, hidePublishAsKnowledgePipelineModal, pipelineId, publishAsCustomizedPipeline, t],
   )
 
   return (
@@ -114,7 +100,7 @@ const Publisher = () => {
           render={
             <Button className="px-2" variant="primary" disabled={!canPipelineRelease}>
               <span>{t(($) => $['common.publish'], { ns: 'workflow' })}</span>
-              <RiArrowDownSLine className="size-4" />
+              <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
             </Button>
           }
         />
@@ -134,13 +120,12 @@ const Publisher = () => {
           />
         </PopoverContent>
       </Popover>
-      {showPublishAsKnowledgePipelineModal && (
-        <PublishAsKnowledgePipelineModal
-          confirmDisabled={isPublishingAsCustomizedPipeline}
-          onConfirm={handlePublishAsKnowledgePipeline}
-          onCancel={hidePublishAsKnowledgePipelineModal}
-        />
-      )}
+      <PublishAsKnowledgePipelineModal
+        open={showPublishAsKnowledgePipelineModal}
+        confirmDisabled={isPublishingAsCustomizedPipeline}
+        onConfirm={handlePublishAsKnowledgePipeline}
+        onCancel={hidePublishAsKnowledgePipelineModal}
+      />
     </>
   )
 }
