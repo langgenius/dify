@@ -1,7 +1,7 @@
 import type { FileTypeSelectOption } from './types'
 import * as React from 'react'
 import Badge from '@/app/components/base/badge'
-import InputTypeIcon from './icon'
+import InputTypeIcon from './input-type-icon'
 
 type OptionProps = {
   option: FileTypeSelectOption

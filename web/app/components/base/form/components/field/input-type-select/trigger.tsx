@@ -1,7 +1,7 @@
 import type { FileTypeSelectOption } from './types'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import InputTypeIcon from './icon'
+import InputTypeIcon from './input-type-icon'
 
 type TriggerProps = {
   option: FileTypeSelectOption | undefined
