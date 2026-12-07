@@ -1,0 +1,41 @@
+# Advisory container image audit. Reports findings without failing CI.
+# Docs: https://github.com/amirparsadd/imgaudit
+name: Container image audit
+
+on:
+  pull_request:
+    paths:
+      - '**/Dockerfile'
+      - '**/Dockerfile.*'
+      - '**/*.Dockerfile'
+      - '**/Containerfile'
+      - '**/compose.y*ml'
+      - '**/docker-compose*.y*ml'
+      - '**/*.hcl'
+      - '.github/workflows/imgaudit.yml'
+      - '.imgaudit.yaml'
+  schedule:
+    # Mondays at 06:00 UTC: catch images that went end-of-life or stale.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imgaudit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run imgaudit
+        uses: amirparsadd/imgaudit@49a764e # v1.1.2
+        with:
+          version: v1.1.2
+          fail-on: none
+          format: github

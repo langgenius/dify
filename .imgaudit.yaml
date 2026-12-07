@@ -1,0 +1,7 @@
+# Advisory imgaudit configuration: report findings but never fail CI.
+fail-on: none
+
+# Images published by Dify itself. Auditing their tags would only report the
+# project's own release cadence, not an upstream dependency risk.
+ignore-images:
+  - langgenius/*
