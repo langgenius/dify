@@ -1805,7 +1805,7 @@ class TestWorkflowToolAgentStatisticsCases:
             )
             message.conversation_id = conversation.id
             message.from_source = ConversationFromSource.API
-            message.invoke_from = _agent_observability_service_InvokeFrom.WEB_APP
+            message.invoke_from = InvokeFrom.WEB_APP
             message.from_account_id = None
             message.from_end_user_id = end_user_id
             sqlite_session.add(message)
@@ -1856,7 +1856,7 @@ class TestWorkflowToolAgentStatisticsCases:
         repeat.conversation_id = message.conversation_id
         repeat.workflow_run_id = message.workflow_run_id
         repeat.from_source = ConversationFromSource.API
-        repeat.invoke_from = _agent_observability_service_InvokeFrom.WEB_APP
+        repeat.invoke_from = InvokeFrom.WEB_APP
         repeat.from_account_id = None
         repeat.from_end_user_id = "end-user-1"
         sqlite_session.add(repeat)
