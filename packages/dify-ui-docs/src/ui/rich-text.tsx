@@ -22,6 +22,10 @@ function Inline({ nodes }: { nodes: RichTextInline[] }) {
   })
 }
 
+function RichTextInlineView({ value }: { value: RichTextInline[] }) {
+  return <Inline nodes={value} />
+}
+
 function RichTextView({ value, className }: { value: RichText; className?: string }) {
   return value.map((paragraph, index) => (
     <p key={index} className={className}>
@@ -30,4 +34,4 @@ function RichTextView({ value, className }: { value: RichText; className?: strin
   ))
 }
 
-export { RichTextView }
+export { RichTextInlineView, RichTextView }
