@@ -3,7 +3,7 @@ name = "dify-trace-langsmith"
 version = "0.0.1"
 dependencies = [
     "dify-trace-sdk",
-    "langsmith==0.16.2",
+    "langsmith==0.16.7",
 ]
 description = "Dify ops tracing provider (LangSmith)."
 
