@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 import pytest
+from opentelemetry.instrumentation.system_metrics import SystemMetricsInstrumentor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import (
     Gauge,
@@ -102,6 +103,25 @@ def test_records_durations_on_the_existing_collection_cycle(
     stopped = telemetry.collect()["dify.gc.duration"].data
     assert isinstance(stopped, Histogram)
     assert stopped.data_points[0].count == 1
+
+
+def test_stopping_twice_leaves_the_second_call_without_effect(
+    telemetry: Metrics, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uninstrumented: list[object] = []
+    original = SystemMetricsInstrumentor.uninstrument
+
+    def record(self: SystemMetricsInstrumentor, **kwargs: object) -> None:
+        uninstrumented.append(self)
+        original(self, **kwargs)
+
+    monkeypatch.setattr(SystemMetricsInstrumentor, "uninstrument", record)
+    callbacks = len(gc.callbacks)
+    telemetry.stop()
+    telemetry.stop()
+    telemetry.closed = True
+    assert len(gc.callbacks) == callbacks - 1
+    assert len(uninstrumented) <= 1
 
 
 def test_startup_count_is_cached_and_startup_duration_is_separate(
