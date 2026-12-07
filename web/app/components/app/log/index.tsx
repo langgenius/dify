@@ -3,7 +3,6 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { FC } from 'react'
 import type { QueryParam } from './log-filters'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
@@ -11,6 +10,16 @@ import { parseAsInteger, useQueryState } from 'nuqs'
 import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
@@ -189,21 +198,17 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
             page={page}
             totalPages={totalPages}
             onPageChange={(nextPage) => void setPageParam(nextPage === 1 ? null : nextPage)}
-            labels={{
-              previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-              next: t(($) => $['pagination.next'], { ns: 'common' }),
-              editPageNumber: (page, totalPages) =>
-                t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-              pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-            }}
-            pageSize={{
-              value: limit,
-              options: [10, 25, 50],
-              onValueChange: setLimit,
-              label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-              ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-            }}
-          />
+          >
+            <PaginationContent>
+              <PaginationNavigation>
+                <PaginationPrevious />
+                <PaginationPageJump />
+                <PaginationNext />
+              </PaginationNavigation>
+              <PaginationPageList />
+              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+            </PaginationContent>
+          </Pagination>
         ) : null}
       </div>
     </div>

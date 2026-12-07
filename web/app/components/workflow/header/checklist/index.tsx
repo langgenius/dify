@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { ChecklistItem } from '../../hooks/use-checklist'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -24,20 +25,27 @@ import { getWorkflowPathDepthIssue } from '../../utils/workflow'
 import { ChecklistNodeGroup } from './node-group'
 import { ChecklistPluginGroup } from './plugin-group'
 
-type WorkflowChecklistProps = {
+export type WorkflowChecklistProps = {
   disabled: boolean
   showGoTo?: boolean
   onItemClick?: (item: ChecklistItem) => void
 }
 
-const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowChecklistProps) => {
+export const ChecklistView = ({
+  disabled,
+  showGoTo = true,
+  onItemClick,
+  needWarningNodes,
+  maxDepth,
+  renderActions,
+}: WorkflowChecklistProps &
+  ReturnType<typeof useChecklist> & {
+    renderActions?: (close: () => void) => ReactNode
+  }) => {
   const { t } = useTranslation(['common', 'workflow'])
   const triggerId = useId()
   const open = useStore((state) => state.checklistOpen)
   const setOpen = useStore((state) => state.setChecklistOpen)
-  const nodes = useNodes()
-  const connections = useWorkflowConnections()
-  const { needWarningNodes, maxDepth } = useChecklist(nodes, connections)
   const isApp = useAtomValue(editorResourceKindAtom) === 'app'
   const { data: depthLimit } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -50,7 +58,6 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
   const { handleNodeSelect } = useNodesInteractions()
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const checklistLabel = t(($) => $['panel.checklist'], { ns: 'workflow' })
-
   const { pluginItems, nodeItems } = useMemo(() => {
     const plugins: ChecklistItem[] = []
     const regular: ChecklistItem[] = []
@@ -60,7 +67,6 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
     }
     return { pluginItems: plugins, nodeItems: regular }
   }, [needWarningNodes])
-
   const handleItemClick = (item: ChecklistItem) => {
     if (onItemClick) onItemClick(item)
     else {
@@ -167,6 +173,7 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                   onItemClick={handleItemClick}
                 />
               ))}
+              {renderActions?.(() => setOpen(false))}
             </div>
           ) : (
             <div className="mx-4 mb-3 rounded-lg py-4 text-center text-xs text-text-tertiary">
@@ -178,6 +185,13 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
       </PopoverContent>
     </Popover>
   )
+}
+
+const WorkflowChecklist = (props: WorkflowChecklistProps) => {
+  const nodes = useNodes()
+  const connections = useWorkflowConnections()
+  const checklist = useChecklist(nodes, connections)
+  return <ChecklistView {...props} {...checklist} />
 }
 
 export default memo(WorkflowChecklist)

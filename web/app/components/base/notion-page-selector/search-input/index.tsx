@@ -32,7 +32,7 @@ const SearchInput = ({ value, onChange }: SearchInputProps) => {
         <button
           type="button"
           aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-          className="flex size-4 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+          className="flex size-4 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           onClick={handleClear}
         >
           <span

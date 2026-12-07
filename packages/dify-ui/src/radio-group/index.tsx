@@ -100,6 +100,10 @@ function Radio<Value = string>({ className, ...props }: RadioProps<Value>) {
 
 type RadioSkeletonProps = React.ComponentProps<'div'>
 
+/**
+ * A loading placeholder in the shape of a radio button.
+ * Renders a `<div>` element.
+ */
 function RadioSkeleton({ className, ...props }: RadioSkeletonProps) {
   return (
     <div

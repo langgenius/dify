@@ -253,9 +253,7 @@ def test_search_acts_as_the_member_and_bounds_its_output() -> None:
     assert kwargs["tenant_id"] == "tenant"
     assert kwargs["account_id"] == "acct"
     assert kwargs["control_space_id"] == "kb-1"
-    payload = kwargs["payload"]
-    assert isinstance(payload, KnowledgeFSRetrievalTestPayload)
-    assert payload.include_text is True
+    assert kwargs["payload"] == KnowledgeFSRetrievalTestPayload(query="refunds", include_text=True)
     assert events[-1]["ok"]
     assert events[-1]["tool"] == "search"
     assert events[-1]["grant_id"] == "grant"

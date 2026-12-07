@@ -1,4 +1,5 @@
 import logging
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -26,6 +27,7 @@ from repositories.agent.agent_debug_conversations import (
     stage_agent_preview_rotation,
 )
 from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_knowledge_repository import read_agent_knowledge_space_roles
 from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
     load_published_workflows_by_agent_id,
@@ -53,6 +55,7 @@ from services.agent.errors import (
 from services.agent.knowledge_spaces import validate_agent_knowledge_spaces
 from services.entities.agent_entities import RosterAgentCreatePayload, RosterAgentUpdatePayload
 from services.file_reference_parser import added_trusted_upload_file_ids
+from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.rbac_agent_access_service import initialize_agent_rbac_access
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
@@ -230,7 +233,11 @@ class AgentRosterService:
     ) -> Agent:
         ComposerConfigValidator.validate_agent_soul(payload.agent_soul)
         validate_agent_knowledge_spaces(
-            session=self._session, tenant_id=tenant_id, account_id=account_id, agent_soul=payload.agent_soul
+            read_roles=partial(read_agent_knowledge_space_roles, self._session),
+            rbac=DifyKnowledgeFSProductRBACPort(),
+            tenant_id=tenant_id,
+            account_id=account_id,
+            agent_soul=payload.agent_soul,
         )
 
         agent = Agent(

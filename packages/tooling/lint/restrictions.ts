@@ -74,6 +74,12 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       importNames: ['useLocalStorageState'],
       message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
     },
+    {
+      name: 'ahooks',
+      importNames: ['useInfiniteScroll'],
+      message:
+        'Do not use ahooks useInfiniteScroll. Use InfiniteScrollSentinel from @/app/components/base/infinite-scroll-sentinel instead.',
+    },
   ],
   patterns: [
     {
@@ -285,7 +291,7 @@ const difyUiTestRestrictedProperties: RestrictedProperty[] = [
   {
     property: 'toHaveClass',
     message:
-      'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui/docs/testing.md).',
+      'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui-docs/content/contributing/testing/index.mdx).',
   },
 ]
 
@@ -364,12 +370,15 @@ export const webServiceAndStorageOverrides = [
   },
 ] satisfies OxlintOverride[]
 
-/** Property restriction forbidding `.toHaveClass` in `packages/dify-ui` tests. */
+/** Property restriction forbidding `.toHaveClass` in Dify UI and docs tests. */
 export const difyUiTestRestrictionsOverride = {
   files: [
     'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
   ],
   rules: {
     'no-restricted-properties': restrictProperties(difyUiTestRestrictedProperties),

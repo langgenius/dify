@@ -187,7 +187,7 @@ describe('NumberField wrapper', () => {
   })
 })
 
-describe('Invalid focus colors', () => {
+describe('NumberField invalid focus colors', () => {
   it.each(['light', 'dark'])(
     'preserves error colors through keyboard and pointer focus in %s',
     async (theme) => {
