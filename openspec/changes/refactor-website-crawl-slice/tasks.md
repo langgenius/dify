@@ -73,7 +73,7 @@ Verification commands run from the repository root unless noted. "Targeted tests
 
 ### Review follow-up
 
-- [x] 2.29 Refuse a stored credential whose `base_url` is not text instead of falling back to the provider's public endpoint, and keep the datasource plugin id and API key field of each provider in the credential gateway instead of the domain enum. Verify: `services/data_source/website_crawl/gateways/test_credentials.py`.
+- [x] 2.29 Refuse a stored credential whose `base_url` or API key is not text instead of reading it as missing and falling back to the provider's public endpoint, and keep the datasource plugin id and API key field of each provider in the credential gateway instead of the domain enum. Verify: `services/data_source/website_crawl/gateways/test_credentials.py`.
 - [x] 2.30 Refuse `includes` or `excludes` that are not text instead of starting the crawl without the filter. Verify: `services/data_source/website_crawl/test_crawling.py`.
 - [x] 2.31 Report a start marker and retained results as separate evidence; `decide_claim` accepts retained results only for a provider that retains completed results. Verify: `domain/website_crawl/test_job_ref.py`, `repositories/data_source/test_website_crawl_job_repository.py`.
 - [x] 2.32 Group stored sources by job before the retention checks, so cleanup compares each job only with its own sources. Verify: `services/data_source/website_crawl/test_retention.py`.

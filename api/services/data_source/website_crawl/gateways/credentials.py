@@ -45,9 +45,9 @@ class DatasourceCredentialGateway:
     def read_credential(self, workspace_id: str, provider: WebsiteCrawlProvider) -> StoredProviderCredential:
         """Read the workspace's stored credential for a provider.
 
-        Raises ``WebsiteCrawlCredentialError`` when the credential cannot be read, or when it configures an
-        endpoint that is not text: falling back to the provider's public endpoint would send the request
-        and the API key somewhere the workspace did not choose.
+        Raises ``WebsiteCrawlCredentialError`` when the credential cannot be read, or when its API key or
+        endpoint is stored as something other than text. Reading a wrongly typed endpoint as "none" would
+        send the request and the API key to the provider's public endpoint, which the workspace did not choose.
         """
         plugin_credential = _plugin_credential(provider)
         try:
@@ -58,6 +58,8 @@ class DatasourceCredentialGateway:
             raise WebsiteCrawlCredentialError(str(error)) from error
         api_key = stored.get(plugin_credential.api_key_field)
         base_url = stored.get("base_url")
+        if api_key is not None and not isinstance(api_key, str):
+            raise WebsiteCrawlCredentialError("Invalid provider API key")
         if base_url is not None and not isinstance(base_url, str):
             raise WebsiteCrawlCredentialError("Invalid provider base URL")
-        return StoredProviderCredential(api_key=api_key if isinstance(api_key, str) else None, base_url=base_url)
+        return StoredProviderCredential(api_key=api_key, base_url=base_url)

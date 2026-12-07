@@ -68,6 +68,16 @@ def test_a_configured_endpoint_that_is_not_text_is_refused_instead_of_falling_ba
         )
 
 
+@pytest.mark.parametrize("api_key", [42, ["secret-key"], {"key": "secret-key"}, False])
+def test_an_api_key_that_is_not_text_is_refused_instead_of_read_as_missing(api_key: object) -> None:
+    datasource_credentials = _DatasourceCredentials(stored={"firecrawl_api_key": api_key})
+
+    with pytest.raises(WebsiteCrawlCredentialError, match="Invalid provider API key"):
+        DatasourceCredentialGateway(datasource_credentials=datasource_credentials).read_credential(
+            "tenant-1", WebsiteCrawlProvider.FIRECRAWL
+        )
+
+
 def test_a_credential_that_cannot_be_refreshed_is_a_credential_error_with_its_message() -> None:
     datasource_credentials = _DatasourceCredentials(
         error=DatasourceCredentialUnavailableError("Failed to refresh datasource credentials for provider firecrawl")
