@@ -80,6 +80,14 @@ if TYPE_CHECKING:
     from pydantic_ai.models import ModelRequestContext
 
 
+_RECEIPT_PREFIX = "[receipt]"
+
+
+def _is_receipt_instruction(part: InstructionPart) -> bool:
+    """Return whether an instruction part is a previously injected receipt line."""
+    return part.content.startswith(_RECEIPT_PREFIX)
+
+
 @runtime_checkable
 class _HasAccumulatedUsage(Protocol):
     """A model exposing the complete gateway usage it accumulated for one run."""
@@ -132,15 +140,25 @@ class ReceiptCapability(AbstractCapability[Deps]):
         request-scoped and never accumulates in the agent's message history.
         Occupancy is estimated once here (post-compaction, per attempt) and
         reused for the emitted ``ContextUsageMeasuredEvent``.
+
+        A context-overflow retry re-runs this hook from the already-prepared
+        request, so a receipt may already be present. Any earlier receipt is
+        dropped before appending this turn's line, and the usage event is only
+        emitted when no receipt was there, keeping one line and one event per
+        prepared request.
         """
         model = request_context.model
+        parameters = request_context.model_request_parameters
+        existing_parts = parameters.instruction_parts or []
+        is_retry = any(_is_receipt_instruction(part) for part in existing_parts)
         used_tokens = estimate_context_tokens(
             list(request_context.messages),
             self.tokenizer,
-            model_request_parameters=request_context.model_request_parameters,
+            model_request_parameters=parameters,
         )
         window_tokens = self._resolve_window(request_context)
-        await self._emit_context_usage(ctx, used_tokens=used_tokens, window_tokens=window_tokens)
+        if not is_retry:
+            await self._emit_context_usage(ctx, used_tokens=used_tokens, window_tokens=window_tokens)
         prompt_tokens, completion_tokens = _reported_tokens(model, ctx.usage)
         receipt = render_receipt(
             turn=ctx.usage.requests + 1,
@@ -150,9 +168,8 @@ class ReceiptCapability(AbstractCapability[Deps]):
             completion_tokens=completion_tokens,
             elapsed_seconds=None if self._started_at is None else time.monotonic() - self._started_at,
         )
-        parameters = request_context.model_request_parameters
         parts = [
-            *(parameters.instruction_parts or []),
+            *(part for part in existing_parts if not _is_receipt_instruction(part)),
             InstructionPart(content=receipt, dynamic=True, on_change="rewrite"),
         ]
         return replace(request_context, model_request_parameters=replace(parameters, instruction_parts=parts))
@@ -161,9 +178,10 @@ class ReceiptCapability(AbstractCapability[Deps]):
         """Emit the per-turn context-usage event from the receipt's single estimate.
 
         Mirrors ``ReportContextUsage``: an unknown window falls back to the
-        harness default and is marked ``resolved=False``. Capability events are
-        filtered out of the serialized run-event stream, so this is purely an
-        in-process signal for ``on_event`` subscribers.
+        harness default and is marked ``resolved=False``. ``fraction`` can exceed
+        1.0 when the request overflows before truncation, matching the harness.
+        Capability events are filtered out of the serialized run-event stream, so
+        this is purely an in-process signal for ``on_event`` subscribers.
         """
         resolved = window_tokens is not None and window_tokens > 0
         event_window = window_tokens if resolved else DEFAULT_CONTEXT_WINDOW
@@ -205,7 +223,7 @@ def render_receipt(
     ]
     if elapsed_seconds is not None:
         fields.append(f"elapsed={elapsed_seconds:.1f}s")
-    return "[receipt] " + "; ".join(fields)
+    return f"{_RECEIPT_PREFIX} " + "; ".join(fields)
 
 
 def _occupancy(used_tokens: int, window_tokens: int | None) -> str:

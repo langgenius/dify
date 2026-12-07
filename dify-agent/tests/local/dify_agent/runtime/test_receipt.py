@@ -1,4 +1,6 @@
+import asyncio
 import json
+from dataclasses import dataclass
 from decimal import Decimal
 
 import httpx
@@ -11,8 +13,10 @@ from pydantic_ai.messages import (
     ToolCallPart,
     UserPromptPart,
 )
+from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.compaction import ContextUsageMeasuredEvent
 
 from dify_agent.adapters.llm import DifyApiLLMProvider, DifyLLMAdapterModel
@@ -260,3 +264,46 @@ def test_receipt_turn_number_advances_across_turns() -> None:
     assert len(seen) == 2
     assert "turn=1" in seen[0]
     assert "turn=2" in seen[1]
+
+
+@dataclass
+class _RetryRequestContext:
+    """Minimal stand-in for ``ModelRequestContext`` for the retry unit test."""
+
+    model: object
+    messages: list[object]
+    model_request_parameters: ModelRequestParameters
+
+
+class _RetryRunContext:
+    """Minimal run context recording emitted capability events."""
+
+    def __init__(self) -> None:
+        self.usage = RunUsage()
+        self.events: list[ContextUsageMeasuredEvent] = []
+
+    async def emit(self, event: ContextUsageMeasuredEvent) -> None:
+        self.events.append(event)
+
+
+def test_repreparing_a_retried_request_keeps_one_receipt_and_one_event() -> None:
+    """An overflow retry re-runs prepare_model_request from the prepared request."""
+    capability = build_receipt_capability(context_window_tokens=4096)
+    ctx = _RetryRunContext()
+    request = _RetryRequestContext(
+        model=TestModel(),
+        messages=[],
+        model_request_parameters=ModelRequestParameters(instruction_parts=[]),
+    )
+
+    prepared = asyncio.run(capability.prepare_model_request(ctx, request))
+    retried = asyncio.run(capability.prepare_model_request(ctx, prepared))
+
+    assert prepared.model_request_parameters.instruction_parts is not None
+    receipts = [
+        part
+        for part in (retried.model_request_parameters.instruction_parts or [])
+        if part.content.startswith("[receipt]")
+    ]
+    assert len(receipts) == 1
+    assert len(ctx.events) == 1
