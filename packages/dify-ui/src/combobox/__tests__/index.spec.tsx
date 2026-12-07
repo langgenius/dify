@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Button } from '../../button'
 import { Field, FieldLabel } from '../../field'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
 import {
   Combobox,
   ComboboxChip,
@@ -648,6 +650,38 @@ describe('Combobox wrappers', () => {
         .element(screen.getByRole('button', { name: 'Remove Maya' }))
         .not.toHaveAttribute('aria-label')
     })
+
+    it('should remove a selected chip when its remove button is clicked', async () => {
+      const screen = await render(
+        <Combobox items={['Maya', 'Liam']} multiple defaultValue={['Maya', 'Liam']}>
+          <ComboboxInputGroup>
+            <ComboboxChips>
+              <ComboboxValue<string, true>>
+                {(selectedValue) => (
+                  <React.Fragment>
+                    {selectedValue?.map((item) => (
+                      <ComboboxChip key={item}>
+                        <span>{item}</span>
+                        <ComboboxChipRemove aria-label={`Remove ${item}`} />
+                      </ComboboxChip>
+                    ))}
+                    <ComboboxInput aria-label="Reviewers" />
+                  </React.Fragment>
+                )}
+              </ComboboxValue>
+            </ComboboxChips>
+          </ComboboxInputGroup>
+        </Combobox>,
+      )
+
+      await expect.element(screen.getByText('Maya')).toBeVisible()
+      await expect.element(screen.getByText('Liam')).toBeVisible()
+
+      await screen.getByRole('button', { name: 'Remove Liam' }).click()
+
+      await expect.element(screen.getByText('Liam')).not.toBeInTheDocument()
+      await expect.element(screen.getByText('Maya')).toBeVisible()
+    })
   })
 
   describe('Interactive flows', () => {
@@ -752,6 +786,52 @@ describe('Combobox wrappers', () => {
       await expect.element(trigger).toHaveTextContent('Website crawler')
       await expect
         .element(screen.getByRole('dialog', { name: 'Data source' }))
+        .not.toBeInTheDocument()
+    })
+
+    it('filters and selects options in inline mode inside an external Popover', async () => {
+      function InlinePopoverCombobox() {
+        const [open, setOpen] = React.useState(false)
+        const [value, setValue] = React.useState<DemoOption | null>(null)
+
+        return (
+          <div>
+            <Popover open={open} onOpenChange={setOpen}>
+              <PopoverTrigger render={<Button variant="secondary" />}>Choose source</PopoverTrigger>
+              <PopoverContent className="w-80 p-0">
+                <PopoverTitle className="sr-only">Choose source</PopoverTitle>
+                <Combobox
+                  inline
+                  open={open}
+                  items={dataSourceOptions}
+                  value={value}
+                  onOpenChange={setOpen}
+                  onValueChange={setValue}
+                >
+                  <ComboboxInputGroup>
+                    <ComboboxInput aria-label="Search sources" placeholder="Search sources…" />
+                  </ComboboxInputGroup>
+                  <ComboboxList<DemoOption>>{renderRichOption}</ComboboxList>
+                  <ComboboxEmpty>No sources found</ComboboxEmpty>
+                </Combobox>
+              </PopoverContent>
+            </Popover>
+            <span>Selected: {value?.label ?? 'None'}</span>
+          </div>
+        )
+      }
+
+      const screen = await render(<InlinePopoverCombobox />)
+      await screen.getByRole('button', { name: 'Choose source' }).click()
+      const popover = screen.getByRole('dialog', { name: 'Choose source' })
+      await expect.element(popover).toBeVisible()
+
+      await userEvent.type(popover.getByRole('combobox', { name: 'Search sources' }), 'Notion')
+      await popover.getByRole('option', { name: /Notion/ }).click()
+
+      await expect.element(screen.getByText('Selected: Notion')).toBeVisible()
+      await expect
+        .element(screen.getByRole('dialog', { name: 'Choose source' }))
         .not.toBeInTheDocument()
     })
 

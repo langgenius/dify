@@ -105,8 +105,9 @@ describe('dify-ui-docs demos smoke test', () => {
           </div>,
         )
 
+        const demoHost = screen.container.firstElementChild
         expect(
-          screen.container.innerHTML.trim().length,
+          demoHost?.innerHTML.trim().length ?? 0,
           `Expected demo "${id}" to render non-empty markup.`,
         ).toBeGreaterThan(0)
 

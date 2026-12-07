@@ -58,7 +58,7 @@ describe('Dialog wrapper', () => {
     it('should apply backdrop props to a nested dialog backdrop', async () => {
       const screen = await render(
         <Dialog open>
-          <DialogContent>
+          <DialogContent data-testid="parent-dialog">
             <DialogTitle>Parent dialog</DialogTitle>
             <Dialog open>
               <DialogContent
@@ -78,6 +78,9 @@ describe('Dialog wrapper', () => {
       const backdrop = document.querySelector('#nested-dialog-backdrop')
       expect(backdrop).toBeInstanceOf(HTMLElement)
       expect(getComputedStyle(backdrop as HTMLElement).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      await expect
+        .element(screen.getByTestId('parent-dialog'))
+        .toHaveAttribute('data-nested-dialog-open')
       await expect
         .element(screen.getByRole('dialog', { name: 'Nested dialog' }))
         .not.toHaveAttribute('id', 'nested-dialog-backdrop')

@@ -1,5 +1,6 @@
+import type { AlertDialogActions } from '../index'
 import * as React from 'react'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
@@ -17,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  createAlertDialogHandle,
 } from '../index'
 
 describe('AlertDialog wrapper', () => {
@@ -161,6 +163,85 @@ describe('AlertDialog wrapper', () => {
       await expect.element(dialog).toHaveAttribute('data-open')
 
       await screen.getByRole('button', { name: 'Cancel' }).click()
+      await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
+      await expect.element(trigger).toHaveFocus()
+    })
+
+    it('should invoke AlertDialogConfirmButton onClick without auto-closing until closed via actionsRef', async () => {
+      const onConfirm = vi.fn()
+      let shouldClose = false
+
+      function ConfirmActionDialog() {
+        const actionsRef = React.useRef<AlertDialogActions>(null)
+
+        return (
+          <AlertDialog defaultOpen actionsRef={actionsRef}>
+            <AlertDialogContent>
+              <AlertDialogTitle>Delete project?</AlertDialogTitle>
+              <AlertDialogFooter>
+                <AlertDialogConfirmButton
+                  onClick={() => {
+                    onConfirm()
+                    if (shouldClose) actionsRef.current?.close()
+                  }}
+                >
+                  Delete
+                </AlertDialogConfirmButton>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )
+      }
+
+      const screen = await render(<ConfirmActionDialog />)
+      const confirmButton = screen.getByRole('button', { name: 'Delete' })
+
+      await confirmButton.click()
+      expect(onConfirm).toHaveBeenCalledTimes(1)
+      await expect
+        .element(screen.getByRole('alertdialog', { name: 'Delete project?' }))
+        .toBeVisible()
+
+      shouldClose = true
+      await confirmButton.click()
+      expect(onConfirm).toHaveBeenCalledTimes(2)
+      await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
+    })
+
+    it('should open with detached trigger payload, close through the handle, and restore focus', async () => {
+      function DetachedAlertDialog() {
+        const [handle] = React.useState(() => createAlertDialogHandle<{ name: string }>())
+
+        return (
+          <React.Fragment>
+            <AlertDialogTrigger handle={handle} payload={{ name: 'Staging' }}>
+              Delete Staging
+            </AlertDialogTrigger>
+            <AlertDialog handle={handle}>
+              {({ payload }) => (
+                <AlertDialogContent>
+                  <AlertDialogTitle>Delete {payload?.name}?</AlertDialogTitle>
+                  <AlertDialogFooter>
+                    <AlertDialogConfirmButton onClick={() => handle.close()}>
+                      Confirm
+                    </AlertDialogConfirmButton>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              )}
+            </AlertDialog>
+          </React.Fragment>
+        )
+      }
+
+      const screen = await render(<DetachedAlertDialog />)
+      const trigger = screen.getByRole('button', { name: 'Delete Staging' })
+
+      await trigger.click()
+      await expect
+        .element(screen.getByRole('alertdialog', { name: 'Delete Staging?' }))
+        .toBeVisible()
+
+      await screen.getByRole('button', { name: 'Confirm' }).click()
       await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
       await expect.element(trigger).toHaveFocus()
     })
