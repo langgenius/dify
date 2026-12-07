@@ -62,6 +62,7 @@ class SSETransport:
         self.sse_read_timeout = sse_read_timeout
         self.endpoint_url: str | None = None
         self.event_source: EventSource | None = None
+        self.read_queue: ReadQueue | None = None
 
     def _validate_endpoint_url(self, endpoint_url: str) -> bool:
         """Validate that the endpoint URL matches the connection origin.
@@ -164,14 +165,55 @@ class SSETransport:
         response.raise_for_status()
         logger.debug("Client message sent successfully: %s", response.status_code)
 
-    def post_writer(self, client: httpx.Client, endpoint_url: str, write_queue: WriteQueue):
+    def _report_write_error(
+        self,
+        read_queue: ReadQueue | None,
+        message: SessionMessage | None,
+        exc: Exception,
+    ) -> None:
+        """Forward POST write failures to read_queue so waiting requests abort immediately."""
+        if read_queue is None:
+            return
+
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 401:
+            read_queue.put(exc)
+            return
+
+        if message is not None and isinstance(message.message.root, types.JSONRPCRequest):
+            code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 500
+            error_message = str(exc) or type(exc).__name__
+            read_queue.put(
+                SessionMessage(
+                    types.JSONRPCMessage(
+                        types.JSONRPCError(
+                            jsonrpc="2.0",
+                            id=message.message.root.id,
+                            error=types.ErrorData(code=code, message=error_message),
+                        )
+                    )
+                )
+            )
+            return
+
+        read_queue.put(exc)
+
+    def post_writer(
+        self,
+        client: httpx.Client,
+        endpoint_url: str,
+        write_queue: WriteQueue,
+        read_queue: ReadQueue | None = None,
+    ):
         """Handle writing messages to the server.
 
         Args:
             client: HTTP client to use.
             endpoint_url: The endpoint URL to send messages to.
             write_queue: Queue to read messages from.
+            read_queue: Optional queue to report failed writes back to the session.
         """
+        target_read_queue = read_queue if read_queue is not None else self.read_queue
+        current_message: SessionMessage | None = None
         try:
             while True:
                 try:
@@ -182,14 +224,18 @@ class SSETransport:
                         write_queue.put(message)
                         continue
 
+                    current_message = message
                     self._send_message(client, endpoint_url, message)
+                    current_message = None
 
                 except queue.Empty:
                     continue
         except httpx.ReadError as exc:
             logger.debug("Post writer shutting down normally: %s", exc)
+            self._report_write_error(target_read_queue, current_message, exc)
         except Exception as exc:
             logger.exception("Error writing messages")
+            self._report_write_error(target_read_queue, current_message, exc)
             write_queue.put(exc)
         finally:
             write_queue.put(None)
@@ -239,8 +285,9 @@ class SSETransport:
         write_queue: WriteQueue = queue.Queue()
         status_queue: StatusQueue = queue.Queue()
 
-        # Store event_source for graceful shutdown
+        # Store event_source and read_queue for graceful shutdown and error propagation
         self.event_source = event_source
+        self.read_queue = read_queue
 
         # Start SSE reader thread
         executor.submit(self.sse_reader, event_source, read_queue, status_queue)

@@ -161,10 +161,12 @@ class BaseSession[
         # Initialize executor and future to None for proper cleanup checks
         self._executor: ThreadPoolExecutor | None = None
         self._receiver_future: Future | None = None
+        self._receiver_exception: BaseException | None = None
 
     def __enter__(self) -> Self:
         # The thread pool is dedicated to running `_receive_loop`. Setting `max_workers` to 1
         # ensures no unnecessary threads are created.
+        self._receiver_exception = None
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._receiver_future = self._executor.submit(self._receive_loop)
         return self
@@ -212,6 +214,13 @@ class BaseSession[
         instead.
         """
         self.check_receiver_status()
+        if self._receiver_future and self._receiver_future.done():
+            raise MCPConnectionError(
+                ErrorData(
+                    code=500,
+                    message="No response received",
+                )
+            )
 
         request_id = self._request_id
         self._request_id = request_id + 1
@@ -238,10 +247,19 @@ class BaseSession[
                     break
                 except queue.Empty:
                     self.check_receiver_status()
+                    if self._receiver_future and self._receiver_future.done():
+                        raise MCPConnectionError(
+                            ErrorData(
+                                code=500,
+                                message="No response received",
+                            )
+                        ) from None
                     continue
 
             match response_or_error:
                 case None:
+                    if self._receiver_exception is not None:
+                        raise self._receiver_exception
                     raise MCPConnectionError(
                         ErrorData(
                             code=500,
@@ -311,6 +329,13 @@ class BaseSession[
         Main message processing loop.
         In a real synchronous implementation, this would likely run in a separate thread.
         """
+        try:
+            self._run_receive_loop()
+        finally:
+            for response_queue in list(self._response_streams.values()):
+                response_queue.put(None)
+
+    def _run_receive_loop(self):
         while True:
             try:
                 # Attempt to receive a message (this would be blocking in a synchronous context)
@@ -392,8 +417,9 @@ class BaseSession[
                             self._handle_incoming(RuntimeError(f"Server Error: {message}"))
             except queue.Empty:
                 continue
-            except Exception:
+            except Exception as exc:
                 logger.exception("Error in message processing loop")
+                self._receiver_exception = exc
                 raise
 
     def _received_request(self, responder: RequestResponder[ReceiveRequestT, SendResultT]):

@@ -642,3 +642,63 @@ def test_send_request_session_timeout_retry_6(streams: Streams) -> None:
     with patch.object(session, "check_receiver_status", side_effect=[None, RuntimeError("timeout_broken")]):
         with pytest.raises(RuntimeError, match="timeout_broken"):
             session.send_request(request, MockResult)
+
+
+@pytest.mark.timeout(5)
+def test_send_request_unblocks_when_receive_loop_closes(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=timedelta(seconds=5)
+    )
+    request = MockRequest(method="test", params=MockRequestParams(name="world"))
+
+    import threading
+
+    def close_reader() -> None:
+        write_stream.get(timeout=2)
+        read_stream.put(None)
+
+    t = threading.Thread(target=close_reader, daemon=True)
+    t.start()
+
+    start = time.monotonic()
+    with session:
+        with pytest.raises(MCPConnectionError) as exc:
+            session.send_request(request, MockResult)
+    elapsed = time.monotonic() - start
+    t.join(timeout=1)
+
+    assert elapsed < 1.0
+    assert exc.value.args[0].message == "No response received"
+
+
+@pytest.mark.timeout(5)
+def test_send_request_unblocks_on_receive_loop_exception(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=timedelta(seconds=5)
+    )
+    request = MockRequest(method="test", params=MockRequestParams(name="world"))
+
+    def fail_incoming(_item: object) -> None:
+        raise ValueError("stream failure")
+
+    session._handle_incoming = fail_incoming  # type: ignore[method-assign]
+
+    import threading
+
+    def send_error_event() -> None:
+        write_stream.get(timeout=2)
+        read_stream.put(RuntimeError("stream failure"))
+
+    t = threading.Thread(target=send_error_event, daemon=True)
+    t.start()
+
+    start = time.monotonic()
+    with pytest.raises(ValueError, match="stream failure"):
+        with session:
+            session.send_request(request, MockResult)
+    elapsed = time.monotonic() - start
+    t.join(timeout=1)
+
+    assert elapsed < 1.0
