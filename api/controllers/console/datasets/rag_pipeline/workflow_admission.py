@@ -33,6 +33,8 @@ from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError as ConcurrentUpdate
+from services.rag_pipeline.dsl.errors import PipelineDslDependencyError, PipelineExportError
+from services.rag_pipeline.dsl.errors import PipelineNotFoundError as MissingDslPipeline
 from services.rag_pipeline.entity.workflow import PipelineScope
 from services.rag_pipeline.workflows import DraftMissingError
 
@@ -44,8 +46,10 @@ def workflow_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
         try:
             return view(*args, **kwargs)
-        except MissingPipeline as exc:
+        except (MissingPipeline, MissingDslPipeline) as exc:
             raise PipelineNotFoundError() from exc
+        except (PipelineDslDependencyError, PipelineExportError) as exc:
+            raise InvalidArgumentError(str(exc)) from exc
         except DraftMissingError as exc:
             raise DraftWorkflowNotExist() from exc
         except WorkflowHashNotEqualError as exc:

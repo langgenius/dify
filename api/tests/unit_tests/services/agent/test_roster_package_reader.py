@@ -44,13 +44,14 @@ from services.agent.errors import (
     RosterAgentPackageResourceUnavailableError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_export_store import (
+from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.package_store import (
     AgentPackageExportSource,
     AgentPackageFiles,
     PackageFile,
     PackageUploadFile,
 )
-from services.agent.package_resource_exporter import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
@@ -59,7 +60,6 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageManifest,
     RosterAgentPackageSkill,
 )
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
 from services.entities.dsl_entities import make_app_dsl
@@ -649,7 +649,10 @@ def test_preflight_rejects_aggregate_nested_skill_expansion(
     with pytest.raises(RosterAgentPackageTooLargeError, match="nested Skill contents"):
         RosterAgentPackageReader().read(io.BytesIO(package))
 
-    exporter = RosterAgentPackageExporter(store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory))
+    exporter = RosterAgentPackageExporter(
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )
     resources = AgentPackageResourceExporter(storage_backend=_MemoryStorage(skill_payloads))
     sources = [
         _SkillSource(
@@ -749,7 +752,10 @@ def test_export_rejects_unusable_or_oversized_skill_payload(
     )
     app = _package_app()
     app.package.soul.config_files = []
-    exporter = RosterAgentPackageExporter(store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory))
+    exporter = RosterAgentPackageExporter(
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )
     resources = AgentPackageResourceExporter(
         storage_backend=_MemoryStorage({} if case == "missing_payload" else {"skill": payload})
     )
@@ -1331,7 +1337,10 @@ def test_roster_export_rejects_unavailable_sources_and_versions(
         else AgentVersionNotFoundError
     )
     request_tenant_id = "other-tenant" if source == "foreign_workspace" else agent.tenant_id
-    exporter = RosterAgentPackageExporter(store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory))
+    exporter = RosterAgentPackageExporter(
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )
     export = exporter.export if export_format == "ifpkg" else exporter.export_yaml
     with pytest.raises(expected_error):
         export(tenant_id=request_tenant_id, agent_id=agent.id, version_id=version_id)
@@ -1356,7 +1365,8 @@ def test_roster_export_without_draft_or_active_snapshot_rejects_default_version(
 
     with pytest.raises(AgentVersionNotFoundError):
         RosterAgentPackageExporter(
-            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+            storage_backend=_MemoryStorage({}),
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         ).export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=None)
 
 
@@ -1438,10 +1448,11 @@ def test_member_read_reports_closed_prepared_archive() -> None:
 
 
 def test_export_download_closes_owned_archive(app: Flask, sqlite_session_factory: sessionmaker[Session]) -> None:
-    resources = AgentPackageResourceExporter()
+    resources = AgentPackageResourceExporter(storage_backend=_MemoryStorage({}))
     resources.sources["agent_1"] = (list[_SkillSource](), list[_FileSource]())
     exported = RosterAgentPackageExporter(
-        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )._build_archive(app=_package_app(AgentSoulConfig()), resources=resources)
     with app.test_request_context("/"):
         response = send_file(

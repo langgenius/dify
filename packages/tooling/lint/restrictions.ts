@@ -75,17 +75,6 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message:
         'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.',
     },
-    {
-      name: 'ahooks',
-      importNames: ['useLocalStorageState'],
-      message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
-    },
-    {
-      name: 'ahooks',
-      importNames: ['useInfiniteScroll'],
-      message:
-        'Do not use ahooks useInfiniteScroll. Use InfiniteScrollSentinel from @/app/components/base/infinite-scroll-sentinel instead.',
-    },
   ],
   patterns: [
     {
@@ -387,6 +376,7 @@ export const difyUiTestRestrictionsOverride = {
     'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui/test-utils/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',

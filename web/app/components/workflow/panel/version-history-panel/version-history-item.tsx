@@ -1,10 +1,10 @@
 import type { VersionHistoryContextMenuOptions } from '../../types'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import dayjs from 'dayjs'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { WorkflowVersion } from '../../types'
 import ActionMenu from './action-menu'
@@ -127,9 +127,9 @@ function VersionHistoryItem({
                 )}
           </div>
           {isLatest && (
-            <div className="flex h-5 shrink-0 items-center rounded-md border border-text-accent-secondary bg-components-badge-bg-dimm px-1.25 system-2xs-medium-uppercase text-text-accent-secondary">
+            <Badge tone="accent">
               {t(($) => $['versionHistory.latest'], { ns: 'workflowHistory' })}
-            </div>
+            </Badge>
           )}
         </div>
         {!isDraft && (
@@ -145,13 +145,7 @@ function VersionHistoryItem({
         {!isDraft && deployedEnvironments.length > 0 && (
           <div className="flex w-full flex-wrap content-start items-start gap-x-1 gap-y-2 pt-0.5">
             {deployedEnvironments.map((environment) => (
-              <Badge
-                key={environment.id}
-                size="s"
-                className="h-4.5 shrink-0 bg-components-badge-bg-dimm py-0!"
-              >
-                {environment.name}
-              </Badge>
+              <Badge key={environment.id}>{environment.name}</Badge>
             ))}
           </div>
         )}

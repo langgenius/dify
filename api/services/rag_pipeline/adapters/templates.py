@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cache
+from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,11 +15,12 @@ from core.plugin.entities.plugin_daemon import (
 )
 from core.plugin.impl.exc import PluginDaemonError
 from repositories.knowledge.pipeline_query_repository import read_pipeline_export
+from repositories.knowledge.rag_pipeline_repository import pipeline_export_source
 from services.entities.knowledge_entities.rag_pipeline_entities import PublishedTemplateContent
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
+from services.rag_pipeline.dsl.exporting import PipelineDslExportService
 from services.rag_pipeline.entity.workflow import PipelineScope
-from services.rag_pipeline.pipeline_template.shared_dsl import ParameterTypes
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
+from services.rag_pipeline.pipeline_template.shared_dsl import ParameterTypes, remove_workflow_credentials
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,9 @@ class PluginParameterDeclarations:
     datasource: Callable[[str, str], PluginDatasourceProviderEntity]
     tool: Callable[[str, str], PluginToolProviderEntity]
     agent: Callable[[str, str], PluginAgentProviderEntity]
+
+    def redact(self, tenant_id: str, workflow: Mapping[str, Any]) -> None:
+        remove_workflow_credentials(workflow, self.for_workspace(tenant_id))
 
     def for_workspace(self, tenant_id: str) -> ParameterTypes:
         @cache
@@ -53,17 +58,12 @@ class PluginParameterDeclarations:
 
 
 def prepare_template(
-    scope: PipelineScope, *, sessions: sessionmaker[Session], parameters: PluginParameterDeclarations
+    scope: PipelineScope, *, sessions: sessionmaker[Session], exporting: PipelineDslExportService
 ) -> PublishedTemplateContent:
     """Release the read transaction before detecting plugin dependencies for the snapshot."""
     dataset, workflow, description = read_pipeline_export(scope, published=True, sessions=sessions)
     if not dataset.chunk_structure:
         raise RagPipelineResourceNotFoundError("Published knowledge index configuration not found")
-    content = RagPipelineDslService.export_workflow(
-        dataset,
-        workflow,
-        description=description,
-        include_secret=False,
-        resolve=parameters.for_workspace(dataset.tenant_id),
-    )
+    source = pipeline_export_source(dataset, workflow, description=description, include_secret=False)
+    content = exporting.render(dataset.tenant_id, source, include_secret=False)
     return PublishedTemplateContent(workflow.id, dataset.chunk_structure, content)

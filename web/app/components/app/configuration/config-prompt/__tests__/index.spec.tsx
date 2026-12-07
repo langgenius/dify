@@ -134,10 +134,10 @@ describe('Prompt config component', () => {
       },
     )
 
-    await user.click(screen.getAllByText('user')[1]!)
-    await user.click(screen.getByText('assistant'))
-    expect(screen.getByText('assistant')).toBeInTheDocument()
-    expect(screen.getByText('user')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('combobox', { name: 'user' })[1]!)
+    await user.click(screen.getByRole('option', { name: 'assistant' }))
+    expect(screen.getByRole('combobox', { name: 'assistant' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'user' })).toBeInTheDocument()
     expect(configuredPrompt()).toEqual([
       { role: PromptRole.user, text: 'first' },
       { role: PromptRole.assistant, text: 'second' },

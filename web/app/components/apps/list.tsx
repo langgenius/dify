@@ -5,7 +5,7 @@ import type { AppListCreationDialog } from './app-list-creation-modals'
 import type { AppListQuery } from './queries'
 import type { AppListUrlQuery } from './query-params'
 import { FileDrop } from '@langgenius/dify-ui/file-drop'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { throttle, useQueryStates } from 'nuqs'
@@ -65,7 +65,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     sort_by: sortBy,
     published: publishStatus,
   } = normalizedQuery
-  const debouncedKeywords = useDebounce(keywords, { wait: APP_LIST_SEARCH_DEBOUNCE_MS })
+  const debouncedKeywords = useDebouncedValue(keywords, APP_LIST_SEARCH_DEBOUNCE_MS)
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)

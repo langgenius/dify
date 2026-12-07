@@ -157,7 +157,7 @@ export const AppCard = memo(
               <span className="wrap-anywhere whitespace-normal">
                 {appModeLabel}
                 <span aria-hidden="true"> · </span>
-                <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
+                <AppPublishStatus id={publishStatusId} />
               </span>
             ) : (
               appModeLabel

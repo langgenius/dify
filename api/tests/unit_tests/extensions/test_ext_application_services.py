@@ -72,6 +72,8 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
+from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
+from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
@@ -184,6 +186,14 @@ from services.oauth_device_application_service import OAuthDeviceApplicationServ
 from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
+from services.rag_pipeline.dsl.adapters import (
+    KnowledgeConfigurationSettingsReader,
+    PluginPipelineDependencies,
+    RemoteDslSourceFetcher,
+    sync_pipeline_dataset_creator_access,
+)
+from services.rag_pipeline.dsl.exporting import PipelineDslExportService
+from services.rag_pipeline.dsl.importing import PipelineDslImportService
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.tag_application_service import TagApplicationService
@@ -568,6 +578,36 @@ def test_build_application_services_wires_tag_boundary(
     )
 
     assert isinstance(services.tags, TagApplicationService)
+
+
+def test_build_application_services_wires_pipeline_dsl(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        initialization_password="",
+        redis=_redis(),
+    )
+
+    importing = services.knowledge.pipeline.importing
+    exporting = services.knowledge.pipeline.exporting
+    assert isinstance(importing, PipelineDslImportService)
+    assert isinstance(exporting, PipelineDslExportService)
+    assert isinstance(importing._pipelines, SQLAlchemyPipelineDslRepository)
+    assert isinstance(importing._pending_imports, RedisPipelineDslImportStore)
+    assert isinstance(importing._dependencies, PluginPipelineDependencies)
+    assert isinstance(importing._knowledge_index_settings, KnowledgeConfigurationSettingsReader)
+    assert isinstance(importing._sources, RemoteDslSourceFetcher)
+    assert importing._grant_creator_access is sync_pipeline_dataset_creator_access
+    # Import and export share one repository and one dependency adapter, whose records are the pending-import store.
+    assert exporting._pipelines is importing._pipelines
+    assert exporting._dependencies is importing._dependencies
+    assert importing._dependencies._records is importing._pending_imports
+
+    dataset_creation = services.knowledge.pipeline.datasets._importer
+    assert dataset_creation._importer is importing
+    assert dataset_creation._restrict_to_creator == importing._initialize_private_dataset
 
 
 def test_build_application_services_wires_api_based_extension_boundary(

@@ -7,7 +7,6 @@ import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -66,12 +65,11 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
     transfer_methods: [TransferMethod.local_file],
   })
   const [completionFiles, setCompletionFiles] = useState<VisionFile[]>([])
-  const [isShowResultPanel, { setTrue: doShowResultPanel, setFalse: hideResultPanel }] =
-    useBoolean(false)
+  const [isShowResultPanel, setIsShowResultPanel] = useState(false)
   const showResultPanel = () => {
     // fix: useClickAway hideResSidebar will close sidebar
     setTimeout(() => {
-      doShowResultPanel()
+      setIsShowResultPanel(true)
     }, 0)
   }
 
@@ -123,7 +121,7 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   const handleCompleted = useCallback(() => {
     setIsCompleted(true)
   }, [])
-  const [isHideTryNotice, { setTrue: hideTryNotice }] = useBoolean(false)
+  const [isHideTryNotice, setIsHideTryNotice] = useState(false)
 
   const renderRes = (task?: Task) => (
     <Res
@@ -158,7 +156,7 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
             <AlertTitle>{t(($) => $['tryApp.tryInfo'], { ns: 'explore' })}</AlertTitle>
             <AlertClose
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              onClick={hideTryNotice}
+              onClick={() => setIsHideTryNotice(true)}
             />
           </Alert>
         )}
@@ -281,7 +279,7 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
                 : 'absolute inset-s-0 top-0 z-10 flex w-full items-center justify-center px-2 pt-0.75 pb-14.25',
             )}
             onClick={() => {
-              if (isShowResultPanel) hideResultPanel()
+              if (isShowResultPanel) setIsShowResultPanel(false)
               else showResultPanel()
             }}
           >

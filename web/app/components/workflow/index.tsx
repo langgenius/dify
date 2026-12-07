@@ -19,7 +19,6 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { useEventListener } from 'ahooks'
 import { isEqual } from 'es-toolkit/predicate'
 import { setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -386,7 +385,7 @@ export const Workflow = memo(
       }
     }, [handleSyncWorkflowDraftWhenPageClose, handleBeforeUnload])
 
-    useEventListener('mousemove', (e) => {
+    const handleMouseMove = useEffectEvent((e: MouseEvent) => {
       const containerClientRect = workflowContainerRef.current?.getBoundingClientRect()
 
       if (containerClientRect) {
@@ -403,6 +402,14 @@ export const Workflow = memo(
         setIsMouseOverCanvas(onPane)
       }
     })
+
+    useEffect(() => {
+      const onMouseMove = (e: MouseEvent) => handleMouseMove(e)
+      window.addEventListener('mousemove', onMouseMove, { passive: true })
+      return () => {
+        window.removeEventListener('mousemove', onMouseMove)
+      }
+    }, [])
 
     // Prevent browser zoom interactions from hijacking gestures meant for the workflow canvas
     useEffect(() => {

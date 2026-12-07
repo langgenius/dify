@@ -2142,33 +2142,55 @@ name = Agent roster persistence depends on contracts rather than application ser
 type = forbidden
 source_modules =
     repositories.agent.agent_roster_repository
+    repositories.agent.agent_roster_queries
     repositories.agent.agent_package_resources
     repositories.agent.agent_skill_bindings
 forbidden_modules =
     services.agent.roster_service
     services.agent.invite_options
     services.agent.dsl_service
-    services.agent.roster_package_exporter
-    services.agent.package_resource_exporter
+    services.agent.roster_package
+    services.agent.package_resource
+    services.agent.package_soul
 allow_indirect_imports = True
 
-[importlinter:contract:agent-package-export-service-boundary]
-name = Agent package exports use detached source records rather than persistence
+[importlinter:contract:agent-package-service-boundary]
+name = Agent package import and export use detached records and injected persistence
 type = forbidden
 source_modules =
-    services.agent.package_export_store
-    services.agent.roster_package_exporter
-    services.agent.package_resource_exporter
+    services.agent.package_store
+    services.agent.package_soul
+    services.agent.package_resource
+    services.agent.roster_package
 forbidden_modules =
     controllers
     core.db.session_factory
+    extensions.ext_storage
     flask
+    models.account
     models.agent
+    models.dataset
     models.model
     models.skill
     models.tools
     repositories
     sqlalchemy
+    services.agent.dsl_service
+    services.app_service
+    services.app_dsl_service
+allow_indirect_imports = True
+
+[importlinter:contract:agent-package-no-model-reexports]
+name = Agent package services cannot bypass persistence restrictions via model re-exports
+type = forbidden
+source_modules =
+    services.agent.package_store
+    services.agent.package_soul
+    services.agent.package_resource
+    services.agent.roster_package
+forbidden_modules =
+    models
+as_packages = False
 allow_indirect_imports = True
 
 [importlinter:contract:agent-invite-options-service-boundary]
@@ -2213,6 +2235,8 @@ ignore_imports =
     repositories.agent.agent_app_repository -> services.agent.build_session_store
     repositories.agent.agent_app_repository -> services.agent.app_composer_store
     repositories.agent.agent_app_repository -> services.agent.errors
+    repositories.agent.agent_app_repository -> services.agent.dsl_entities
+    repositories.agent.agent_app_repository -> services.agent.package_store
 
 [importlinter:contract:agent-config-repository-boundary]
 name = Agent config persistence depends on Agent contracts rather than service implementations
@@ -2424,6 +2448,41 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:datasource-auth-application-boundary]
+name = Datasource authorization use cases and records are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.auth.provider_service
+    services.data_source.entities.provider_auth
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-dataset-auth-metadata-boundary]
+name = Console metadata and datasource auth controllers reach persistence through composition
+type = forbidden
+source_modules =
+    controllers.console.datasets.metadata
+    controllers.console.datasets.rag_pipeline.datasource_auth
+forbidden_modules =
+    repositories
+    extensions.ext_database
+    sqlalchemy
+    models
+    services.data_source.auth.provider_gateway
+    services.data_source.provider_service
+    services.plugin.oauth_service
+    core.plugin.impl
 allow_indirect_imports = True
 
 [importlinter:contract:workflow-composer-store-boundary]
@@ -2666,5 +2725,40 @@ forbidden_modules =
     models
     repositories
     services.data_source.website_crawl.gateways
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:rag-pipeline-dsl-application-boundary]
+name = Pipeline DSL use cases and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.rag_pipeline.dsl.contracts
+    services.rag_pipeline.dsl.errors
+    services.rag_pipeline.dsl.exporting
+    services.rag_pipeline.dsl.importing
+    services.rag_pipeline.dataset_from_dsl
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-rag-pipeline-dsl-controller-boundary]
+name = Console pipeline DSL import and export reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
     sqlalchemy
 allow_indirect_imports = True

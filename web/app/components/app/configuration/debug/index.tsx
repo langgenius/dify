@@ -18,7 +18,6 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/d
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { cloneDeep } from 'es-toolkit/object'
 import { produce, setAutoFreeze } from 'immer'
@@ -105,8 +104,7 @@ const Debug = ({
     }
   }, [])
 
-  const [isResponding, { setTrue: setRespondingTrue, setFalse: setRespondingFalse }] =
-    useBoolean(false)
+  const [isResponding, setIsResponding] = useState(false)
   const [isShowCannotQueryDataset, setShowCannotQueryDataset] = useState(false)
 
   const debugWithSingleModelRef = useRef<DebugWithSingleModelRefType>(null!)
@@ -297,7 +295,7 @@ const Debug = ({
     setMessageId('')
     let res: string[] = []
 
-    setRespondingTrue()
+    setIsResponding(true)
     sendCompletionMessage(appId, data, {
       onData: (data: string, _isFirstMessage: boolean, { messageId }) => {
         res.push(data)
@@ -309,10 +307,10 @@ const Debug = ({
         setCompletionRes(res.join(''))
       },
       onCompleted() {
-        setRespondingFalse()
+        setIsResponding(false)
       },
       onError() {
-        setRespondingFalse()
+        setIsResponding(false)
       },
       onNotifyError: (message) => toast.error(message),
     })
@@ -622,21 +620,19 @@ const Debug = ({
           )}
         </div>
       )}
-      {selectedLogItem &&
-        (selectedLogItem.agent_thoughts?.length ? (
-          <AgentLogModal
-            appId={appId}
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ) : (
-          <PromptLogModal
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ))}
+      <AgentLogModal
+        open={Boolean(selectedLogItem?.agent_thoughts?.length)}
+        appId={appId}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={Boolean(selectedLogItem && !selectedLogItem.agent_thoughts?.length)}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
       {formattingChanged && <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />}
     </>
   )

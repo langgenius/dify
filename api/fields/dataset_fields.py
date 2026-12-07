@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from enums.dsl import ImportStatus
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
 from services.data_source.entities.notion_import import NotionPageType
@@ -30,16 +29,6 @@ DatasetDataSourceType = Literal[
     "upload_file", "notion_import", "website_crawl", "local_file", "online_document", "online_drive"
 ]
 DatasetRuntimeMode = Literal["general", "rag_pipeline"]
-
-
-class RagPipelineImportResponse(ResponseModel):
-    id: str
-    status: ImportStatus
-    pipeline_id: str | None = None
-    dataset_id: str | None = None
-    current_dsl_version: str
-    imported_dsl_version: str
-    error: str = ""
 
 
 class DatasetMetadataResponse(ResponseModel):

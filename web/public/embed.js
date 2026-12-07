@@ -23,21 +23,24 @@
     </svg>
     `
 
+  const iframeBottomOffset = `calc(var(--${buttonId}-bottom, 1rem) + var(--${buttonId}-height, 48px) + 12px)`
+
   const originalIframeStyleText = `
     position: absolute;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     top: unset;
-    right: var(--${buttonId}-right, 1rem); /* Align with dify-chatbot-bubble-button. */
-    bottom: var(--${buttonId}-bottom, 1rem); /* Align with dify-chatbot-bubble-button. */
+    right: var(--${buttonId}-right, 1rem);
+    bottom: ${iframeBottomOffset};
     left: unset;
     width: 24rem;
     max-width: calc(100vw - 2rem);
-    height: 43.75rem;
+    height: 36.25rem;
     max-height: calc(100vh - 6rem);
     border: none;
     border-radius: 1rem;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
     z-index: 2147483640;
     overflow: hidden;
     user-select: none;
@@ -52,17 +55,18 @@
     flex-direction: column;
     justify-content: space-between;
     top: unset;
-    right: var(--${buttonId}-right, 1rem); /* Align with dify-chatbot-bubble-button. */
-    bottom: var(--${buttonId}-bottom, 1rem); /* Align with dify-chatbot-bubble-button. */
+    right: var(--${buttonId}-right, 1rem);
+    bottom: ${iframeBottomOffset};
     left: unset;
     min-width: 24rem;
     width: 48%;
-    max-width: 40rem; /* Match mobile breakpoint*/
-    min-height: 43.75rem;
+    max-width: 40rem;
+    min-height: 36.25rem;
     height: 88%;
     max-height: calc(100vh - 6rem);
     border: none;
     border-radius: 1rem;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
     z-index: 2147483640;
     overflow: hidden;
     user-select: none;
@@ -178,10 +182,10 @@
         const buttonCenterY = buttonRect.top + buttonRect.height / 2
 
         if (buttonCenterY < viewportCenterY) {
-          targetIframe.style.top = `var(--${buttonId}-bottom, 1rem)`
+          targetIframe.style.top = `${buttonRect.bottom + 12}px`
           targetIframe.style.bottom = 'unset'
         } else {
-          targetIframe.style.bottom = `var(--${buttonId}-bottom, 1rem)`
+          targetIframe.style.bottom = iframeBottomOffset
           targetIframe.style.top = 'unset'
         }
 

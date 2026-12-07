@@ -5,10 +5,10 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { useCountDown } from 'ahooks'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useCountdown } from '@/hooks/use-countdown'
 
 type IDefaultContentProps = {
   onCancel: () => void
@@ -74,12 +74,7 @@ type IRegenerationCompletedContentProps = {
 
 const RegenerationCompletedContent = memo(({ onClose }: IRegenerationCompletedContentProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const [countdown] = useCountDown({
-    leftTime: 5000,
-    onEnd: () => {
-      onClose()
-    },
-  })
+  const countdown = useCountdown(5000, onClose)
 
   return (
     <>

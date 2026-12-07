@@ -25,13 +25,8 @@ from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
-from services.entities.dsl_entities import (
-    CheckDependenciesResult,
-    DslImportWarning,
-    ImportMode,
-    ImportStatus,
-    PendingImportOwner,
-)
+from services.entities.dsl_entities import CheckDependenciesResult, DslImportWarning, ImportStatus, PendingImportOwner
+from services.entities.dsl_import_status import ImportMode
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.snippet_service import SNIPPET_FORBIDDEN_NODE_TYPES, SnippetService, snippet_image_upload_file_id
 

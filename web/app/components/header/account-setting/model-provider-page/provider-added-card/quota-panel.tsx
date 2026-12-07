@@ -7,8 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
@@ -102,13 +101,19 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const { formatMonthDay } = useTimestamp()
   const [selectedPlugin, setSelectedPlugin] = useState<MarketplacePluginToInstall | null>(null)
   const [loadingPluginId, setLoadingPluginId] = useState<string | null>(null)
-  const [
-    isShowInstallModal,
-    { setTrue: showInstallFromMarketplace, setFalse: hideInstallFromMarketplace },
-  ] = useBoolean(false)
+  const [installingPluginId, setInstallingPluginId] = useState<string | null>(null)
+  const isShowInstallModal = installingPluginId !== null
+  const hideInstallFromMarketplace = useCallback(() => {
+    setInstallingPluginId(null)
+  }, [])
   const { canInstallPlugin, canUpdatePlugin, currentDifyVersion } =
     useWorkspacePluginInstallPermission()
-  const selectedPluginIdRef = useRef<string | null>(null)
+
+  const isInstallingPluginInstalled =
+    installingPluginId !== null && providers.some((p) => p.provider.startsWith(installingPluginId))
+  if (isInstallingPluginInstalled) {
+    setInstallingPluginId(null)
+  }
 
   const handleIconClick = useCallback(
     async (key: ModelProviderQuotaGetPaid) => {
@@ -136,8 +141,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
             },
             uniqueIdentifier,
           })
-          selectedPluginIdRef.current = pluginId
-          showInstallFromMarketplace()
+          setInstallingPluginId(pluginId)
         } catch (error) {
           // Keep the provider actionable so the user can retry the marketplace request.
           reportRequestError(error)
@@ -146,18 +150,8 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
         }
       }
     },
-    [canInstallPlugin, loadingPluginId, providerMap, showInstallFromMarketplace],
+    [canInstallPlugin, loadingPluginId, providerMap],
   )
-
-  useEffect(() => {
-    if (isShowInstallModal && selectedPluginIdRef.current) {
-      const isInstalled = providers.some((p) => p.provider.startsWith(selectedPluginIdRef.current!))
-      if (isInstalled) {
-        hideInstallFromMarketplace()
-        selectedPluginIdRef.current = null
-      }
-    }
-  }, [providers, isShowInstallModal, hideInstallFromMarketplace])
 
   const tipText = t(($) => $['modelProvider.card.tip'], {
     ns: 'modelProvider',

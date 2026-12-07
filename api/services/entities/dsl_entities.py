@@ -9,14 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency
 from core.tools.entities.tool_entities import EmojiIconDict, WorkflowToolParameterConfiguration
-from enums import dsl
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
-
-# Shared by app and pipeline importers. Keep the existing import path for app consumers.
-ImportMode = dsl.ImportMode
-ImportStatus = dsl.ImportStatus
+from services.entities.dsl_import_status import ImportStatus
 
 
 class AppImportParams(BaseModel):

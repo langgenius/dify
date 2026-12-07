@@ -5,12 +5,13 @@ from controllers.common.schema import JsonResponseWithStatus, register_response_
 from controllers.console import console_ns
 from controllers.console.datasets.rag_pipeline.workflow_admission import dataset_creation, workflow_errors
 from controllers.console.wraps import validate_request
-from enums.dsl import ImportStatus
 from extensions.ext_application_services import application_services
-from fields.dataset_fields import DatasetDetailResponse, RagPipelineImportResponse
+from fields.dataset_fields import DatasetDetailResponse
+from fields.rag_pipeline_fields import RagPipelineImportResponse, rag_pipeline_import_fields
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
+from services.rag_pipeline.dsl.contracts import ImportFailed
 
 
 class RagPipelineDatasetImportPayload(BaseModel):
@@ -38,7 +39,9 @@ class CreateRagPipelineDatasetApi(Resource):
         result = application_services().knowledge.pipeline.datasets.create_from_template(
             context, yaml_content=payload.yaml_content, icon=payload.icon_info
         )
-        return dump_response(RagPipelineImportResponse, result), 400 if result.status == ImportStatus.FAILED else 201
+        return dump_response(RagPipelineImportResponse, rag_pipeline_import_fields(result)), 400 if isinstance(
+            result, ImportFailed
+        ) else 201
 
 
 @console_ns.route("/rag/pipeline/empty-dataset")

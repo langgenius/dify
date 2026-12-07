@@ -24,8 +24,9 @@ from models.dataset import Dataset, PipelineCustomizedTemplate, PipelineRecommen
 from services.entities.feature_entities import FeatureModel, LicenseStatus
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
 from services.feature_service import FeatureService
-from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.rag_pipeline.datasource_parameters import resolve_datasource_parameters
+from services.rag_pipeline.dsl.adapters import PluginPipelineDependencies
+from services.rag_pipeline.dsl.contracts import WorkflowDependencySource
 from services.rag_pipeline.rag_pipeline_transform_service import load_transform_template
 from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
@@ -454,13 +455,15 @@ def test_template_publication_rejects_a_replaced_snapshot(
     assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == 200
     assert client.post(BASE + "/workflows/publish").status_code == 200
 
-    def republish(*, tenant_id: str, dependencies: list[str]) -> list[object]:
-        assert tenant_id == TENANT
-        assert not dependencies
+    def republish(
+        _adapter: PluginPipelineDependencies, workspace_id: str, source: WorkflowDependencySource
+    ) -> list[dict[str, object]]:
+        assert workspace_id == TENANT
+        assert source.graph == graph
         assert client.post(BASE + "/workflows/publish").status_code == 200
         return []
 
-    monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", republish)
+    monkeypatch.setattr(PluginPipelineDependencies, "for_export", republish)
     response = client.post(BASE + "/customized/publish", json=_payload())
     assert response.status_code == 409, response.get_json()
     assert response.get_json()["code"] == "dataset_concurrent_update"

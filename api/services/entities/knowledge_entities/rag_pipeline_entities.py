@@ -5,24 +5,10 @@ from pydantic import BaseModel, Field, field_validator
 
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from enums.dsl import ImportStatus
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
 
 CURRENT_DSL_VERSION = "0.1.0"
-
-
-class RagPipelineImportInfo(BaseModel):
-    id: str
-    status: ImportStatus
-    pipeline_id: str | None = None
-    current_dsl_version: str = CURRENT_DSL_VERSION
-    imported_dsl_version: str = ""
-    error: str = ""
-    dataset_id: str | None = None
-    # Internal creation outcome for post-commit authorization; never part of the DSL response.
-    dataset_created: bool = Field(default=False, exclude=True)
-    private_template: bool = Field(default=False, exclude=True)
 
 
 class RerankingModelConfig(BaseModel):

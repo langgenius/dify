@@ -1,1 +1,1 @@
-"""RAG pipeline services."""
+"""Knowledge pipeline services."""

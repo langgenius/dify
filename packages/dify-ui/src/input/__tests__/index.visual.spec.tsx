@@ -1,6 +1,6 @@
 import { Input } from '..'
+import { describeVisual } from '../../../test-utils/visual-test'
 import { Field, FieldError, FieldLabel } from '../../field'
-import { describeVisual } from '../../internal/visual-test'
 
 describeVisual('input', {
   states: {

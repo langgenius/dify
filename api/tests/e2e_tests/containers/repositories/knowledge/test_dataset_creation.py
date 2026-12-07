@@ -8,18 +8,18 @@ from typing import NoReturn
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, event, select, text
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.rag_pipeline.dsl import PipelineDsl, PipelineIcon
 from enums.account import TenantAccountRole
-from enums.dsl import ImportMode, ImportStatus
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset, DatasetPermission, ExternalKnowledgeApis, ExternalKnowledgeBindings, Pipeline
 from models.enums import DatasetRuntimeMode
 from models.model import UploadFile
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, next_pipeline_dataset_name
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, RagPipelineImportInfo
+from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessSnapshot
 from services.knowledge.datasets.application import (
     DatasetApplicationService,
@@ -33,7 +33,9 @@ from services.knowledge.datasets.contracts import (
 )
 from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord, DatasetPage
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
+from services.rag_pipeline.dsl.adapters import KnowledgeConfigurationSettingsReader
+from services.rag_pipeline.dsl.contracts import PipelineImportWrite, PipelineImportWritten
+from tests.helpers.db_containers import set_statement_timeout
 from tests.helpers.unit.model_factories import make_upload_file
 
 
@@ -341,7 +343,8 @@ def test_template_locks_cover_and_workflow_files_in_reclamation_order(
 ) -> None:
     tenant_id, actor_id = dataset_owner
     cover, attachment = sorted((str(uuid4()), str(uuid4())))
-    sessions = sessionmaker(bind=db_session_with_containers.get_bind().engine, expire_on_commit=False)
+    engine = db_session_with_containers.get_bind().engine
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
     with sessions.begin() as seed:
         seed.add_all(
             make_upload_file(file_id=file_id, tenant_id=tenant_id, created_by=actor_id)
@@ -360,22 +363,28 @@ def test_template_locks_cover_and_workflow_files_in_reclamation_order(
 
     preview = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
-    def import_template() -> RagPipelineImportInfo:
-        with sessions.begin() as writer:
-            writer.execute(text("SET LOCAL statement_timeout = '10s'"))
-            actor = writer.get_one(Account, actor_id)
-            actor.set_tenant_id_with_session(tenant_id, session=writer)
+    def import_template() -> PipelineImportWritten:
+        with engine.begin() as connection:
+            set_statement_timeout(connection, seconds=10)
 
             def record(_conn: object, _cursor: object, statement: str, params: object, *_: object) -> None:
-                if "upload_files" in statement and "FOR SHARE" in statement:
+                if "upload_files" in statement and statement.rstrip().endswith(("FOR SHARE", "LOCK IN SHARE MODE")):
                     attempts.put(str(params))
 
-            event.listen(writer.connection(), "before_cursor_execute", record)
-            return RagPipelineDslService(writer).import_rag_pipeline(
-                account=actor,
-                import_mode=ImportMode.YAML_CONTENT,
-                yaml_content=dsl,
-                icon_info=IconInfo(icon_type="image", icon=cover, icon_url=preview),
+            event.listen(connection, "before_cursor_execute", record)
+            repository = SQLAlchemyPipelineDslRepository(session_factory=sessionmaker(bind=connection))
+            document = PipelineDsl.from_yaml(dsl)
+            return repository.save_import(
+                PipelineImportWrite(
+                    workspace_id=tenant_id,
+                    account_id=actor_id,
+                    target_pipeline_id=None,
+                    metadata=document.metadata(),
+                    workflow=document.require_workflow(),
+                    icon=PipelineIcon(icon_type="image", icon=cover, icon_url=preview),
+                    selected_icon=True,
+                    knowledge_index_settings=(KnowledgeConfigurationSettingsReader().read(node),),
+                )
             )
 
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -389,7 +398,7 @@ def test_template_locks_cover_and_workflow_files_in_reclamation_order(
             if reclaim_cover:
                 reclaimer.execute(delete(UploadFile).where(UploadFile.id == cover))
         result = future.result(timeout=10)
-    assert result.status == ImportStatus.COMPLETED
+    assert result.dataset_created
     assert result.dataset_id is not None
     with sessions() as reader:
         icon = reader.get_one(Dataset, result.dataset_id).icon_info

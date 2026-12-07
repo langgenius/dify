@@ -1,11 +1,11 @@
 'use client'
 import type { IInputTypeIconProps } from './input-type-icon'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import IconTypeIcon from './input-type-icon'
 
 type ItemProps = {
@@ -73,7 +73,7 @@ const VarItem = ({
       </div>
       <div className="flex shrink-0 items-center">
         <div className="flex items-center">
-          {required && <Badge text="required" />}
+          {required && <Badge>REQUIRED</Badge>}
           <span className="ps-2 pe-1 system-xs-regular text-text-tertiary">{type}</span>
           <IconTypeIcon type={type as IInputTypeIconProps['type']} className="text-text-tertiary" />
         </div>

@@ -6,6 +6,7 @@ from collections.abc import Callable
 import pytest
 from flask.testing import FlaskClient
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rbac import RBACPermission
@@ -13,7 +14,7 @@ from models.dataset import Dataset, Pipeline
 from models.enums import PermissionEnum
 from models.workflow import Workflow
 from services.enterprise.rbac_service import RBACService
-from services.rag_pipeline.adapters import dsl
+from services.rag_pipeline.dsl import adapters as dsl
 from services.rbac.contracts import RBACResourceType
 
 from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT, dsl_payload
@@ -136,6 +137,32 @@ def test_pending_confirmation_survives_failed_commit(
     assert pending_cache
     assert client.post(target).status_code == 200
     assert client.post(target).status_code == 400
+
+
+def test_confirmation_with_a_lost_commit_acknowledgement_cannot_be_replayed(
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    pending_cache: dict[str, str],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    pending = client.post(IMPORTS, json=dsl_payload("1.0.0"))
+    assert pending.status_code == 202
+    target = IMPORTS + "/" + pending.get_json()["id"] + "/confirm"
+    commit = Session.commit
+
+    def commit_then_disconnect(session: Session) -> None:
+        commit(session)
+        raise DBAPIError(None, None, ConnectionError("lost acknowledgement"), connection_invalidated=True)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(Session, "commit", commit_then_disconnect)
+        assert client.post(target).status_code == 500
+    assert pending_cache
+    retry = client.post(target)
+    assert retry.status_code == 400
+    assert retry.get_json()["error"] == "Import confirmation in progress"
+    with sqlite_session_factory() as session:
+        assert len(session.scalars(select(Dataset).where(Dataset.name.like("Imported%"))).all()) == 1
 
 
 def test_confirmation_blocks_a_second_request_until_the_first_commits(

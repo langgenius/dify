@@ -122,7 +122,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
     <>
       <span aria-hidden className="i-ri-play-large-line size-4" />
       {text ?? t(($) => $['common.run'], { ns: 'workflow' })}
-      <ShortcutKbd hotkey={TEST_RUN_MENU_HOTKEY} textColor="secondary" />
+      <ShortcutKbd hotkey={TEST_RUN_MENU_HOTKEY} />
     </>
   )
   const disabledRunButton = (

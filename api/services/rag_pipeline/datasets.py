@@ -3,33 +3,27 @@
 from collections.abc import Callable
 from typing import Protocol
 
-from enums.dsl import ImportMode
 from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import (
     IconInfo,
-    RagPipelineImportInfo,
     default_pipeline_dataset_icon,
 )
 from services.knowledge.dataset_access import DatasetAccessDeniedError
 from services.knowledge.datasets.contracts import RagPipelineDatasetCreateMutation
 from services.knowledge.entities.datasets import DatasetDetailRecord
+from services.rag_pipeline.dataset_from_dsl import CreateDatasetFromDslCommand, PipelineDatasetFromDslService
+from services.rag_pipeline.dsl.contracts import DatasetIconChoice, PipelineImportResult
 
 
 class PipelineDatasetStore(Protocol):
     def create_rag_pipeline_dataset(self, mutation: RagPipelineDatasetCreateMutation) -> str: ...
 
 
-class TemplateImporter(Protocol):
-    def import_pipeline(
-        self, context: RequestContext, *, mode: str, yaml_content: str, template_icon: IconInfo
-    ) -> RagPipelineImportInfo: ...
-
-
 class PipelineDatasetCreation:
     def __init__(
         self,
         store: PipelineDatasetStore,
-        importer: TemplateImporter,
+        importer: PipelineDatasetFromDslService,
         finish_created_dataset: Callable[[RequestContext, str], DatasetDetailRecord],
         permission_keys: Callable[[RequestContext, str], list[str]],
     ) -> None:
@@ -40,14 +34,15 @@ class PipelineDatasetCreation:
 
     def create_from_template(
         self, context: RequestContext, *, yaml_content: str, icon: IconInfo | None
-    ) -> RagPipelineImportInfo:
+    ) -> PipelineImportResult:
         if context.resource_dataset_ids is not None:
             raise DatasetAccessDeniedError()
-        return self._importer.import_pipeline(
+        return self._importer.create(
             context,
-            mode=ImportMode.YAML_CONTENT,
-            yaml_content=yaml_content,
-            template_icon=icon or default_pipeline_dataset_icon(),
+            CreateDatasetFromDslCommand(
+                yaml_content=yaml_content,
+                icon=DatasetIconChoice(**(icon or default_pipeline_dataset_icon()).model_dump()),
+            ),
         )
 
     def create_empty(self, context: RequestContext) -> DatasetDetailRecord:

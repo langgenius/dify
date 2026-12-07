@@ -1,12 +1,13 @@
-"""Exercise the editor and DSL import lock order against PostgreSQL row locks."""
+"""Exercise the editor and DSL import lock order against database row locks."""
 
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 from uuid import uuid4
 
-from sqlalchemy import event, select, text
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.rag_pipeline.dsl import PipelineDsl
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
@@ -15,13 +16,17 @@ from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.dataset_api_key_repository import DatasetApiKeyRepository
 from repositories.knowledge.pipeline_query_repository import lock_pipeline_for_write
 from repositories.knowledge.pipeline_template_repository import WorkspaceTemplateRepository
+from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from services.entities.knowledge_entities.rag_pipeline_entities import PublishedTemplateContent
+from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
+from services.rag_pipeline.dsl.contracts import PipelineImportWrite
 from services.rag_pipeline.entity.workflow import PipelineScope
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
+from tests.helpers.db_containers import set_statement_timeout
 
 
 def test_import_waits_for_dataset_before_mutating_pipeline_or_draft(db_session_with_containers: Session) -> None:
-    sessions = sessionmaker(bind=db_session_with_containers.get_bind().engine, expire_on_commit=False)
+    engine = db_session_with_containers.get_bind().engine
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
     with sessions.begin() as seed:
         tenant = Tenant(name="Workflow lock test")
         account = Account(name="Editor", email=f"{uuid4()}@example.com")
@@ -43,11 +48,8 @@ def test_import_waits_for_dataset_before_mutating_pipeline_or_draft(db_session_w
     first_lock: Queue[str] = Queue()
 
     def import_draft() -> None:
-        with sessions.begin() as importer:
-            importer.execute(text("SET LOCAL statement_timeout = '10s'"))
-            actor = importer.get_one(Account, account.id)
-            actor.set_tenant_id_with_session(tenant.id, session=importer)
-            bound = importer.get_one(Pipeline, pipeline.id)
+        with engine.begin() as connection:
+            set_statement_timeout(connection, seconds=10)
 
             def record_lock(
                 _conn: object, _cursor: object, statement: str, _params: object, _ctx: object, _many: bool
@@ -55,16 +57,34 @@ def test_import_waits_for_dataset_before_mutating_pipeline_or_draft(db_session_w
                 if "FOR UPDATE" in statement:
                     first_lock.put(statement)
 
-            event.listen(importer.connection(), "before_cursor_execute", record_lock)
-            RagPipelineDslService(importer)._create_or_update_pipeline(
-                pipeline=bound,
-                account=actor,
-                data={"workflow": {"graph": {"nodes": []}}, "rag_pipeline": {"name": "Imported"}},
+            event.listen(connection, "before_cursor_execute", record_lock)
+            doc = PipelineDsl.parse({"workflow": {"graph": {"nodes": []}}, "rag_pipeline": {"name": "Imported"}})
+            repository = SQLAlchemyPipelineDslRepository(session_factory=sessionmaker(bind=connection))
+            repository.save_import(
+                PipelineImportWrite(
+                    workspace_id=tenant.id,
+                    account_id=account.id,
+                    target_pipeline_id=pipeline.id,
+                    expected_dataset_id=dataset.id,
+                    metadata=doc.metadata(),
+                    icon=doc.metadata().icon,
+                    workflow=doc.require_workflow(),
+                    knowledge_index_settings=(
+                        RagPipelineDatasetSettings(
+                            chunk_structure="text_model",
+                            indexing_technique="economy",
+                            embedding_model=None,
+                            embedding_model_provider=None,
+                            keyword_number=10,
+                            retrieval_model={},
+                        ),
+                    ),
+                )
             )
 
     with ThreadPoolExecutor(max_workers=1) as worker:
         with sessions.begin() as editor:
-            editor.execute(text("SET LOCAL statement_timeout = '10s'"))
+            set_statement_timeout(editor, seconds=10)
             editor.scalar(select(Dataset.id).where(Dataset.id == dataset.id).with_for_update())
             future = worker.submit(import_draft)
             assert "datasets" in first_lock.get(timeout=10)
@@ -111,7 +131,7 @@ def test_template_publication_waits_for_key_creation_before_locking_dataset(
                 first_lock.put(statement)
 
         with engine.begin() as connection:
-            connection.execute(text("SET LOCAL statement_timeout = '10s'"))
+            set_statement_timeout(connection, seconds=10)
             event.listen(connection, "before_cursor_execute", record_lock)
             WorkspaceTemplateRepository(sessionmaker(bind=connection)).publish(
                 scope, PublishedTemplateContent(version, "text_model", "{}"), name="Template", description="", icon={}

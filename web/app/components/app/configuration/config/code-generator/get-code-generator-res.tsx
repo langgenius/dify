@@ -5,7 +5,6 @@ import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean, useSessionStorageState } from 'ahooks'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -25,6 +24,7 @@ import Result from '../automatic/result'
 import s from '../automatic/style.module.css'
 import { GeneratorType } from '../automatic/types'
 import useGenData from '../automatic/use-gen-data'
+import { useImproveInstructionStorage } from '../improve-instruction-storage'
 
 const i18nPrefix = 'generate'
 const defaultCompletionParams = {
@@ -84,11 +84,11 @@ export const GetCodeGeneratorResModal = ({
     }
   }, [defaultModel, modelMode, selectedModel, storedModel])
   const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useSessionStorageState<string>(`improve-instruction-${flowId}-${nodeId}`)
+    useImproveInstructionStorage({ flowId, nodeId })
 
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 
-  const [isLoading, { setTrue: setLoadingTrue, setFalse: setLoadingFalse }] = useBoolean(false)
+  const [isLoading, setIsLoading] = useState(false)
   const storageKey = `${flowId}-${nodeId}`
   const { addVersion, current, currentVersionIndex, setCurrentVersionIndex, versions } = useGenData(
     {
@@ -147,7 +147,7 @@ export const GetCodeGeneratorResModal = ({
   const onGenerate = async () => {
     if (!isValid()) return
     if (isLoading) return
-    setLoadingTrue()
+    setIsLoading(true)
     try {
       const { error, ...res } = await generateRule({
         flow_id: flowId,
@@ -170,7 +170,7 @@ export const GetCodeGeneratorResModal = ({
     } catch (error) {
       reportRequestError(error)
     } finally {
-      setLoadingFalse()
+      setIsLoading(false)
     }
   }
 

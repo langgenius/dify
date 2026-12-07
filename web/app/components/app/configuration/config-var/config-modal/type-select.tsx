@@ -1,5 +1,6 @@
 'use client'
 import type { InputVarType } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -13,7 +14,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 
@@ -76,9 +76,7 @@ const TypeSelector = ({
             </span>
           </div>
           <div className="ms-2 flex shrink-0 items-center space-x-1">
-            <Badge uppercase={false}>
-              {inputVarTypeToVarType(selectedItem?.value as InputVarType)}
-            </Badge>
+            <Badge size="md">{inputVarTypeToVarType(selectedItem?.value as InputVarType)}</Badge>
           </div>
         </div>
       </SelectTrigger>
@@ -105,7 +103,7 @@ const TypeSelector = ({
                     />
                     <span title={item.name}>{item.name}</span>
                   </SelectItemText>
-                  <Badge uppercase={false}>{inputVarTypeToVarType(item.value)}</Badge>
+                  <Badge size="md">{inputVarTypeToVarType(item.value)}</Badge>
                   <SelectItemIndicator />
                 </SelectItem>
               ))}

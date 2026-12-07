@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { CloudAnalyticsLayoutBoundary } from '../cloud-analytics-layout-boundary'
 
 const mockState = vi.hoisted(() => ({
-  layoutSegments: ['(commonLayout)', 'agents'],
+  layoutSegments: ['(console)', 'agents'],
 }))
 
 vi.mock('@/next/navigation', () => ({
@@ -44,7 +44,7 @@ vi.mock('../web-app-analytics-runtime', () => ({
 
 describe('CloudAnalyticsLayoutBoundary', () => {
   beforeEach(() => {
-    mockState.layoutSegments = ['(commonLayout)', 'agents']
+    mockState.layoutSegments = ['(console)', 'agents']
   })
 
   it('switches console scripts and analytics to the published WebApp runtime on navigation', () => {
@@ -69,7 +69,7 @@ describe('CloudAnalyticsLayoutBoundary', () => {
     expect(screen.getByTestId('console-analytics-runtime')).toBeInTheDocument()
     expect(screen.queryByTestId('web-app-analytics-runtime')).toBeNull()
 
-    mockState.layoutSegments = ['(shareLayout)', 'workflow', 'token']
+    mockState.layoutSegments = ['(webapp)', 'workflow', 'token']
     rerender(<CloudAnalyticsLayoutBoundary cookieYesSiteKey="site-key" nonce="test-nonce" />)
     expect(
       Array.from(container.querySelectorAll('script')).map(

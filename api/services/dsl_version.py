@@ -1,6 +1,6 @@
 from packaging import version
 
-from enums.dsl import ImportStatus
+from services.entities.dsl_import_status import ImportStatus
 
 
 def check_version_compatibility(imported_version: str, current_version: str) -> ImportStatus:

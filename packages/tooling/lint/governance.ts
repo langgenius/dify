@@ -96,6 +96,7 @@ export const testAndTypeContractFiles = [
   '**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
   'web/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
   'packages/**/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  'packages/dify-ui/test-utils/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
   'cli/test/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
   'sdks/nodejs-client/tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
 ]
