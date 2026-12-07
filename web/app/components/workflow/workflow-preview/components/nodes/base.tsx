@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import type { IterationNodeType } from '@/app/components/workflow/nodes/iteration/types'
 import type { NodeProps } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { cloneElement, memo } from 'react'
@@ -85,7 +86,9 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
                   aria-label={t(($) => $['nodes.iteration.parallelModeEnableTitle'], {
                     ns: 'workflow',
                   })}
-                  className="ms-1 flex items-center justify-center rounded-[5px] border border-text-warning bg-transparent px-1.25 py-0.75 system-2xs-medium-uppercase text-text-warning"
+                  render={
+                    <Badge tone="warning" className="ms-1" render={<button type="button" />} />
+                  }
                 >
                   {t(($) => $['nodes.iteration.parallelModeUpper'], { ns: 'workflow' })}
                 </PopoverTrigger>

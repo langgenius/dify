@@ -14,6 +14,7 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useId, useMemo } from 'react'
@@ -215,7 +216,11 @@ const DetailHeader = ({
                       className="relative mx-1 h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
                     >
                       {hasNewVersion && (
-                        <span className="absolute -inset-e-0.5 -top-0.5 size-1.5 rounded-xs border border-components-badge-status-light-error-border-inner bg-components-badge-status-light-error-bg shadow-sm" />
+                        <StatusDot
+                          status="error"
+                          size="small"
+                          className="absolute -inset-e-0.5 -top-0.5"
+                        />
                       )}
                       <span>{isFromGitHub ? (meta?.version ?? version) : version}</span>
                       {canChangeVersion && !loadingVersions && (

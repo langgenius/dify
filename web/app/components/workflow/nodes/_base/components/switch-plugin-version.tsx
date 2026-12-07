@@ -26,6 +26,7 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
@@ -248,7 +249,11 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
                       loading={loadingVersions}
                       className="relative mx-1 h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-2xs-medium-uppercase text-text-tertiary"
                     >
-                      <span className="absolute -inset-e-0.5 -top-0.5 size-1.5 rounded-xs border border-components-badge-status-light-error-border-inner bg-components-badge-status-light-error-bg shadow-sm" />
+                      <StatusDot
+                        status="error"
+                        size="small"
+                        className="absolute -inset-e-0.5 -top-0.5"
+                      />
                       <span className="sr-only">
                         {t(($) => $['detailPanel.switchVersion'], { ns: 'plugin' })}{' '}
                       </span>

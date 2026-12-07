@@ -2,6 +2,7 @@
 import type { ChangeEvent } from 'react'
 import type { VarGroupItem as VarGroupItemType } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { produce } from 'immer'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -162,11 +163,7 @@ const VarGroupItem = ({
       }
       operations={
         <div className="flex h-6 items-center space-x-2">
-          {payload.variables.length > 0 && (
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary">
-              {payload.output_type}
-            </div>
-          )}
+          {payload.variables.length > 0 && <Badge size="xs">{payload.output_type}</Badge>}
           {!readOnly ? (
             <VarReferencePicker
               isAddBtnTrigger

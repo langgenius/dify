@@ -1,4 +1,5 @@
 import type { MetadataShape } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useEffect } from 'react'
@@ -42,9 +43,9 @@ const MetadataTrigger = ({
             {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.conditions'], {
               ns: 'workflowModels',
             })}
-            <div className="flex items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary">
+            <Badge size="xs" className="tabular-nums">
               {metadataFilteringConditions?.conditions.length || 0}
-            </div>
+            </Badge>
           </Button>
         }
       />

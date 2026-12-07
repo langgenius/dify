@@ -4,6 +4,7 @@ import type {
   AccessPolicy,
   ResourceUserAccessPolicies,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -207,9 +208,7 @@ function AccessRulesEditor({
           <h2 className="system-sm-semibold text-text-secondary">
             {t(($) => $['accessRule.allowedMembers'], { ns: 'permission' })}
           </h2>
-          <span className="flex min-w-4.5 items-center justify-center rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary">
-            {totalCount ?? 0}
-          </span>
+          <Badge className="tabular-nums">{totalCount ?? 0}</Badge>
         </div>
         {onAddAccessSubject ? (
           <AddAccessSubjectMenu
