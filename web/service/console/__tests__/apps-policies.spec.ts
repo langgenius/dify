@@ -827,7 +827,7 @@ describe('app star optimistic policies', () => {
 
   it('does not cancel newly created filtered catalog queries during star rollback', async () => {
     const { client, consoleQuery, fail, mutate } = await setup()
-    const app = { id: 'app-1', name: 'Chat App', is_starred: false }
+    const app = { id: 'app-1', name: 'Workflow', mode: 'workflow', is_starred: false }
     const unfilteredAppsKey = consoleQuery.apps.get.infiniteKey({
       input: (pageParam) => ({ query: { page: Number(pageParam) } }),
       initialPageParam: 1,
@@ -849,7 +849,7 @@ describe('app star optimistic policies', () => {
       initialPageParam: 1,
     })
     const filteredStarredKey = consoleQuery.apps.starred.get.queryKey({
-      input: { query: { name: 'workflow' } },
+      input: { query: { mode: 'advanced-chat', published: true } },
     })
     const filteredAppsDeferred = createDeferred<unknown>()
     const filteredStarredDeferred = createDeferred<unknown>()
@@ -1444,6 +1444,7 @@ describe('app star optimistic policies', () => {
   it.each([
     { order: 'last read', oldRevision: undefined, newRevision: undefined, oldReadAt: 1 },
     { order: 'app revision', oldRevision: 10, newRevision: 20, oldReadAt: 3 },
+    { order: 'last read within one revision', oldRevision: 20, newRevision: 20, oldReadAt: 1 },
   ])(
     'uses the latest workflow snapshot by $order when adding apps to filtered favorites',
     async ({ oldRevision, newRevision, oldReadAt }) => {
@@ -1477,6 +1478,13 @@ describe('app star optimistic policies', () => {
                 icon_url: null,
                 is_starred: false,
               },
+              {
+                id: 'other',
+                name: 'Other favorite',
+                mode: 'workflow' as const,
+                icon_url: null,
+                is_starred: true,
+              },
             ]),
           ],
           pageParams: [1],
@@ -1491,6 +1499,9 @@ describe('app star optimistic policies', () => {
       client.setQueryData(starredKey(true), createPage([]))
       client.setQueryData(starredKey(false), createPage([]))
 
+      await mutate(consoleQuery.apps.byAppId.star.delete.mutationOptions(), {
+        params: { app_id: 'other' },
+      })
       const star = consoleQuery.apps.byAppId.star.post.mutationOptions()
       for (const app of apps) await mutate(star, { params: { app_id: app.id } })
 
@@ -1544,6 +1555,73 @@ describe('app star optimistic policies', () => {
     } finally {
       unsubscribe()
     }
+  })
+
+  it('restores both draft favorites when overlapping unstars and the recovery read fail', async () => {
+    const { client, consoleQuery, mutate, fail } = await setup()
+    const drafts = ['A', 'B'].map((id) => ({
+      id,
+      name: id,
+      mode: 'workflow' as const,
+      workflow: null,
+      icon_url: null,
+      is_starred: true,
+    }))
+    const all = consoleQuery.apps.get.queryKey({ input: {} })
+    const favorites = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { published: false } },
+    })
+    client.setQueryData(all, createPage(drafts))
+    client.setQueryData(favorites, createPage(drafts))
+    const offline = new Error('Offline')
+    const read = vi.fn().mockRejectedValue(offline)
+    const observer = new QueryObserver(client, {
+      queryKey: favorites,
+      queryFn: read,
+      retry: false,
+      staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+      const a = { params: { app_id: 'A' } }
+      const b = { params: { app_id: 'B' } }
+      const first = await mutate(unstar, a)
+      const second = await mutate(unstar, b)
+      await fail(unstar, offline, a, first)
+      await fail(unstar, offline, b, second)
+      expect(read).toHaveBeenCalledOnce()
+      expect(client.getQueryData(favorites)).toEqual(createPage(drafts))
+      expect(client.getQueryData(all)).toEqual(createPage(drafts))
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('matches the first 30 Unicode code points when restoring or adding a searched favorite', async () => {
+    const { client, consoleQuery, mutate, fail } = await setup()
+    const prefix = '🧭'.repeat(29)
+    const match = {
+      id: 'match',
+      name: `${prefix}A`,
+      mode: 'chat' as const,
+      icon_url: null,
+      is_starred: true,
+    }
+    const other = { ...match, id: 'other', name: `${prefix}B`, is_starred: false }
+    const favorites = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { name: `${match.name}X` } },
+    })
+    client.setQueryData(consoleQuery.apps.get.queryKey({ input: {} }), createPage([match, other]))
+    client.setQueryData(favorites, createPage([match]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: match.id } }
+    const token = await mutate(unstar, variables)
+    await fail(unstar, new Error('Offline'), variables, token)
+    await mutate(consoleQuery.apps.byAppId.star.post.mutationOptions(), {
+      params: { app_id: other.id },
+    })
+    expect(client.getQueryData(favorites)).toEqual(createPage([match]))
   })
 
   it('keeps the unpublished lists empty when they both refresh during a failed unstar', async () => {

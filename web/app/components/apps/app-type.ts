@@ -15,7 +15,7 @@ export function isWorkflowAppMode(mode: string): mode is WorkflowAppMode {
   return mode === 'workflow' || mode === 'advanced-chat'
 }
 
-export function supportsPublishStatusFilter(category: AppType | 'all') {
+export function supportsPublishStatusFilter(category: AppPartial['mode'] | 'all') {
   return category === 'all' || isWorkflowAppMode(category)
 }
 

@@ -265,7 +265,7 @@ it('queries collaborators only for workflow apps when collaboration is enabled',
   await waitFor(() => expect(api.online).toHaveBeenCalledWith({ body: { app_ids: ['app-2'] } }))
 })
 
-it('removes a newly published workflow from both unpublished lists on the next collaboration poll', async () => {
+it('pauses favorites polling during an unstar and resumes tracking collaborator publications afterwards', async () => {
   const draft = app({
     name: 'Starred workflow',
     mode: 'workflow',
@@ -274,16 +274,44 @@ it('removes a newly published workflow from both unpublished lists on the next c
   })
   api.apps.mockResolvedValue(page([draft]))
   api.starred.mockResolvedValue(page([draft]))
+  const pending = createDeferred<{ result: 'success' }>()
+  api.unstar.mockReturnValueOnce(pending.promise)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   try {
-    await setup('?published=unpublished', { features: { workflow_collaboration_enabled: true } })
+    const { user } = await setup('?published=unpublished', {
+      features: { workflow_collaboration_enabled: true },
+    })
     expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(2)
 
+    const favorites = screen.getByRole('list', { name: 'app.studio.starred' })
+    await user.click(
+      within(favorites).getByRole('button', { name: 'app.studio.starApp: Starred workflow' }),
+    )
+    await waitFor(() => expect(favorites).not.toBeInTheDocument())
+    const reads = api.starred.mock.calls.length
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(api.starred).toHaveBeenCalledTimes(reads)
+    expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(1)
+
+    await act(async () => pending.reject(new Error('Unstar failed')))
+    await waitFor(() => expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(2))
     api.apps.mockResolvedValue(page([]))
     api.starred.mockResolvedValue(page([]))
     await act(() => vi.advanceTimersByTimeAsync(10_000))
     await waitFor(() => expect(screen.queryAllByRole('link', { name: draft.name })).toHaveLength(0))
     expect(emptyStatus()).toHaveTextContent('app.filterEmpty.noApps')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('does not poll Chatbot favorites while collaboration is enabled', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    await setup('?category=chat', { features: { workflow_collaboration_enabled: true } })
+    const reads = api.starred.mock.calls.length
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(api.starred).toHaveBeenCalledTimes(reads)
   } finally {
     vi.useRealTimers()
   }

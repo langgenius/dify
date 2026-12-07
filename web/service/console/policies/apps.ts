@@ -911,13 +911,13 @@ type AppStarStarredBaseline = {
   existed: boolean
   item?: AppPartial
   index: number
-  syncedUpdateCount?: number
 }
 
 type AppStarLedgerEntry = {
   appsQueries: Map<string, AppStarListBaseline>
   appsInfiniteQueries: Map<string, AppStarListBaseline>
   starredQueries: Map<string, AppStarStarredBaseline>
+  stopTrackingReads: () => void
   lastSyncedApps: Map<string, AppPartial>
   appSnapshot?: AppPartial
   deleted: boolean
@@ -980,8 +980,7 @@ function getStarredQueryFilters(queryKey: QueryKey) {
   return options?.input?.query
 }
 
-function appMatchesStarredQuery(queryKey: QueryKey, app: AppPartial): boolean {
-  const query = getStarredQueryFilters(queryKey)
+function appMatchesStarredQuery(query: GetAppsStarredData['query'], app: AppPartial): boolean {
   if (!query) return true
   if (query.mode && query.mode !== 'all' && app.mode !== query.mode) return false
   if (
@@ -989,8 +988,11 @@ function appMatchesStarredQuery(queryKey: QueryKey, app: AppPartial): boolean {
     (!isWorkflowAppMode(app.mode) || Boolean(app.workflow) !== query.published)
   )
     return false
-  const keyword = query.name?.trim().toLowerCase()
-  if (keyword && !app.name.toLowerCase().includes(keyword)) return false
+  if (query.name) {
+    // The Studio API matches the first 30 Unicode code points of the search term.
+    const keyword = Array.from(query.name).slice(0, 30).join('').toLowerCase()
+    if (!app.name.toLowerCase().includes(keyword)) return false
+  }
   if (query.creator_ids?.length && app.created_by && !query.creator_ids.includes(app.created_by))
     return false
   if (query.tag_ids?.length) {
@@ -1096,7 +1098,8 @@ function foldAppStarActionIntoBaselines(
     const baselineOrder = ledger.starredOrderBaselines.get(queryHash)
     if (
       starred &&
-      (!entry.appSnapshot || appMatchesStarredQuery(baseline.queryKey, entry.appSnapshot))
+      (!entry.appSnapshot ||
+        appMatchesStarredQuery(getStarredQueryFilters(baseline.queryKey), entry.appSnapshot))
     ) {
       if (!baseline.existed) {
         baseline.existed = true
@@ -1130,7 +1133,7 @@ function getLatestCachedApp(
   let latest = entry.appSnapshot
   let latestReadAt = -1
   const consider = (queryKey: QueryKey, item: AppPartial | undefined) => {
-    // Our own star writes advance dataUpdatedAt without fetching new app metadata.
+    // Reuse the app snapshot until a list supplies new metadata.
     if (!item || entry.lastSyncedApps.get(hashKey(queryKey)) === item) return
     const readAt = client.getQueryState(queryKey)?.dataUpdatedAt ?? 0
     if (
@@ -1212,11 +1215,13 @@ function syncAppStarCaches(
   // Callers cancel running reads for these keys before syncing.
   const hasPendingActions = entry.actions.length > 0
   const projectedActionStarred = hasPendingActions ? entry.actions.at(-1)!.starred : undefined
+  // Changing a star must preserve when the list last received its app metadata.
   for (const { queryKey, previousIsStarred } of entry.appsQueries.values()) {
     const targetIsStarred = projectedActionStarred ?? previousIsStarred
     client.setQueriesData<AppPagination>(
       { queryKey, exact: true },
       (current) => current && updateAppStarFlagInPage(current, appId, targetIsStarred),
+      { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt },
     )
   }
 
@@ -1229,6 +1234,7 @@ function syncAppStarCaches(
           ...current,
           pages: current.pages.map((page) => updateAppStarFlagInPage(page, appId, targetIsStarred)),
         },
+      { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt },
     )
   }
 
@@ -1236,13 +1242,8 @@ function syncAppStarCaches(
     const sourceItem = entry.appSnapshot ?? baseline.item
     const targetIsStarred =
       (projectedActionStarred ?? baseline.existed) &&
-      (!sourceItem || appMatchesStarredQuery(baseline.queryKey, sourceItem))
+      (!sourceItem || appMatchesStarredQuery(getStarredQueryFilters(baseline.queryKey), sourceItem))
     const baselineOrder = ledger.starredOrderBaselines.get(queryHash)
-    // A newer filtered response can omit an app that was published during the mutation.
-    const keepMissing =
-      !hasPendingActions &&
-      getStarredQueryFilters(baseline.queryKey)?.published !== undefined &&
-      baseline.syncedUpdateCount !== client.getQueryState(baseline.queryKey)?.dataUpdateCount
     client.setQueriesData<AppPagination>(
       { queryKey: baseline.queryKey, exact: true },
       (current) => {
@@ -1266,7 +1267,7 @@ function syncAppStarCaches(
             ),
           }
         }
-        if (!sourceItem || keepMissing) return current
+        if (!sourceItem) return current
         const restoredItem = { ...sourceItem, is_starred: true }
         if (baseline.existed && baseline.item) {
           const restoreIndex = resolveRestoredListIndex(
@@ -1294,8 +1295,8 @@ function syncAppStarCaches(
           has_more: current.page * current.limit < total,
         }
       },
+      { updatedAt: client.getQueryState(baseline.queryKey)?.dataUpdatedAt },
     )
-    baseline.syncedUpdateCount = client.getQueryState(baseline.queryKey)?.dataUpdateCount
   }
 
   recordSyncedAppReferences(query, client, entry, appId)
@@ -1332,10 +1333,23 @@ async function applyAppStarOptimistically(
 
   let entry = ledger.apps.get(appId)
   if (!entry) {
+    const baselines = new Map<string, AppStarStarredBaseline>()
     entry = {
       appsQueries: new Map(),
       appsInfiniteQueries: new Map(),
-      starredQueries: new Map(),
+      starredQueries: baselines,
+      stopTrackingReads: client.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual)
+          return
+        const baseline = baselines.get(event.query.queryHash)
+        if (baseline && getStarredQueryFilters(baseline.queryKey)?.published !== undefined) {
+          const page = event.action.data as AppPagination
+          // A collaborator's publish can change which favorites list should restore this app.
+          baseline.index = page.data.findIndex((item) => item.id === appId)
+          baseline.item = page.data[baseline.index]
+          baseline.existed = baseline.index !== -1
+        }
+      }),
       lastSyncedApps: new Map(),
       deleted: false,
       actions: [],
@@ -1375,7 +1389,12 @@ async function applyAppStarOptimistically(
       if (entry.starredQueries.has(queryHash)) continue
       const index = list.data.findIndex((item) => item.id === appId)
       const existed = index !== -1
-      if (!existed && (!nextStarred || !targetApp || !appMatchesStarredQuery(queryKey, targetApp)))
+      if (
+        !existed &&
+        (!nextStarred ||
+          !targetApp ||
+          !appMatchesStarredQuery(getStarredQueryFilters(queryKey), targetApp))
+      )
         continue
       entry.starredQueries.set(queryHash, {
         queryKey,
@@ -1423,7 +1442,13 @@ async function settleAppStarMutation(
       if (entry.appSnapshot && isWorkflowAppMode(entry.appSnapshot.mode)) {
         const { starredScope } = starQueryScopes(query)
         for (const cached of client.getQueryCache().findAll(starredScope)) {
-          if (getStarredQueryFilters(cached.queryKey)?.published !== undefined)
+          const filters = getStarredQueryFilters(cached.queryKey)
+          // A collaborator may have published the app while the write was pending.
+          if (
+            filters?.published !== undefined &&
+            (entry.starredQueries.has(cached.queryHash) ||
+              appMatchesStarredQuery({ ...filters, published: undefined }, entry.appSnapshot))
+          )
             ledger.queriesToRefresh.set(cached.queryHash, cached.queryKey)
         }
       }
@@ -1439,7 +1464,10 @@ async function settleAppStarMutation(
 
     if (syncNeeded) syncAppStarCaches(query, client, token.appId, ledger, entry)
 
-    if (entry.actions.length === 0) ledger.apps.delete(token.appId)
+    if (entry.actions.length === 0) {
+      entry.stopTrackingReads()
+      ledger.apps.delete(token.appId)
+    }
     notifyOptimisticSequence(client, getAppStarSequenceKey(token.appId))
   }
 
