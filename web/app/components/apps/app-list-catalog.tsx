@@ -403,16 +403,18 @@ export function AppListCatalog(props: AppListCatalogProps) {
     }),
   )
   const refetchInterval = isCollaborationEnabled ? 10_000 : false
-  const pendingStarWrites = useIsMutating({
-    mutationKey: consoleQuery.apps.byAppId.star.key({ type: 'mutation' }),
-  })
+  const canRefetchFavorites =
+    useIsMutating({ mutationKey: consoleQuery.apps.byAppId.star.key({ type: 'mutation' }) }) === 0
   const appList = useInfiniteQuery({ ...appsListInfiniteOptions(appListQuery), refetchInterval })
   const starredAppList = useQuery({
     ...appsStarredQueryOptions(appListQuery),
     refetchInterval:
-      pendingStarWrites === 0 && supportsPublishStatusFilter(appListQuery.mode ?? 'all')
+      canRefetchFavorites && supportsPublishStatusFilter(appListQuery.mode ?? 'all')
         ? refetchInterval
         : false,
+    refetchOnMount: canRefetchFavorites,
+    refetchOnReconnect: canRefetchFavorites,
+    refetchOnWindowFocus: canRefetchFavorites,
   })
 
   if (appList.data === undefined && appList.error) throw appList.error

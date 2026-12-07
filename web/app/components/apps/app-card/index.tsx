@@ -153,17 +153,15 @@ export const AppCard = memo(
           nameId={appNameId}
           descriptionId={appDescriptionId}
           typeLabel={
-            <span className="flex min-w-0 items-center gap-1">
-              <span className="truncate">{appModeLabel}</span>
-              {publishStatusId && (
-                <>
-                  <span aria-hidden="true" className="shrink-0">
-                    ·
-                  </span>
-                  <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
-                </>
-              )}
-            </span>
+            publishStatusId ? (
+              <span className="wrap-anywhere whitespace-normal">
+                {appModeLabel}
+                <span aria-hidden="true"> · </span>
+                <AppPublishStatus id={publishStatusId} published={Boolean(app.workflow)} />
+              </span>
+            ) : (
+              appModeLabel
+            )
           }
         >
           {onlinePresenceUsers.length > 0 && (
@@ -176,7 +174,7 @@ export const AppCard = memo(
             </div>
           )}
         </AppCardSummary>
-        <div className="mt-6.5 flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-2 pb-3 system-xs-regular text-text-tertiary">
+        <div className="mt-auto flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-8.5 pb-3 system-xs-regular text-text-tertiary">
           <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
             {app.author_name && (
               <>
@@ -194,7 +192,7 @@ export const AppCard = memo(
       <li
         ref={itemRef}
         className={cn(
-          "group relative isolate col-span-1 h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
+          "group relative isolate col-span-1 min-h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
           !isPreviewOnly &&
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
@@ -232,7 +230,7 @@ export const AppCard = memo(
             </StudioListLink>
           </AppCardInteractions>
         )}
-        <div className="absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start">
+        <div className="absolute inset-s-3 inset-e-3 bottom-9 flex h-6.5 min-w-0 items-start">
           <TagSelector
             type="app"
             targetId={app.id}

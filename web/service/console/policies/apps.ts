@@ -980,6 +980,16 @@ function getStarredQueryFilters(queryKey: QueryKey) {
   return options?.input?.query
 }
 
+// The API accepts compact, braced and URN forms and returns canonical UUIDs.
+function uuidDigits(id: string): string {
+  return id
+    .trim()
+    .replace(/^urn:uuid:/, '')
+    .replace(/^\{|\}$/g, '')
+    .replaceAll('-', '')
+    .toLowerCase()
+}
+
 function appMatchesStarredQuery(query: GetAppsStarredData['query'], app: AppPartial): boolean {
   if (!query) return true
   if (query.mode && query.mode !== 'all' && app.mode !== query.mode) return false
@@ -993,11 +1003,13 @@ function appMatchesStarredQuery(query: GetAppsStarredData['query'], app: AppPart
     const keyword = Array.from(query.name).slice(0, 30).join('').toLowerCase()
     if (!app.name.toLowerCase().includes(keyword)) return false
   }
-  if (query.creator_ids?.length && app.created_by && !query.creator_ids.includes(app.created_by))
-    return false
+  if (query.creator_ids?.length && app.created_by) {
+    const creator = uuidDigits(app.created_by)
+    if (!query.creator_ids.some((id) => uuidDigits(id) === creator)) return false
+  }
   if (query.tag_ids?.length) {
-    const appTagIds = new Set(app.tags?.map((tag) => tag.id))
-    if (!query.tag_ids.every((tagId) => appTagIds.has(tagId))) return false
+    const appTagIds = new Set(app.tags?.map((tag) => uuidDigits(tag.id)))
+    if (!query.tag_ids.every((id) => appTagIds.has(uuidDigits(id)))) return false
   }
   return true
 }

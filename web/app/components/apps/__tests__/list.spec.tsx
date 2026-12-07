@@ -5,6 +5,7 @@ import type { StepByStepTourSessionState } from '@/app/components/step-by-step-t
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
+import { focusManager } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
@@ -265,7 +266,7 @@ it('queries collaborators only for workflow apps when collaboration is enabled',
   await waitFor(() => expect(api.online).toHaveBeenCalledWith({ body: { app_ids: ['app-2'] } }))
 })
 
-it('pauses favorites polling during an unstar and resumes tracking collaborator publications afterwards', async () => {
+it('pauses favorites polling and focus refreshes during an unstar, then resumes tracking publications', async () => {
   const draft = app({
     name: 'Starred workflow',
     mode: 'workflow',
@@ -278,7 +279,7 @@ it('pauses favorites polling during an unstar and resumes tracking collaborator 
   api.unstar.mockReturnValueOnce(pending.promise)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   try {
-    const { user } = await setup('?published=unpublished', {
+    const { user, queryClient } = await setup('?published=unpublished', {
       features: { workflow_collaboration_enabled: true },
     })
     expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(2)
@@ -289,7 +290,15 @@ it('pauses favorites polling during an unstar and resumes tracking collaborator 
     )
     await waitFor(() => expect(favorites).not.toBeInTheDocument())
     const reads = api.starred.mock.calls.length
-    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: consoleQuery.apps.starred.get.key(),
+        refetchType: 'none',
+      })
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
     expect(api.starred).toHaveBeenCalledTimes(reads)
     expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(1)
 
@@ -301,6 +310,7 @@ it('pauses favorites polling during an unstar and resumes tracking collaborator 
     await waitFor(() => expect(screen.queryAllByRole('link', { name: draft.name })).toHaveLength(0))
     expect(emptyStatus()).toHaveTextContent('app.filterEmpty.noApps')
   } finally {
+    focusManager.setFocused(undefined)
     vi.useRealTimers()
   }
 })

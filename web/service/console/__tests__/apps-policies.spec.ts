@@ -1598,6 +1598,33 @@ describe('app star optimistic policies', () => {
     }
   })
 
+  it('restores a favorite when its creator and tag UUID filters use different spellings', async () => {
+    const { client, consoleQuery, mutate, fail } = await setup()
+    const creatorId = 'abcf79b5-8606-4a1c-a3b1-c3f02393307d'
+    const tagId = 'ed50885b-55b8-4e70-a844-b855c660a28d'
+    const chat = {
+      id: 'chat',
+      name: 'Chat',
+      mode: 'chat' as const,
+      icon_url: null,
+      is_starred: true,
+      created_by: creatorId,
+      tags: [{ id: tagId, name: 'Sales', type: 'app' }],
+    }
+    const favorites = consoleQuery.apps.starred.get.queryKey({
+      input: {
+        query: { creator_ids: [creatorId.toUpperCase()], tag_ids: [`{${tagId.toUpperCase()}}`] },
+      },
+    })
+    client.setQueryData(favorites, createPage([chat]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: chat.id } }
+    const token = await mutate(unstar, variables)
+    expect(client.getQueryData(favorites)).toEqual(createPage([]))
+    await fail(unstar, new Error('Offline'), variables, token)
+    expect(client.getQueryData(favorites)).toEqual(createPage([chat]))
+  })
+
   it('matches the first 30 Unicode code points when restoring or adding a searched favorite', async () => {
     const { client, consoleQuery, mutate, fail } = await setup()
     const prefix = '🧭'.repeat(29)
