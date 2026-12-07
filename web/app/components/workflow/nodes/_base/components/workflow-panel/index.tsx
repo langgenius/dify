@@ -6,7 +6,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiCloseLine } from '@remixicon/react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
@@ -743,7 +742,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={() => handleNodeSelect(id, true)}
               >
-                <RiCloseLine aria-hidden className="size-4" />
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
               </IconButton>
             </div>
           </div>

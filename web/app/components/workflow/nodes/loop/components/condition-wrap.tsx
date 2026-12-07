@@ -25,7 +25,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiAddLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -147,7 +146,7 @@ const ConditionWrap: FC<Props> = ({
                   className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
                 >
                   <Button size="small" disabled={readOnly}>
-                    <RiAddLine className="size-3.5" />
+                    <span aria-hidden="true" className="i-ri-add-line size-3.5" />
                     {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
                   </Button>
                 </SelectTrigger>

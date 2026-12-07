@@ -4,7 +4,6 @@ import type { Field as FieldType } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiMoreFill } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { Type } from '../../../../../llm/types'
@@ -50,7 +49,7 @@ const Field: FC<Props> = ({ valueSelector, name, payload, depth = 1, readonly, o
               <span className="flex grow items-stretch">
                 <TreeIndentLine depth={depth} />
                 {depth === MAX_DEPTH + 1 ? (
-                  <RiMoreFill className="size-3 text-text-tertiary" aria-hidden />
+                  <span aria-hidden="true" className="i-ri-more-fill size-3 text-text-tertiary" />
                 ) : (
                   <span
                     className={cn(

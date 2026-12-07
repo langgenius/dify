@@ -15,7 +15,6 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
@@ -380,7 +379,7 @@ const FormItem: FC<Props> = ({
                       className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
                     >
-                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                     </button>
                   ) : undefined
                 }
@@ -412,7 +411,7 @@ const FormItem: FC<Props> = ({
                       className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
                     >
-                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                     </button>
                   ) : undefined
                 }

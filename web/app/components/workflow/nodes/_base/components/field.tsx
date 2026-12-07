@@ -2,7 +2,6 @@
 import type { FC, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiArrowDownSLine } from '@remixicon/react'
 import * as React from 'react'
 import { useState } from 'react'
 
@@ -86,10 +85,12 @@ const Field: FC<Props> = ({
         <div className="flex">
           {!!operations && <div className="relative z-1">{operations}</div>}
           {supportFold && (
-            <RiArrowDownSLine
-              aria-hidden
-              className="size-4 text-text-tertiary transition-transform"
-              style={{ transform: fold ? 'rotate(-90deg)' : 'rotate(0deg)' }}
+            <span
+              aria-hidden="true"
+              className={cn(
+                'i-ri-arrow-down-s-line size-4 text-text-tertiary transition-transform motion-reduce:transition-none',
+                fold && '-rotate-90',
+              )}
             />
           )}
         </div>

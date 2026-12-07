@@ -4,7 +4,6 @@ import type { Model } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { RiCloseLine, RiSparklingFill } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -55,7 +54,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
         className="absolute inset-e-2.5 top-2.5 flex size-8 items-center justify-center border-none bg-transparent p-0"
         onClick={onClose}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       {/* Title */}
       <div className="flex flex-col gap-y-[0.5px] px-3 pt-3.5 pb-1">
@@ -112,7 +111,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
         <Button variant="primary" className="flex items-center" onClick={onGenerate}>
-          <RiSparklingFill className="size-4" />
+          <span aria-hidden="true" className="i-ri-sparkling-fill size-4" />
           <span>{t(($) => $['nodes.llm.jsonSchema.generate'], { ns: 'workflowModels' })}</span>
         </Button>
       </div>

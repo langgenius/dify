@@ -11,14 +11,6 @@ import type {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import {
-  RiAlertFill,
-  RiArrowRightSLine,
-  RiCheckboxCircleFill,
-  RiErrorWarningFill,
-  RiLoader2Line,
-  RiPauseCircleFill,
-} from '@remixicon/react'
 import { use, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -183,10 +175,10 @@ const NodePanel: FC<Props> = ({
                 onClick={hideProcessDetail ? undefined : () => setCollapseState(!collapseState)}
               >
                 {!hideProcessDetail && (
-                  <RiArrowRightSLine
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'me-1 size-4 shrink-0 text-text-quaternary transition-all group-hover:text-text-tertiary',
+                      'me-1 i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary transition-all group-hover:text-text-tertiary',
                       !collapseState && 'rotate-90',
                     )}
                   />
@@ -219,40 +211,40 @@ const NodePanel: FC<Props> = ({
                   <span className="sr-only">{statusLabels[displayStatus]}</span>
                 )}
                 {displayStatus === 'succeeded' && (
-                  <RiCheckboxCircleFill
+                  <span
                     aria-hidden="true"
-                    className="ms-2 size-3.5 shrink-0 text-text-success"
+                    className="ms-2 i-ri-checkbox-circle-fill size-3.5 shrink-0 text-text-success"
                   />
                 )}
                 {displayStatus === 'failed' && (
-                  <RiErrorWarningFill
+                  <span
                     aria-hidden="true"
-                    className="ms-2 size-3.5 shrink-0 text-text-destructive"
+                    className="ms-2 i-ri-error-warning-fill size-3.5 shrink-0 text-text-destructive"
                   />
                 )}
                 {displayStatus === 'stopped' && (
-                  <RiAlertFill
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'ms-2 size-4 shrink-0 text-text-warning-secondary',
+                      'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
                       inMessage && 'size-3.5',
                     )}
                   />
                 )}
                 {displayStatus === 'paused' && (
-                  <RiPauseCircleFill
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'ms-2 size-4 shrink-0 text-text-warning-secondary',
+                      'ms-2 i-ri-pause-circle-fill size-4 shrink-0 text-text-warning-secondary',
                       inMessage && 'size-3.5',
                     )}
                   />
                 )}
                 {displayStatus === 'exception' && (
-                  <RiAlertFill
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'ms-2 size-4 shrink-0 text-text-warning-secondary',
+                      'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
                       inMessage && 'size-3.5',
                     )}
                   />
@@ -260,7 +252,7 @@ const NodePanel: FC<Props> = ({
                 {displayStatus === 'running' && (
                   <div className="flex shrink-0 items-center text-[13px] leading-4 font-medium text-text-accent">
                     <span className="me-2 text-xs font-normal">{statusLabels.running}</span>
-                    <RiLoader2Line aria-hidden="true" className="size-3.5 animate-spin" />
+                    <span aria-hidden="true" className="i-ri-loader-2-line size-3.5 animate-spin" />
                   </div>
                 )}
               </Header>

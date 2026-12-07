@@ -2,7 +2,6 @@ import type { AccountWithRoleResponse } from '@dify/contracts/api/console/worksp
 import type { Recipient as RecipientItem } from '../../../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiCloseCircleFill, RiErrorWarningFill } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAvatarInitial } from '@/utils/avatar'
@@ -25,7 +24,9 @@ const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) 
         isError && 'border-state-destructive-hover-alt bg-state-destructive-hover',
       )}
     >
-      {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
+      {isError && (
+        <span aria-hidden="true" className="i-ri-error-warning-fill size-4 text-text-destructive" />
+      )}
       {!isError && (
         <Avatar size="xxs" aria-hidden="true">
           <AvatarFallback>{getAvatarInitial(data.name || data.email)}</AvatarFallback>
@@ -47,7 +48,7 @@ const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) 
           className="flex text-text-quaternary hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={() => onDelete(data as unknown as RecipientItem)}
         >
-          <RiCloseCircleFill className="size-4" aria-hidden />
+          <span aria-hidden="true" className="i-ri-close-circle-fill size-4" />
         </button>
       )}
     </div>
