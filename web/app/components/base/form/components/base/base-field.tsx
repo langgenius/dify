@@ -19,22 +19,16 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useSelector } from '@tanstack/react-form'
+import { useQuery } from '@tanstack/react-query'
 import { isValidElement, memo, useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
+import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
+import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import { useTriggerPluginDynamicOptions } from '@/service/use-triggers'
-
-const getExtraProps = (type: FormTypeEnum) => {
-  switch (type) {
-    case FormTypeEnum.secretInput:
-      return { type: 'password', autoComplete: 'off' }
-    default:
-      return { type: 'text' }
-  }
-}
+import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
 
 const getTranslatedContent = ({
   content,
@@ -238,15 +232,17 @@ const BaseField = ({
     data: dynamicOptionsData,
     isLoading: isDynamicOptionsLoading,
     error: dynamicOptionsError,
-  } = useTriggerPluginDynamicOptions(
-    dynamicSelectParams || {
-      plugin_id: '',
-      provider: '',
-      action: '',
-      parameter: '',
-      credential_id: '',
-    },
-    formItemType === FormTypeEnum.dynamicSelect,
+  } = useQuery(
+    triggerPluginDynamicOptionsQueryOptions(
+      dynamicSelectParams || {
+        plugin_id: '',
+        provider: '',
+        action: '',
+        parameter: '',
+        credential_id: '',
+      },
+      formItemType === FormTypeEnum.dynamicSelect,
+    ),
   )
 
   const dynamicOptions = useMemo(() => {
@@ -287,7 +283,7 @@ const BaseField = ({
     onBlur: field.handleBlur,
     disabled,
     placeholder: translatedPlaceholder,
-    ...getExtraProps(formItemType),
+    ...(formItemType === FormTypeEnum.secretInput ? secretInputProps : {}),
   }
 
   const content = (
@@ -542,14 +538,9 @@ const BaseField = ({
         </div>
       )}
       {url && (
-        <a
-          className="mt-4 flex items-center system-xs-regular text-text-accent"
-          href={url}
-          target="_blank"
-        >
-          <span className="break-all">{translatedHelp}</span>
-          <div className="ms-1 i-ri-external-link-line size-3 shrink-0" />
-        </a>
+        <TextLink className="mt-4 block body-xs-regular break-all" href={url} target="_blank">
+          {translatedHelp}
+        </TextLink>
       )}
     </>
   )

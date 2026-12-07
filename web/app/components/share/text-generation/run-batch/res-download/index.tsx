@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { RiDownloadLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { useCSVDownloader } from 'react-papaparse'
+import { downloadCsv } from '@/utils/csv'
 
 type IResDownloadProps = {
   compact: boolean
@@ -14,31 +14,27 @@ type IResDownloadProps = {
 
 const ResDownload: FC<IResDownloadProps> = ({ compact, values }) => {
   const { t } = useTranslation(['common'])
-  const { CSVDownloader, Type } = useCSVDownloader()
+
+  const handleDownload = () => {
+    downloadCsv({ data: values, fileName: 'result' })
+  }
+
+  if (compact) {
+    return (
+      <IconButton
+        aria-label={t(($) => $['operation.download'], { ns: 'common' })}
+        onClick={handleDownload}
+      >
+        <RiDownloadLine aria-hidden="true" className="size-4" />
+      </IconButton>
+    )
+  }
 
   return (
-    <CSVDownloader
-      className="block cursor-pointer"
-      type={Type.Link}
-      filename="result"
-      bom={true}
-      config={{
-        // delimiter: ';',
-      }}
-      data={values}
-    >
-      {compact && (
-        <IconButton aria-label={t(($) => $['operation.download'], { ns: 'common' })}>
-          <RiDownloadLine aria-hidden="true" className="size-4" />
-        </IconButton>
-      )}
-      {!compact && (
-        <Button>
-          <RiDownloadLine className="size-4" />
-          <span>{t(($) => $['operation.download'], { ns: 'common' })}</span>
-        </Button>
-      )}
-    </CSVDownloader>
+    <Button onClick={handleDownload}>
+      <RiDownloadLine className="size-4" />
+      <span>{t(($) => $['operation.download'], { ns: 'common' })}</span>
+    </Button>
   )
 }
 export default React.memo(ResDownload)

@@ -45,7 +45,7 @@ const ShowThoughts = ({ disabled, onChange }: Props) => {
       }
       title={t(($) => $['feature.showThoughts.title'], { ns: 'appDebug' })}
       value={!!features.showThoughts?.enabled}
-      description={t(($) => $['feature.showThoughts.description'], { ns: 'appDebug' })!}
+      description={t(($) => $['feature.showThoughts.description'], { ns: 'appDebug' })}
       onChange={(state) => handleChange(FeatureEnum.showThoughts, state)}
       disabled={disabled}
     />

@@ -1,12 +1,11 @@
 import { Separator } from '@langgenius/dify-ui/separator'
 import { RiFileUploadLine } from '@remixicon/react'
-import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { consoleQuery } from '@/service/console'
-import CreateFromDSLModal, { CreateFromDSLModalTab } from './create-options/create-from-dsl-modal'
+import CreateFromDSLModal from './create-options/create-from-dsl-modal'
+import { CreateFromDSLModalTab } from './create-options/create-from-dsl-modal/hooks/use-dsl-import'
 
 const Footer = () => {
   const { t } = useTranslation(['datasetPipeline'])
@@ -16,10 +15,6 @@ const Footer = () => {
   const searchParams = useSearchParams()
   const { replace } = useRouter()
   const dslUrl = searchParams.get('remoteInstallUrl') || undefined
-  const queryClient = useQueryClient()
-  const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-  }, [queryClient])
 
   const activeTab = useMemo(() => {
     if (dslUrl) return CreateFromDSLModalTab.FROM_URL
@@ -35,10 +30,6 @@ const Footer = () => {
     setShowImportModal(false)
     if (dslUrl) replace('/datasets/create-from-pipeline')
   }, [dslUrl, replace])
-
-  const onImportFromDSLSuccess = useCallback(() => {
-    invalidDatasetList()
-  }, [invalidDatasetList])
 
   return (
     <div className="absolute inset-s-0 inset-e-0 bottom-0 z-10 flex flex-col gap-y-4 bg-knowledge-pipeline-creation-footer-bg px-16 pb-6 backdrop-blur-[6px]">
@@ -56,7 +47,6 @@ const Footer = () => {
         onClose={onCloseImportModal}
         activeTab={activeTab}
         dslUrl={dslUrl}
-        onSuccess={onImportFromDSLSuccess}
       />
     </div>
   )

@@ -28,7 +28,9 @@ const TryToAsk: FC<TryToAskProps> = ({ suggestedQuestions, onSend }) => {
             key={index}
             variant="secondary-accent"
             className="pointer-events-auto me-1 mb-1 last:me-0"
-            onClick={() => onSend(suggestQuestion)}
+            onClick={() => {
+              void onSend(suggestQuestion)
+            }}
           >
             {suggestQuestion}
           </Button>

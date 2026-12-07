@@ -11,6 +11,7 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import { useIsClient } from 'foxact/use-is-client'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import {
   useNewKnowledgeGuideDismissedValue,
@@ -46,13 +47,13 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
         onValueChange={(value) => onChange(value)}
       >
         <SegmentedControlItem
-          className="h-5.5 rounded-md px-1 py-px system-xs-medium focus-visible:ring-inset"
+          className="h-5.5 rounded-md px-1 py-px system-xs-medium focus-visible:-outline-offset-2"
           value="classic"
         >
           {t(($) => $['view.classic'])}
         </SegmentedControlItem>
         <SegmentedControlItem
-          className="h-5.5 rounded-md py-px ps-1 pe-5 system-xs-medium focus-visible:ring-inset"
+          className="h-5.5 rounded-md py-px ps-1 pe-5 system-xs-medium focus-visible:-outline-offset-2"
           value="agent"
         >
           {t(($) => $['view.agent'])}
@@ -94,14 +95,13 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
               {t(($) => $.guideDescription)}
             </PopoverDescription>
             <div className="mt-auto flex flex-wrap items-center justify-end gap-3 pt-3">
-              <a
-                href={docLink('/cloud/use-dify/knowledge-base/overview')}
+              <TextLink
+                href={docLink('/use-dify/knowledge-base/overview')}
                 target="_blank"
-                rel="noreferrer"
-                className="rounded-sm system-xs-regular text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="system-xs-regular"
               >
                 {t(($) => $.learnMore)}
-              </a>
+              </TextLink>
               <Button ref={gotItRef} variant="primary" size="small" onClick={dismissGuide}>
                 {t(($) => $.gotIt)}
               </Button>

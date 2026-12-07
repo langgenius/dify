@@ -32,21 +32,19 @@ import Badge from '@/app/components/base/badge'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import {
-  useAuth,
-  useCredentialData,
-} from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks'
+import { TextLink } from '@/app/components/base/text-link'
+import { useAuth } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth'
+import { useCredentialData } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-data'
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import { getHttpErrorBodyMessage } from '@/service/http-error'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { isAbortError } from '@/utils/is-abort-error'
 import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import { CredentialSelector } from '../model-auth'
-import { useModelFormSchemas } from '../model-auth/hooks'
+import CredentialSelector from '../model-auth/credential-selector'
+import { useModelFormSchemas } from '../model-auth/hooks/use-model-form-schemas'
 
 type ModelModalProps = {
   provider: ModelProvider
@@ -124,12 +122,9 @@ const ModelModal: FC<ModelModalProps> = ({
       try {
         await request
       } catch (error) {
-        if (isAbortError(error)) return
-        if (
-          error instanceof ORPCError &&
-          (error.status === 401 || getHttpErrorBodyMessage(error.data))
-        )
-          return
+        // The mutation cache reports failed requests; only a request that never got a response
+        // is reported here.
+        if (isAbortError(error) || error instanceof ORPCError) return
         toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
         return
       }
@@ -247,7 +242,7 @@ const ModelModal: FC<ModelModalProps> = ({
     if (mode === ModelModalModeEnum.configCustomModel) {
       return (
         <div className="mt-2 flex items-center">
-          <ModelIcon className="me-2 size-4 shrink-0" provider={provider} />
+          <ModelIcon size={16} className="me-2" provider={provider} />
           <div className="me-1 system-md-regular text-text-secondary">
             {renderI18nObject(provider.label)}
           </div>
@@ -261,7 +256,7 @@ const ModelModal: FC<ModelModalProps> = ({
     ) {
       return (
         <div className="mt-2 flex items-center">
-          <ModelIcon className="me-2 size-4 shrink-0" provider={provider} modelName={model.model} />
+          <ModelIcon size={16} className="me-2" provider={provider} modelName={model.model} />
           <div className="me-1 system-md-regular text-text-secondary">{model.model}</div>
           <Badge>{model.model_type}</Badge>
         </div>
@@ -362,22 +357,17 @@ const ModelModal: FC<ModelModalProps> = ({
       </DialogBody>
       <DialogFooter>
         {provider.help && (provider.help.title || provider.help.url) && (
-          <a
+          <TextLink
             href={provider.help?.url[language] || provider.help?.url.en_US}
             target="_blank"
-            rel="noopener noreferrer"
-            className="me-auto inline-block align-middle system-xs-regular text-text-accent"
+            className="me-auto inline-block align-middle system-xs-regular"
             onClick={(e) => !provider.help?.url && e.preventDefault()}
           >
             {provider.help.title?.[language] ||
               provider.help.url[language] ||
               provider.help.title?.en_US ||
               provider.help.url.en_US}
-            <span
-              aria-hidden
-              className="ms-1 -mt-0.5 i-custom-vender-line-general-link-external-02 inline-block h-3 w-3 align-middle rtl:-scale-x-100"
-            />
-          </a>
+          </TextLink>
         )}
         {isEditMode && (
           <Button

@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
+import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { CreateSubscriptionButton } from '@/app/components/plugins/plugin-detail-panel/subscription-list/create'
 import { CreateButtonType } from '@/app/components/plugins/plugin-detail-panel/subscription-list/create/types'

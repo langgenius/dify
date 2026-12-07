@@ -43,7 +43,7 @@ const CopyFeedbackNew = ({ content }: Props) => {
                 onClickCopy()
               }}
             >
-              <span className="w-0 grow cursor-pointer truncate system-2xs-regular text-text-quaternary group-hover:text-text-tertiary">
+              <span className="w-0 grow truncate system-2xs-regular text-text-quaternary group-hover:text-text-tertiary">
                 {content}
               </span>
               <span

@@ -8,6 +8,7 @@ import type { SubmitEvent } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
@@ -24,6 +25,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -81,12 +83,14 @@ export default function TokenForm({
   const { copied, failed: copyFailed, copySecret } = useTokenClipboard()
   const attemptRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const create = useMutation(
-    consoleQuery.account.personalAccessTokens.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.account.personalAccessTokens.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const created = create.data
   const update = useMutation(
     consoleQuery.account.personalAccessTokens.byTokenId.patch.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const pending = create.isPending || update.isPending
@@ -207,15 +211,13 @@ export default function TokenForm({
             {t(($) => $['personalAccessToken.copyNow'])}
           </p>
           <div className="mt-12 flex items-center justify-between gap-4">
-            <a
+            <TextLink
               href={docLink('/cli/personal-access-tokens')}
               target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center gap-1 system-xs-medium text-text-accent hover:underline"
+              className="shrink-0 system-xs-medium"
             >
               {t(($) => $['personalAccessToken.howToUseIt'])}
-              <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
-            </a>
+            </TextLink>
           </div>
           <div className="mt-6 flex justify-end">
             <DialogClose render={<Button />}>{t(($) => $['resourceAccessToken.done'])}</DialogClose>
@@ -223,7 +225,7 @@ export default function TokenForm({
         </div>
       ) : (
         <form onSubmit={submit}>
-          <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5 px-6 py-3">
+          <Fieldset disabled={pending} className="flex flex-col gap-5 px-6 py-3">
             {duplicate && (
               <p className="system-xs-regular text-text-tertiary">
                 {t(($) => $['personalAccessToken.duplicateDescription'])}
@@ -421,7 +423,7 @@ export default function TokenForm({
                 {t(($) => $['personalAccessToken.scopeRequired'])}
               </p>
             )}
-          </fieldset>
+          </Fieldset>
           {(create.isError ||
             (update.isError && !editExpired && getHttpErrorStatus(update.error) !== 409)) && (
             <p role="alert" className="px-6 system-xs-regular text-text-warning">

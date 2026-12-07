@@ -1,10 +1,10 @@
 'use client'
-import type { RefObject } from 'react'
 import type { Plugin, PluginCategoryEnum } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import Link from '@/next/link'
 import useStickyScroll, { ScrollPosition } from '../use-sticky-scroll'
 import Item from './item'
@@ -47,7 +47,7 @@ function List({
 
   const { handleScroll, scrollPosition } = useStickyScroll({
     wrapElemRef,
-    nextToStickyELemRef: nextToStickyELemRef as RefObject<HTMLElement>,
+    nextToStickyELemRef,
   })
   const stickyClassName = useMemo(() => {
     switch (scrollPosition) {
@@ -78,7 +78,7 @@ function List({
     return (
       <footer className="sticky bottom-0 z-10 flex h-8 items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1 system-sm-medium">
         <Link
-          className="inline-flex items-center rounded-md text-text-accent-light-mode-only focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           href={marketplace.category(category)}
           target="_blank"
           rel="noopener noreferrer"
@@ -105,7 +105,7 @@ function List({
           {scrollPosition === ScrollPosition.belowTheWrap ? (
             <button
               type="button"
-              className="flex min-w-0 flex-1 cursor-pointer items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex min-w-0 flex-1 items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={handleScrollToResults}
             >
               {t(($) => $.fromMarketplace, { ns: 'plugin' })}
@@ -115,20 +115,14 @@ function List({
               href={urlWithSearchText}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex min-w-0 flex-1 items-center rounded-md focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               {t(($) => $.fromMarketplace, { ns: 'plugin' })}
             </Link>
           )}
-          <Link
-            href={urlWithSearchText}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ms-2 flex shrink-0 items-center rounded-md text-text-accent-light-mode-only focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
-          >
-            <span>{t(($) => $.searchInMarketplace, { ns: 'plugin' })}</span>
-            <span aria-hidden className="ms-0.5 i-ri-arrow-right-up-line size-3" />
-          </Link>
+          <TextLink href={urlWithSearchText} target="_blank" className="ms-2 shrink-0 self-center">
+            {t(($) => $.searchInMarketplace, { ns: 'plugin' })}
+          </TextLink>
         </div>
       )}
       <div className={cn('p-1', !disableMaxWidth && maxWidthClassName)} ref={nextToStickyELemRef}>

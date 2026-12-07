@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import ResizeHandle from '@/app/components/base/resize-handle'
 import { useResizePanel } from '../nodes/_base/hooks/use-resize-panel'
 import { useSetWorkflowVariableInspectPanelHeight } from '../persistence/local-storage-options'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import Panel from './panel'
 
 const VariableInspectPanel: FC = () => {
@@ -48,7 +48,7 @@ const VariableInspectPanel: FC = () => {
   if (!showVariableInspectPanel) return null
 
   return (
-    <div className={cn('relative pb-1')}>
+    <div className={cn('pointer-events-auto relative pb-1')}>
       <ResizeHandle
         ref={triggerRef}
         side="top"

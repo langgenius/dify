@@ -11,6 +11,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,10 +19,11 @@ import Badge from '@/app/components/base/badge'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
-  useInitiateTriggerOAuth,
-  useTriggerOAuthConfig,
-  useTriggerProviderInfo,
-} from '@/service/use-triggers'
+  initiateTriggerOAuthMutationOptions,
+  triggerOAuthConfigQueryOptions,
+  triggerProviderInfoQueryOptions,
+} from '@/service/trigger-queries'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { SupportedCreationMethods } from '../../../types'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
@@ -51,6 +53,7 @@ export const CreateSubscriptionButton = ({
   shape = 'square',
 }: Props) => {
   const { t } = useTranslation(['plugin', 'pluginTrigger'])
+  const describeRequestError = useRequestErrorDescriber()
   const { subscriptions } = useSubscriptionList()
   const subscriptionCount = subscriptions?.length || 0
   const [selectedCreateInfo, setSelectedCreateInfo] = useState<{
@@ -62,16 +65,18 @@ export const CreateSubscriptionButton = ({
   const detail = usePluginStore((state) => state.detail)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
-  const { data: providerInfo } = useTriggerProviderInfo(detail?.provider || '')
+  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider || ''))
   const supportedMethods = useMemo(
     () => providerInfo?.supported_creation_methods || [],
     [providerInfo?.supported_creation_methods],
   )
-  const { data: oauthConfig, refetch: refetchOAuthConfig } = useTriggerOAuthConfig(
-    detail?.provider || '',
-    supportedMethods.includes(SupportedCreationMethods.OAUTH),
+  const { data: oauthConfig, refetch: refetchOAuthConfig } = useQuery(
+    triggerOAuthConfigQueryOptions(
+      detail?.provider || '',
+      supportedMethods.includes(SupportedCreationMethods.OAUTH),
+    ),
   )
-  const { mutate: initiateOAuth } = useInitiateTriggerOAuth()
+  const { mutate: initiateOAuth } = useMutation(initiateTriggerOAuthMutationOptions())
 
   const methodType = supportedMethods.length === 1 ? supportedMethods[0] : DEFAULT_METHOD
 
@@ -239,9 +244,12 @@ export const CreateSubscriptionButton = ({
               }
             })
           },
-          onError: () => {
+          onError: (error) => {
             toast.error(
-              t(($) => $['modal.oauth.authorization.authFailed'], { ns: 'pluginTrigger' }),
+              describeRequestError(
+                error,
+                t(($) => $['modal.oauth.authorization.authFailed'], { ns: 'pluginTrigger' }),
+              ),
             )
           },
         })
@@ -299,13 +307,16 @@ export const CreateSubscriptionButton = ({
           )}
         >
           {buttonType === CreateButtonType.FULL_BUTTON ? (
-            <Button
-              variant="primary"
-              size="medium"
-              className="flex w-full items-center justify-between px-0"
-              onClick={onClickCreate}
-            >
-              <div className="flex flex-1 items-center justify-center">
+            <div className="flex h-8 w-full items-center rounded-lg bg-components-button-primary-bg text-components-button-primary-text shadow-primary-button inset-ring-[0.5px] inset-ring-components-button-primary-border">
+              <Button
+                variant="primary"
+                size="medium"
+                className={cn(
+                  'h-full min-w-0 flex-1 rounded-lg px-0 shadow-none inset-ring-0',
+                  methodType === SupportedCreationMethods.OAUTH && 'rounded-e-none',
+                )}
+                onClick={onClickCreate}
+              >
                 <span aria-hidden className="me-2 i-ri-add-line size-4" />
                 {buttonTextMap[methodType!]}
                 {methodType === SupportedCreationMethods.OAUTH &&
@@ -315,19 +326,30 @@ export const CreateSubscriptionButton = ({
                       {t(($) => $['auth.custom'], { ns: 'plugin' })}
                     </Badge>
                   )}
-              </div>
+              </Button>
               {methodType === SupportedCreationMethods.OAUTH && (
-                <div className="ms-auto flex items-center">
-                  <div className="h-4 w-px bg-text-primary-on-surface opacity-15" />
+                <>
+                  <div className="h-4 w-px shrink-0 bg-text-primary-on-surface opacity-15" />
                   <Tooltip>
                     <TooltipTrigger
                       render={
-                        <div onClick={onClickClientSettings} className="p-2">
+                        <Button
+                          variant="primary"
+                          size="medium"
+                          aria-label={t(
+                            ($) => $['subscription.addType.options.oauth.clientSettings'],
+                            {
+                              ns: 'pluginTrigger',
+                            },
+                          )}
+                          className="h-full shrink-0 rounded-s-none rounded-e-lg px-2 shadow-none inset-ring-0"
+                          onClick={onClickClientSettings}
+                        >
                           <span
                             aria-hidden
                             className="i-ri-equalizer-2-line size-4 text-components-button-primary-text"
                           />
-                        </div>
+                        </Button>
                       }
                     />
                     <TooltipContent>
@@ -336,9 +358,9 @@ export const CreateSubscriptionButton = ({
                       })}
                     </TooltipContent>
                   </Tooltip>
-                </div>
+                </>
               )}
-            </Button>
+            </div>
           ) : (
             <Tooltip>
               <TooltipTrigger

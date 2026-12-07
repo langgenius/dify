@@ -1,9 +1,9 @@
 import { RiAddCircleLine } from '@remixicon/react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -14,12 +14,10 @@ const CreateCard = () => {
   const { push } = useRouter()
 
   const { mutateAsync: createEmptyDataset } = useMutation(
-    consoleQuery.rag.pipeline.emptyDataset.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.rag.pipeline.emptyDataset.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
-  const queryClient = useQueryClient()
-  const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-  }, [queryClient])
 
   const handleCreate = useCallback(async () => {
     await createEmptyDataset(undefined, {
@@ -27,7 +25,6 @@ const CreateCard = () => {
         if (data) {
           const { id } = data
           toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
-          invalidDatasetList()
           trackEvent('create_datasets_from_scratch', {
             dataset_id: id,
           })
@@ -40,11 +37,12 @@ const CreateCard = () => {
         )
       },
     })
-  }, [createEmptyDataset, push, invalidDatasetList, t])
+  }, [createEmptyDataset, push, t])
 
   return (
-    <div
-      className="group relative flex h-33 cursor-pointer flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 shadow-xs shadow-shadow-shadow-3"
+    <button
+      type="button"
+      className="group relative flex h-33 w-full flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 text-start shadow-xs shadow-shadow-shadow-3 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={handleCreate}
     >
       <div className="flex items-center gap-x-3 p-4 pb-2">
@@ -58,7 +56,7 @@ const CreateCard = () => {
       <p className="line-clamp-3 px-4 py-1 system-xs-regular text-text-tertiary">
         {t(($) => $['creation.createFromScratch.description'], { ns: 'datasetPipeline' })}
       </p>
-    </div>
+    </button>
   )
 }
 

@@ -1,5 +1,5 @@
 'use client'
-import type { Plugin } from '@/app/components/plugins/types.ts'
+import type { Plugin } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { useGetLanguage } from '@/context/i18n'
 import { formatNumber } from '@/utils/format'
 import Action from './action'
@@ -30,9 +32,11 @@ function Item({ marketplace, payload }: Props) {
 
   return (
     <div className="group/plugin flex rounded-lg py-1 ps-3 pe-1 select-none hover:bg-state-base-hover">
-      <div
-        className="relative h-6 w-6 shrink-0 rounded-md border-[0.5px] border-components-panel-border-subtle bg-contain bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${payload.icon})` }}
+      <PluginIdentityIcon
+        size={24}
+        src={payload.icon}
+        darkSrc={getDarkIconUrl(payload.icon, payload.icon_dark)}
+        category={payload.type === 'bundle' ? 'bundle' : payload.category}
       />
       <div className="ms-2 flex w-0 grow">
         <div className="w-0 grow">
@@ -62,7 +66,7 @@ function Item({ marketplace, payload }: Props) {
             <Button
               variant="ghost"
               size="small"
-              className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:ring-inset"
+              className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
               onClick={showInstallModal}
             >
               {t(($) => $.installAction, { ns: 'plugin' })}
@@ -77,12 +81,13 @@ function Item({ marketplace, payload }: Props) {
             version={payload.latest_version}
           />
         </div>
-        {isShowInstallModal && canInstallPlugin && (
+        {canInstallPlugin && (
           <PluginInstallPermissionProvider
             canInstallPlugin={canInstallPlugin}
             currentDifyVersion={currentDifyVersion}
           >
             <InstallFromMarketplace
+              open={isShowInstallModal}
               uniqueIdentifier={payload.latest_package_identifier}
               manifest={payload}
               onSuccess={hideInstallModal}

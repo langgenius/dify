@@ -16,6 +16,7 @@ from controllers.common.wraps import rbac_permission_required
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.workspace.error import AccountNotInitializedError
+from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -98,8 +99,12 @@ def _is_setup_completed() -> bool:
     """Check whether setup exists, caching only successful observations.
 
     Use `once_true` instead of `@cache` because a pre-setup False result must not be memoized.
+    The read uses its own short session, closed before returning, so this check
+    never leaves a request-scoped transaction open for the wrappers and view
+    that follow (nor touches one the request already holds).
     """
-    return db.session.scalar(select(DifySetup).limit(1)) is not None
+    with session_factory.create_session() as session:
+        return session.scalar(select(DifySetup).limit(1)) is not None
 
 
 @overload
@@ -176,6 +181,8 @@ def is_cloud_edition_billing_paid_plan(tenant_id: str) -> bool:
 
 
 def evaluation_edition_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Run the view only when Evaluation is available on this deployment, or return 404."""
+
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
         if not FeatureService.is_evaluation_supported():

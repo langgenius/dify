@@ -34,7 +34,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.snippets.bySnippetId.workflows.draft.get
     >(),
-  close: vi.fn<typeof import('@/service/fetch').postWithKeepalive>(),
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
@@ -43,18 +42,17 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
   usePathname: () => '/snippets/snippet-1/orchestrate',
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }))
-vi.mock('@/service/fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/fetch')>()),
-  postWithKeepalive: api.close,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'snippets.bySnippetId.workflows.publish.post': api.publish,
+    }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'snippets.bySnippetId.workflows.draft.post': api.save,
-      'snippets.bySnippetId.workflows.publish.post': api.publish,
       'snippets.bySnippetId.workflows.draft.get': api.refresh,
       'snippets.bySnippetId.workflows.draft.variables.get': async () => ({ items: [], total: 0 }),
     }),
@@ -102,7 +100,6 @@ beforeEach(() => {
     hash: 'refreshed',
     updated_at: 3,
   })
-  api.close.mockReset()
   useSnippetDraftStore.getState().reset()
   useSnippetDetailStore.getState().reset()
 })
@@ -163,48 +160,54 @@ function renderSnippet({
 const sidebar = () => within(screen.getByRole('complementary', { name: 'Snippet settings' }))
 const publishButton = () => screen.getByRole('button', { name: 'snippet.publishButton' })
 
-it.each([true, false])(
-  'respects edit permission in the canvas, sidebar and save-on-exit: %s',
-  async (canEdit) => {
-    const { unmount } = renderSnippet({ canEdit })
-    expect(screen.getByText('Draft transform')).toBeInTheDocument()
-    expect(sidebar().getByRole('link', { name: 'snippet.sectionOrchestrate' })).toHaveAttribute(
-      'href',
-      '/snippets/snippet-1/orchestrate',
-    )
-    if (canEdit) {
-      expect(publishButton()).toBeEnabled()
-      expect(
-        sidebar().getByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
-      ).toBeEnabled()
-    } else {
-      expect(
-        screen.queryByRole('button', { name: 'snippet.publishButton' }),
-      ).not.toBeInTheDocument()
-      expect(
-        sidebar().queryByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
-      ).not.toBeInTheDocument()
-    }
-    act(() => window.dispatchEvent(new Event('beforeunload')))
-    if (canEdit)
-      expect(api.close).toHaveBeenCalledWith(
-        expect.stringContaining('/snippets/snippet-1/workflows/draft'),
-        expect.objectContaining({ input_fields: fields }),
-      )
-    else expect(api.close).not.toHaveBeenCalled()
-    await act(async () => unmount())
-    if (canEdit)
-      expect(api.save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          params: { snippet_id: 'snippet-1' },
-          body: expect.objectContaining({
-            graph: expect.objectContaining({ nodes: [expect.objectContaining({ id: 'code' })] }),
-          }),
-        }),
-      )
-    else expect(api.save).not.toHaveBeenCalled()
-  },
-)
+it('enables edit controls and saves on exit when user has edit permission', async () => {
+  const { unmount } = renderSnippet({ canEdit: true })
+  expect(screen.getByText('Draft transform')).toBeInTheDocument()
+  expect(sidebar().getByRole('link', { name: 'snippet.sectionOrchestrate' })).toHaveAttribute(
+    'href',
+    '/snippets/snippet-1/orchestrate',
+  )
+  expect(publishButton()).toBeEnabled()
+  expect(
+    sidebar().getByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
+  ).toBeEnabled()
+  await act(async () => window.dispatchEvent(new Event('beforeunload')))
+  expect(api.save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      params: { snippet_id: 'snippet-1' },
+      body: expect.objectContaining({ input_fields: fields }),
+    }),
+    { context: { keepalive: true } },
+  )
+  await act(async () => unmount())
+  expect(api.save).toHaveBeenCalledTimes(2)
+  expect(api.save).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      params: { snippet_id: 'snippet-1' },
+      body: expect.objectContaining({
+        graph: expect.objectContaining({ nodes: [expect.objectContaining({ id: 'code' })] }),
+      }),
+    }),
+  )
+})
+
+it('hides edit controls and skips save on exit without edit permission', async () => {
+  const { unmount } = renderSnippet({ canEdit: false })
+  expect(screen.getByText('Draft transform')).toBeInTheDocument()
+  expect(sidebar().getByRole('link', { name: 'snippet.sectionOrchestrate' })).toHaveAttribute(
+    'href',
+    '/snippets/snippet-1/orchestrate',
+  )
+  expect(screen.queryByRole('button', { name: 'snippet.publishButton' })).not.toBeInTheDocument()
+  expect(
+    sidebar().queryByRole('button', { name: 'common.operation.add snippet.inputVariables' }),
+  ).not.toBeInTheDocument()
+  await act(async () => window.dispatchEvent(new Event('beforeunload')))
+  expect(api.save).not.toHaveBeenCalled()
+  await act(async () => unmount())
+  expect(api.save).not.toHaveBeenCalled()
+})
 
 it('edits the draft graph when a published version exists', () => {
   renderSnippet({ published: true })
@@ -236,13 +239,10 @@ it('waits for the latest graph and fields to save before publishing', async () =
   expect(api.publish).not.toHaveBeenCalled()
   await act(async () => saved.resolve({ result: 'success', hash: 'latest', updated_at: 3 }))
   await waitFor(() =>
-    expect(api.publish).toHaveBeenCalledExactlyOnceWith(
-      {
-        params: { snippet_id: 'snippet-1' },
-        body: {},
-      },
-      { context: { silent: true } },
-    ),
+    expect(api.publish).toHaveBeenCalledExactlyOnceWith({
+      params: { snippet_id: 'snippet-1' },
+      body: {},
+    }),
   )
   expect(screen.getByText('Draft transform')).toBeInTheDocument()
 })

@@ -6,9 +6,10 @@ import { useLocale } from '#i18n'
 import { resolveWebAppLoginRedirect } from '@/app/(shareLayout)/webapp-signin/login-redirect'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { sendWebAppEMailLoginCode } from '@/service/common'
+import { webAppClient } from '@/service/webapp'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
@@ -46,7 +47,9 @@ export default function MailAndCodeAuth() {
         return
       }
       setLoading(true)
-      const ret = await sendWebAppEMailLoginCode(email, locale)
+      const ret = await webAppClient.emailCodeLogin.post({
+        body: { email, language: locale },
+      })
       if (ret.result === 'success') {
         setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
         const params = new URLSearchParams(searchParams)
@@ -56,7 +59,7 @@ export default function MailAndCodeAuth() {
         router.push(`/webapp-signin/check-code?${params.toString()}`)
       }
     } catch (error) {
-      console.error(error)
+      reportRequestError(error)
     } finally {
       setLoading(false)
     }

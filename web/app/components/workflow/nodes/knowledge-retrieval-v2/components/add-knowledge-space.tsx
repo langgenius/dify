@@ -14,10 +14,11 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useInfiniteScroll } from 'ahooks'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
@@ -76,19 +77,6 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
     [draftIds, summaryMap],
   )
 
-  useInfiniteScroll(
-    async () => {
-      if (!spacesQuery.hasNextPage || spacesQuery.isFetchingNextPage) return { list: [] }
-      await spacesQuery.fetchNextPage()
-      return { list: [] }
-    },
-    {
-      target: listRef,
-      isNoMore: () => spacesQuery.hasNextPage === false,
-      reloadDeps: [spacesQuery.hasNextPage, spacesQuery.isFetchingNextPage],
-    },
-  )
-
   const close = useCallback(() => {
     setDraftIds(selectedIds)
     setIsOpen(false)
@@ -112,7 +100,7 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
       <button
         type="button"
         aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.knowledgeRetrievalV2.knowledgeSpaces'], { ns: 'workflow' })}`}
-        className="cursor-pointer rounded-md border-none bg-transparent p-1 outline-hidden select-none hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="rounded-md border-none bg-transparent p-1 outline-hidden select-none hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => {
           setDraftIds(selectedIds)
           setIsOpen(true)
@@ -176,10 +164,10 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
 
               {spaces.length > 0 && (
                 <div ref={listRef} className="max-h-71.5 overflow-y-auto">
-                  <fieldset className="min-w-0 space-y-1">
-                    <legend className="sr-only">
+                  <Fieldset className="space-y-1">
+                    <FieldsetLegend className="sr-only">
                       {t(($) => $['nodes.knowledgeRetrievalV2.selectTitle'], { ns: 'workflow' })}
-                    </legend>
+                    </FieldsetLegend>
                     {spaces.map((space) => {
                       const summary = toControlSpaceSummary(space)
                       const selected = draftIds.includes(summary.control_space_id)
@@ -230,7 +218,7 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                         </label>
                       )
                     })}
-                  </fieldset>
+                  </Fieldset>
                   {spacesQuery.isFetchingNextPage && <LoadingPlaceholder />}
                   {spacesQuery.isFetchNextPageError && !spacesQuery.isFetchingNextPage && (
                     <div
@@ -246,6 +234,16 @@ const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
                         {t(($) => $['operation.retry'], { ns: 'common' })}
                       </Button>
                     </div>
+                  )}
+                  {spacesQuery.hasNextPage && (
+                    <InfiniteScrollSentinel
+                      canLoadMore={!spacesQuery.isFetching && !spacesQuery.isFetchNextPageError}
+                      onLoadMore={() => {
+                        void spacesQuery.fetchNextPage({ cancelRefetch: false })
+                      }}
+                      preloadDistance={100}
+                      scrollContainerRef={listRef}
+                    />
                   )}
                 </div>
               )}

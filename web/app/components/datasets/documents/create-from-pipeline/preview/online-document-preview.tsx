@@ -31,7 +31,7 @@ const OnlineDocumentPreview = ({
   const pipelineId = useDatasetDetailContextWithSelector((state) => state.dataset?.pipeline_id)
   const { mutate: getOnlineDocumentContent, isPending } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.preview.post.mutationOptions(
-      { context: { silent: true } },
+      { meta: { errorToast: false } },
     ),
   )
   const dataSourceStore = useDataSourceStore()
@@ -60,7 +60,15 @@ const OnlineDocumentPreview = ({
         },
       },
     )
-  }, [currentPage.page_id])
+  }, [
+    currentPage.page_id,
+    currentPage.type,
+    currentPage.workspace_id,
+    dataSourceStore,
+    datasourceNodeId,
+    getOnlineDocumentContent,
+    pipelineId,
+  ])
 
   return (
     <div className="flex size-full flex-col rounded-t-xl border-s border-t border-components-panel-border bg-background-default-lighter shadow-md shadow-shadow-shadow-5">

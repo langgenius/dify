@@ -22,12 +22,13 @@ from core.model_manager import ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_model_manager
 from core.workflow.generator import tool_catalogue as tool_catalogue_module
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMMode, LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.dataset import Dataset
-from models.enums import ConversationFromSource, CreatorUserRole
+from models.enums import ConversationFromSource
 from models.model import App, AppMode, Message
 from models.workflow import (
     Workflow,
@@ -1005,6 +1006,7 @@ class TestLlmGeneratorMissingCases:
                         tool_name="tool1",
                         tool_label="tool1",
                         description="First tool",
+                        needs_credentials=False,
                     ),
                     ToolCatalogueEntry(
                         provider_name="provider",
@@ -1013,6 +1015,7 @@ class TestLlmGeneratorMissingCases:
                         tool_name="tool2",
                         tool_label="tool2",
                         description="Second tool",
+                        needs_credentials=False,
                     ),
                 ]
 

@@ -1,0 +1,81 @@
+---
+title: Tooltip
+description: A visual hint that labels a control on hover or keyboard focus.
+---
+
+import { TooltipDisabledTriggerDemo } from './demos/disabled-trigger'
+import { TooltipHeroDemo } from './demos/hero'
+import { TooltipShortcutDemo } from './demos/shortcut'
+import { TooltipTextTriggerDemo } from './demos/text-trigger'
+
+<Demo preview={<TooltipHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Tooltip` for a supplementary visual label on a control that already has a primary action and an accessible name. When the trigger's only job is to open an explanation, use `Infotip`.
+- Tooltip content is not the trigger's accessible name. An icon-only trigger such as `IconButton` keeps its own `aria-label`, and a trigger with visible text keeps that text as its name.
+- Do not put anything users must reach in a tooltip. Touch devices do not open it and assistive technology does not read it, so essential, structured or interactive content goes in a `Popover` or an `Infotip`.
+- Text length alone does not decide between `Tooltip` and `Infotip`. Decide by what the trigger does and whether the content must be reachable.
+- `TooltipProvider` shares open and close delays, so moving between neighboring triggers opens the next tooltip without waiting again. Wrap the application in one provider at its root; feature code composes `Tooltip` without adding its own.
+- Compose the trigger through `render` so the control keeps its own component, such as `IconButton` or `Button`.
+
+## Anatomy
+
+```tsx
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@langgenius/dify-ui/tooltip'
+```
+
+```tsx
+<TooltipProvider>
+  <Tooltip>
+    <TooltipTrigger render={<IconButton aria-label="Label" />} />
+    <TooltipContent />
+  </Tooltip>
+</TooltipProvider>
+```
+
+`TooltipContent` bundles the portal, positioner and styled popup. `side`, `align`, `sideOffset` and `alignOffset` place it against the trigger.
+
+## Examples
+
+### Keyboard shortcut
+
+A tooltip can show the control's shortcut next to its label with `Kbd`. The label in the tooltip repeats the trigger's `aria-label`. Assistive technology does not read the tooltip, so a trigger whose shortcut the feature handles also sets `aria-keyshortcuts`, such as `Meta+B`. This example only displays the keys and binds no shortcut, so it leaves `aria-keyshortcuts` off.
+
+<Demo preview={<TooltipShortcutDemo />}>
+  <include meta='title="shortcut.tsx"'>./demos/shortcut.tsx</include>
+</Demo>
+
+### Text trigger
+
+A button with visible text keeps that text as its name, and the tooltip adds a detail the user can afford to miss.
+
+<Demo preview={<TooltipTextTriggerDemo />}>
+  <include meta='title="text-trigger.tsx"'>./demos/text-trigger.tsx</include>
+</Demo>
+
+### Disabled trigger
+
+A natively disabled button cannot receive keyboard focus. Pair `disabled` with `focusableWhenDisabled` on `Button` so both pointer and keyboard users can inspect why the action is unavailable.
+
+<Demo preview={<TooltipDisabledTriggerDemo />}>
+  <include meta='title="disabled-trigger.tsx"'>./demos/disabled-trigger.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key      | Action                                               |
+| -------- | ---------------------------------------------------- |
+| `Tab`    | Moves focus to the trigger and opens its tooltip.    |
+| `Escape` | Closes the tooltip while focus stays on the trigger. |
+
+## API reference
+
+<ApiReference module="tooltip" />

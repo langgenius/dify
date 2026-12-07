@@ -10,19 +10,20 @@ import {
   DialogContent,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import {
-  PaginationNavigation,
-  PaginationNext,
-  PaginationPageJump,
-  PaginationPrevious,
-  PaginationRoot,
-} from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { keepPreviousData, useIsMutating, useQuery } from '@tanstack/react-query'
 import { parseAsInteger, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import DeleteToken from './delete-token'
 import SavedTokenForm from './saved-token-form'
 import ScopeDetails from './scope-details'
@@ -56,10 +57,14 @@ export default function PersonalAccessTokens() {
   const page = Math.max(1, requestedPage)
   const query = useQuery(
     consoleQuery.account.personalAccessTokens.get.queryOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       input: { query: { page, limit: 20 } },
       placeholderData: keepPreviousData,
     }),
+  )
+  const loadErrorMessage = useRequestErrorMessage(
+    query.error,
+    t(($) => $['resourceAccessToken.loadError']),
   )
   const totalPages = query.data ? Math.ceil(query.data.total / query.data.limit) : 0
   const correctedPage =
@@ -70,7 +75,7 @@ export default function PersonalAccessTokens() {
   useEffect(() => {
     if (correctedPage === requestedPage) return
 
-    void setRequestedPage(correctedPage, { history: 'replace' }) // oxlint-disable-line eslint-react/set-state-in-effect -- Synchronize the browser URL with the resolved page bounds.
+    void setRequestedPage(correctedPage, { history: 'replace' })
   }, [correctedPage, requestedPage, setRequestedPage])
 
   return (
@@ -111,7 +116,7 @@ export default function PersonalAccessTokens() {
           )}
           {query.isError && (
             <div role="alert" className="my-auto flex flex-wrap items-center justify-center gap-2">
-              {t(($) => $['resourceAccessToken.loadError'])}
+              {loadErrorMessage}
               <Button onClick={() => query.refetch()}>
                 {t(($) => $['operation.retry'], { ns: 'common' })}
               </Button>
@@ -128,28 +133,18 @@ export default function PersonalAccessTokens() {
                 className="min-h-0 flex-1 scroll-pt-9 overflow-auto rounded-lg border border-divider-regular bg-components-panel-bg"
               >
                 <table
-                  className="w-full min-w-200 table-fixed text-start system-xs-regular text-text-secondary"
+                  className="w-full min-w-200 table-fixed system-xs-regular text-text-secondary"
                   aria-busy={query.isFetching}
                 >
                   <caption className="sr-only">{t(($) => $['personalAccessToken.title'])}</caption>
                   <thead className="sticky top-0 z-10 h-9 bg-components-panel-bg system-xs-medium text-text-tertiary">
                     <tr>
-                      <th className="w-3/16 px-3 text-start font-medium">
-                        {t(($) => $['resourceAccessToken.name'])}
-                      </th>
-                      <th className="w-1/4 px-3 text-start font-medium">
-                        {t(($) => $['personalAccessToken.access'])}
-                      </th>
-                      <th className="w-1/5 px-3 text-start font-medium">
-                        {t(($) => $['personalAccessToken.status'])}
-                      </th>
-                      <th className="px-3 text-start font-medium">
-                        {t(($) => $['personalAccessToken.expires'])}
-                      </th>
-                      <th className="px-3 text-start font-medium">
-                        {t(($) => $['personalAccessToken.lastUsed'])}
-                      </th>
-                      <th className="w-24 px-3 text-end font-medium">
+                      <th className="w-3/16 px-3">{t(($) => $['resourceAccessToken.name'])}</th>
+                      <th className="w-1/4 px-3">{t(($) => $['personalAccessToken.access'])}</th>
+                      <th className="w-1/5 px-3">{t(($) => $['personalAccessToken.status'])}</th>
+                      <th className="px-3">{t(($) => $['personalAccessToken.expires'])}</th>
+                      <th className="px-3">{t(($) => $['personalAccessToken.lastUsed'])}</th>
+                      <th className="w-24 px-3 text-end">
                         {t(($) => $['resourceAccessToken.actions'])}
                       </th>
                     </tr>
@@ -244,13 +239,17 @@ export default function PersonalAccessTokens() {
         </div>
         <div className="mt-3 min-h-8">
           {query.data && (page > 1 || query.data.has_more) && (
-            <PaginationRoot
+            <Pagination
               className="justify-end gap-3 px-0 py-0"
               aria-label={t(($) => $['personalAccessToken.title'])}
               page={page}
               totalPages={totalPages}
               onPageChange={(nextPage) => {
                 if (!query.isPlaceholderData) setRequestedPage(nextPage)
+              }}
+              labels={{
+                previous: t(($) => $['resourceAccessToken.previous']),
+                next: t(($) => $['resourceAccessToken.next']),
               }}
             >
               {query.isPlaceholderData && (
@@ -260,27 +259,19 @@ export default function PersonalAccessTokens() {
               )}
               <PaginationNavigation>
                 <PaginationPrevious
-                  aria-label={t(($) => $['resourceAccessToken.previous'])}
                   disabled={query.isPlaceholderData}
                   focusableWhenDisabled={query.isPlaceholderData}
                 />
                 <PaginationPageJump
-                  aria-label={t(($) => $['pagination.editPageNumber'], {
-                    ns: 'common',
-                    page,
-                    totalPages,
-                  })}
-                  inputLabel={t(($) => $['pagination.pageNumber'], { ns: 'common' })}
                   disabled={query.isPlaceholderData}
                   focusableWhenDisabled={query.isPlaceholderData}
                 />
                 <PaginationNext
-                  aria-label={t(($) => $['resourceAccessToken.next'])}
                   disabled={query.isPlaceholderData}
                   focusableWhenDisabled={query.isPlaceholderData}
                 />
               </PaginationNavigation>
-            </PaginationRoot>
+            </Pagination>
           )}
         </div>
       </section>
