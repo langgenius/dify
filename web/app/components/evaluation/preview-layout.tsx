@@ -15,6 +15,8 @@ import { TAB_CLASS_NAME } from './utils'
 
 type EvaluationPreviewLayoutProps = {
   resourceType: EvaluationResourceType
+  /** Shown right below the page header in the left column, e.g. a publish prerequisite notice. */
+  notice?: ReactNode
   /** Shown under the conditions, such as the card that offers an upgrade. */
   footer?: ReactNode
 }
@@ -24,7 +26,11 @@ type EvaluationPreviewLayoutProps = {
  * the empty sections itself, calls no Evaluation API, and leaves every control disabled; only the
  * documentation links stay usable.
  */
-const EvaluationPreviewLayout = ({ resourceType, footer }: EvaluationPreviewLayoutProps) => {
+const EvaluationPreviewLayout = ({
+  resourceType,
+  notice,
+  footer,
+}: EvaluationPreviewLayoutProps) => {
   const { t } = useTranslation(['evaluation', 'common', 'plugin'])
   const docLink = useDocLink()
   const judgeModelTitleId = useId()
@@ -57,6 +63,7 @@ const EvaluationPreviewLayout = ({ resourceType, footer }: EvaluationPreviewLayo
               </div>
             }
           />
+          {notice}
           <section className="grid grid-cols-2 gap-3 py-4 xl:max-w-175">
             <div className="min-w-0">
               <Select value="ragas" disabled>

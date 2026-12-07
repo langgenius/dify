@@ -1,5 +1,6 @@
 'use client'
 
+import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
@@ -12,8 +13,8 @@ type EvaluationUnpublishedPreviewProps = {
 
 /**
  * The empty Evaluation page for a workflow or snippet that has never been published. Evaluation
- * runs on the published version, so it asks for a publish and links back to the editor above a
- * read-only preview of the page.
+ * runs on the published version, so it shows an in-page info Alert linking back to the editor
+ * inside the read-only preview of the page.
  */
 const EvaluationUnpublishedPreview = ({
   resourceType,
@@ -32,27 +33,28 @@ const EvaluationUnpublishedPreview = ({
     : t(($) => $['unpublishedPreview.snippets.description'])
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background-default">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-state-warning-active bg-state-warning-hover px-6 py-2.5">
-        <span
-          aria-hidden="true"
-          className="i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary"
-        />
-        <p className="min-w-0 flex-1 system-sm-regular text-text-secondary">
-          <span className="system-sm-semibold text-text-primary">{title}</span> {description}
-        </p>
-        <Link
-          href={orchestrateHref}
-          className={buttonVariants({ variant: 'secondary', size: 'small', className: 'gap-0.5' })}
-        >
-          {t(($) => $['unpublishedPreview.goToOrchestrate'])}
-          <span aria-hidden="true" className="i-ri-arrow-right-line size-3.5" />
-        </Link>
-      </div>
-      <div className="min-h-0 flex-1">
-        <EvaluationPreviewLayout resourceType={resourceType} />
-      </div>
-    </div>
+    <EvaluationPreviewLayout
+      resourceType={resourceType}
+      notice={
+        <Alert type="info" className="mt-4 xl:max-w-175">
+          <AlertTitle>{title}</AlertTitle>
+          <AlertDescription>{description}</AlertDescription>
+          <AlertActions>
+            <Link
+              href={orchestrateHref}
+              className={buttonVariants({
+                variant: 'primary',
+                size: 'small',
+                className: 'gap-1',
+              })}
+            >
+              {t(($) => $['unpublishedPreview.goToOrchestrate'])}
+              <span aria-hidden="true" className="i-ri-arrow-right-line size-3.5" />
+            </Link>
+          </AlertActions>
+        </Alert>
+      }
+    />
   )
 }
 
