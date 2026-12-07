@@ -33,10 +33,8 @@ export function MainNavSearchButton() {
       }
     >
       <span aria-hidden className="i-custom-vender-main-nav-quick-search h-4 w-4" />
-      <Badge render={<kbd />} size="md" aria-hidden="true">
-        {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).map((key) => (
-          <span key={key}>{key}</span>
-        ))}
+      <Badge aria-hidden="true">
+        {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).join('')}
       </Badge>
     </DialogTrigger>
   )
