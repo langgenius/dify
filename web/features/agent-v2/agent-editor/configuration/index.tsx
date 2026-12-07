@@ -21,6 +21,7 @@ import { AgentOrchestrateBottomActions } from './bottom-actions'
 import { AgentBuildDraftChangedKeysProvider } from './build-draft-changes-context'
 import { AgentConfigApiContextProvider } from './config-context'
 import { AgentFiles, AgentTemplateFiles } from './files'
+import { AgentHarnessField } from './harness'
 import { AgentOrchestrateHeader } from './header'
 import { AgentKnowledgeRetrieval } from './knowledge'
 import { AgentModelField } from './model-config/field'
@@ -165,6 +166,7 @@ export function AgentConfigurationPanel({
                         }
                       >
                         <AgentModelField currentModel={currentModel} onSelect={onSelectModel} />
+                        <AgentHarnessField />
                         {isTemplatePreview ? (
                           <>
                             <AgentTemplatePromptEditor />

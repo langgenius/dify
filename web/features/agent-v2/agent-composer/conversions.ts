@@ -633,6 +633,10 @@ export const formStateToAgentSoulConfig = ({
       cli_tools: toCliToolConfigs(formState.tools),
     },
     app_features: formState.appFeatures ?? baseConfig?.app_features,
+    harness: {
+      ...baseConfig?.harness,
+      profile: formState.harnessProfile,
+    },
     knowledge: toKnowledgeConfig(formState.knowledgeRetrievals),
     env: toEnvConfig(formState.envVariables),
     config_skills: toConfigSkillConfigs(formState.skills, baseConfig),
@@ -653,6 +657,7 @@ export const agentSoulConfigToFormState = (
     prompt: config?.prompt?.system_prompt ?? '',
     model: toDraftModel(config),
     appFeatures: config?.app_features,
+    harnessProfile: config?.harness?.profile ?? 'standard',
     skills: toSkillFormState(config),
     files: toFileFormState(config),
     tools: [...providerToolState.tools, ...toCliToolFormState(config)],

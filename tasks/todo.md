@@ -71,15 +71,16 @@
 
 ## Checkpoint: After Tasks 7-8
 
-- [ ] 小票与 `AgentRunUsage` 对账一致
-- [ ] 人工评审小票文案与注入通道定稿
+- [x] 小票与 `AgentRunUsage` 对账一致（tokens-only：tokens_in/out 为终值前缀、滞后一轮；金额不报因 daemon 适配器弃价）
+- [x] 人工评审小票文案与注入通道定稿（用户定夺：仅 token、不报金额；经 `prepare_model_request` + `InstructionPart` 请求级注入，不落历史）
 
 ## Phase 4: UI 与验证
 
-- [ ] Task 10: Agent 编辑器 harness 档位选择器 + "仅推荐前沿模型"警示
+- [x] Task 10: Agent 编辑器 harness 档位选择器 + "仅推荐前沿模型"警示
   - Acceptance: 可切换、保存含 harness 段、默认 standard
   - Verify: `pnpm -C web` 相关 Vitest + 手动检查
   - Files: `web/features/agent-v2/agent-editor/configuration/`、`agent-composer/store-modules/`、i18n
+  - 完成：agent-composer 新增 `store-modules/harness.ts`（`agentComposerHarnessProfileAtom` + `useHarnessProfile`/`useSetHarnessProfile`，镜像 model.ts，无第二 store）；`form-state.ts` 加 `harnessProfile: AgentHarnessProfile`（默认 'standard'）；`conversions.ts` 读写 `harness.profile`（保留 compaction/shell_timeout_ceiling_seconds 兄弟字段）；新增 `agent-editor/configuration/harness/index.tsx`（`AgentHarnessField`：Fieldset + SegmentedControl Standard/Minimal，minimal 时显示「仅推荐前沿模型」警示，尊重只读态），挂载于 configuration/index.tsx 紧随 AgentModelField。i18n 全 25 locale 补 `agentDetail.configure.harness.*`（label/profile.standard/profile.minimal/frontierWarning）+ 重生成 resources.generated.d.ts。测试：harness-conversions.spec.ts（3）+ harness/index.spec.tsx（4）共 7 passed；composer 回归 53 passed；sync/publish 回归 41 passed；i18n:check 25 locale 0 missing；scoped typecheck + lint 绿。已知非回归限制：Lexical 依赖缺失致两个全面板 render spec 无法 collect（与本改动无关，Node 版本不匹配所致）
 - [ ] Task 11: e2e minimal 档场景（`@agent-backend-runtime`）
   - Acceptance: 创建→切档→run→断言工具面与事件
   - Verify: `E2E_START_AGENT_BACKEND=1` 或 CI
