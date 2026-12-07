@@ -3,14 +3,8 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  RiAccountCircleLine,
-  RiGlobalLine,
-  RiInfoCardLine,
-  RiMailLine,
-  RiTranslate2,
-} from '@remixicon/react'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -26,34 +20,38 @@ import { isUnauthorizedError } from '@/service/http-error'
 import { getAvatarInitial } from '@/utils/avatar'
 import { buildOAuthCallbackUrl, buildReturnUrl, useSilentAuthorize } from './use-silent-authorize'
 
+const OAUTH_SCOPE_ICON_VARIANTS = {
+  'read:name': 'i-ri-info-card-line',
+  'read:email': 'i-ri-mail-line',
+  'read:avatar': 'i-ri-account-circle-line',
+  'read:interface_language': 'i-ri-translate-2',
+  'read:timezone': 'i-ri-global-line',
+} as const satisfies Record<string, `i-ri-${string}`>
+
+type KnownOAuthScope = keyof typeof OAUTH_SCOPE_ICON_VARIANTS
+
+const oauthScopeIconVariants = cva('size-4', {
+  variants: {
+    scope: OAUTH_SCOPE_ICON_VARIANTS,
+  },
+  defaultVariants: {
+    scope: 'read:avatar',
+  },
+})
+
+const isKnownOAuthScope = (scope: string): scope is KnownOAuthScope =>
+  scope in OAUTH_SCOPE_ICON_VARIANTS
+
 export default function OAuthAuthorize() {
   const { t } = useTranslation(['common', 'oauth'])
 
-  const SCOPE_INFO_MAP: Record<
-    string,
-    { icon: React.ComponentType<{ className?: string }>; label: string }
-  > = {
-    'read:name': {
-      icon: RiInfoCardLine,
-      label: t(($) => $['scopes.name'], { ns: 'oauth' }),
-    },
-    'read:email': {
-      icon: RiMailLine,
-      label: t(($) => $['scopes.email'], { ns: 'oauth' }),
-    },
-    'read:avatar': {
-      icon: RiAccountCircleLine,
-      label: t(($) => $['scopes.avatar'], { ns: 'oauth' }),
-    },
-    'read:interface_language': {
-      icon: RiTranslate2,
-      label: t(($) => $['scopes.languagePreference'], { ns: 'oauth' }),
-    },
-    'read:timezone': {
-      icon: RiGlobalLine,
-      label: t(($) => $['scopes.timezone'], { ns: 'oauth' }),
-    },
-  }
+  const scopeLabels = {
+    'read:name': t(($) => $['scopes.name'], { ns: 'oauth' }),
+    'read:email': t(($) => $['scopes.email'], { ns: 'oauth' }),
+    'read:avatar': t(($) => $['scopes.avatar'], { ns: 'oauth' }),
+    'read:interface_language': t(($) => $['scopes.languagePreference'], { ns: 'oauth' }),
+    'read:timezone': t(($) => $['scopes.timezone'], { ns: 'oauth' }),
+  } satisfies Record<KnownOAuthScope, string>
 
   const router = useRouter()
   const language = useLanguage()
@@ -222,15 +220,17 @@ export default function OAuthAuthorize() {
             .split(/\s+/)
             .filter(Boolean)
             .map((scope: string) => {
-              const scopeInfo = SCOPE_INFO_MAP[scope]
-              const ScopeIcon = scopeInfo?.icon ?? RiAccountCircleLine
+              const knownScope = isKnownOAuthScope(scope) ? scope : undefined
               return (
                 <div
                   key={scope}
                   className="flex items-center gap-2 body-sm-medium text-text-secondary"
                 >
-                  <ScopeIcon className="size-4" />
-                  {scopeInfo?.label ?? scope}
+                  <span
+                    aria-hidden="true"
+                    className={oauthScopeIconVariants({ scope: knownScope })}
+                  />
+                  {knownScope ? scopeLabels[knownScope] : scope}
                 </div>
               )
             })}
