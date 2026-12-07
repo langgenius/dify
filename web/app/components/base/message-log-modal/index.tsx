@@ -36,18 +36,12 @@ const MessageLogModal = ({
   const { t } = useTranslation(['appLog', 'common'])
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null)
   const hasLog = Boolean(currentLogItem?.workflow_run_id)
-  const isDialogOpen = open ?? hasLog
+  const isDialogOpen = (open ?? true) && hasLog
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
-    isDialogOpen && hasLog ? currentLogItem : undefined,
+    isDialogOpen ? currentLogItem : undefined,
   )
 
-  if (
-    isDialogOpen &&
-    hasLog &&
-    currentLogItem &&
-    (currentLogItem.id !== retainedLogItem?.id ||
-      currentLogItem.workflow_run_id !== retainedLogItem?.workflow_run_id)
-  ) {
+  if (isDialogOpen && currentLogItem && currentLogItem !== retainedLogItem) {
     setRetainedLogItem(currentLogItem)
   }
 

@@ -14,17 +14,12 @@ type PromptLogModalProps = {
 const PromptLogModal = ({ open, currentLogItem, width, onCancel }: PromptLogModalProps) => {
   const { t } = useTranslation(['common'])
   const hasLog = Boolean(currentLogItem?.log)
-  const isDialogOpen = open ?? hasLog
+  const isDialogOpen = (open ?? true) && hasLog
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
-    isDialogOpen && hasLog ? currentLogItem : undefined,
+    isDialogOpen ? currentLogItem : undefined,
   )
 
-  if (
-    isDialogOpen &&
-    hasLog &&
-    currentLogItem &&
-    (currentLogItem.id !== retainedLogItem?.id || currentLogItem.log !== retainedLogItem?.log)
-  ) {
+  if (isDialogOpen && currentLogItem && currentLogItem !== retainedLogItem) {
     setRetainedLogItem(currentLogItem)
   }
 

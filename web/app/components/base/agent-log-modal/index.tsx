@@ -28,18 +28,12 @@ const AgentLogModal = ({
 }: AgentLogModalProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   const hasLog = Boolean(currentLogItem?.conversationId)
-  const isDialogOpen = open ?? hasLog
+  const isDialogOpen = (open ?? true) && hasLog
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
-    isDialogOpen && hasLog ? currentLogItem : undefined,
+    isDialogOpen ? currentLogItem : undefined,
   )
 
-  if (
-    isDialogOpen &&
-    hasLog &&
-    currentLogItem &&
-    (currentLogItem.id !== retainedLogItem?.id ||
-      currentLogItem.conversationId !== retainedLogItem?.conversationId)
-  ) {
+  if (isDialogOpen && currentLogItem && currentLogItem !== retainedLogItem) {
     setRetainedLogItem(currentLogItem)
   }
 
