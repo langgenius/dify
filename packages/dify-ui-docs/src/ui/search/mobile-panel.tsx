@@ -296,12 +296,14 @@ function MobileNavPanel({
               )}
             >
               <span aria-hidden="true" className="i-ri-npmjs-line size-4.5 shrink-0" />
-              <span>npm</span>
-              {packageVersion && (
-                <span className="font-mono text-xs text-text-tertiary tabular-nums">
-                  {packageVersion}
-                </span>
-              )}
+              <span className="inline-flex items-baseline gap-1.5">
+                <span>npm</span>
+                {packageVersion && (
+                  <span className="docs-inline-code text-text-tertiary tabular-nums">
+                    {packageVersion}
+                  </span>
+                )}
+              </span>
               <span className="sr-only"> package</span>
               <span
                 aria-hidden="true"

@@ -30,10 +30,9 @@ function revealCurrent(viewport: HTMLElement | null, selector: string) {
 
 type SideNavProps = Omit<React.ComponentProps<'nav'>, 'aria-label'> & {
   'aria-label': string
-  footer?: React.ReactNode
 }
 
-function SideNav({ className, footer, children, ...props }: SideNavProps) {
+function SideNav({ className, children, ...props }: SideNavProps) {
   const viewportRef = React.useRef<HTMLDivElement>(null)
   const pathname = useLocation({ select: (location) => location.pathname })
 
@@ -42,13 +41,13 @@ function SideNav({ className, footer, children, ...props }: SideNavProps) {
   }, [pathname])
 
   return (
-    <nav className={cn('flex min-h-0 flex-col', className)} {...props}>
-      <ScrollArea className="min-h-0 flex-1">
+    <nav className={cn('min-h-0', className)} {...props}>
+      <ScrollArea className="h-full">
         <ScrollAreaViewport
           ref={viewportRef}
           className="docs-scroll-fade relative data-has-overflow-y:overscroll-y-contain"
         >
-          <ScrollAreaContent style={{ minWidth: 0 }} className="ps-3 pe-7 pt-6 pb-10">
+          <ScrollAreaContent style={{ minWidth: 0 }} className="py-6 ps-3 pe-7">
             {children}
           </ScrollAreaContent>
         </ScrollAreaViewport>
@@ -56,7 +55,6 @@ function SideNav({ className, footer, children, ...props }: SideNavProps) {
           <ScrollAreaThumb />
         </ScrollAreaScrollbar>
       </ScrollArea>
-      {footer}
     </nav>
   )
 }
