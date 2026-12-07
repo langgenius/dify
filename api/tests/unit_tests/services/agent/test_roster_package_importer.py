@@ -35,7 +35,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.base import Base, TypeBase
 from models.model import App, AppMode, AppModelConfig, InstalledApp, Site, UploadFile
 from models.tools import ToolFile
-from services.agent import roster_package_importer as importer_module
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.dsl_entities import (
     AgentPackage,
     AgentPackageMetadata,
@@ -62,6 +62,7 @@ from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
 from services.app_service import AppService
+from services.entities.dsl_entities import make_app_dsl
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
@@ -189,7 +190,7 @@ def _package(
         value=PluginDependency.Marketplace(marketplace_plugin_unique_identifier="langgenius/example:1.0.0@digest"),
     )
     app = make_agent_app_dsl(
-        App(name=name, mode=AppMode.AGENT),
+        make_app_dsl(App(name=name, mode=AppMode.AGENT)),
         package_ref="agent_1",
         packages={
             "agent_1": AgentPackage(
@@ -439,16 +440,14 @@ def test_local_template_copies_published_resources_without_outer_archive(
     monkeypatch.setattr(RosterAgentPackageExporter, "export", unexpected_archive)
     monkeypatch.setattr(RosterAgentPackageReader, "read", unexpected_archive)
     monkeypatch.setattr("services.app_import_source.remote_fetcher.make_request", unexpected_archive)
-    monkeypatch.setattr(
-        importer_module,
-        "RosterAgentPackageExporter",
-        lambda: RosterAgentPackageExporter(
-            storage_backend=storage,
-            dependency_provider=lambda *_args: [],
-        ),
+    exporter = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        storage_backend=storage,
+        dependency_provider=lambda *_args: [],
     )
     result = importer.import_template(
         source=RecommendedAgentPackageSource("tenant-1", original.agent_id, version_id),
+        exporter=exporter,
         tenant_id=target.id,
         account=account,
         name="Local copy",

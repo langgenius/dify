@@ -104,7 +104,7 @@ from services.account.oauth_adapters import (
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.api_key_service import AppApiKeyService
-from services.app.console_gateway import EnterpriseConsoleAppAccess
+from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
@@ -467,6 +467,11 @@ def test_build_application_services_preserves_composed_boundaries(
     assert services.trial_apps.access._apps is trial_apps
     assert services.trial_apps.generation._usage is trial_apps
     assert services.recommended_app_queries._trial_apps is trial_apps
+
+    transfers = services.apps.console._transfers
+    assert isinstance(transfers, AppTransferGateway)
+    assert services.recommended_app_packages._exporter is transfers._agent_packages
+    assert services.agent_invite_options._store is transfers._agent_packages._store
 
     assert services.rbac.resources._apps is services.apps.console._apps
     assert services.rbac.queries._apps is services.rbac.resources._apps
