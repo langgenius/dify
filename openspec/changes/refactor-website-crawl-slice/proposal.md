@@ -15,6 +15,20 @@ There is no canonical spec for website crawling yet. This change adds one that r
 - **Behavior correction 2 (workspace admission):** a signed-in account with no active workspace is rejected by standard console admission before any crawl work starts, the same as other migrated console endpoints. Today it fails later inside the crawl.
 - **API documentation correction:** the API reference documents request-validation failures for both crawl operations under the wrong response class. It is corrected to the class callers actually receive (unprocessable input). The crawl-failed response is already documented correctly. This changes the generated API reference and contract text only, not the runtime response.
 
+Other differences from `main`, all on error paths or internals:
+
+- A sub-page Firecrawl or WaterCrawl crawl refuses `includes` or `excludes` that are not text.
+- A 422 for an unsupported provider carries the validation error type `enum`.
+- Malformed provider answers, a page without content, and a missing WaterCrawl API key report named messages instead of internal exception text.
+- A stored credential whose base URL or API key is not text is refused.
+- An unsupported provider on a stored source reports "Invalid provider" during extraction.
+- Extraction reports crawl failures as its own input error with the same message.
+- A storage outage while reading an ownership record fails document creation as a server error, not as an invalid record.
+- Expired-record cleanup skips a record with an empty job identifier instead of stopping.
+- A progress read fetches the workspace credential once; dataset cleanup reads documents in two short sessions.
+- Logger names follow the new modules.
+- The provider enum is described in the API reference as "A website crawl provider."
+
 Out of scope:
 
 - Any role or RBAC restriction on crawling. Any workspace member can crawl today, and this change keeps that. Adding a restriction needs a separate design review.
@@ -33,7 +47,7 @@ Out of scope:
 
 ## Impact
 
-- Callers: request and response shapes, crawl options, job identifiers, progress fields, and failure messages are unchanged. The two corrections above are the only observable differences.
+- Callers: request and response shapes, crawl options, job identifiers, progress fields, and failure messages are unchanged. The corrections and differences listed above are the only observable ones.
 - Knowledge: document creation, indexing estimate, indexing execution, extraction, and website re-sync keep their current website-source behavior and messages.
 - Data: no schema migration. Crawl ownership records and cached crawl results written before the change stay valid after it.
 - Acceptance: crawling depends on external provider accounts, which the end-to-end runner cannot provision. Behavior is therefore specified with Markdown scenarios and verified by backend integration and unit tests against fake providers (see `design.md`), not with executable Gherkin.

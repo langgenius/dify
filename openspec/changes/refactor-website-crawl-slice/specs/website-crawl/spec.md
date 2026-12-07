@@ -61,7 +61,7 @@ The response SHALL be either a job handle with its status, or, for a Jina Reader
 
 ### Requirement: Record workspace ownership of started crawl jobs
 
-When a provider returns a job, the system SHALL record durable evidence that the active workspace started that job on that provider instance. A provider instance SHALL be identified by provider and normalized endpoint, so the same job identifier on a different endpoint is a different job. Job identifiers SHALL consist of 1 to 255 letters, digits, hyphens, or underscores. Any other identifier SHALL be rejected as an invalid crawl job ID, whether it comes from a provider or a caller.
+When a provider returns a job, the system SHALL record durable evidence that the active workspace started that job on that provider instance. A provider instance SHALL be identified by provider and normalized endpoint, so the same job identifier on a different endpoint is a different job. Job identifiers SHALL consist of 1 to 255 letters, digits, hyphens, or underscores. Any other identifier SHALL be rejected as an invalid crawl job ID when a provider returns it or a caller selects it.
 
 #### Scenario: Started job is owned by the starting workspace
 
@@ -71,7 +71,7 @@ When a provider returns a job, the system SHALL record durable evidence that the
 
 #### Scenario: Malformed job identifier is rejected
 
-- **WHEN** a member reads progress for job `../other`
+- **WHEN** a member reads progress for job `bad.id`
 - **THEN** the request fails with the message "Invalid crawl job ID" and no provider is contacted
 
 ### Requirement: Report crawl progress only for jobs the workspace can claim
@@ -84,7 +84,7 @@ Progress SHALL include the job status, its identifier, total and completed page 
 
 - **GIVEN** workspace A owns WaterCrawl job `wc_1`, which has finished 3 of 8 pages
 - **WHEN** a member of workspace A reads its progress
-- **THEN** the response reports a running status, total 8, current 3, and no pages
+- **THEN** the response reports an active status, total 8, current 3, and no pages
 - **AND** the pages are listed once the provider reports the job completed
 
 #### Scenario: Completed Firecrawl results are retained for import

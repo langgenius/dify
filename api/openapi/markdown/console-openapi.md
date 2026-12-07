@@ -42204,11 +42204,11 @@ Webhook trigger not found for this node.
 
 #### WebsiteCrawlProvider
 
-A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources.
+A website crawl provider.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WebsiteCrawlProvider | string | A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources. |  |
+| WebsiteCrawlProvider | string | A website crawl provider. |  |
 
 #### WebsiteCrawlResponse
 

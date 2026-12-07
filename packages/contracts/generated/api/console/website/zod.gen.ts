@@ -33,7 +33,7 @@ export const zCrawlFailedError = zErrorResponse.and(
 /**
  * WebsiteCrawlProvider
  *
- * A crawl provider a workspace can configure. Values are the identifiers stored with knowledge sources.
+ * A website crawl provider.
  */
 export const zWebsiteCrawlProvider = z.enum(['firecrawl', 'jinareader', 'watercrawl'])
 
