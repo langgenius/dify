@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -16,7 +15,7 @@ import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { Resolution } from '@/types/app'
 import ParamConfig from './param-config'
 
-const ConfigVision: FC = () => {
+const ConfigVision = () => {
   const resolutionLabelId = useId()
 
   const { t } = useTranslation(['fileUpload'])

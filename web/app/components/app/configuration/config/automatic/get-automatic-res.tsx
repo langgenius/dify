@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 // type
 import type { GenRes } from '@/service/debug'
@@ -43,11 +42,15 @@ type IGetAutomaticResProps = {
   isBasicMode?: boolean
 }
 
-const TryLabel: FC<{
+const TryLabel = ({
+  iconClassName,
+  text,
+  onClick,
+}: {
   iconClassName: string
   text: string
   onClick: () => void
-}> = ({ iconClassName, text, onClick }) => {
+}) => {
   return (
     <button
       type="button"
@@ -60,7 +63,7 @@ const TryLabel: FC<{
   )
 }
 
-const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
+const GetAutomaticRes = ({
   modelMode,
   isShow,
   onClose,
@@ -70,7 +73,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
   currentPrompt,
   isBasicMode,
   onFinished,
-}) => {
+}: IGetAutomaticResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const instructionLabelId = useId()
   const [storedModel, setStoredModel] = useAutoGenModel()

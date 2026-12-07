@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PeriodParamsWithTimeRange, TimeRange } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import {
@@ -24,13 +23,13 @@ type TimePeriodOption = {
   name: string
 }
 
-type Props = Readonly<{
+type Props = {
   isCustomRange: boolean
   ranges: { value: number; name: TimePeriodName }[]
   onSelect: (payload: PeriodParamsWithTimeRange) => void
-}>
+}
 
-const RangeSelector: FC<Props> = ({ isCustomRange, ranges, onSelect }) => {
+const RangeSelector = ({ isCustomRange, ranges, onSelect }: Props) => {
   const { t } = useTranslation(['appLog'])
   const items = useMemo<TimePeriodOption[]>(() => {
     return ranges.map((range) => ({

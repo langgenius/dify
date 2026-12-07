@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { GeneratorType } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { memo, useCallback } from 'react'
@@ -9,7 +8,7 @@ import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { VarType } from '@/app/components/workflow/types'
 import InstructionEditor from './instruction-editor'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   value: string
   'aria-labelledby'?: string
@@ -17,9 +16,9 @@ type Props = Readonly<{
   onChange: (text: string) => void
   generatorType: GeneratorType
   isShowCurrentBlock: boolean
-}>
+}
 
-const InstructionEditorInWorkflow: FC<Props> = ({
+const InstructionEditorInWorkflow = ({
   'aria-labelledby': ariaLabelledBy,
   nodeId,
   value,
@@ -27,7 +26,7 @@ const InstructionEditorInWorkflow: FC<Props> = ({
   onChange,
   generatorType,
   isShowCurrentBlock,
-}) => {
+}: Props) => {
   const workflowStore = useWorkflowStore()
   const filterVar = useCallback(
     (payload: Var, selector: ValueSelector) => {

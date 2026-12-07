@@ -3,7 +3,6 @@ import type {
   AgentAppComposerResponse,
   TrialAppDetailResponse,
 } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { lazy, memo } from 'react'
 import BasicAppPreview from './basic-app-preview'
@@ -17,7 +16,7 @@ type Props = {
   readonly agentComposer?: AgentAppComposerResponse
 }
 
-const Preview: FC<Props> = ({ appId, appDetail, agentComposer }) => {
+const Preview = ({ appId, appDetail, agentComposer }: Props) => {
   const isBasicApp = ['agent-chat', 'chat', 'completion'].includes(appDetail.mode)
 
   return (

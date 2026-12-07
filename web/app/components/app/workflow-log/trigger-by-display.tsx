@@ -1,7 +1,6 @@
 'use client'
 
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { TriggerMetadata } from '@/models/log'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -101,12 +100,12 @@ const getTriggerIcon = (
   }
 }
 
-const TriggerByDisplay: FC<TriggerByDisplayProps> = ({
+const TriggerByDisplay = ({
   triggeredFrom,
   className = '',
   showText = true,
   triggerMetadata,
-}) => {
+}: TriggerByDisplayProps) => {
   const { t } = useTranslation(['appLog'])
 
   const displayName = getTriggerDisplayName(triggeredFrom, t, triggerMetadata)

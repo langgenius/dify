@@ -8,10 +8,10 @@ import FeatureCard from '@/app/components/base/features/new-feature-panel/featur
 import SettingModal from '@/app/components/base/features/new-feature-panel/file-upload/setting-modal'
 import { FeatureEnum } from '@/app/components/base/features/types'
 
-type Props = Readonly<{
+type Props = {
   disabled: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const FileUpload = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['common', 'fileUpload'])

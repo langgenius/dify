@@ -1,5 +1,5 @@
 'use client'
-import type { FC, JSX } from 'react'
+import type { JSX } from 'react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +17,7 @@ type IFilterProps = {
   children: JSX.Element
 }
 
-const Filter: FC<IFilterProps> = ({ appId, queryParams, setQueryParams, children }) => {
+const Filter = ({ appId, queryParams, setQueryParams, children }: IFilterProps) => {
   const { data, isLoading } = useQuery(
     consoleQuery.apps.byAppId.annotations.count.get.queryOptions({
       input: appId ? { params: { app_id: appId } } : skipToken,

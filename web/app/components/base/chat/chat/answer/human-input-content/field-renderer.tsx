@@ -24,12 +24,12 @@ import {
 
 export type HumanInputFieldValue = string | FileEntity | FileEntity[] | null
 
-type Props = Readonly<{
+type Props = {
   field: FormInputItem
   label?: string
   value?: HumanInputFieldValue
   onChange: (value: HumanInputFieldValue) => void
-}>
+}
 
 const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
   if (isParagraphFormInput(field)) {

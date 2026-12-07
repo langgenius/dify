@@ -1,4 +1,4 @@
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -26,11 +26,11 @@ type ModelParameterTriggerProps = {
 
 type DebugModelParameterTriggerProps = ComponentProps<'button'> & ModelParameterTriggerProps
 
-const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
+const DebugModelParameterTrigger = ({
   modelAndParameter,
   className,
   ...triggerProps
-}) => {
+}: DebugModelParameterTriggerProps) => {
   const { t } = useTranslation(['modelProvider'])
   const { currentProvider, currentModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: modelAndParameter.provider,
@@ -121,7 +121,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
   )
 }
 
-const ModelParameterTrigger: FC<ModelParameterTriggerProps> = ({ modelAndParameter }) => {
+const ModelParameterTrigger = ({ modelAndParameter }: ModelParameterTriggerProps) => {
   const { isAdvancedMode } = useDebugConfigurationContext()
   const { multipleModelConfigs, onMultipleModelConfigsChange, onDebugWithMultipleModelChange } =
     useDebugWithMultipleModelContext()

@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { Inputs } from '@/models/debug'
 import type { VisionFile, VisionSettings } from '@/types/app'
@@ -40,13 +39,13 @@ function formatPromptInputValue(value: unknown): string {
   return ''
 }
 
-const PromptValuePanel: FC<IPromptValuePanelProps> = ({
+const PromptValuePanel = ({
   appType,
   onSend,
   inputs,
   visionConfig,
   onVisionFilesChange,
-}) => {
+}: IPromptValuePanelProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
   const baseId = useId()
   const {

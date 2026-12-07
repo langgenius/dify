@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Collection } from '@/app/components/tools/types'
 import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentTool } from '@/types/app'
@@ -34,7 +33,7 @@ import { useFormattingChangedDispatcher } from '../../../debug/hooks'
 import SettingBuiltInTool from './setting-built-in-tool'
 
 type AgentToolWithMoreInfo = (AgentTool & { icon: any; collection?: Collection }) | null
-const AgentTools: FC = () => {
+const AgentTools = () => {
   const toolNameLabelId = useId()
   const toolsLabelId = useId()
 

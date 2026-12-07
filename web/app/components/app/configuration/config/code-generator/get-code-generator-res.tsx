@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import type { GenRes } from '@/service/debug'
@@ -49,7 +48,7 @@ type IGetCodeGeneratorResProps = {
   onFinished: (res: GenRes) => void
 }
 
-export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
+export const GetCodeGeneratorResModal = ({
   flowId,
   nodeId,
   currentCode,
@@ -58,7 +57,7 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
   codeLanguages,
   onClose,
   onFinished,
-}) => {
+}: IGetCodeGeneratorResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const [storedModel, setStoredModel] = useAutoGenModel()
   const [selectedModel, setSelectedModel] = useState<Model>()

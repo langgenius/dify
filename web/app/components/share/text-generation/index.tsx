@@ -1,6 +1,5 @@
 'use client'
 import type { ToastType } from '@langgenius/dify-ui/toast'
-import type { FC } from 'react'
 import type { InputValueTypes, TextGenerationRunControl } from './types'
 import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { VisionFile } from '@/types/app'
@@ -28,7 +27,7 @@ type IMainProps = {
   installedAppId?: string
   isWorkflow?: boolean
 }
-const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkflow = false }) => {
+const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: IMainProps) => {
   const { t } = useTranslation(['share', 'appDebug', 'common', 'workflow'])
   const webAppConnections = useOptionalWebAppConnections()
   const installedConnections = useOptionalInstalledAppConnections()
@@ -231,7 +230,7 @@ const TextGenerationContent: FC<IMainProps> = ({ isInstalledApp = false, isWorkf
     </div>
   )
 }
-const TextGeneration: FC<IMainProps> = (props) => {
+const TextGeneration = (props: IMainProps) => {
   const address = resolveWebAppAddress()
   if (props.isInstalledApp && props.isWorkflow && props.installedAppId) {
     return (

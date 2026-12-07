@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { PromptItem, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
@@ -26,7 +25,7 @@ export type IPromptProps = {
   onChange?: (prompt: string, promptVariables: PromptVariable[]) => void
 }
 
-const Prompt: FC<IPromptProps> = ({
+const Prompt = ({
   mode,
   promptTemplate,
   promptVariables,
@@ -36,7 +35,7 @@ const Prompt: FC<IPromptProps> = ({
   editorHeight,
   noResize,
   onChange,
-}) => {
+}: IPromptProps) => {
   const { t } = useTranslation(['appDebug'])
 
   const {

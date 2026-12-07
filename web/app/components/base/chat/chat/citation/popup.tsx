@@ -1,4 +1,4 @@
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { Resources } from './index'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -108,7 +108,7 @@ function SourceOpenAction({ source }: { source: Resources['sources'][number] }) 
   )
 }
 
-const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
+const Popup = ({ data, showHitInfo = false }: PopupProps) => {
   const { t } = useTranslation(['common'])
   const fileType =
     data.dataSourceType !== 'notion' ? /\.([^.]*)$/.exec(data.documentName)?.[1] || '' : 'notion'

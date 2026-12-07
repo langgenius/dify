@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,12 +10,12 @@ type IAppUnavailableProps = {
   className?: string
 }
 
-const AppUnavailable: FC<IAppUnavailableProps> = ({
+const AppUnavailable = ({
   code = 404,
   isUnknownReason,
   unknownReason,
   className,
-}) => {
+}: IAppUnavailableProps) => {
   const { t } = useTranslation(['share'])
 
   return (

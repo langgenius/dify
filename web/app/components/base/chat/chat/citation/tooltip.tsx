@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 
 type CitationTooltipProps = {
@@ -7,7 +7,7 @@ type CitationTooltipProps = {
   icon: ReactNode
 }
 
-const CitationTooltip: FC<CitationTooltipProps> = ({ data, text, icon }) => {
+const CitationTooltip = ({ data, text, icon }: CitationTooltipProps) => {
   return (
     <Tooltip>
       <TooltipTrigger

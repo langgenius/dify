@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -7,12 +6,12 @@ import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import PromptRes from './prompt-res'
 
-type Props = Readonly<{
+type Props = {
   value: string
   nodeId: string
-}>
+}
 
-const PromptResInWorkflow: FC<Props> = ({ value, nodeId }) => {
+const PromptResInWorkflow = ({ value, nodeId }: Props) => {
   const { t } = useTranslation(['workflow'])
   const { availableVars, availableNodes } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,

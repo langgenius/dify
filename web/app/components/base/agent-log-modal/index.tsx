@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -13,22 +12,22 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AgentLogDetail from './detail'
 
-type AgentLogModalProps = Readonly<{
+type AgentLogModalProps = {
   open?: boolean
   appId: string
   currentLogItem?: IChatItem
   width: number
   floating?: boolean
   onCancel: () => void
-}>
-const AgentLogModal: FC<AgentLogModalProps> = ({
+}
+const AgentLogModal = ({
   open,
   appId,
   currentLogItem,
   width,
   floating,
   onCancel,
-}) => {
+}: AgentLogModalProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
   const mountedRef = useRef(false)

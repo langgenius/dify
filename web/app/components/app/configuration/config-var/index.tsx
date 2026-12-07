@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { InputVar } from '@/app/components/workflow/types'
 import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
@@ -83,7 +82,7 @@ export type IConfigVarProps = {
   onPromptVariablesChange?: (promptVariables: PromptVariable[]) => void
 }
 
-const ConfigVar: FC<IConfigVarProps> = ({ promptVariables, readonly, onPromptVariablesChange }) => {
+const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConfigVarProps) => {
   const titleId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])

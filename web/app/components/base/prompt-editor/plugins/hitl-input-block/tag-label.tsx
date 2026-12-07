@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   type: 'edit' | 'variable'
   children: string
   className?: string
   onClick?: () => void
-}>
+}
 
-const TagLabel: FC<Props> = ({ type, children, className, onClick }) => {
+const TagLabel = ({ type, children, className, onClick }: Props) => {
   const iconClassName =
     type === 'edit' ? 'i-ri-edit-line' : 'i-custom-vender-solid-development-variable-02'
   const Component = onClick ? 'button' : 'span'

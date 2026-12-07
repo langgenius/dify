@@ -2,7 +2,7 @@
 
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState } from 'lexical'
-import type { AriaAttributes, ComponentType, CSSProperties, FC, ReactNode } from 'react'
+import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
 import type {
   ShortcutPopupDisplayMode,
   ShortcutPopupInsertHandler,
@@ -48,7 +48,7 @@ import { WorkflowVariableBlockNode } from './plugins/workflow-variable-block/nod
 import PromptEditorContent from './prompt-editor-content'
 import { textToEditorState } from './utils'
 
-const ValueSyncPlugin: FC<{ value?: string }> = ({ value }) => {
+const ValueSyncPlugin = ({ value }: { value?: string }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -79,7 +79,7 @@ const ValueSyncPlugin: FC<{ value?: string }> = ({ value }) => {
   return null
 }
 
-const EditableSyncPlugin: FC<{ editable: boolean }> = ({ editable }) => {
+const EditableSyncPlugin = ({ editable }: { editable: boolean }) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -139,7 +139,7 @@ type PromptEditorProps = PromptEditorAriaProps & {
   }>
 }
 
-const PromptEditor: FC<PromptEditorProps> = ({
+const PromptEditor = ({
   'aria-controls': ariaControls,
   'aria-haspopup': ariaHasPopup,
   'aria-label': ariaLabel,
@@ -179,7 +179,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
   disableSlashPicker = false,
   disableBracePicker = false,
   shortcutPopups = [],
-}) => {
+}: PromptEditorProps) => {
   const { eventEmitter } = useEventEmitterContextContext()
   const [extension] = useState(() =>
     defineExtension({

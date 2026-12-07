@@ -1,18 +1,18 @@
 'use client'
-import type { FC, JSX } from 'react'
+import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { memo, useId } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   icon: JSX.Element
   name: string
   description: string
   children: JSX.Element
-}>
+}
 
-const ItemPanel: FC<Props> = ({ className, icon, name, description, children }) => {
+const ItemPanel = ({ className, icon, name, description, children }: Props) => {
   const titleId = useId()
 
   return (

@@ -1,6 +1,6 @@
 'use client'
 import type { MeterTone } from '@langgenius/dify-ui/meter'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { BillingQuota } from '../quota'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -8,7 +8,7 @@ import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   iconClassName: string
   name: string
@@ -24,9 +24,9 @@ type Props = Readonly<{
   storageTooltip?: string
   isSandboxPlan?: boolean
   usageUnknown?: boolean
-}>
+}
 
-const UsageInfo: FC<Props> = ({
+const UsageInfo = ({
   className,
   iconClassName,
   name,
@@ -41,7 +41,7 @@ const UsageInfo: FC<Props> = ({
   storageTooltip,
   isSandboxPlan = false,
   usageUnknown = false,
-}) => {
+}: Props) => {
   const labelId = useId()
 
   const { t } = useTranslation(['billing'])

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { memo } from 'react'
@@ -10,7 +9,7 @@ import UpgradeBtn from '../upgrade-btn'
 import VectorSpaceInfo from '../usage-info/vector-space-info'
 import s from './style.module.css'
 
-const VectorSpaceFull: FC = () => {
+const VectorSpaceFull = () => {
   const { t } = useTranslation(['billing'])
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({

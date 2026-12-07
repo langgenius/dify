@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
@@ -7,7 +6,7 @@ type LogProps = {
   logItem: IChatItem
   onOpenLog: (item: IChatItem) => void
 }
-const Log: FC<LogProps> = ({ logItem, onOpenLog }) => {
+const Log = ({ logItem, onOpenLog }: LogProps) => {
   const { t } = useTranslation(['common'])
 
   return (

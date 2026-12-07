@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { SavedMessage } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -18,13 +17,13 @@ export type ISavedItemsProps = {
   onStartCreateContent: () => void
 }
 
-const SavedItems: FC<ISavedItemsProps> = ({
+const SavedItems = ({
   className,
   isShowTextToSpeech,
   list,
   onRemove,
   onStartCreateContent,
-}) => {
+}: ISavedItemsProps) => {
   const { t } = useTranslation(['common'])
 
   return (

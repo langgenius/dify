@@ -1,6 +1,6 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState } from 'lexical'
-import type { AriaAttributes, ComponentType, CSSProperties, FC, ReactNode } from 'react'
+import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
 import type {
   ShortcutPopupDisplayMode,
   ShortcutPopupInsertHandler,
@@ -114,7 +114,7 @@ const getShortcutPopupKey = (
   return `${popupKey}:${displayMode ?? 'default'}:${hotkey}`
 }
 
-const PromptEditorContent: FC<PromptEditorContentProps> = ({
+const PromptEditorContent = ({
   'aria-controls': ariaControls,
   'aria-haspopup': ariaHasPopup,
   'aria-label': ariaLabel,
@@ -151,7 +151,7 @@ const PromptEditorContent: FC<PromptEditorContentProps> = ({
   instanceId,
   floatingAnchorElem,
   onEditorChange,
-}) => {
+}: PromptEditorContentProps) => {
   return (
     <>
       <RichTextPlugin

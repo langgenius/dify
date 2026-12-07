@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { IInputTypeIconProps } from './input-type-icon'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -22,7 +21,7 @@ type ItemProps = {
   dragHandleProps?: ReturnType<ReturnType<typeof useKeyboardSortable>['getHandleProps']>
 }
 
-const VarItem: FC<ItemProps> = ({
+const VarItem = ({
   className,
   readonly,
   name,
@@ -33,7 +32,7 @@ const VarItem: FC<ItemProps> = ({
   onRemove,
   canDrag,
   dragHandleProps,
-}) => {
+}: ItemProps) => {
   const { t } = useTranslation(['common'])
   const [isDeleting, setIsDeleting] = useState(false)
 

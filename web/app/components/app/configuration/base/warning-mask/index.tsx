@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { memo } from 'react'
 import s from './style.module.css'
 
@@ -21,7 +21,7 @@ const warningIcon = (
   </svg>
 )
 
-const WarningMask: FC<IWarningMaskProps> = ({ title, description, footer }) => {
+const WarningMask = ({ title, description, footer }: IWarningMaskProps) => {
   return (
     <div className={`${s.mask} absolute inset-0 z-10 bg-components-panel-bg-blur pt-16`}>
       <div className="mx-auto px-10">

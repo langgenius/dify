@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ExtraProps } from 'streamdown'
 import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
 import { useQuery } from '@tanstack/react-query'
@@ -14,7 +14,7 @@ type PluginParagraphProps = {
   children?: ReactNode
 }
 
-export const PluginParagraph: FC<PluginParagraphProps> = ({ pluginInfo, node, children }) => {
+export const PluginParagraph = ({ pluginInfo, node, children }: PluginParagraphProps) => {
   const { pluginUniqueIdentifier, pluginId } = pluginInfo || {}
   const childrenNode = node?.children
   const firstChild = childrenNode?.[0]

@@ -1,5 +1,4 @@
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -26,12 +25,12 @@ type IBatchActionProps = {
   onSelectedIdsChange: (selectedIds: string[]) => void
 }
 
-const BatchAction: FC<IBatchActionProps> = ({
+const BatchAction = ({
   className,
   selectedIds,
   onBatchDelete,
   onSelectedIdsChange,
-}) => {
+}: IBatchActionProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const deleteConfirmActionsRef = useRef<AlertDialogActions>(null)
   const [isDeleting, { setTrue: setIsDeleting, setFalse: setIsNotDeleting }] = useBoolean(false)

@@ -50,18 +50,18 @@ import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { isEarlierThanVersion } from '@/utils/semver'
 
 type Props =
-  | Readonly<{
+  | {
       summary: ModelProviderPluginSummary
       providerLabel: string
       onUpdate?: () => void | Promise<void>
       detail?: never
-    }>
-  | Readonly<{
+    }
+  | {
       detail: PluginDetail
       onUpdate?: () => void | Promise<void>
       summary?: never
       providerLabel?: never
-    }>
+    }
 
 const pluginSourceMap: Record<ModelProviderPluginSummary['source'], PluginSource> = {
   github: PluginSource.github,

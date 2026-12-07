@@ -1,6 +1,5 @@
 'use client'
 import type { ToastType } from '@langgenius/dify-ui/toast'
-import type { FC } from 'react'
 import type { WorkflowRunSnapshot } from '../workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
@@ -48,7 +47,7 @@ type IResultProps = {
   ) => void
   hideInlineStopButton?: boolean
 }
-const Result: FC<IResultProps> = ({
+const Result = ({
   runSnapshot,
   onTaskStart,
   isWorkflow,
@@ -74,7 +73,7 @@ const Result: FC<IResultProps> = ({
   onRunStart,
   onRunControlChange,
   hideInlineStopButton = false,
-}) => {
+}: IResultProps) => {
   const { t } = useTranslation(['share', 'appDebug', 'common', 'workflow'])
   const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })

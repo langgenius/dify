@@ -5,7 +5,6 @@ import type {
   WorkflowAppLogPaginationResponse,
   WorkflowAppLogPartialResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { WorkflowLogDetails, WorkflowRunTriggeredFrom } from '@/models/log'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -34,7 +33,7 @@ type ILogs = {
 
 const defaultValue = 'N/A'
 
-const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, isPlaceholderData, onRefresh }) => {
+const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ILogs) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
 

@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 import s from './style.module.css'
 
-type Props = Readonly<{
+type Props = {
   srcs: string[]
   onPreviewOpenChange?: (open: boolean) => void
-}>
+}
 
 const getWidthStyle = (imgNum: number) => {
   if (imgNum === 1) {
@@ -29,7 +28,7 @@ const getWidthStyle = (imgNum: number) => {
   }
 }
 
-const ImageGallery: FC<Props> = ({ srcs, onPreviewOpenChange }) => {
+const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
   const { t } = useTranslation(['common'])
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
   const isPreviewOpen = Boolean(imagePreviewUrl)

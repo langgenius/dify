@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo } from 'react'
@@ -8,9 +7,9 @@ import { OperationButton } from '@/app/components/app/configuration/base/operati
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 import { InputVarType } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   onChange: (value: string) => void
-}>
+}
 
 type ItemProps = {
   text: string
@@ -20,7 +19,7 @@ type ItemProps = {
   onClick: (value: string) => void
 }
 
-const SelectItem: FC<ItemProps> = ({ text, type, value, iconClassName, onClick }) => {
+const SelectItem = ({ text, type, value, iconClassName, onClick }: ItemProps) => {
   return (
     <MenuItem
       closeOnClick
@@ -37,7 +36,7 @@ const SelectItem: FC<ItemProps> = ({ text, type, value, iconClassName, onClick }
   )
 }
 
-const SelectVarType: FC<Props> = ({ onChange }) => {
+const SelectVarType = ({ onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const handleChange = (value: string) => {
     onChange(value)

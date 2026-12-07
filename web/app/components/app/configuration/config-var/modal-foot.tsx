@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +9,7 @@ type IModalFootProps = {
   onCancel: () => void
 }
 
-const ModalFoot: FC<IModalFootProps> = ({ onConfirm, onCancel, confirmType = 'button' }) => {
+const ModalFoot = ({ onConfirm, onCancel, confirmType = 'button' }: IModalFootProps) => {
   const { t } = useTranslation(['common'])
   return (
     <div className="flex justify-end gap-2">

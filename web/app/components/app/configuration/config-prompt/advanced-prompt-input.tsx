@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { PromptRole, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -19,7 +18,7 @@ import MessageTypeSelector from './message-type-selector'
 import PromptEditorHeightResizeWrap from './prompt-editor-height-resize-wrap'
 import s from './style.module.css'
 
-type Props = Readonly<{
+type Props = {
   type: PromptRole
   isChatMode: boolean
   value: string
@@ -31,9 +30,9 @@ type Props = Readonly<{
   isContextMissing: boolean
   onHideContextMissingTip: () => void
   noResize?: boolean
-}>
+}
 
-const AdvancedPromptInput: FC<Props> = ({
+const AdvancedPromptInput = ({
   type,
   isChatMode,
   value,
@@ -45,7 +44,7 @@ const AdvancedPromptInput: FC<Props> = ({
   isContextMissing,
   onHideContextMissingTip,
   noResize,
-}) => {
+}: Props) => {
   const promptLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])

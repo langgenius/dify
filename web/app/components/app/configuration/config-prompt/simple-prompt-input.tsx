@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
@@ -38,7 +37,7 @@ type ISimplePromptInput = {
   noResize?: boolean
 }
 
-const Prompt: FC<ISimplePromptInput> = ({
+const Prompt = ({
   mode,
   promptTemplate,
   promptVariables,
@@ -47,7 +46,7 @@ const Prompt: FC<ISimplePromptInput> = ({
   noTitle,
   editorHeight: initEditorHeight,
   noResize,
-}) => {
+}: ISimplePromptInput) => {
   const { t } = useTranslation(['appDebug'])
   const titleId = useId()
   const title =

@@ -1,10 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   title: string
   isPinned: boolean
   isShowRenameConversation?: boolean
@@ -12,13 +11,13 @@ type Props = Readonly<{
   isShowDelete: boolean
   togglePin: () => void
   onDelete: () => void
-}>
+}
 
 const deferAction = (action: () => void) => {
   queueMicrotask(action)
 }
 
-const Operation: FC<Props> = ({
+const Operation = ({
   title,
   isPinned,
   togglePin,
@@ -26,7 +25,7 @@ const Operation: FC<Props> = ({
   onRenameConversation,
   isShowDelete,
   onDelete,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['explore'])
 
   return (

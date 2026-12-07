@@ -1,6 +1,6 @@
 'use client'
 import type { TFunction } from 'i18next'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { Item as SelectOptionItem } from './type-select'
 import type { ConfigModalValidationError } from './utils'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
@@ -65,7 +65,7 @@ type ConfigModalFormFieldsProps = {
   t: TFunction<['appDebug']>
 }
 
-const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
+const ConfigModalFormFields = ({
   checkboxDefaultSelectValue,
   isStringInput,
   jsonSchemaStr,
@@ -83,7 +83,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   tempPayload,
   validationError,
   t,
-}) => {
+}: ConfigModalFormFieldsProps) => {
   const hiddenLabelId = useId()
 
   const fileInputTypes: readonly InputVarType[] = [InputVarType.singleFile, InputVarType.multiFiles]

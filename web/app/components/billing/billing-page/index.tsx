@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -12,7 +11,7 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getBillingErrorMessage } from '../billing-error'
 import PlanComp, { PlanLoading } from '../plan'
 
-const Billing: FC = () => {
+const Billing = () => {
   const { t } = useTranslation(['billing'])
   const describeRequestError = useRequestErrorDescriber()
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)

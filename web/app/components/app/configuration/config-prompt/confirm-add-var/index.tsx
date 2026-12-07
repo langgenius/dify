@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,12 +28,12 @@ const VarIcon = (
   </svg>
 )
 
-const ConfirmAddVar: FC<IConfirmAddVarProps> = ({
+const ConfirmAddVar = ({
   varNameArr,
   onConfirm,
   onCancel,
   // onHide,
-}) => {
+}: IConfirmAddVarProps) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const titleId = useId()
   const mainContentRef = useRef<HTMLDivElement>(null)

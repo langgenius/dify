@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 
@@ -7,7 +6,7 @@ type Props = {
   className?: string
 }
 
-const Split: FC<Props> = ({ className }) => {
+const Split = ({ className }: Props) => {
   return (
     <div
       className={cn(

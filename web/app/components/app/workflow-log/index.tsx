@@ -1,7 +1,6 @@
 'use client'
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { WorkflowLogQuery } from './log-filters'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
@@ -47,7 +46,7 @@ export type ILogsProps = {
   appDetail: AppDetailWithSite
 }
 
-const Logs: FC<ILogsProps> = ({ appDetail }) => {
+const Logs = ({ appDetail }: ILogsProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   useLogExportDownloadErrorNotice()
   const timezone = useDisplayTimezone()

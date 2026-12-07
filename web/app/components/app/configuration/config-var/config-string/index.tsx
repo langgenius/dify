@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { memo, useEffect } from 'react'
 
@@ -11,7 +10,7 @@ type IConfigStringProps = {
   onChange: (value: number | undefined) => void
 }
 
-const ConfigString: FC<IConfigStringProps> = ({ id, value, onChange, maxLength }) => {
+const ConfigString = ({ id, value, onChange, maxLength }: IConfigStringProps) => {
   useEffect(() => {
     if (value && value > maxLength) onChange(maxLength)
   }, [value, maxLength, onChange])

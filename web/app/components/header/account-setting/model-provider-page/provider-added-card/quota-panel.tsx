@@ -1,5 +1,5 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { PluginManifestInMarket } from '@/app/components/plugins/types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
@@ -30,7 +30,7 @@ type QuotaInfotipProps = {
   tipText: string
 }
 
-const QuotaInfotip: FC<QuotaInfotipProps> = ({ tipText }) => {
+const QuotaInfotip = ({ tipText }: QuotaInfotipProps) => {
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
   }
@@ -69,7 +69,7 @@ type MarketplacePluginToInstall = {
   uniqueIdentifier: string
 }
 
-const QuotaPanel: FC<QuotaPanelProps> = ({ providers }) => {
+const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),

@@ -18,7 +18,7 @@ import { TypeEnum } from './types'
 
 const App = lazy(() => import('./app'))
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   appId: RecommendedAppResponse['app_id']
   canTrial: RecommendedAppResponse['can_trial']
@@ -29,7 +29,7 @@ type Props = Readonly<{
   createButtonStepByStepTourTarget?: string
   onClose: () => void
   onCreate: () => void
-}>
+}
 
 function TryAppContent({
   appId,

@@ -1,19 +1,18 @@
 'use client'
 import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getVectorSpaceQuota } from '../quota'
 import UsageInfo from '../usage-info'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   isSandboxPlan: boolean
   vectorSpace: VectorSpaceLimitationModel | undefined
-}>
+}
 
-const VectorSpaceInfo: FC<Props> = ({ className, isSandboxPlan, vectorSpace }) => {
+const VectorSpaceInfo = ({ className, isSandboxPlan, vectorSpace }: Props) => {
   const { t } = useTranslation(['billing'])
   const name = t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })
 

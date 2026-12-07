@@ -1,6 +1,6 @@
 'use client'
 
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { Item as SelectItem } from './type-select'
 import type { ConfigModalValidationError } from './utils'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
@@ -48,7 +48,7 @@ type IConfigModalProps = {
   showHiddenField?: boolean
 }
 
-const ConfigModal: FC<IConfigModalProps> = ({
+const ConfigModal = ({
   isCreate,
   payload,
   isShow,
@@ -56,7 +56,7 @@ const ConfigModal: FC<IConfigModalProps> = ({
   onConfirm,
   showHiddenField,
   supportFile,
-}) => {
+}: IConfigModalProps) => {
   const { modelConfig } = useDebugConfigurationContext()
   const { t } = useTranslation(['appDebug', 'workflow'])
   const [tempPayload, setTempPayload] = useState<InputVar>(() =>

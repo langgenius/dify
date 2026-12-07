@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
@@ -23,11 +22,11 @@ type LogModelConfig = {
   completion_params?: Record<string, unknown>
 }
 
-type Props = Readonly<{
+type Props = {
   model: LogModelConfig
-}>
+}
 
-const ModelInfo: FC<Props> = ({ model }) => {
+const ModelInfo = ({ model }: Props) => {
   const { t } = useTranslation(['appLog'])
   const modelName = model.name
   const providerName = model.provider

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
@@ -65,7 +64,7 @@ type IGenerationItemProps = {
   inSidePanel?: boolean
 }
 
-const GenerationItem: FC<IGenerationItemProps> = ({
+const GenerationItem = ({
   isWorkflow,
   workflowProcessData,
   className,
@@ -93,7 +92,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   hideProcessDetail,
   siteInfo,
   inSidePanel,
-}) => {
+}: IGenerationItemProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'share'])
   const params = useParams()
   const connections = useOptionalWebAppConnections()

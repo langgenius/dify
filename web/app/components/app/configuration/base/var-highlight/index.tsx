@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import s from './style.module.css'
 
@@ -8,7 +7,7 @@ type IVarHighlightProps = {
   className?: string
 }
 
-const VarHighlight: FC<IVarHighlightProps> = ({ name, className = '' }) => {
+const VarHighlight = ({ name, className = '' }: IVarHighlightProps) => {
   return (
     <div
       key={name}

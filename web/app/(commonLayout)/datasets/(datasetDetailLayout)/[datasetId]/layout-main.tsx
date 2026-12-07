@@ -1,7 +1,7 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -80,7 +80,7 @@ const getDatasetRedirectionPath = (
   return `/datasets/${dataset.id}/documents`
 }
 
-const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
+const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
   const { children, datasetId } = props
   const { t } = useTranslation(['common', 'datasetPipeline', 'navigation'])
   const router = useRouter()

@@ -1,4 +1,4 @@
-import type { FC, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './VideoPlayer.module.css'
@@ -82,7 +82,7 @@ const FullscreenIcon = () => (
   </svg>
 )
 
-const VideoPlayer: FC<VideoPlayerProps> = ({ src, srcs }) => {
+const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   const { t } = useTranslation(['common'])
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)

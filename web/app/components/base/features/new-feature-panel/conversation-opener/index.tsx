@@ -13,13 +13,13 @@ const OpeningSettingModal = lazy(
   () => import('@/app/components/base/features/new-feature-panel/conversation-opener/modal'),
 )
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
   promptVariables?: PromptVariable[]
   workflowVariables?: InputVar[]
   onAutoAddPromptVariable?: (variable: PromptVariable[]) => void
-}>
+}
 
 const ConversationOpener = ({
   disabled,

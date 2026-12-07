@@ -1,6 +1,5 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -37,13 +36,7 @@ type ISelectDataSetProps = {
   onSelect: (dataSet: DatasetDetailWithPartialMembersResponse[]) => void
 }
 
-const SelectDataSet: FC<ISelectDataSetProps> = ({
-  isShow,
-  modal,
-  onClose,
-  selectedIds,
-  onSelect,
-}) => {
+const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelectDataSetProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'dataset'])
   const [selectedIdsInModal, setSelectedIdsInModal] = useState(() => selectedIds)
   const canSelectMulti = true

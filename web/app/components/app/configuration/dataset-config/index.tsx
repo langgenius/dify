@@ -1,7 +1,6 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type {
   HandleAddCondition,
   HandleRemoveCondition,
@@ -40,11 +39,11 @@ import CardItem from './card-item'
 import ContextVar from './context-var'
 import ParamsConfig from './params-config'
 
-type Props = Readonly<{
+type Props = {
   readonly?: boolean
   hideMetadataFilter?: boolean
-}>
-const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
+}
+const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),

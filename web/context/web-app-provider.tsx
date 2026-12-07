@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, PropsWithChildren } from 'react'
+import type { PropsWithChildren } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import {
@@ -23,7 +23,7 @@ const getShareCodeFromPathname = (pathname: string): string | null => {
   return parseWebAppAddress(pathname)?.code || null
 }
 
-const WebAppStoreProvider: FC<PropsWithChildren> = ({ children }) => {
+const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
   useSuspenseQuery(systemFeaturesQueryOptions())
   const updateWebAppAccessMode = useWebAppStore((state) => state.updateWebAppAccessMode)
   const updateShareCode = useWebAppStore((state) => state.updateShareCode)

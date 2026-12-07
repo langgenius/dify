@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Theme } from '../theme/theme'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -23,14 +23,14 @@ type IHeaderProps = {
   theme?: Theme
   onCreateNewChat?: () => void
 }
-const Header: FC<IHeaderProps> = ({
+const Header = ({
   isBelowSm,
   allowResetChat,
   customerIcon,
   title,
   theme,
   onCreateNewChat,
-}) => {
+}: IHeaderProps) => {
   const { t } = useTranslation(['share'])
   const { appData, currentConversationId, inputsForms, allInputsHidden, isResponding } =
     useEmbeddedChatbotContext()

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -34,7 +33,7 @@ type BatchModalContentProps = {
   onRunBatch: (csv: File) => void
 }
 
-const BatchModalContent: FC<BatchModalContentProps> = ({ importStatus, onCancel, onRunBatch }) => {
+const BatchModalContent = ({ importStatus, onCancel, onRunBatch }: BatchModalContentProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const { data: annotationQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -86,7 +85,7 @@ const BatchModalContent: FC<BatchModalContentProps> = ({ importStatus, onCancel,
   )
 }
 
-const BatchModal: FC<IBatchModalProps> = ({ appId, isShow, onCancel, onAdded }) => {
+const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const [importStatus, setImportStatus] = useState<string>()
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)

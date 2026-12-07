@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ConfigurationViewModel } from '../hooks/configuration-view-model'
 import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
 import {
@@ -45,7 +44,7 @@ import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { ModelModeType } from '@/types/app'
 import { LegacyAgentBadge } from './legacy-agent-badge'
 
-const ConfigurationView: FC<ConfigurationViewModel> = ({
+const ConfigurationView = ({
   appPublisherProps,
   contextValue,
   featuresData,
@@ -79,7 +78,7 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
   showLoading,
   showUseGPT4Confirm,
   setShowUseGPT4Confirm,
-}) => {
+}: ConfigurationViewModel) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const debugWithMultipleModel = appPublisherProps.debugWithMultipleModel
   const showLegacyAgentBadge = isAgentV2Enabled() && contextValue.mode === 'agent-chat'

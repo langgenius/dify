@@ -8,7 +8,6 @@ import type {
   ConversationWithSummary,
   ConversationWithSummaryPagination,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
@@ -57,9 +56,12 @@ type StatusCount = {
 /**
  * Icon component with numbers
  */
-const HandThumbIconWithCount: FC<{ count: number; iconType: 'up' | 'down' }> = ({
+const HandThumbIconWithCount = ({
   count,
   iconType,
+}: {
+  count: number
+  iconType: 'up' | 'down'
 }) => {
   const isUp = iconType === 'up'
   return (
@@ -120,12 +122,7 @@ const statusTdRender = (statusCount: StatusCount | null | undefined) => {
 /**
  * Conversation list component including basic information
  */
-const ConversationList: FC<IConversationList> = ({
-  logs,
-  appDetail,
-  isPlaceholderData,
-  onRefresh,
-}) => {
+const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: IConversationList) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
   const [conversationIdInUrl, setConversationIdInUrl] = useQueryState(
