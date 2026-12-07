@@ -5,7 +5,6 @@ import type {
   AgentStrategyParameterType,
   AgentStrategyProviderIdentity,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -18,8 +17,6 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
@@ -27,13 +24,13 @@ import Description from '@/app/components/plugins/card/base/description'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   provider: AgentStrategyProviderIdentity
   tenantId: string
   detail: AgentStrategyEntity
   onHide: () => void
-}>
+}
 
 const isSchemaObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -45,7 +42,7 @@ const getOutputType = (schema: unknown): string => {
   return schema.type.slice(0, 1).toLocaleUpperCase() + schema.type.slice(1)
 }
 
-const StrategyDetail: FC<Props> = ({ open = true, provider, tenantId, detail, onHide }) => {
+const StrategyDetail = ({ open = true, provider, tenantId, detail, onHide }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['common', 'tools', 'plugin', 'workflow'])
 
@@ -95,7 +92,7 @@ const StrategyDetail: FC<Props> = ({ open = true, provider, tenantId, detail, on
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                     onClick={onHide}
                   >
-                    <RiCloseLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-close-line size-4" />
                   </IconButton>
                 </div>
                 <button
@@ -103,7 +100,7 @@ const StrategyDetail: FC<Props> = ({ open = true, provider, tenantId, detail, on
                   className="mb-2 flex min-h-6 items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onHide}
                 >
-                  <RiArrowLeftLine aria-hidden="true" className="size-4" />
+                  <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
                 </button>
                 <div className="flex items-center gap-1">

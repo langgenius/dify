@@ -5,8 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -48,7 +47,7 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isRbacEnabled = systemFeatures.rbac_enabled
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(dataset?.permission_keys, {
         currentUserId,
@@ -199,4 +198,4 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   )
 }
 
-export default React.memo(DropDown)
+export default memo(DropDown)

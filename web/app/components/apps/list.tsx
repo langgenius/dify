@@ -19,6 +19,7 @@ import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
+import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
 import { buildAppListQueryInput } from './queries'
@@ -42,10 +43,10 @@ const markPushedCreationEntry = () =>
 type AppListSortBy = NonNullable<AppListQuery['sort_by']>
 type AppListCategory = AppListUrlQuery['category']
 
-type Props = Readonly<{
+type Props = {
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onTryLearnDify?: (app: RecommendedAppResponse) => void
-}>
+}
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -53,7 +54,17 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     useDifyBuilderAvailability()
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
-  const { category, keywords, creatorIDs, tagIDs, sort_by: sortBy } = urlQuery
+  const normalizedQuery: AppListUrlQuery = supportsPublishStatusFilter(urlQuery.category)
+    ? urlQuery
+    : { ...urlQuery, published: 'all' }
+  const {
+    category,
+    keywords,
+    creatorIDs,
+    tagIDs,
+    sort_by: sortBy,
+    published: publishStatus,
+  } = normalizedQuery
   const debouncedKeywords = useDebounce(keywords, { wait: APP_LIST_SEARCH_DEBOUNCE_MS })
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -71,7 +82,8 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     tagIDs.length > 0 ||
     keywords.trim().length > 0 ||
     debouncedKeywords.trim().length > 0 ||
-    creatorIDs.length > 0
+    creatorIDs.length > 0 ||
+    publishStatus !== 'all'
 
   const appListQuery = useMemo<AppListQuery>(
     () =>
@@ -79,10 +91,11 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         category,
         creatorIDs,
         keywords: debouncedKeywords,
+        published: publishStatus,
         sort_by: sortBy,
         tagIDs,
       }),
-    [category, creatorIDs, debouncedKeywords, sortBy, tagIDs],
+    [category, creatorIDs, debouncedKeywords, publishStatus, sortBy, tagIDs],
   )
 
   const resetCatalogScroll = () => {
@@ -90,7 +103,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   }
   const changeCategory = (nextCategory: AppListCategory) => {
     resetCatalogScroll()
-    void setUrlQuery({ category: nextCategory })
+    void setUrlQuery({
+      category: nextCategory,
+      published: supportsPublishStatusFilter(nextCategory) ? publishStatus : 'all',
+    })
   }
   const changeTagIDs = (nextTagIDs: string[]) => {
     resetCatalogScroll()
@@ -107,6 +123,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const changeSortBy = (nextSortBy: AppListSortBy) => {
     resetCatalogScroll()
     void setUrlQuery({ sort_by: nextSortBy })
+  }
+  const changePublishStatus = (nextPublishStatus: AppListUrlQuery['published']) => {
+    resetCatalogScroll()
+    void setUrlQuery({ published: nextPublishStatus })
   }
 
   const openCreationDialog = useCallback(
@@ -145,8 +165,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   return (
     <StudioListNavigation
       path="/apps"
-      href={serializeAppListQuery('/apps', urlQuery)}
-      flush={() => setUrlQuery(urlQuery, { history: 'replace', limitUrlUpdates: throttle(0) })}
+      href={serializeAppListQuery('/apps', normalizedQuery)}
+      flush={() =>
+        setUrlQuery(normalizedQuery, { history: 'replace', limitUrlUpdates: throttle(0) })
+      }
     >
       <FileDrop
         accept=".yaml,.yml,.ifpkg"
@@ -180,6 +202,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             keywords={keywords}
             creatorIDs={creatorIDs}
             sortBy={sortBy}
+            publishStatus={publishStatus}
             isBuilderEnabled={isBuilderEnabled}
             isBuilderFeaturePending={isBuilderFeaturePending}
             onCategoryChange={changeCategory}
@@ -187,6 +210,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             onKeywordsChange={changeKeywords}
             onCreatorIDsChange={changeCreatorIDs}
             onSortByChange={changeSortBy}
+            onPublishStatusChange={changePublishStatus}
             onCreateBlank={openCreateBlankModal}
             onCreateTemplate={openCreateTemplateDialog}
             onImportDSL={openCreateFromDSLModal}

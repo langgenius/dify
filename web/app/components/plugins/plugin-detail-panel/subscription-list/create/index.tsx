@@ -32,11 +32,11 @@ import styles from './index.module.css'
 import { OAuthClientSettingsModal } from './oauth-client'
 import { CreateButtonType, DEFAULT_METHOD } from './types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   buttonType?: CreateButtonType
   shape?: 'square' | 'circle'
-}>
+}
 
 const MAX_COUNT = 10
 

@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -26,13 +25,13 @@ import { canBindControlSpace, toControlSpaceSummary } from '../config-helpers'
 const SPACE_PAGE_SIZE = 50
 const MAX_CONTROL_SPACES = 10
 
-type Props = Readonly<{
+type Props = {
   modal?: boolean
   onChange: (spaces: KnowledgeRetrievalV2SpaceSummary[]) => void
   selectedSpaces: KnowledgeRetrievalV2SpaceSummary[]
-}>
+}
 
-const AddKnowledgeSpace: FC<Props> = ({ modal, onChange, selectedSpaces }) => {
+const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const [isOpen, setIsOpen] = useState(false)
   const selectedIds = useMemo(

@@ -1,7 +1,6 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -13,7 +12,6 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -30,7 +28,7 @@ type ItemProps = {
   editable?: boolean
 }
 
-const Item: FC<ItemProps> = ({ config, onSave, onRemove, readonly = false, editable = true }) => {
+const Item = ({ config, onSave, onRemove, readonly = false, editable = true }: ItemProps) => {
   const settingsDrawerActionsRef = useRef<DrawerActions>(null)
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const { t } = useTranslation(['common', 'dataset'])

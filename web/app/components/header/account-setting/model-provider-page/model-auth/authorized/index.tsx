@@ -1,5 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentPropsWithRef, MouseEvent, ReactElement } from 'react'
+import type { ComponentProps, MouseEvent, ReactElement } from 'react'
 import type {
   ConfigurationMethodEnum,
   Credential,
@@ -45,7 +45,7 @@ type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> & {
     credentials: Credential[]
   }[]
   disabled?: boolean
-  renderTrigger: (open: boolean, props: ComponentPropsWithRef<'button'>) => ReactElement
+  renderTrigger: (open: boolean, props: ComponentProps<'button'>) => ReactElement
   isOpen?: boolean
   onOpenChange?: (open: boolean) => void
   popupClassName?: string

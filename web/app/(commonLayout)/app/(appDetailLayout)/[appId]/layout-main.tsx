@@ -1,12 +1,12 @@
 'use client'
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import type { ResourceMaintainerPermissionOptions } from '@/utils/permission'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
@@ -24,7 +24,7 @@ import { getRedirectionPath } from '@/utils/app-redirection'
 import { getAppACLCapabilities } from '@/utils/permission'
 
 type IAppDetailLayoutProps = {
-  children: React.ReactNode
+  children: ReactNode
   appId: string
 }
 
@@ -81,7 +81,7 @@ const getAppDetailRedirectPath = (
   return undefined
 }
 
-const AppDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
+const AppDetailLayout = (props: IAppDetailLayoutProps) => {
   const {
     children,
     appId, // get appId in path
@@ -157,4 +157,4 @@ const AppDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     </div>
   )
 }
-export default React.memo(AppDetailLayout)
+export default memo(AppDetailLayout)

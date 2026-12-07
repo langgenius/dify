@@ -1,12 +1,10 @@
 'use client'
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { WorkflowLogQuery } from './log-filters'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyElement from '@/app/components/app/log/empty-element'
@@ -48,12 +46,12 @@ export type ILogsProps = {
   appDetail: AppDetailWithSite
 }
 
-const Logs: FC<ILogsProps> = ({ appDetail }) => {
+const Logs = ({ appDetail }: ILogsProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   useLogExportDownloadErrorNotice()
   const timezone = useDisplayTimezone()
   const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
-  const [currPage, setCurrPage] = React.useState<number>(0)
+  const [currPage, setCurrPage] = useState<number>(0)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const filterOptions = useWorkflowLogFilterOptions(cloudSandboxPlanState)
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -64,7 +62,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     ...debouncedQueryParams,
     period: resolveLogTimePeriod(debouncedQueryParams.period, cloudSandboxPlanState),
   }
-  const [limit, setLimit] = React.useState<number>(APP_PAGE_LIMIT)
+  const [limit, setLimit] = useState<number>(APP_PAGE_LIMIT)
 
   const query = timezone
     ? buildWorkflowLogQuery({

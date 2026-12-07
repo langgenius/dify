@@ -8,7 +8,6 @@ import {
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
-import { RiCheckboxCircleFill } from '@remixicon/react'
 import { useCountDown } from 'ahooks'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -144,7 +143,10 @@ const ChangePasswordForm = () => {
         <div className="flex flex-col">
           <div className="mx-auto w-full">
             <div className="mb-3 flex size-14 items-center justify-center rounded-2xl border border-components-panel-border-subtle font-bold shadow-lg">
-              <RiCheckboxCircleFill aria-hidden="true" className="size-6 text-text-success" />
+              <span
+                aria-hidden="true"
+                className="i-ri-checkbox-circle-fill size-6 text-text-success"
+              />
             </div>
             <h1 className="title-4xl-semi-bold text-text-primary">
               {t(($) => $.passwordChangedTip, { ns: 'login' })}

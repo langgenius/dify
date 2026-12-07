@@ -1,6 +1,6 @@
 import { FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useImageUploadConfig } from '../hooks/use-upload'
 import { useFileStoreWithSelector } from '../store'
@@ -52,4 +52,4 @@ const ImageUploader = () => {
   )
 }
 
-export default React.memo(ImageUploader)
+export default memo(ImageUploader)

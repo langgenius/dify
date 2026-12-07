@@ -5,7 +5,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
@@ -15,14 +14,14 @@ import { getErrorMessage } from '@/utils/error-message'
 import EndpointCard from './endpoint-card'
 import EndpointModal from './endpoint-modal'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
-type EndpointListContentProps = Readonly<{
+type EndpointListContentProps = {
   declaration: EndpointProviderDeclarationResponse
   detail: PluginDetail
-}>
+}
 
 const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) => {
   const { t } = useTranslation(['common', 'plugin'])

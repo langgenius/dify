@@ -2,8 +2,7 @@
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
@@ -185,6 +184,6 @@ function CardWrapperComponent(props: CardWrapperProps) {
 }
 
 // Memoize the component to prevent unnecessary re-renders when props haven't changed
-const CardWrapper = React.memo(CardWrapperComponent)
+const CardWrapper = memo(CardWrapperComponent)
 
 export default CardWrapper

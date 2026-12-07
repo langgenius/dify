@@ -1,13 +1,12 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import StrategyItem from '@/app/components/plugins/plugin-detail-panel/strategy-item'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
 const AgentStrategyList = ({ detail }: Props) => {
   const { t } = useTranslation(['plugin'])

@@ -1,4 +1,3 @@
-import * as React from 'react'
 import Settings from '@/app/components/datasets/documents/detail/settings'
 
 export type IProps = {

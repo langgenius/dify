@@ -4,11 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
 import UsageInfo from '@/app/components/billing/usage-info'
 
-type Props = Readonly<{
+type Props = {
   show: boolean
   onClose: () => void
   quota: BillingQuota
-}>
+}
 
 export default function TriggerEventsLimitModal({ show, onClose, quota }: Props) {
   const { t } = useTranslation(['billing'])

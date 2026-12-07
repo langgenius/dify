@@ -33,12 +33,12 @@ import Empty from './empty'
 import styles from './panel.module.css'
 import ValueContent from './value-content'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   currentNodeVar?: currentVarType
   handleOpenMenu: () => void
   isValueFetching?: boolean
-}>
+}
 
 const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Props) => {
   const { t } = useTranslation(['common', 'workflowDebug', 'appGeneration'])

@@ -13,7 +13,6 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiBugLine } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -175,7 +174,10 @@ const EmailConfigureModal = ({
             </div>
             <div className="flex items-start justify-between gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-3 ps-2.5 shadow-xs">
               <div className="rounded-sm border border-divider-regular bg-components-icon-bg-orange-dark-solid p-0.5">
-                <RiBugLine className="size-3.5 text-text-primary-on-surface" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-bug-line size-3.5 text-text-primary-on-surface"
+                />
               </div>
               <div className="grow space-y-1">
                 <label
