@@ -1,5 +1,6 @@
 """Import use cases over in-memory ports."""
 
+import logging
 from dataclasses import dataclass, field
 
 import pytest
@@ -252,6 +253,24 @@ class TestRefusedDocuments:
 
         assert isinstance(result, ImportFailed)
         assert result.error.startswith("Invalid YAML format: ")
+
+    def test_invalid_yaml_is_not_logged_because_the_message_can_quote_secrets(
+        self, slice_: Slice, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="services.rag_pipeline.dsl.importing"):
+            result = slice_.import_content("api_key: sk-secret\nbroken: [unclosed")
+
+        assert isinstance(result, ImportFailed)
+        assert caplog.records == []
+
+    def test_other_refusals_are_logged_with_their_traceback(
+        self, slice_: Slice, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.ERROR, logger="services.rag_pipeline.dsl.importing"):
+            slice_.import_content("- a\n- b\n")
+
+        [record] = caplog.records
+        assert record.exc_info is not None
 
     @pytest.mark.parametrize("target", [TARGET_ID, "not-a-uuid"])
     def test_an_unknown_target_is_not_found(self, slice_: Slice, target: str) -> None:

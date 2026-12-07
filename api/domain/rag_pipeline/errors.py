@@ -9,6 +9,10 @@ class InvalidPipelineDslError(PipelineDslError):
     """The document is not valid YAML, or its envelope, version or declared dependencies are invalid."""
 
 
+class PipelineDslSyntaxError(InvalidPipelineDslError):
+    """The document is not YAML. The parser's message can quote the document, secrets included."""
+
+
 class PipelineDslWorkflowError(PipelineDslError):
     """The document's workflow, its variables or its Knowledge Index node cannot be used."""
 

@@ -19,6 +19,7 @@ import yaml
 from domain.rag_pipeline.errors import (
     ChunkStructureConflictError,
     InvalidPipelineDslError,
+    PipelineDslSyntaxError,
     PipelineDslWorkflowError,
 )
 from graphon.enums import BuiltinNodeTypes
@@ -137,11 +138,11 @@ class PipelineDsl:
 
     @classmethod
     def from_yaml(cls, content: str) -> Self:
-        """Read a document's text. Raises ``InvalidPipelineDslError`` when it is not YAML, and as ``parse`` does."""
+        """Read a document's text. Raises ``PipelineDslSyntaxError`` when it is not YAML, and as ``parse`` does."""
         try:
             document = yaml.safe_load(content)
         except yaml.YAMLError as error:
-            raise InvalidPipelineDslError(f"Invalid YAML format: {error}") from error
+            raise PipelineDslSyntaxError(f"Invalid YAML format: {error}") from error
         except (ValueError, RecursionError) as error:
             # The loader's own refusals outside YAMLError: a date or time that does not exist, an integer
             # too long to convert, nesting too deep to construct. Shown as they are, as main did.

@@ -20,7 +20,7 @@ from collections.abc import Callable
 from functools import partial
 
 from domain.rag_pipeline.dsl import CURRENT_PIPELINE_DSL_VERSION, PipelineDsl, PipelineIcon
-from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslError
+from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslError, PipelineDslSyntaxError
 from machinery.context import RequestContext
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_dataset_reference import restore_dataset_reference
@@ -292,6 +292,10 @@ def _inline_content(content: str) -> str:
 
 
 def _failed(import_id: str, error: _ImportRefusal) -> ImportFailed:
-    """Called while the refusal is being handled, so the log carries its traceback, as main's did."""
-    logger.exception("Knowledge pipeline DSL import %s failed: %s", import_id, error)
+    """Called while the refusal is being handled, so the log carries its traceback, as main's did.
+
+    A YAML syntax error is not logged, as on main: its message can quote the document, secrets included.
+    """
+    if not isinstance(error, PipelineDslSyntaxError):
+        logger.exception("Knowledge pipeline DSL import %s failed: %s", import_id, error)
     return ImportFailed(import_id=import_id, error=str(error), current_dsl_version=CURRENT_PIPELINE_DSL_VERSION)

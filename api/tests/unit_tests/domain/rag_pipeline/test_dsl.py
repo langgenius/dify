@@ -14,6 +14,7 @@ from domain.rag_pipeline.dsl import (
 from domain.rag_pipeline.errors import (
     ChunkStructureConflictError,
     InvalidPipelineDslError,
+    PipelineDslSyntaxError,
     PipelineDslWorkflowError,
 )
 
@@ -233,8 +234,8 @@ class TestFromYaml:
     def test_text_is_read_as_a_document(self) -> None:
         assert PipelineDsl.from_yaml("version: 0.2.0\nrag_pipeline: {name: FAQ}\n").version == "0.2.0"
 
-    def test_text_that_is_not_yaml_is_refused(self) -> None:
-        with pytest.raises(InvalidPipelineDslError, match="^Invalid YAML format: "):
+    def test_text_that_is_not_yaml_is_refused_as_a_syntax_error(self) -> None:
+        with pytest.raises(PipelineDslSyntaxError, match="^Invalid YAML format: "):
             PipelineDsl.from_yaml("a: [unclosed")
 
     @pytest.mark.parametrize(
