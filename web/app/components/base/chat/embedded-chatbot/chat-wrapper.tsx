@@ -508,7 +508,10 @@ const ChatWrapper = () => {
         'mx-auto w-full max-w-full px-4',
         messageList.length && 'pt-4',
       )}
-      chatFooterClassName={cn('pb-4', !isBelowSm && 'rounded-b-2xl')}
+      chatFooterClassName={cn(
+        isBelowSm && !appData?.custom_config?.remove_webapp_brand ? 'pb-2' : 'pb-4',
+        !isBelowSm && 'rounded-b-2xl',
+      )}
       chatFooterInnerClassName={cn('mx-auto w-full max-w-full px-4', isBelowSm && 'px-2')}
       onSend={doSend}
       inputs={currentConversationId ? (currentConversationInputs as any) : newConversationInputs}
