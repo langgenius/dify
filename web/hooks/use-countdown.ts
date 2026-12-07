@@ -1,24 +1,18 @@
 'use client'
 import { useEffect, useEffectEvent, useState } from 'react'
 
-export type UseCountdownOptions = {
-  leftTime?: number
-  interval?: number
-  onEnd?: () => void
-}
+const TICK_INTERVAL_MS = 1000
 
-const normalizeLeftTime = (leftTime?: number) =>
-  typeof leftTime === 'number' && Number.isFinite(leftTime) && leftTime > 0 ? leftTime : 0
+const normalizeDuration = (durationMs: number) =>
+  Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0
 
-export const useCountdown = ({ leftTime, interval = 1000, onEnd }: UseCountdownOptions = {}) => {
-  const duration = normalizeLeftTime(leftTime)
-  const [prevDuration, setPrevDuration] = useState(duration)
+/**
+ * Mount-scoped countdown timer. Captures `durationMs` on mount and ticks down to `0`,
+ * invoking `onEnd` once on completion. Unmount and remount the owning component to stop or restart.
+ */
+export const useCountdown = (durationMs: number, onEnd?: () => void): number => {
+  const [duration] = useState(() => normalizeDuration(durationMs))
   const [timeLeft, setTimeLeft] = useState(duration)
-
-  if (prevDuration !== duration) {
-    setPrevDuration(duration)
-    setTimeLeft(duration)
-  }
 
   const handleEnd = useEffectEvent(() => {
     onEnd?.()
@@ -35,12 +29,12 @@ export const useCountdown = ({ leftTime, interval = 1000, onEnd }: UseCountdownO
         clearInterval(timer)
         handleEnd()
       }
-    }, interval)
+    }, TICK_INTERVAL_MS)
 
     return () => {
       clearInterval(timer)
     }
-  }, [duration, interval])
+  }, [duration])
 
   return timeLeft
 }

@@ -74,12 +74,7 @@ type IRegenerationCompletedContentProps = {
 
 const RegenerationCompletedContent = memo(({ onClose }: IRegenerationCompletedContentProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const countdown = useCountdown({
-    leftTime: 5000,
-    onEnd: () => {
-      onClose()
-    },
-  })
+  const countdown = useCountdown(5000, onClose)
 
   return (
     <>
