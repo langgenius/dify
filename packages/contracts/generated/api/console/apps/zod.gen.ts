@@ -5563,6 +5563,35 @@ export const zAgentEnvVariableConfig = z.object({
 })
 
 /**
+ * AgentHarnessCompactionMode
+ *
+ * Owner of context compaction when a run approaches its context window.
+ */
+export const zAgentHarnessCompactionMode = z.enum(['auto', 'off'])
+
+/**
+ * AgentHarnessProfile
+ *
+ * Decision budget of the harness around the model for Agent App runs.
+ */
+export const zAgentHarnessProfile = z.enum(['minimal', 'standard'])
+
+/**
+ * AgentSoulHarnessConfig
+ *
+ * Per-app harness profile for Agent App runs.
+ *
+ * Invariant: only the ``minimal`` profile may override the runtime defaults for
+ * compaction ownership and the shell timeout ceiling. ``standard`` keeps the
+ * layered harness behavior unchanged so existing Agent Apps are unaffected.
+ */
+export const zAgentSoulHarnessConfig = z.object({
+  compaction: zAgentHarnessCompactionMode.optional().default('auto'),
+  profile: zAgentHarnessProfile.optional().default('standard'),
+  shell_timeout_ceiling_seconds: z.int().gt(0).lte(86400).optional().default(3600),
+})
+
+/**
  * AgentHumanToolConfig
  */
 export const zAgentHumanToolConfig = z.object({
@@ -6976,6 +7005,7 @@ export const zAgentSoulConfig = z.object({
   config_note: z.string().optional().default(''),
   config_skills: z.array(zAgentConfigSkillRefConfig).optional(),
   env: zAgentSoulEnvConfig.optional(),
+  harness: zAgentSoulHarnessConfig.optional(),
   human: zAgentSoulHumanConfig.optional(),
   knowledge: zAgentSoulKnowledgeConfig.optional(),
   memory: zAgentSoulMemoryConfig.optional(),
@@ -6983,7 +7013,7 @@ export const zAgentSoulConfig = z.object({
   model: zAgentSoulModelConfig.nullish(),
   prompt: zAgentSoulPromptConfig.optional(),
   sandbox: zAgentSoulSandboxConfig.optional(),
-  schema_version: z.int().optional().default(1),
+  schema_version: z.int().optional().default(2),
   tools: zAgentSoulToolsConfig.optional(),
 })
 
