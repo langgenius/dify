@@ -86,10 +86,11 @@
   - Verify: `E2E_START_AGENT_BACKEND=1` 或 CI
   - Files: `e2e/features/agent-v2/`
   - 完成：新增 `e2e/features/agent-v2/support/harness-profile.ts`（harness 选择器助手 + 持久化轮询 + 读取运行时实际模型请求的工具名/系统文本）与 `e2e/features/step-definitions/agent-v2/harness.steps.ts`（6 步：fake-model 建 Agent、切档、警示、保存档位、工具面、receipt）。场景写入 `openspec/specs/agent-v2-backend-composition/spec.md`（新 Requirement「Trim the Model Surface for the Minimal Harness Profile」+ 可执行 Gherkin，标签 @agent-v2 @authenticated @agent-backend-runtime @fake-model）：创建→浏览器切 Minimal→前沿警示可见→自动保存→持久化 harness.profile==="minimal"→发布→Web 应用运行→回复含 marker→模型请求仅提供 ["shell_run"] 且携带 [receipt] 状态行。`e2e/support/fake-model.ts` 凭证声明 function_calling_type='tool_call'（否则 provider 默认 no_call 剥离 tools，工具面不可观测；既有 fake-model 场景复验绿）。调度：`@agent-backend-runtime` 从确定性全量运行排除（cucumber.config.ts/run-cucumber.ts），加入 post-merge runtime 车道（run-post-merge.ts），与既有 @external-model/@external-tool 惯例一致。本地 Docker 部署验证：setup.ts middleware-up + web-build，E2E_START_AGENT_BACKEND=1 + E2E_SHELLCTL_IMAGE=langgenius/dify-agent-local-sandbox:1.20.0 跑 @agent-v2 and @fake-model → 3 scenarios/37 steps 全 PASSED；vp check e2e + tsrs --noEmit + cucumber --dry-run（159 场景 0 undefined）绿。本地阻塞（未改动）：api/.env 设 ENTERPRISE mock 未启→用 DEPLOYMENT_EDITION=COMMUNITY 绕过；旧 DB volume alembic 引用已删 rev→setup.ts reset
-- [ ] Task 12: validation A/B 评测脚本（standard vs minimal × 模型档位）
+- [x] Task 12: validation A/B 评测脚本（standard vs minimal × 模型档位）
   - Acceptance: 产出对比报告；弱档 minimal 不劣于 standard 超约定阈值
   - Verify: 本地运行产出报告
-  - Files: 评测脚本目录（实现时定）
+  - Files: `api/core/evaluation/minimal_harness_ab/`
+  - 完成：新增离线分析包 `api/core/evaluation/minimal_harness_ab/`（非 CI，opt-in）。`runner.AgentRunner` 协议解耦报告生成与 run 采集；离线路径 `RecordedRunner` 回放记录、缺失矩阵单元即 `MissingRunError` fail-fast；`scoring` 确定性判分（exact/contains/regex/none，error 恒 0）；`aggregation` 按 (profile, model) 聚合 mean score/turns/tokens/cost/context peak；`threshold.check_weak_tier` 弱档守卫（默认 allowed_drop=0.05，越界即 violations、`passed=False`）；`report` 输出 Markdown（对齐论文 ablation 表：score/cost/tokens/turns/context peak）+ JSON；CLI `python -m core.evaluation.minimal_harness_ab --taskset --runs --out [--json-out] [--allowed-drop]`，违约退出码 1。随包 `examples/tasks.json`+`examples/runs.json`（3 任务 × frontier/weak × standard/minimal）可离线端到端跑通并 PASS。实跑验证：`22 passed`（scoring/aggregation/threshold/runner/evaluate/report/taskset/main）、本地 CLI 产出报告 exit 0、ruff check/format 全绿。README 说明真实模型 run 采集方式（实现 `AgentRunner` 对接 `AgentBackendRunClient`）
 
 ## Checkpoint: Complete
 
