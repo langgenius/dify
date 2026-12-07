@@ -82,37 +82,52 @@ An import SHALL name its source mode, inline content or a link, and SHALL supply
 
 ### Requirement: Accept only a well-formed pipeline DSL document
 
-The document SHALL be YAML whose top level is a mapping and SHALL contain pipeline data. A missing version SHALL be treated as `0.1.0`, and a present version SHALL be text that is a version. A value of the wrong type SHALL be refused and SHALL NOT be read as missing. A document that breaks these rules SHALL be reported as a failed import with a message, and nothing SHALL be written.
+The document SHALL be YAML whose top level is a mapping and SHALL contain pipeline data. A missing version SHALL be treated as `0.1.0`, and a present version SHALL be text that is a version. A document that breaks these rules SHALL be reported as a failed import with a message, and nothing SHALL be written.
 
 #### Scenario: Document is not a pipeline DSL
 
 - **WHEN** the content is not valid YAML, is not a mapping, or has no pipeline data
 - **THEN** the import fails with a message that starts with "Invalid YAML format:", or with "Missing rag_pipeline data in YAML content"
 
-#### Scenario: Version is not text
+#### Scenario: Version is a number
 
-- **WHEN** the version is written as the number `0.1` or `0` without quotes, as `false`, or as an empty list
+- **WHEN** the version is written as the number `0.1` without quotes
 - **THEN** the import fails with a message that starts with "Invalid version type, expected str"
+
+#### Scenario: Empty version is the current version
+
+- **WHEN** the version is absent, null, or another empty value such as `""`, `0`, `false` or `[]`
+- **THEN** the import treats the document as version `0.1.0`
 
 #### Scenario: Version is not a version
 
 - **WHEN** the version is the text `abc`
 - **THEN** the import fails with "Invalid DSL version: abc", and no pipeline or knowledge base identifier is returned
 
-#### Scenario: Version is empty text
-
-- **WHEN** the version is written as `""`
-- **THEN** the import fails with a message that starts with "Invalid DSL version:"
-
 #### Scenario: Nested structure is wrong
 
 - **WHEN** a part of the document has the wrong structure, such as a node that is not a mapping
 - **THEN** the import fails with a message that names the invalid part
 
-#### Scenario: Knowledge base references are not a list of text
+#### Scenario: Name or description is null, or the name is too long
 
-- **WHEN** a knowledge retrieval node's `dataset_ids` is null, text, or a list holding a value that is not text
-- **THEN** the import fails with "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text"
+- **WHEN** the pipeline data gives `name` or `description` as null, or a `name` longer than 255 characters
+- **THEN** the import fails with "Invalid rag_pipeline.name in YAML content: must be text", the same for `description`, or "Invalid rag_pipeline.name in YAML content: must be at most 255 characters"
+
+#### Scenario: Knowledge base references cannot be read
+
+- **WHEN** a knowledge retrieval node's `dataset_ids` is null or a number
+- **THEN** the import fails with "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list"
+
+#### Scenario: Unusable knowledge base references are dropped
+
+- **WHEN** a knowledge retrieval node's `dataset_ids` holds an entry that is not text, or one this workspace did not export
+- **THEN** the import drops that entry and continues
+
+#### Scenario: Graph holds a value JSON cannot store
+
+- **WHEN** the graph holds an unquoted date, a set, binary data, or an anchor that points back at itself
+- **THEN** the import fails with the serializer's message, such as "Object of type date is not JSON serializable" or "Circular reference detected", and nothing is written
 
 ### Requirement: Decide from the DSL version whether an import needs confirmation
 
@@ -275,27 +290,27 @@ A saved direct import SHALL remember the plugin dependencies its document declar
 - **WHEN** an editor checks dependencies for a pipeline imported more than 10 minutes ago, or for a new pipeline created from a DSL that declared none
 - **THEN** the response lists no plugins
 
-#### Scenario: Overwrite that declares nothing keeps the remembered dependencies
-
-- **GIVEN** dependencies are remembered for a pipeline
-- **WHEN** the pipeline is overwritten with a DSL that declares no dependencies
-- **THEN** the dependency check still reports against the dependencies remembered before
-
 #### Scenario: Failed overwrite keeps the remembered dependencies
 
 - **GIVEN** dependencies are remembered for a pipeline
 - **WHEN** an overwrite of that pipeline with a DSL declaring different dependencies fails
 - **THEN** the dependency check still reports against the dependencies remembered before
 
+#### Scenario: Overwrite that declares nothing keeps the remembered dependencies
+
+- **GIVEN** dependencies are remembered for a pipeline
+- **WHEN** the pipeline is overwritten with a DSL that declares no dependencies
+- **THEN** the dependency check still reports against the dependencies remembered before
+
+#### Scenario: Empty declaration declares nothing
+
+- **WHEN** an editor imports a DSL whose `dependencies` is absent, null, an empty list, or another empty value such as `""`, `0`, `false` or `{}`
+- **THEN** the import treats the document as declaring no dependencies
+
 #### Scenario: Declared dependency is invalid
 
 - **WHEN** an editor imports a DSL with a dependency entry that is not a valid plugin dependency
 - **THEN** the import fails with a message describing the invalid entry, and nothing is written
-
-#### Scenario: Declared dependencies are not a list
-
-- **WHEN** an editor imports a DSL whose `dependencies` is text, a number, `false`, or a mapping, even an empty one
-- **THEN** the import fails with "Invalid dependencies in YAML content: must be a list", and nothing is written
 
 #### Scenario: Unknown pipeline
 

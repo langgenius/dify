@@ -3,6 +3,7 @@
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import date
 
 import pytest
 from sqlalchemy import Engine, event, select
@@ -465,6 +466,23 @@ class TestFailedWrites:
             repository.save_import(_write(workflow=workflow))
 
         assert str(error.value) == message
+        assert sqlite_session.scalars(select(Pipeline)).all() == []
+
+    def test_a_graph_json_cannot_store_is_a_workflow_error_and_writes_nothing(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        graph: dict[str, object] = {"nodes": [{"id": "index", "data": {"type": "knowledge-index"}}]}
+        dated: dict[str, object] = {**graph, "created": date(2024, 1, 1)}
+        looping: dict[str, object] = {**graph}
+        looping["self"] = looping
+
+        with pytest.raises(PipelineDslWorkflowError) as not_json:
+            repository.save_import(_write(workflow={"graph": dated}))
+        with pytest.raises(PipelineDslWorkflowError) as circular:
+            repository.save_import(_write(workflow={"graph": looping}))
+
+        assert str(not_json.value) == "Object of type date is not JSON serializable"
+        assert str(circular.value) == "Circular reference detected"
         assert sqlite_session.scalars(select(Pipeline)).all() == []
 
     def test_an_invalid_pipeline_variable_is_a_workflow_error(

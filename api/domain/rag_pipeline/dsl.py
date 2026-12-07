@@ -10,7 +10,7 @@ Invariants:
 - Everything here is decided from values alone. Nothing performs I/O.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Self
 
@@ -27,6 +27,7 @@ from graphon.variables.types import SegmentType
 CURRENT_PIPELINE_DSL_VERSION = "0.1.0"
 PIPELINE_DSL_KIND = "rag_pipeline"
 KNOWLEDGE_INDEX_NODE_TYPE = "knowledge-index"
+MAX_PIPELINE_NAME_LENGTH = 255
 
 _DEFAULT_EXPORT_ICON = "📙"
 _DEFAULT_EXPORT_ICON_TYPE = "emoji"
@@ -71,7 +72,7 @@ class PipelineWorkflowDsl:
         """Drop the source canvas position, which must not decide the imported pipeline's first view."""
         return self._with_graph({key: value for key, value in self.graph.items() if key != "viewport"})
 
-    def with_dataset_references(self, restore: Callable[[str], str | None]) -> Self:
+    def with_dataset_references(self, restore: Callable[[object], str | None]) -> Self:
         """Replace exported knowledge base references in retrieval nodes with the ids ``restore`` returns.
 
         References for which ``restore`` returns None are dropped. Other nodes are kept as they are.
@@ -108,8 +109,8 @@ class PipelineWorkflowDsl:
 class PipelineMetadata:
     """What a document says about the pipeline itself.
 
-    A ``name`` or ``description`` of None means the document gives none: an overwrite keeps the existing
-    value.
+    A ``name`` or ``description`` of None means the document does not have the field: an overwrite keeps
+    the existing value. A field given as null is refused.
     """
 
     name: str | None
@@ -146,16 +147,13 @@ class PipelineDsl:
     def parse(cls, document: object) -> Self:
         """Validate a parsed YAML document's envelope.
 
-        Accepts any value. Returns a ``PipelineDsl``. Only a version that is absent or null is the current
-        DSL version; any other value is kept as written and never read as absent.
+        Accepts any value. Returns a ``PipelineDsl`` whose version defaults to the current DSL version.
         Raises ``InvalidPipelineDslError`` when the document is not a mapping, its version is not text, or
         it has no pipeline data.
         """
         if not isinstance(document, Mapping):
             raise InvalidPipelineDslError("Invalid YAML format: content must be a mapping")
-        version = document.get("version")
-        if version is None:
-            version = CURRENT_PIPELINE_DSL_VERSION
+        version = document.get("version") or CURRENT_PIPELINE_DSL_VERSION
         if not isinstance(version, str):
             raise InvalidPipelineDslError(f"Invalid version type, expected str, got {type(version)}")
         pipeline_source = document.get(PIPELINE_DSL_KIND)
@@ -171,14 +169,15 @@ class PipelineDsl:
     def metadata(self) -> PipelineMetadata:
         """Validate the pipeline data.
 
-        Raises ``InvalidPipelineDslError`` when it is not a mapping or one of its fields is not text.
+        Raises ``InvalidPipelineDslError`` when it is not a mapping, one of its fields is not text, its name
+        or description is given as null, or its name is longer than a pipeline name can be.
         """
         source = self.pipeline_source
         if not isinstance(source, Mapping):
             raise InvalidPipelineDslError("Invalid rag_pipeline data in YAML content: must be a mapping")
         return PipelineMetadata(
-            name=_optional_text(source, "name"),
-            description=_optional_text(source, "description"),
+            name=_pipeline_name(source),
+            description=_text_when_given(source, "description"),
             icon=PipelineIcon(
                 icon=_optional_text(source, "icon"),
                 icon_type=_optional_text(source, "icon_type"),
@@ -192,7 +191,7 @@ class PipelineDsl:
 
         Raises ``PipelineDslWorkflowError`` when the workflow is missing or not a mapping, when its
         graph is not a mapping, when its nodes or variable lists have the wrong shape, or when a knowledge
-        retrieval node's knowledge base references are not a list of text.
+        retrieval node's knowledge base references are not a collection.
         """
         workflow = self.workflow_source
         if not workflow or not isinstance(workflow, Mapping):
@@ -203,9 +202,9 @@ class PipelineDsl:
         nodes = _list_of_mappings(graph.get("nodes", []), "workflow.graph.nodes")
         if not all(isinstance(node.get("data", {}), Mapping) for node in nodes):
             raise PipelineDslWorkflowError("Invalid workflow.graph.nodes: node data must be a mapping")
-        if not all(_has_reference_list(_node_data(node)) for node in nodes):
+        if not all(_has_iterable_references(_node_data(node)) for node in nodes):
             raise PipelineDslWorkflowError(
-                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text"
+                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list"
             )
         return PipelineWorkflowDsl(
             graph=graph,
@@ -317,15 +316,17 @@ def _without_agent_tool_credentials(data: dict[str, Any]) -> dict[str, Any]:
     return {**data, "agent_parameters": {**parameters, "tools": {**tools, "value": stripped}}}
 
 
-def _has_reference_list(node_data: JsonMapping) -> bool:
-    """Whether a node's knowledge base references can be restored. Only retrieval nodes carry any."""
+def _has_iterable_references(node_data: JsonMapping) -> bool:
+    """Whether a node's knowledge base references can be walked. Only retrieval nodes carry any.
+
+    The entries are not checked: one that cannot be restored is dropped, whatever its type.
+    """
     if node_data.get("type", "") != BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL or "dataset_ids" not in node_data:
         return True
-    references = node_data["dataset_ids"]
-    return isinstance(references, list) and all(isinstance(reference, str) for reference in references)
+    return isinstance(node_data["dataset_ids"], Iterable)
 
 
-def _with_restored_references(node: JsonMapping, restore: Callable[[str], str | None]) -> JsonMapping:
+def _with_restored_references(node: JsonMapping, restore: Callable[[object], str | None]) -> JsonMapping:
     data = _node_data(node)
     if data.get("type", "") != BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
         return node
@@ -342,6 +343,25 @@ def _optional_text(pipeline_data: JsonMapping, field: str) -> str | None:
     if value is not None and not isinstance(value, str):
         raise InvalidPipelineDslError(f"Invalid rag_pipeline.{field} in YAML content: must be text")
     return value
+
+
+def _text_when_given(pipeline_data: JsonMapping, field: str) -> str | None:
+    """A field that must be text when the document has it. None only when the document does not have it."""
+    if field not in pipeline_data:
+        return None
+    value = pipeline_data[field]
+    if not isinstance(value, str):
+        raise InvalidPipelineDslError(f"Invalid rag_pipeline.{field} in YAML content: must be text")
+    return value
+
+
+def _pipeline_name(pipeline_data: JsonMapping) -> str | None:
+    name = _text_when_given(pipeline_data, "name")
+    if name is not None and len(name) > MAX_PIPELINE_NAME_LENGTH:
+        raise InvalidPipelineDslError(
+            f"Invalid rag_pipeline.name in YAML content: must be at most {MAX_PIPELINE_NAME_LENGTH} characters"
+        )
+    return name
 
 
 def _list(value: object, where: str) -> tuple[Any, ...]:

@@ -131,8 +131,7 @@ class PluginPipelineDependencies(PipelineDependencies):
         self._resolve = resolve
 
     def validate(self, declared: object) -> DeclaredDependencies:
-        # Only an absent or null declaration declares nothing; any other value that is not a list is refused.
-        if declared is None:
+        if not declared:
             return DeclaredDependencies(())
         if not isinstance(declared, list):
             raise InvalidPipelineDslError("Invalid dependencies in YAML content: must be a list")

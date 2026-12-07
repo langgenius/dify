@@ -29,22 +29,15 @@ def _document(**overrides: object) -> dict[str, object]:
 
 
 class TestEnvelope:
+    @pytest.mark.parametrize("version", ["", 0, False, []])
+    def test_an_empty_version_is_the_current_version(self, version: object) -> None:
+        assert PipelineDsl.parse(_document(version=version)).version == CURRENT_PIPELINE_DSL_VERSION
+
     def test_a_missing_version_is_the_current_version(self) -> None:
         document = _document()
         del document["version"]
 
         assert PipelineDsl.parse(document).version == CURRENT_PIPELINE_DSL_VERSION
-
-    def test_a_null_version_is_the_current_version(self) -> None:
-        assert PipelineDsl.parse(_document(version=None)).version == CURRENT_PIPELINE_DSL_VERSION
-
-    def test_an_empty_version_is_kept_as_written(self) -> None:
-        assert PipelineDsl.parse(_document(version="")).version == ""
-
-    @pytest.mark.parametrize("version", [0, False, [], {}])
-    def test_a_version_that_is_not_text_is_never_read_as_missing(self, version: object) -> None:
-        with pytest.raises(InvalidPipelineDslError, match="Invalid version type, expected str"):
-            PipelineDsl.parse(_document(version=version))
 
     @pytest.mark.parametrize(
         ("document", "message"),
@@ -88,6 +81,33 @@ class TestMetadata:
 
         assert str(error.value) == "Invalid rag_pipeline.name in YAML content: must be text"
 
+    @pytest.mark.parametrize(
+        ("pipeline", "message"),
+        [
+            pytest.param({"name": None}, "Invalid rag_pipeline.name in YAML content: must be text", id="null-name"),
+            pytest.param(
+                {"name": "FAQ", "description": None},
+                "Invalid rag_pipeline.description in YAML content: must be text",
+                id="null-description",
+            ),
+            pytest.param(
+                {"name": "n" * 256},
+                "Invalid rag_pipeline.name in YAML content: must be at most 255 characters",
+                id="name-too-long",
+            ),
+        ],
+    )
+    def test_a_name_or_description_the_pipeline_cannot_hold_is_refused(
+        self, pipeline: dict[str, object], message: str
+    ) -> None:
+        with pytest.raises(InvalidPipelineDslError) as error:
+            PipelineDsl.parse(_document(rag_pipeline=pipeline)).metadata()
+
+        assert str(error.value) == message
+
+    def test_a_name_of_the_longest_length_is_kept(self) -> None:
+        assert PipelineDsl.parse(_document(rag_pipeline={"name": "n" * 255})).metadata().name == "n" * 255
+
     def test_the_stored_icon_keeps_absent_fields_as_null(self) -> None:
         assert PipelineIcon(icon="🤖", icon_type="emoji").stored() == {
             "icon_type": "emoji",
@@ -116,18 +136,8 @@ class TestWorkflow:
             ),
             pytest.param(
                 {"graph": {"nodes": [{"data": {"type": "knowledge-retrieval", "dataset_ids": None}}]}},
-                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text",
+                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list",
                 id="null-dataset-references",
-            ),
-            pytest.param(
-                {"graph": {"nodes": [{"data": {"type": "knowledge-retrieval", "dataset_ids": "ref-1"}}]}},
-                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text",
-                id="text-dataset-references",
-            ),
-            pytest.param(
-                {"graph": {"nodes": [{"data": {"type": "knowledge-retrieval", "dataset_ids": ["ref-1", 2]}}]}},
-                "Invalid workflow.graph.nodes: dataset_ids of a knowledge retrieval node must be a list of text",
-                id="dataset-reference-that-is-not-text",
             ),
             pytest.param(
                 {"graph": {}, "environment_variables": "x"},
@@ -157,13 +167,13 @@ class TestWorkflow:
 
     def test_dataset_references_are_restored_and_unusable_ones_dropped(self) -> None:
         nodes = [
-            {"id": "retrieval", "data": {"type": "knowledge-retrieval", "dataset_ids": ["ref-1", "junk", "ref-2"]}},
+            {"id": "retrieval", "data": {"type": "knowledge-retrieval", "dataset_ids": ["ref-1", "junk", 7, "ref-2"]}},
             {"id": "other", "data": {"type": "llm", "dataset_ids": ["ref-1"]}},
         ]
         given = copy.deepcopy(nodes)
         workflow = PipelineDsl.parse(_document(workflow={"graph": {"nodes": nodes}})).require_workflow()
 
-        known = {"ref-1": "dataset-1", "ref-2": "dataset-2"}
+        known: dict[object, str] = {"ref-1": "dataset-1", "ref-2": "dataset-2"}
 
         restored = workflow.with_dataset_references(known.get)
 

@@ -276,7 +276,7 @@ class PipelineDslImportService:
             self._grant_creator_access(context, result.dataset_id)
 
 
-def _restore_reference(workspace_id: str, reference: str) -> str | None:
+def _restore_reference(workspace_id: str, reference: object) -> str | None:
     return restore_dataset_reference(reference=reference, workspace_id=workspace_id)
 
 

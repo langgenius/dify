@@ -223,11 +223,9 @@ class PipelineDependencies(Protocol):
     """Plugin dependencies of pipelines: declared by documents, remembered per pipeline, derived on export."""
 
     def validate(self, declared: object) -> DeclaredDependencies:
-        """Validate the dependencies a document declares.
+        """Validate the dependencies a document declares. A document that declares none yields an empty value.
 
-        Only an absent declaration (None) or an empty list declares none and yields an empty value.
-        Raises ``InvalidPipelineDslError`` when the declaration is anything else that is not a list of
-        valid dependencies.
+        Raises ``InvalidPipelineDslError`` when the declaration is malformed.
         """
         ...
 

@@ -239,10 +239,14 @@ def _stage_draft_workflow(session: Session, pipeline: Pipeline, write: PipelineI
     """Create or replace the pipeline's draft workflow with the document's.
 
     The draft row is locked for the rest of the transaction. Raises ``PipelineDslWorkflowError`` when a
-    variable is invalid or the workflow newly references an uploaded file the workspace does not own.
+    variable is invalid, the graph holds a value JSON cannot store, or the workflow newly references an
+    uploaded file the workspace does not own.
     """
     environment_variables, conversation_variables = _build_variables(write.workflow)
-    graph = json.dumps(write.workflow.graph)
+    try:
+        graph = json.dumps(write.workflow.graph)
+    except (TypeError, ValueError) as error:
+        raise PipelineDslWorkflowError(str(error)) from error
     rag_pipeline_variables = list(write.workflow.rag_pipeline_variables)
     workflow = session.scalar(_draft_workflow_query(pipeline.tenant_id, pipeline.id).limit(1).with_for_update())
     try:
