@@ -849,6 +849,7 @@ def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfi
         secret_refs=[
             secret for secret in (_shell_secret_ref(item) for item in agent_soul.env.secret_refs) if secret is not None
         ],
+        timeout_ceiling_seconds=float(agent_soul.harness.shell_timeout_ceiling_seconds),
     )
 
 

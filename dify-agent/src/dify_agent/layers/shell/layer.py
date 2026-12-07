@@ -397,10 +397,24 @@ class ShellSession:
             return working
         return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working}"
 
+    def _require_timeout_within_ceiling(self, timeout: float) -> None:
+        """Reject model-requested timeouts above this agent's shell ceiling.
+
+        Precondition: ``timeout`` is the model-supplied wait budget in seconds.
+        Postcondition: raises ``ValueError`` when the budget exceeds the
+        per-Agent ceiling; the tool boundary turns that into an error observation.
+        """
+        ceiling = self.config.timeout_ceiling_seconds
+        if timeout > ceiling:
+            raise ValueError(
+                f"timeout of {timeout} seconds exceeds the configured shell timeout ceiling of {ceiling} seconds"
+            )
+
     async def _tool_run(self, script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:
         """Start a shell job in the current workspace and return its output and status."""
 
         try:
+            self._require_timeout_within_ceiling(timeout)
             tunnel_id = self.agent_stub_tunnel_id
             if tunnel_id is not None:
                 env = self._build_shell_command_env(include_agent_stub_env=False)
@@ -452,6 +466,7 @@ class ShellSession:
         """Wait for more output or completion from an existing shell job."""
 
         try:
+            self._require_timeout_within_ceiling(timeout)
             offset = self._tracked_offset(job_id)
             result = await self._require_resource().commands.wait(job_id, offset=offset, timeout=timeout)
             observation = await render_prompt_observation_from_result(
@@ -488,6 +503,7 @@ class ShellSession:
         """Send text to a running shell job and wait for its next output."""
 
         try:
+            self._require_timeout_within_ceiling(timeout)
             offset = self._tracked_offset(job_id)
             result = await self._require_resource().commands.input(job_id, text, offset=offset, timeout=timeout)
             observation = await render_prompt_observation_from_result(

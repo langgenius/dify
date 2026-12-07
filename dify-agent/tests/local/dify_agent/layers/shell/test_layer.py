@@ -242,6 +242,64 @@ def test_standard_instructions_include_shell_tool_guide() -> None:
     assert shell_layer_module._SHELL_LAYER_SUFFIX_PROMPT in instructions
 
 
+def test_shell_run_rejects_timeout_above_configured_ceiling() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        result = await layer._tool_run(**{"script": "sleep 120", "timeout": 120.0})  # pyright: ignore[reportArgumentType]
+        _assert_error_observation(result, includes="ceiling")
+
+    asyncio.run(scenario())
+    assert commands.run_calls == []
+
+
+def test_shell_run_allows_timeout_within_configured_ceiling() -> None:
+    def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
+        assert timeout == 45.0
+        return _command_result("user-job", status="exited", done=True, exit_code=0, output="ok", offset=2)
+
+    commands = FakeCommands(run_handler=run_handler)
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        result = await layer._tool_run(**{"script": "sleep 45", "timeout": 45.0})  # pyright: ignore[reportArgumentType]
+        metadata, _output = _parse_tagged_observation(result)
+        assert metadata["job_id"] == "user-job"
+
+    asyncio.run(scenario())
+    assert len(commands.run_calls) == 1
+
+
+def test_shell_wait_rejects_timeout_above_configured_ceiling() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    layer.save_state(_runtime_state(job_ids=["user-job"], job_offsets={"user-job": 3}))
+
+    async def scenario() -> None:
+        result = await layer._tool_wait(**{"job_id": "user-job", "timeout": 120.0})  # pyright: ignore[reportArgumentType]
+        _assert_error_observation(result, job_id="user-job", includes="ceiling")
+
+    asyncio.run(scenario())
+    assert commands.wait_calls == []
+
+
+def test_shell_input_rejects_timeout_above_configured_ceiling() -> None:
+    commands = FakeCommands()
+    layer, _ = _layer(commands=commands, config=DifyShellLayerConfig(timeout_ceiling_seconds=60.0))
+    layer.save_state(_runtime_state(job_ids=["user-job"], job_offsets={"user-job": 3}))
+
+    async def scenario() -> None:
+        result = await layer._tool_input(**{"job_id": "user-job", "text": "ls\n", "timeout": 120.0})  # pyright: ignore[reportArgumentType]
+        _assert_error_observation(result, job_id="user-job", includes="ceiling")
+
+    asyncio.run(scenario())
+
+
 def test_shell_layer_uses_sandbox_layout_for_home_and_workspace_cwd() -> None:
     expected_home = "/home/agent-1"
     expected_workspace_cwd = "/home/agent-1/workspace/abc12ff"

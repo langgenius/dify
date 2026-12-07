@@ -32,10 +32,11 @@
   - Verify: `make -C dify-agent test`；`make -C dify-agent check typecheck`
   - Files: `dify-agent/src/dify_agent/layers/shell/{configs.py,layer.py}`、`layers/config/layer.py`、`tests/local/`
   - 完成：TDD（RED 5 failed → GREEN）；`DifyShellLayerConfig.expose_shell_run_only=False`：true 时 prepare 钩子隐藏 shell_wait/input/interrupt（仅 shell_run），指令跳过 `_SHELL_LAYER_PREFIX_PROMPT`（保留 working-location + 安全后缀）；`DifyConfigLayerConfig.expose_cli_help=True`：false 时仅注入 manifest（跳过 usage prompt/CLI help/skill 工具，覆盖 skills 存在的场景）；API `build_for_agent_app` 仅 minimal 时 `model_copy` 置位，workflow 路径不变；新字段随 dump 输出默认值（monorepo 同步部署，standard 行为不变仅多配置键）；5 处精确 dict 断言更新；dify-agent 全量 1630 passed + check/typecheck 绿；API 回归 3356 passed + ruff 绿
-- [ ] Task 5: 超时可配 + 硬上限放宽 ⚠️ Go/协议改动，执行前需用户确认
+- [x] Task 5: 超时可配 + 硬上限放宽（用户已批准；Go 侧经核查无需改动）
   - Acceptance: 上限默认 3600s 可配并贯通 shellctl schema；越界拒绝
-  - Verify: `make -C dify-agent-runtime test` + `make -C dify-agent test`
-  - Files: `dify-agent-runtime/src/shellctl/shared/{constants.py,schemas.py}`、`dify-agent/src/dify_agent/layers/shell/layer.py`
+  - Verify: `make -C dify-agent test` + `make -C dify-agent check typecheck`
+  - Files: `dify-agent/src/shellctl/shared/constants.py`、`dify-agent/src/dify_agent/layers/shell/{configs.py,layer.py}`、`api/core/workflow/nodes/agent_v2/runtime_request_builder.py`
+  - 完成：TDD（RED 6 failed → GREEN）。shellctl `SHELL_TOOL_HARD_TIMEOUT_SECONDS` 300→86400（=24h，传输硬上限；schemas 4 个 `le=` 字段派生；派生常量 `MAX_WAIT_TIMEOUT_SECONDS`/`SHELL_TOOL_TIMEOUT_WITH_HTTP_GRACE_SECONDS` 经 grep 无真实消费方，raise 安全）。`DifyShellLayerConfig` 新增 `timeout_ceiling_seconds: float = Field(default=3600.0, gt=0)`（per-run ceiling；上限区间由 API `AgentSoulHarnessConfig` 拥有，DTO 仅 `gt=0` 守卫，避免跨包导入 shellctl）。shell layer 新增 `_require_timeout_within_ceiling`，在 `_tool_run`/`_tool_wait`/`_tool_input` try 块首行校验 `timeout > ceiling` → ValueError → `_known_tool_error` 错误 observation（消息含 ceiling）；`_tool_interrupt` 的 grace_seconds 不受 ceiling 约束（终止窗口非命令运行时长）。API `build_shell_layer_config` 传 `timeout_ceiling_seconds=float(agent_soul.harness.shell_timeout_ceiling_seconds)`。**Go 侧无需改动**：dify-agent-runtime 的 server 对 `req.Timeout` 无上限（仅 0→30 默认填充），`Config.MaxWaitTimeout` 为死配置（grep 全仓无强制点），`http.Server{ReadTimeout:0,WriteTimeout:0}` 长轮询无读超时——原 todo 的 ⚠️ Go 警告解除。standard 档有效上限 300→3600（Task 1 校验器钉死 standard=3600），minimal 档可配至 86400。测试：shellctl shared 300→86400/310→86410；test_configs 默认 dict 加 `timeout_ceiling_seconds`；shell layer 新增 4 个 ceiling 测试（run 越界拒绝+未触达 transport、run 界内放行、wait/input 越界拒绝）；API 新增 2 个 build_shell_layer_config ceiling 映射测试。dify-agent 全量 1634 passed + check/typecheck 绿 + ruff format 绿；API 回归 3358 passed + ruff 绿
 - [ ] Task 6: 压缩显式关闭 + 警告/硬截断兜底（6a 开关 → 6b 兜底）
   - Acceptance: off 时不挂 TieredCompaction；90% 警告事件、溢出截断事件可观测；auto 与现状一致
   - Verify: `make -C dify-agent test tests/local/test_runtime/`；假后端冒烟

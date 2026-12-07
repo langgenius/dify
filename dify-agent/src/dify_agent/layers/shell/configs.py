@@ -81,6 +81,11 @@ class DifyShellLayerConfig(BaseModel):
     # the shell tool guide from instructions; workspace facts remain.
     expose_shell_run_only: bool = False
 
+    # Per-run upper bound for model-requested shell timeouts, in seconds. The
+    # Agent Soul harness config owns the product range; the shellctl transport
+    # hard bound remains a separate backstop.
+    timeout_ceiling_seconds: float = Field(default=3600.0, gt=0)
+
 
 __all__ = [
     "DifyShellCliToolConfig",
