@@ -262,6 +262,7 @@ it('enforces named React imports in web/ while keeping namespace imports in dify
     expect(
       test
         .lint(namespaceImports, 'web/components/example.tsx')
+        .filter((d) => d.code === 'unicorn(import-style)')
         .map((d) => [d.code, d.labels[0]!.span.line] as const)
         .sort((a, b) => a[1] - b[1]),
     ).toEqual([
@@ -288,6 +289,53 @@ it('enforces named React imports in web/ while keeping namespace imports in dify
       ['unicorn(import-style)', 3],
       ['unicorn(import-style)', 4],
     ])
+  } finally {
+    test.close()
+  }
+})
+
+it('blocks React FC and FunctionComponent imports in web/ production and test files while allowing other React type imports', () => {
+  const test = fixture()
+  try {
+    const blockedSource = [
+      "import type { FC } from 'react'",
+      "import type { FunctionComponent } from 'react'",
+      "import type { VFC, SFC } from 'react'",
+      'export type A = FC',
+      'export type B = FunctionComponent',
+      'export type C = VFC',
+      'export type D = SFC',
+    ].join('\n')
+
+    const allowedSource = [
+      "import type { ComponentProps, ReactNode } from 'react'",
+      'export type Props = ComponentProps<"div"> & { children?: ReactNode }',
+    ].join('\n')
+
+    const expectedMessage =
+      'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.'
+
+    for (const file of [
+      'web/components/example.tsx',
+      'web/service/client.ts',
+      'web/features/theme/provider.tsx',
+      'web/components/example.spec.tsx',
+      'web/components/__tests__/example.test.tsx',
+    ]) {
+      const blocked = test.lint(blockedSource, file)
+      expect(
+        blocked
+          .map((d) => [d.code, d.labels[0]!.span.line, d.help] as const)
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['eslint(no-restricted-imports)', 1, expectedMessage],
+        ['eslint(no-restricted-imports)', 2, expectedMessage],
+        ['eslint(no-restricted-imports)', 3, expectedMessage],
+        ['eslint(no-restricted-imports)', 3, expectedMessage],
+      ])
+
+      expect(test.lint(allowedSource, file)).toEqual([])
+    }
   } finally {
     test.close()
   }
