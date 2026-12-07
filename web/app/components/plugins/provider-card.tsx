@@ -88,7 +88,7 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
       ></Description>
       <div className="mt-3 flex space-x-0.5">
         {payload.tags.map((tag) => (
-          <Badge key={tag.name}>{tag.name}</Badge>
+          <Badge key={tag.name}>{tag.name.toUpperCase()}</Badge>
         ))}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 rounded-xl bg-linear-to-tr from-components-panel-on-panel-item-bg to-background-gradient-mask-transparent p-4 pt-4 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">

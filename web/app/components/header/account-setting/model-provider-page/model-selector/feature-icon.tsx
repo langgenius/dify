@@ -1,7 +1,7 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import { ModelFeatureEnum, ModelFeatureTextEnum } from '../declarations'
-import ModelBadge from '../model-badge'
 
 const FEATURE_META: Record<string, { iconClassName: string; label: string }> = {
   [ModelFeatureEnum.vision]: {
@@ -24,10 +24,9 @@ const FEATURE_META: Record<string, { iconClassName: string; label: string }> = {
 
 type FeatureIconProps = {
   feature: string
-  className?: string
   showFeaturesLabel?: boolean
 }
-function FeatureIcon({ className, feature, showFeaturesLabel }: FeatureIconProps) {
+function FeatureIcon({ feature, showFeaturesLabel }: FeatureIconProps) {
   const { t } = useTranslation(['modelProvider'])
   const meta = FEATURE_META[feature]
 
@@ -35,10 +34,10 @@ function FeatureIcon({ className, feature, showFeaturesLabel }: FeatureIconProps
 
   if (showFeaturesLabel) {
     return (
-      <ModelBadge className={className}>
+      <Badge>
         <span className={`${meta.iconClassName} size-3`} aria-hidden="true" />
         <span>{meta.label}</span>
-      </ModelBadge>
+      </Badge>
     )
   }
 
@@ -47,9 +46,9 @@ function FeatureIcon({ className, feature, showFeaturesLabel }: FeatureIconProps
       <TooltipTrigger
         render={
           <span className="inline-block cursor-help">
-            <ModelBadge className={className}>
+            <Badge>
               <span className={`${meta.iconClassName} size-3`} aria-hidden="true" />
-            </ModelBadge>
+            </Badge>
           </span>
         }
       />

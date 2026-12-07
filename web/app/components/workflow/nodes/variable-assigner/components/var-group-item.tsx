@@ -163,7 +163,7 @@ const VarGroupItem = ({
       }
       operations={
         <div className="flex h-6 items-center space-x-2">
-          {payload.variables.length > 0 && <Badge size="xs">{payload.output_type}</Badge>}
+          {payload.variables.length > 0 && <Badge>{payload.output_type.toUpperCase()}</Badge>}
           {!readOnly ? (
             <VarReferencePicker
               isAddBtnTrigger
