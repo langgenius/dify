@@ -1,6 +1,5 @@
 'use client'
 import type { FC } from 'react'
-import { RiCloseLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -29,7 +28,7 @@ const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
               onHide()
             }}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
         {children}

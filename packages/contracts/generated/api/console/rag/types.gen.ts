@@ -357,9 +357,14 @@ export type WorkflowDraftVariableResponse = {
   visible: boolean
 }
 
-export type WorkflowDraftVariablePatchPayload = {
+export type WorkflowDraftVariableUpdatePayload = {
   name?: string | null
   value?: unknown | null
+}
+
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
 }
 
 export type SecretVariableResetUnsupportedError = ErrorResponse & {
@@ -2007,7 +2012,7 @@ export type GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdRespon
   GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponses[keyof GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponses]
 
 export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdData = {
-  body: WorkflowDraftVariablePatchPayload
+  body: WorkflowDraftVariableUpdatePayload
   path: {
     pipeline_id: string
     variable_id: string
@@ -2018,6 +2023,7 @@ export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdData
 
 export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 

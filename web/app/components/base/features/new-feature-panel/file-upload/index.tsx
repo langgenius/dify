@@ -1,6 +1,5 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
@@ -95,7 +94,7 @@ const FileUpload = ({ disabled, onChange }: Props) => {
                 onChange={onChange}
               >
                 <Button className="w-full" disabled={disabled}>
-                  <RiEqualizer2Line className="size-4" />
+                  <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                   {t(($) => $['operation.settings'], { ns: 'common' })}
                 </Button>
               </SettingModal>

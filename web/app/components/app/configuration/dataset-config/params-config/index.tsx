@@ -4,7 +4,6 @@ import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContext } from 'use-context-selector'
@@ -114,7 +113,7 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
         }}
         disabled={disabled}
       >
-        <RiEqualizer2Line className="size-3.5" />
+        <span aria-hidden="true" className="i-ri-equalizer-2-line size-3.5" />
         {t(($) => $.retrievalSettings, { ns: 'dataset' })}
       </Button>
       {rerankSettingModalOpen && (

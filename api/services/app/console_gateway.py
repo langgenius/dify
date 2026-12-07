@@ -391,6 +391,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         source = self._recommended_packages.get_source(app_id=str(params.template_id), version_id=params.version_id)
         result = self._agent_importer.import_template(
             source=source,
+            exporter=self._agent_packages,
             tenant_id=context.active_workspace_id,
             account=self._import_actor(context),
             name=params.name,

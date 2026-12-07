@@ -4,7 +4,6 @@ import type { ConversationVariable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiCloseLine } from '@remixicon/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { capitalize } from 'es-toolkit/string'
@@ -84,7 +83,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
         className="absolute inset-e-4 top-4 border-none bg-transparent p-2 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={onHide}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       <div className="flex size-full">
         {/* LEFT */}

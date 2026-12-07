@@ -4,7 +4,6 @@ import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { memo, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Authorized from './authorized'
@@ -93,9 +92,10 @@ const AuthorizedInNode = ({
               {t(($) => $['auth.unavailable'], { ns: 'plugin' })}
             </>
           )}
-          <RiArrowDownSLine
+          <span
+            aria-hidden="true"
             className={cn(
-              'size-3.5 text-components-button-ghost-text',
+              'i-ri-arrow-down-s-line size-3.5 text-components-button-ghost-text',
               removed && 'text-text-destructive',
             )}
           />

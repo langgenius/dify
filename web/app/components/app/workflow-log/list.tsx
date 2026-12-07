@@ -7,7 +7,6 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { FC } from 'react'
 import type { WorkflowLogDetails, WorkflowRunTriggeredFrom } from '@/models/log'
-import { ArrowDownIcon } from '@heroicons/react/24/outline'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -163,9 +162,9 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, isPlaceholderData, onR
                   onClick={handleSort}
                 >
                   {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
-                  <ArrowDownIcon
+                  <span
                     className={cn(
-                      'ms-0.5 size-3 stroke-current stroke-2 transition-all',
+                      'ms-0.5 i-ri-arrow-down-line size-3 transition-all',
                       'text-text-tertiary',
                       sortOrder === 'asc' ? 'rotate-180' : '',
                     )}

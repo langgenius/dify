@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiSettings2Line } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ParamConfigContent from './param-config-content'
@@ -15,7 +14,7 @@ const ParamsConfig: FC = () => {
       <PopoverTrigger
         render={
           <Button variant="ghost" size="small">
-            <RiSettings2Line className="size-3.5" />
+            <span aria-hidden="true" className="i-ri-settings-2-line size-3.5" />
             <div>{t(($) => $['voice.settings'], { ns: 'appDebug' })}</div>
           </Button>
         }

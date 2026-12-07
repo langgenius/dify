@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import type { PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useEffect, useEffectEvent, useMemo } from 'react'
@@ -171,7 +170,9 @@ const Installed: FC<Props> = ({
           disabled={isInstalling || isLoading}
           onClick={handleInstall}
         >
-          {isInstalling && <RiLoader2Line className="size-4 animate-spin-slow" />}
+          {isInstalling && (
+            <span aria-hidden="true" className="i-ri-loader-2-line size-4 animate-spin-slow" />
+          )}
           <span>
             {t(($) => $[`${i18nPrefix}.${isInstalling ? 'installing' : 'install'}`], {
               ns: 'plugin',

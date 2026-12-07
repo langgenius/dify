@@ -18,7 +18,6 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -95,7 +94,7 @@ const StrategyDetail: FC<Props> = ({ open = true, provider, tenantId, detail, on
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                     onClick={onHide}
                   >
-                    <RiCloseLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-close-line size-4" />
                   </IconButton>
                 </div>
                 <button
@@ -103,7 +102,7 @@ const StrategyDetail: FC<Props> = ({ open = true, provider, tenantId, detail, on
                   className="mb-2 flex min-h-6 items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onHide}
                 >
-                  <RiArrowLeftLine aria-hidden="true" className="size-4" />
+                  <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
                 </button>
                 <div className="flex items-center gap-1">

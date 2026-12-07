@@ -1,7 +1,6 @@
 'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiArrowLeftLine, RiLockPasswordLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useState } from 'react'
@@ -55,7 +54,10 @@ export default function CheckCode() {
   return (
     <div className="flex flex-col gap-3">
       <div className="inline-flex size-14 items-center justify-center rounded-2xl border border-components-panel-border-subtle bg-background-default-dodge shadow-lg">
-        <RiLockPasswordLine className="size-6 text-2xl text-text-accent-light-mode-only" />
+        <span
+          aria-hidden="true"
+          className="i-ri-lock-password-line size-6 text-2xl text-text-accent-light-mode-only"
+        />
       </div>
       <div className="pt-2 pb-4">
         <h1 className="title-4xl-semi-bold text-text-primary">{pageTitle}</h1>
@@ -103,7 +105,7 @@ export default function CheckCode() {
         className="flex h-9 items-center justify-center text-text-tertiary hover:text-text-primary"
       >
         <div className="inline-block rounded-full bg-background-default-dimmed p-1">
-          <RiArrowLeftLine size={12} />
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-3" />
         </div>
         <span className="ms-2 system-xs-regular">{t(($) => $.backToLogin, { ns: 'login' })}</span>
       </Link>

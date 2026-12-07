@@ -2,7 +2,6 @@ import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiFilter3Line } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { WorkflowVersionFilterOptions } from '../../../types'
@@ -45,8 +44,12 @@ const Filter: FC<FilterProps> = ({
               isFiltering ? 'bg-state-accent-active-alt' : 'hover:bg-state-base-hover',
             )}
           >
-            <RiFilter3Line
-              className={cn('size-4', isFiltering ? 'text-text-accent' : 'text-text-tertiary')}
+            <span
+              aria-hidden="true"
+              className={cn(
+                'i-ri-filter-3-line size-4',
+                isFiltering ? 'text-text-accent' : 'text-text-tertiary',
+              )}
             />
           </div>
         }

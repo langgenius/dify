@@ -7,7 +7,6 @@ import type { ModelParameterModalProps } from '@/app/components/header/account-s
 import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiEqualizer2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -132,7 +131,7 @@ const RetrievalConfig: FC<Props> = ({
             disabled={readonly}
             className="data-popup-open:bg-components-button-ghost-bg-hover"
           >
-            <RiEqualizer2Line className="size-3.5" />
+            <span aria-hidden="true" className="i-ri-equalizer-2-line size-3.5" />
             {t(($) => $.retrievalSettings, { ns: 'dataset' })}
           </Button>
         }

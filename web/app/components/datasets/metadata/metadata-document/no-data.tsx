@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowRightLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -21,7 +20,7 @@ const NoData: FC<Props> = ({ onStart }) => {
       </div>
       <Button variant="primary" className="mt-2" onClick={onStart}>
         <div>{t(($) => $['metadata.documentMetadata.startLabeling'], { ns: 'dataset' })}</div>
-        <RiArrowRightLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-arrow-right-line size-4" />
       </Button>
     </div>
   )

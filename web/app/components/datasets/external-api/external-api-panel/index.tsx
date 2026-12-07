@@ -4,7 +4,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiAddLine, RiCloseLine } from '@remixicon/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useRef, useState } from 'react'
@@ -78,7 +77,7 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={onClose}
               >
-                <RiCloseLine aria-hidden className="size-4 text-text-tertiary" />
+                <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
               </IconButton>
             </div>
           </div>
@@ -94,7 +93,10 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
                   />
                 }
               >
-                <RiAddLine className="size-4 text-components-button-primary-text" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-add-line size-4 text-components-button-primary-text"
+                />
                 <div className="system-sm-medium text-components-button-primary-text">
                   {t(($) => $.createExternalAPI, { ns: 'dataset' })}
                 </div>

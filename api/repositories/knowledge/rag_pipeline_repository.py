@@ -3,7 +3,7 @@
 import copy
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, override
 from uuid import uuid4
 
 from sqlalchemy import or_, select
@@ -20,6 +20,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.knowledge.dataset_read_repository import get_dataset_doc_form, get_dataset_for_tenant
 from repositories.knowledge.dataset_repository import lock_dataset_for_child_write
+from repositories.workflow.draft_variable_repository import find_draft_workflow_id
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.entities.knowledge_entities.rag_pipeline_entities import RetrievalSetting
 from services.errors.file import UploadFileReferenceNotFoundError
@@ -33,6 +34,7 @@ from services.knowledge.indexing.contracts import (
     pending_upload_cleanup_ids,
 )
 from services.rag_pipeline.entity.workflow import WEBSITE_NODES, ConvertedWebsite, TransformSource
+from services.workflow.draft_variables.contracts import DraftOwnerReader
 
 
 def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
@@ -430,3 +432,28 @@ def _converted_processing_inputs(process_rule: DatasetProcessRule | None, defaul
         delete_urls_email=preprocessing.get("remove_urls_emails", False),
     )
     return {name: inputs[name] for name in defaults if inputs[name] is not None}
+
+
+class SQLAlchemyPipelineDraftOwnerRepository(DraftOwnerReader):
+    """Resolves a pipeline and its draft workflow inside a workspace."""
+
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    @override
+    def require_draft_owner(self, *, workspace_id: str, owner_id: str) -> None:
+        with self._session_factory() as session:
+            _require_pipeline(session, workspace_id=workspace_id, pipeline_id=owner_id)
+
+    @override
+    def find_draft_workflow_id(self, *, workspace_id: str, owner_id: str) -> str | None:
+        with self._session_factory() as session:
+            pipeline_id = _require_pipeline(session, workspace_id=workspace_id, pipeline_id=owner_id)
+            return find_draft_workflow_id(session, tenant_id=workspace_id, owner_id=pipeline_id)
+
+
+def _require_pipeline(session: Session, *, workspace_id: str, pipeline_id: str) -> str:
+    found = session.scalar(select(Pipeline.id).where(Pipeline.id == pipeline_id, Pipeline.tenant_id == workspace_id))
+    if found is None:
+        raise RagPipelineResourceNotFoundError("Pipeline not found")
+    return found

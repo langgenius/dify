@@ -8,7 +8,6 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiCloseLine } from '@remixicon/react'
 import { useClickAway } from 'ahooks'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -84,7 +83,7 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
               className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
               onClick={onCancel}
             >
-              <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
             </button>
             {activeLogItem?.conversationId && (
               <AgentLogDetail
@@ -136,7 +135,7 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
         className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={onCancel}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       {detailContent}
     </div>

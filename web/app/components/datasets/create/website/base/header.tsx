@@ -1,7 +1,6 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiEqualizer2Line } from '@remixicon/react'
 import * as React from 'react'
 import { TextLink } from '@/app/components/base/text-link'
 
@@ -40,7 +39,7 @@ const Header = ({
           className={cn(isInPipeline ? 'size-6 px-1' : 'px-1.5')}
           onClick={onClickConfiguration}
         >
-          <RiEqualizer2Line className="size-4" />
+          <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
           {!isInPipeline && <span className="system-xs-medium">{buttonText}</span>}
         </Button>
       </div>

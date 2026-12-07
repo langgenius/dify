@@ -228,18 +228,12 @@ catalogs:
     '@formatjs/intl-localematcher':
       specifier: 0.10.1
       version: 0.10.1
-    '@heroicons/react':
-      specifier: 2.2.0
-      version: 2.2.0
     '@hey-api/openapi-ts':
       specifier: 0.99.0
       version: 0.99.0
     '@hono/node-server':
       specifier: 2.1.11
       version: 2.1.11
-    '@iconify-json/heroicons':
-      specifier: 1.2.3
-      version: 1.2.3
     '@iconify-json/logos':
       specifier: 1.2.20
       version: 1.2.20
@@ -312,9 +306,6 @@ catalogs:
     '@playwright/test':
       specifier: 1.65.1
       version: 1.65.1
-    '@remixicon/react':
-      specifier: 4.9.0
-      version: 4.9.0
     '@sentry/react':
       specifier: 10.78.0
       version: 10.78.0
@@ -878,9 +869,6 @@ importers:
       '@dify/tooling':
         specifier: workspace:*
         version: link:packages/tooling
-      '@iconify-json/heroicons':
-        specifier: 'catalog:'
-        version: 1.2.3
       '@iconify-json/logos':
         specifier: 'catalog:'
         version: 1.2.20
@@ -1627,9 +1615,6 @@ importers:
       '@formatjs/intl-localematcher':
         specifier: 'catalog:'
         version: 0.10.1
-      '@heroicons/react':
-        specifier: 'catalog:'
-        version: 2.2.0(react@19.3.1)
       '@lexical/code-core':
         specifier: 'catalog:'
         version: 0.53.0(@typescript/typescript6@6.0.2)
@@ -1672,9 +1657,6 @@ importers:
       '@pierre/highlights':
         specifier: 'catalog:'
         version: 0.5.2
-      '@remixicon/react':
-        specifier: 'catalog:'
-        version: 4.9.0(react@19.3.1)
       '@sentry/react':
         specifier: 'catalog:'
         version: 10.78.0(react@19.3.1)
@@ -1934,9 +1916,6 @@ importers:
       '@egoist/tailwindcss-icons':
         specifier: 'catalog:'
         version: 1.9.2(tailwindcss@4.3.5)
-      '@iconify-json/heroicons':
-        specifier: 'catalog:'
-        version: 1.2.3
       '@iconify-json/logos':
         specifier: 'catalog:'
         version: 1.2.20
@@ -2857,11 +2836,6 @@ packages:
   '@fumari/image-size@0.1.1':
     resolution: {integrity: sha512-iaiV2wyzJ4mW358NX4CX3yGit+WjKYzpaQ+rldK9BjL/5jFpeV6ruWnZVq7MEyMn3Gd0DLi8g/79NZAAQaGscw==}
 
-  '@heroicons/react@2.2.0':
-    resolution: {integrity: sha512-LMcepvRaS9LYHJGsF0zzmgKCUim/X3N/DQKc4jepAXJ7l8QxJ1PmxJzqplF2Z3FE4PqBAIGyJAQ/w4B5dsqbtQ==}
-    peerDependencies:
-      react: '>= 16 || ^19.0.0-rc'
-
   '@hey-api/codegen-core@0.9.1':
     resolution: {integrity: sha512-s97jL1dgTMuiMHv2BZ1X4Tgd99Mf9GOvGdNqNcGwIMmnR+PgYNoraj4Zvp134MKsNCap/m7k0r0vKKnl56pj4w==}
     engines: {node: '>=22.18.0'}
@@ -2912,9 +2886,6 @@ packages:
   '@humanwhocodes/retry@0.4.3':
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
-
-  '@iconify-json/heroicons@1.2.3':
-    resolution: {integrity: sha512-n+vmCEgTesRsOpp5AB5ILB6srsgsYK+bieoQBNlafvoEhjVXLq8nIGN4B0v/s4DUfa0dOrjwE/cKJgIKdJXOEg==}
 
   '@iconify-json/logos@1.2.20':
     resolution: {integrity: sha512-HDSte2/+sgGNn9i/eYMiIRDbdigWxZe6EFauQGtxfRG/4sUtUBFgLIdxotKQysKNsFJlLYDFzPILOs3mh9viRQ==}
@@ -4270,11 +4241,6 @@ packages:
     peerDependencies:
       react: '>=17'
       react-dom: '>=17'
-
-  '@remixicon/react@4.9.0':
-    resolution: {integrity: sha512-5/jLDD4DtKxH2B4QVXTobvV1C2uL8ab9D5yAYNtFt+w80O0Ys1xFOrspqROL3fjrZi+7ElFUWE37hBfaAl6U+Q==}
-    peerDependencies:
-      react: '>=18.2.0'
 
   '@resvg/resvg-wasm@2.4.1':
     resolution: {integrity: sha512-yi6R0HyHtsoWTRA06Col4WoDs7SvlXU3DLMNP2bdAgs7HK18dTEVl1weXgxRzi8gwLteGUbIg29zulxIB3GSdg==}
@@ -10298,10 +10264,6 @@ snapshots:
 
   '@fumari/image-size@0.1.1': {}
 
-  '@heroicons/react@2.2.0(react@19.3.1)':
-    dependencies:
-      react: 19.3.1
-
   '@hey-api/codegen-core@0.9.1(magicast@0.5.5)':
     dependencies:
       '@hey-api/types': 0.1.4
@@ -10371,10 +10333,6 @@ snapshots:
   '@humanwhocodes/module-importer@1.0.1': {}
 
   '@humanwhocodes/retry@0.4.3': {}
-
-  '@iconify-json/heroicons@1.2.3':
-    dependencies:
-      '@iconify/types': 2.0.0
 
   '@iconify-json/logos@1.2.20':
     dependencies:
@@ -11505,10 +11463,6 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
       - immer
-
-  '@remixicon/react@4.9.0(react@19.3.1)':
-    dependencies:
-      react: 19.3.1
 
   '@resvg/resvg-wasm@2.4.1': {}
 
@@ -17511,10 +17465,8 @@ time:
   '@floating-ui/react@0.27.20': '2026-07-11T08:41:33.223Z'
   '@fontsource-variable/inter@5.3.0': '2026-07-19T03:50:25.793Z'
   '@formatjs/intl-localematcher@0.10.1': '2026-10-31T21:52:24.769Z'
-  '@heroicons/react@2.2.0': '2024-11-18T15:33:27.317Z'
   '@hey-api/openapi-ts@0.99.0': '2026-06-22T06:38:34.730Z'
   '@hono/node-server@2.1.11': '2026-11-20T08:47:20.100Z'
-  '@iconify-json/heroicons@1.2.3': '2025-09-20T05:33:02.364Z'
   '@iconify-json/logos@1.2.20': '2026-11-12T06:10:37.933Z'
   '@iconify-json/ri@1.2.10': '2026-02-10T08:41:46.666Z'
   '@iconify/utils@3.1.7': '2026-09-06T15:35:47.555Z'
@@ -17539,7 +17491,6 @@ time:
   '@orpc/zod@1.16.4': '2026-11-19T08:43:53.270Z'
   '@pierre/highlights@0.5.2': '2026-11-20T03:09:27.819Z'
   '@playwright/test@1.65.1': '2026-11-13T21:12:37.610Z'
-  '@remixicon/react@4.9.0': '2026-01-29T10:53:18.993Z'
   '@sentry/react@10.78.0': '2026-10-28T16:57:37.210Z'
   '@shadcn/lint@0.2.5': '2026-11-02T19:21:28.667Z'
   '@streamdown/math@1.0.4': '2026-11-17T13:13:18.461Z'

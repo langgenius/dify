@@ -3,7 +3,6 @@ import type { FC } from 'react'
 import type { SavedMessage } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -54,7 +53,7 @@ const SavedItems: FC<ISavedItemsProps> = ({
                       onRemove(id)
                     }}
                   >
-                    <RiDeleteBinLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                   </IconButton>
                 </div>
               </div>

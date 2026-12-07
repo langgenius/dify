@@ -7,7 +7,6 @@ import type { VisionFile, VisionSettings } from '@/types/app'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
@@ -230,12 +229,12 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
                 >
                   {descExpanded ? (
                     <>
-                      <RiArrowUpSLine className="size-3" />
+                      <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />
                       {t(($) => $['chat.collapse'], { ns: 'share' })}
                     </>
                   ) : (
                     <>
-                      <RiArrowDownSLine className="size-3" />
+                      <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
                       {t(($) => $['chat.expand'], { ns: 'share' })}
                     </>
                   )}

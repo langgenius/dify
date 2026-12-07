@@ -7,7 +7,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
@@ -288,7 +287,7 @@ const Editor: FC<Props> = ({
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                     onClick={onRemove}
                   >
-                    <RiDeleteBinLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                   </IconButton>
                 )}
                 {!isCopied ? (

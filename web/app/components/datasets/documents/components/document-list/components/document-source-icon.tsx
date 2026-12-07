@@ -1,6 +1,5 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FC } from 'react'
-import { RiGlobalLine } from '@remixicon/react'
 import * as React from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import NotionIcon from '@/app/components/base/notion-icon'
@@ -84,7 +83,7 @@ const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileT
   }
 
   if (isWebsiteCrawl(doc.data_source_type)) {
-    return <RiGlobalLine className="me-1.5 size-4" />
+    return <span aria-hidden="true" className="me-1.5 i-ri-global-line size-4" />
   }
 
   return null

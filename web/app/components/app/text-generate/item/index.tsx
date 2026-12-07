@@ -5,7 +5,6 @@ import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/ty
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayList2Line, RiSparklingFill } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
@@ -283,7 +282,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isError && 'text-text-destructive',
                   )}
                 >
-                  <RiPlayList2Line className="me-1 size-3" />
+                  <span aria-hidden="true" className="me-1 i-ri-play-list-2-line size-3" />
                   <span>{t(($) => $['generation.execution'], { ns: 'share' })}</span>
                   <span className="px-1">·</span>
                   <span>{getGenerationTaskLabel(taskId, depth)}</span>
@@ -356,7 +355,10 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isBelowMd ? 'top-[3.5px]' : 'top-2',
                   )}
                 >
-                  <RiSparklingFill className="size-3 text-text-primary-on-surface" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-sparkling-fill size-3 text-text-primary-on-surface"
+                  />
                 </div>
               </div>
             )}

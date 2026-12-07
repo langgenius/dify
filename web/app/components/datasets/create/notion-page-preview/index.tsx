@@ -1,6 +1,5 @@
 'use client'
 import type { NotionPage } from '@/models/common'
-import { XMarkIcon } from '@heroicons/react/20/solid'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery } from '@tanstack/react-query'
@@ -43,7 +42,7 @@ const NotionPagePreview = ({ currentPage, notionCredentialId, hidePreview }: IPr
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={hidePreview}
           >
-            <XMarkIcon className="size-4" aria-hidden="true"></XMarkIcon>
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </button>
         </div>
         <div className={cn(s.fileName, 'system-xs-medium')}>

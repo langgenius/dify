@@ -1,12 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
-import {
-  RiAlertFill,
-  RiCheckboxCircleFill,
-  RiErrorWarningFill,
-  RiInformation2Fill,
-} from '@remixicon/react'
 import * as React from 'react'
 
 type Status = 'success' | 'error' | 'warning' | 'info'
@@ -20,22 +14,28 @@ type Props = Readonly<{
 
 const StatusConfigMap: Record<Status, { icon: React.ReactNode; gradientClass: string }> = {
   success: {
-    icon: <RiCheckboxCircleFill className="size-4 text-text-success" />,
+    icon: (
+      <span aria-hidden="true" className="i-ri-checkbox-circle-fill size-4 text-text-success" />
+    ),
     gradientClass:
       'bg-[linear-gradient(92deg,rgba(23,178,106,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },
   error: {
-    icon: <RiErrorWarningFill className="size-4 text-text-destructive" />,
+    icon: (
+      <span aria-hidden="true" className="i-ri-error-warning-fill size-4 text-text-destructive" />
+    ),
     gradientClass:
       'bg-[linear-gradient(92deg,rgba(240,68,56,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },
   warning: {
-    icon: <RiAlertFill className="size-4 text-text-warning-secondary" />,
+    icon: (
+      <span aria-hidden="true" className="i-ri-alert-fill size-4 text-text-warning-secondary" />
+    ),
     gradientClass:
       'bg-[linear-gradient(92deg,rgba(247,144,9,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },
   info: {
-    icon: <RiInformation2Fill className="size-4 text-text-accent" />,
+    icon: <span aria-hidden="true" className="i-ri-information-2-fill size-4 text-text-accent" />,
     gradientClass:
       'bg-[linear-gradient(92deg,rgba(11,165,236,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },

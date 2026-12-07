@@ -1,5 +1,4 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
-import { RiCheckLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { CredentialIcon } from '@/app/components/datasets/common/credential-icon'
@@ -25,7 +24,9 @@ const Item = ({ credential, isSelected, onCredentialChange }: ItemProps) => {
     >
       <CredentialIcon avatarUrl={avatar_url ?? undefined} name={name} size={20} />
       <span className="grow truncate system-sm-medium text-text-secondary">{name}</span>
-      {isSelected && <RiCheckLine className="size-4 shrink-0 text-text-accent" />}
+      {isSelected && (
+        <span aria-hidden="true" className="i-ri-check-line size-4 shrink-0 text-text-accent" />
+      )}
     </button>
   )
 }

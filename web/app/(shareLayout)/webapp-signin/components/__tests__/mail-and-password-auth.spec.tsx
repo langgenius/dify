@@ -58,7 +58,7 @@ describe('MailAndPasswordAuth', () => {
     const submitButton = screen.getByRole('button', { name: 'login.signBtn' })
 
     expect(emailInput).toHaveAttribute('name', 'email')
-    expect(emailInput).toHaveAttribute('autocomplete', 'email')
+    expect(emailInput).toHaveAttribute('autocomplete', 'username')
     expect(passwordInput).toHaveAttribute('name', 'password')
     expect(passwordInput).toHaveAttribute('autocomplete', 'current-password')
     expect(submitButton).toHaveAttribute('type', 'submit')

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Button } from '../../button'
+import { DirectionProvider } from '../../direction-provider'
 import { expectA11yThemes } from '../../internal/a11y-test'
 import { createToast, createToastManager, Toaster } from '../index'
 
@@ -222,6 +223,129 @@ describe('@langgenius/dify-ui/toast', () => {
       await userEvent.unhover(document.body)
     } finally {
       baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = animationState
+    }
+  })
+
+  it('should anchor to the inline-end edge, mirror chrome, and dismiss leftward in RTL', async () => {
+    const baseUIAnimationGlobal = globalThis as BaseUIAnimationGlobal
+    const animationState = baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED
+    baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = false
+
+    try {
+      const screen = await render(
+        <React.Fragment>
+          <style>
+            {`
+            [role="dialog"]:not([data-ending-style]) {
+              transition: none !important;
+            }
+            [role="dialog"][data-ending-style] {
+              transition: opacity 10000s !important;
+            }
+          `}
+          </style>
+          <button
+            type="button"
+            aria-label="Swipe left destination"
+            style={{
+              position: 'fixed',
+              top: 40,
+              left: 0,
+              zIndex: 1000,
+              width: 20,
+              height: 20,
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Swipe right destination"
+            style={{
+              position: 'fixed',
+              top: 40,
+              right: 0,
+              zIndex: 1000,
+              width: 20,
+              height: 20,
+            }}
+          />
+          <DirectionProvider direction="rtl">
+            <Toaster toastManager={manager} timeout={0} />
+          </DirectionProvider>
+        </React.Fragment>,
+      )
+
+      toast.success('تم الحفظ', {
+        description: 'تم تحديث التغييرات بنجاح.',
+      })
+
+      const viewport = screen.getByRole('region', { name: 'Notifications' })
+      const toastDialog = screen.getByRole('dialog', { name: 'تم الحفظ' })
+      await expect.element(toastDialog).toBeInTheDocument()
+
+      const expectedInlineEnd = window.innerWidth >= 640 ? 32 : 16
+      const viewportElement = viewport.element()
+      expect(viewportElement).toHaveAttribute('dir', 'rtl')
+      expect(viewportElement.getBoundingClientRect().left).toBeCloseTo(expectedInlineEnd, 0)
+
+      const toastElement = toastDialog.element()
+      await toastDialog.hover()
+      const closeButton = toastDialog.getByRole('button', { name: 'Close notification' }).element()
+      const titleElement = toastDialog.getByText('تم الحفظ').element()
+      expect(closeButton.getBoundingClientRect().right).toBeLessThanOrEqual(
+        titleElement.getBoundingClientRect().left,
+      )
+
+      const haloElement = toastElement.querySelector<HTMLElement>('[aria-hidden="true"]')!
+      expect(getComputedStyle(haloElement).backgroundImage).toContain('to left')
+
+      const initialBounds = toastElement.getBoundingClientRect()
+
+      await userEvent.dragAndDrop(toastElement, screen.getByLabelText('Swipe right destination'), {
+        steps: 10,
+      })
+
+      await expect.element(toastDialog).toBeInTheDocument()
+      expect(toastElement).not.toHaveAttribute('data-ending-style')
+      expect(toastElement.getBoundingClientRect().left).toBeCloseTo(initialBounds.left, 0)
+
+      await userEvent.dragAndDrop(toastElement, screen.getByLabelText('Swipe left destination'), {
+        steps: 10,
+      })
+
+      await vi.waitFor(() => {
+        expect(toastElement).toHaveAttribute('data-ending-style')
+        expect(toastElement).toHaveAttribute('data-swipe-direction', 'left')
+      })
+      expect(toastElement.getBoundingClientRect().right).toBeLessThan(initialBounds.left)
+      await userEvent.unhover(document.body)
+    } finally {
+      baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = animationState
+    }
+  })
+
+  it('should preserve inherited document RTL when rendered without DirectionProvider', async () => {
+    const previousDir = document.documentElement.getAttribute('dir')
+    document.documentElement.setAttribute('dir', 'rtl')
+
+    try {
+      const screen = await render(<Toaster toastManager={manager} timeout={0} />)
+
+      toast.info('إشعار')
+
+      const viewport = screen.getByRole('region', { name: 'Notifications' })
+      await expect.element(screen.getByText('إشعار')).toBeInTheDocument()
+
+      const expectedInlineEnd = window.innerWidth >= 640 ? 32 : 16
+      const viewportElement = viewport.element()
+      expect(viewportElement).not.toHaveAttribute('dir')
+      expect(getComputedStyle(viewportElement).direction).toBe('rtl')
+      expect(viewportElement.getBoundingClientRect().left).toBeCloseTo(expectedInlineEnd, 0)
+    } finally {
+      if (previousDir === null) {
+        document.documentElement.removeAttribute('dir')
+      } else {
+        document.documentElement.setAttribute('dir', previousDir)
+      }
     }
   })
 

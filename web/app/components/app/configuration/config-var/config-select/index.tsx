@@ -3,7 +3,6 @@ import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiAddLine, RiDeleteBinLine, RiDraggable } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -62,7 +61,7 @@ const ConfigSelect: FC<IConfigSelectProps> = ({ options, onChange, errorMessage,
                   {...getHandleProps(index)}
                   className="handle shrink-0 cursor-grab aria-pressed:bg-state-accent-hover"
                 >
-                  <RiDraggable aria-hidden="true" className="size-4 text-text-quaternary" />
+                  <span aria-hidden="true" className="i-ri-draggable size-4 text-text-quaternary" />
                 </IconButton>
                 <input
                   key={getItemKey(index)}
@@ -96,7 +95,7 @@ const ConfigSelect: FC<IConfigSelectProps> = ({ options, onChange, errorMessage,
                   onMouseEnter={() => setDeletingID(index)}
                   onMouseLeave={() => setDeletingID(null)}
                 >
-                  <RiDeleteBinLine className="size-3.5" aria-hidden="true" />
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                 </button>
               </div>
             ))}
@@ -114,7 +113,7 @@ const ConfigSelect: FC<IConfigSelectProps> = ({ options, onChange, errorMessage,
         }}
         className="mt-1 flex h-9 w-full justify-start gap-2 px-3"
       >
-        <RiAddLine aria-hidden="true" className="size-4" />
+        <span aria-hidden="true" className="i-ri-add-line size-4" />
         <span className="system-sm-medium text-[13px]">
           {t(($) => $['variableConfig.addOption'], { ns: 'appDebug' })}
         </span>

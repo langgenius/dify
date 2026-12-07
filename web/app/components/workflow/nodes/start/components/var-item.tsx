@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { useHover } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import * as React from 'react'
@@ -125,9 +124,9 @@ const VarItem: FC<Props> = ({
                     className="group rounded-md border-none bg-transparent p-1 hover:bg-state-destructive-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-destructive-border focus-visible:outline-solid"
                     onClick={onRemove}
                   >
-                    <RiDeleteBinLine
-                      className="size-4 text-text-tertiary group-hover:text-text-destructive"
+                    <span
                       aria-hidden="true"
+                      className="i-ri-delete-bin-line size-4 text-text-tertiary group-hover:text-text-destructive"
                     />
                   </button>
                 </>

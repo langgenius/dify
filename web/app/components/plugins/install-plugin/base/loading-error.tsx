@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
-import { RiCloseLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/plugins/card/base/placeholder'
@@ -21,7 +20,10 @@ const LoadingError: FC = () => {
               />
             </div>
             <div className="absolute -inset-e-1 -bottom-1 rounded-full border-2 border-components-panel-bg bg-state-destructive-solid">
-              <RiCloseLine className="size-3 text-text-primary-on-surface" />
+              <span
+                aria-hidden="true"
+                className="i-ri-close-line size-3 text-text-primary-on-surface"
+              />
             </div>
           </div>
           <div className="ms-3 grow">

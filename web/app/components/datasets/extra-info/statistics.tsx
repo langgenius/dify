@@ -1,6 +1,5 @@
 import type { RelatedAppListResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiInformation2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import LinkedAppsPanel from '@/app/components/base/linked-apps-panel'
@@ -47,7 +46,7 @@ const Statistics = ({ expand, documentCount, relatedApps }: StatisticsProps) => 
                 <span className="truncate">
                   {t(($) => $['datasetMenus.relatedApp'], { ns: 'common' })}
                 </span>
-                <RiInformation2Line className="size-3 shrink-0" />
+                <span aria-hidden="true" className="i-ri-information-2-line size-3 shrink-0" />
               </button>
             }
           />

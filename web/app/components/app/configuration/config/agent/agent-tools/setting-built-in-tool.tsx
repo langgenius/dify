@@ -18,7 +18,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useState } from 'react'
@@ -295,7 +294,7 @@ function SettingBuiltInToolContent({
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={onHide}
               >
-                <RiCloseLine aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
               </IconButton>
             </div>
             {showBackButton && (
@@ -304,7 +303,7 @@ function SettingBuiltInToolContent({
                 className="mb-2 flex appearance-none items-center gap-1 border-0 bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent-secondary"
                 onClick={onHide}
               >
-                <RiArrowLeftLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                 {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
               </button>
             )}

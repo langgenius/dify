@@ -4,7 +4,6 @@ import type { InputVar } from '@/app/components/workflow/types'
 import type { PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiEditLine } from '@remixicon/react'
 import { lazy, Suspense } from 'react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -76,7 +75,7 @@ const ConversationOpener = ({
                   />
                 }
               >
-                <RiEditLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-edit-line size-4" />
                 {t(($) => $['openingStatement.writeOpener'], { ns: 'appDebug' })}
               </DialogTrigger>
             </div>

@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
-import { RiArrowLeftLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
@@ -21,7 +20,7 @@ const Header = ({ backLinkRef }: { backLinkRef: React.RefObject<HTMLAnchorElemen
         href="/datasets"
         replace
       >
-        <RiArrowLeftLine aria-hidden className="size-5" />
+        <span aria-hidden="true" className="i-ri-arrow-left-line size-5" />
       </Link>
     </div>
   )

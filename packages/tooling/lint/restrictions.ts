@@ -74,6 +74,12 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       importNames: ['useLocalStorageState'],
       message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
     },
+    {
+      name: 'ahooks',
+      importNames: ['useInfiniteScroll'],
+      message:
+        'Do not use ahooks useInfiniteScroll. Use InfiniteScrollSentinel from @/app/components/base/infinite-scroll-sentinel instead.',
+    },
   ],
   patterns: [
     {
@@ -105,6 +111,11 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       group: ['@floating-ui/*'],
       message:
         'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
+    },
+    {
+      group: ['@heroicons/react', '@heroicons/react/*'],
+      message:
+        'Do not import @heroicons/react. Use Remixicon Tailwind CSS icon classes (i-ri-*) instead.',
     },
     {
       group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],

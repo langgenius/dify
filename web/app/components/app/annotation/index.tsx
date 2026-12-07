@@ -7,7 +7,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import * as React from 'react'
@@ -226,9 +225,9 @@ function Annotation({ appDetail }: AnnotationProps) {
                         })}
                         onClick={() => setIsShowEdit(true)}
                       >
-                        <RiEqualizer2Line
+                        <span
                           aria-hidden="true"
-                          className="size-4 text-text-tertiary"
+                          className="i-ri-equalizer-2-line size-4 text-text-tertiary"
                         />
                       </IconButton>
                     </div>

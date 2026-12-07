@@ -3,7 +3,6 @@ import type { AnnotationReplyConfig } from '@/models/debug'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { RiEqualizer2Line, RiExternalLinkLine } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
@@ -148,14 +147,14 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
                     onClick={() => setIsShowAnnotationConfigInit(true)}
                     disabled={disabled}
                   >
-                    <RiEqualizer2Line className="size-4" />
+                    <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                     {t(($) => $['operation.params'], { ns: 'common' })}
                   </Button>
                   <Link
                     href={`/app/${appId}/annotations`}
                     className={cn(buttonVariants(), 'w-44.5')}
                   >
-                    <RiExternalLinkLine className="size-4" />
+                    <span aria-hidden="true" className="i-ri-external-link-line size-4" />
                     {t(($) => $['feature.annotation.cacheManagement'], { ns: 'appDebug' })}
                   </Link>
                 </div>

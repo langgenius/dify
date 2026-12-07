@@ -60,8 +60,8 @@ def get_app_backing_agent(
         Agent.status == AgentStatus.ACTIVE,
     )
     if prefer_latest:
-        stmt = stmt.order_by(Agent.created_at.desc()).limit(1)
-    return session.scalar(stmt)
+        stmt = stmt.order_by(Agent.created_at.desc())
+    return session.scalar(stmt.limit(1))
 
 
 def get_roster_agent_app(session: Session, *, tenant_id: str, agent_id: str) -> App | None:
