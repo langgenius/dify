@@ -2690,6 +2690,22 @@ export const zTraceRunStatusResponse = z.object({
 })
 
 /**
+ * WorkflowAppLogAgentCallNodeResponse
+ */
+export const zWorkflowAppLogAgentCallNodeResponse = z.object({
+  node_execution_id: z.string(),
+  node_id: z.string(),
+  title: z.string(),
+})
+
+/**
+ * WorkflowAppLogAgentCallNodesResponse
+ */
+export const zWorkflowAppLogAgentCallNodesResponse = z.object({
+  data: z.array(zWorkflowAppLogAgentCallNodeResponse),
+})
+
+/**
  * ExternalTraceRawResponse
  */
 export const zExternalTraceRawResponse = z.object({
@@ -4424,11 +4440,12 @@ export const zWorkflowRunForLogResponse = z.object({
 })
 
 /**
- * CallLogFile
+ * ConsoleCallLogFile
  *
- * A delivered reference; its separate file endpoint always reauthorizes reads.
+ * An optional Console address that still requires current file authorization.
  */
-export const zCallLogFile = z.object({
+export const zConsoleCallLogFile = z.object({
+  download_url: z.string().nullish(),
   mime_type: z.string(),
   name: z.string(),
   reference: z.string(),
@@ -5887,7 +5904,7 @@ export const zConsoleCallLogDetail = z.object({
   call_id: z.string(),
   context_id: z.string().nullish(),
   created_at: z.iso.datetime(),
-  files: z.array(zCallLogFile).optional(),
+  files: z.array(zConsoleCallLogFile).optional(),
   has_more: z.boolean().optional().default(false),
   input: zJsonValue.optional(),
   internal_trace: zCallLogTraceResponse.nullish(),
@@ -9484,6 +9501,17 @@ export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsQuery = z.object({
 export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   zWorkflowLogExportIdentitySearchResponse
 
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsPath = z.object({
+  app_id: z.uuid(),
+  workflow_run_id: z.uuid(),
+})
+
+/**
+ * Agent node execution addresses in this Workflow log
+ */
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponse =
+  zWorkflowAppLogAgentCallNodesResponse
+
 export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdPath =
   z.object({
     app_id: z.uuid(),
@@ -9496,7 +9524,7 @@ export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFile
  * Delivered Agent Call file
  */
 export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponse =
-  z.record(z.string(), z.unknown())
+  zBinaryFileResponse
 
 export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsPath =
   z.object({
@@ -10326,6 +10354,21 @@ export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdA
  */
 export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponse =
   zConsoleCallLogsResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdPath =
+  z.object({
+    app_id: z.uuid(),
+    call_id: z.uuid(),
+    file_id: z.uuid(),
+    node_execution_id: z.uuid(),
+    node_id: z.string(),
+  })
+
+/**
+ * Delivered file from the admitted draft node execution
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponse =
+  zBinaryFileResponse
 
 export const zPostAppsByAppIdWorkflowsDraftNodesByNodeIdRunBody = zDraftWorkflowNodeRunPayload
 

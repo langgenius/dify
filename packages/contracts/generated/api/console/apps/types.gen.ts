@@ -1245,6 +1245,10 @@ export type WorkflowLogExportIdentitySearchResponse = {
   data: Array<WorkflowLogExportIdentityResponse>
 }
 
+export type WorkflowAppLogAgentCallNodesResponse = {
+  data: Array<WorkflowAppLogAgentCallNodeResponse>
+}
+
 export type ConsoleCallLogsResponse = {
   detail?: ConsoleCallLogDetail | null
   page?: CallLogPage | null
@@ -2761,11 +2765,17 @@ export type WorkflowLogExportIdentityResponse = {
   source: ConsoleLogIdentitySource
 }
 
+export type WorkflowAppLogAgentCallNodeResponse = {
+  node_execution_id: string
+  node_id: string
+  title: string
+}
+
 export type ConsoleCallLogDetail = {
   call_id: string
   context_id?: string | null
   created_at: string
-  files?: Array<CallLogFile>
+  files?: Array<ConsoleCallLogFile>
   has_more?: boolean
   input?: JsonValue
   internal_trace?: CallLogTraceResponse | null
@@ -3997,7 +4007,8 @@ export type WorkflowRunForLogResponse = {
   version?: string | null
 }
 
-export type CallLogFile = {
+export type ConsoleCallLogFile = {
+  download_url?: string | null
   mime_type: string
   name: string
   reference: string
@@ -8935,6 +8946,31 @@ export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses = {
 export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses[keyof GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses]
 
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsData = {
+  body?: never
+  path: {
+    app_id: string
+    workflow_run_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions'
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsErrors = {
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsError =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsErrors[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsErrors]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponses = {
+  200: WorkflowAppLogAgentCallNodesResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponse =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponses[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponses]
+
 export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdData = {
   body?: never
   path: {
@@ -8948,8 +8984,8 @@ export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesB
 }
 
 export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors = {
-  403: ErrorResponse
-  404: ErrorResponse
+  403: Blob | File
+  404: Blob | File
   default: ErrorResponse
 }
 
@@ -8957,9 +8993,7 @@ export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesB
   GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors]
 
 export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: BinaryFileResponse
 }
 
 export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponse =
@@ -10650,6 +10684,38 @@ export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAge
 
 export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponse =
   GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdData =
+  {
+    body?: never
+    path: {
+      app_id: string
+      call_id: string
+      file_id: string
+      node_execution_id: string
+      node_id: string
+    }
+    query?: never
+    url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls/{call_id}/files/{file_id}'
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdErrors =
+  {
+    403: Blob | File
+    404: Blob | File
+    default: ErrorResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponses =
+  {
+    200: BinaryFileResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponses]
 
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunData = {
   body: DraftWorkflowNodeRunPayload

@@ -1660,9 +1660,9 @@ Download a completed Agent log CSV from object storage or the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Delivered file from an admitted target's direct Call |  |
-| 403 | Insufficient log or independent file permission | **application/json**: [ErrorResponse](#errorresponse)<br> |
-| 404 | Target execution unavailable or delivered file deleted | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 200 | Delivered file from an admitted target's direct Call | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient log or independent file permission |  |
+| 404 | Target execution unavailable or delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/logs/identity-options
@@ -1753,9 +1753,9 @@ Download a completed Agent log CSV from object storage or the Console API
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Delivered Agent Call file |  |
-| 403 | Insufficient permission or file outside the requested log | **application/json**: [ErrorResponse](#errorresponse)<br> |
-| 404 | Delivered file deleted | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 200 | Delivered Agent Call file | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient permission or file outside the requested log |  |
+| 404 | Delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/messages/{message_id}
@@ -4930,6 +4930,26 @@ Search identities in the visible logs of a Workflow app
 | 422 | Unprocessable Entity | **application/json**: [UnprocessableEntityError](#unprocessableentityerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions
+**Expose addresses only from the admitted app's logged Workflow run**
+
+List Agent node executions with Call logs in the specified Workflow log
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path | Application ID | Yes | string (uuid) |
+| workflow_run_id | path | Workflow run ID | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent node execution addresses in this Workflow log | **application/json**: [WorkflowAppLogAgentCallNodesResponse](#workflowapplogagentcallnodesresponse)<br> |
+| 404 | Workflow run not found in this app's Logs | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}
 #### Parameters
 
@@ -4944,9 +4964,9 @@ Search identities in the visible logs of a Workflow app
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Delivered Agent Call file |  |
-| 403 | Insufficient permission or file outside the requested log | **application/json**: [ErrorResponse](#errorresponse)<br> |
-| 404 | Delivered file deleted | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 200 | Delivered Agent Call file | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient permission or file outside the requested log |  |
+| 404 | Delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls
@@ -6314,6 +6334,28 @@ Get last run result for draft workflow node
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Direct handoffs from the admitted draft Workflow execution | **application/json**: [ConsoleCallLogsResponse](#consolecalllogsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls/{call_id}/files/{file_id}
+**Download a file from the exact direct Call retained for this admitted draft node**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| call_id | path |  | Yes | string (uuid) |
+| file_id | path |  | Yes | string (uuid) |
+| node_execution_id | path |  | Yes | string (uuid) |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Delivered file from the admitted draft node execution | **application/octet-stream**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| 403 | Insufficient layout or independent file permission |  |
+| 404 | Draft execution unavailable or delivered file deleted |  |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/nodes/{node_id}/run
@@ -26964,18 +27006,6 @@ Retained provider action with an optional verified help path.
 | path_available | boolean |  | Yes |
 | reason | string |  | No |
 
-#### CallLogFile
-
-A delivered reference; its separate file endpoint always reauthorizes reads.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| mime_type | string |  | Yes |
-| name | string |  | Yes |
-| reference | string |  | Yes |
-| size | integer |  | Yes |
-| source_url | string |  | No |
-
 #### CallLogLocation
 
 An admitted Console address for one particular Call.
@@ -27875,7 +27905,7 @@ The connection requirements changed. Refresh and confirm again.
 | call_id | string |  | Yes |
 | context_id | string |  | No |
 | created_at | dateTime |  | Yes |
-| files | [ [CallLogFile](#calllogfile) ] |  | No |
+| files | [ [ConsoleCallLogFile](#consolecalllogfile) ] |  | No |
 | has_more | boolean |  | No |
 | input | [JsonValue](#jsonvalue) |  | No |
 | internal_trace | [CallLogTraceResponse](#calllogtraceresponse) |  | No |
@@ -27893,6 +27923,19 @@ The connection requirements changed. Refresh and confirm again.
 | target_kind | [TargetKind](#targetkind) |  | Yes |
 | third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
 | usage | [AgentCallUsageView](#agentcallusageview) |  | No |
+
+#### ConsoleCallLogFile
+
+An optional Console address that still requires current file authorization.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| download_url | string |  | No |
+| mime_type | string |  | Yes |
+| name | string |  | Yes |
+| reference | string |  | Yes |
+| size | integer |  | Yes |
+| source_url | string |  | No |
 
 #### ConsoleCallLogsResponse
 
@@ -44869,6 +44912,20 @@ Data entity
 | total_steps | integer |  | Yes |
 | total_tokens | integer |  | Yes |
 | workflow_id | string |  | Yes |
+
+#### WorkflowAppLogAgentCallNodeResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| node_execution_id | string | Persisted node execution record ID used in Agent Call logs | Yes |
+| node_id | string |  | Yes |
+| title | string |  | Yes |
+
+#### WorkflowAppLogAgentCallNodesResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [WorkflowAppLogAgentCallNodeResponse](#workflowapplogagentcallnoderesponse) ] |  | Yes |
 
 #### WorkflowAppLogEvaluationItemResponse
 
