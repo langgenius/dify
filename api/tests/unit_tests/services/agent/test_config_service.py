@@ -1734,6 +1734,36 @@ def test_update_note_is_allowed_for_the_agents_own_config_of_any_kind(
     assert persisted.config_snapshot.config_note == "Remembered across runs."
 
 
+@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
+def test_update_note_records_an_audit_log_without_the_note_text(
+    sqlite_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Note writes are audited by identifiers and length, never by the note content."""
+    _persist_target(sqlite_session, _snapshot(soul=_soul(config_note="")))
+
+    with caplog.at_level("INFO", logger=MODULE):
+        _service(sqlite_session).update_note(
+            tenant_id=TENANT,
+            agent_id=AGENT,
+            user_id=USER,
+            config_version_id=SNAPSHOT,
+            config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+            note="Secret memory text.",
+        )
+
+    records = [
+        record for record in caplog.records if record.name == MODULE and record.message.startswith("Agent config note")
+    ]
+    assert len(records) == 1
+    message = records[0].getMessage()
+    assert TENANT in message
+    assert AGENT in message
+    assert SNAPSHOT in message
+    assert "kind=snapshot" in message
+    assert "note_chars=19" in message
+    assert "Secret memory text." not in message
+
+
 @pytest.mark.parametrize("kind", [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT])
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
 def test_update_env_stays_build_draft_only_when_note_is_writable(
