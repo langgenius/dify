@@ -105,21 +105,20 @@ function IMIdentityAvatar({
     0,
   )
   return (
-    <Avatar
-      size={size}
-      className={cn(
-        'border border-divider-regular',
-        imIdentityAvatarColors[colorIndex % imIdentityAvatarColors.length],
-      )}
-    >
+    <Avatar size={size} className="border border-divider-regular">
       <AvatarFallback
         aria-hidden
         className={cn(
-          'bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100 leading-[1.2] font-semibold',
-          size === 'sm' ? 'text-[13px]' : 'text-xs',
+          imIdentityAvatarColors[colorIndex % imIdentityAvatarColors.length],
+          'bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100',
         )}
       >
-        <span className="bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]">
+        <span
+          className={cn(
+            'bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text leading-[1.2] font-semibold text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]',
+            size === 'sm' ? 'text-[13px]' : 'text-xs',
+          )}
+        >
           {name[0]?.toLocaleUpperCase()}
         </span>
       </AvatarFallback>
@@ -735,12 +734,14 @@ function ContactProfile({
         )}
       >
         {contact && (
-          <ContactAvatar
-            avatar={contact.avatar_url}
-            className="absolute -top-19 left-1/2 size-80 -translate-x-1/2 opacity-20 blur-[80px]"
-            name={contact.name}
-            size="3xl"
-          />
+          <div className="absolute -top-19 left-1/2 size-80 -translate-x-1/2 opacity-20 blur-[80px]">
+            <ContactAvatar
+              avatar={contact.avatar_url}
+              className="size-full"
+              name={contact.name}
+              size="3xl"
+            />
+          </div>
         )}
         <span className="absolute top-5.5 left-1/2 size-31 -translate-x-1/2 rounded-full border border-divider-subtle opacity-60" />
         <span className="absolute top-1.5 left-1/2 size-39 -translate-x-1/2 rounded-full border border-divider-subtle opacity-40" />

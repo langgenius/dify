@@ -35,16 +35,23 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
 
   return (
     <div className="relative flex min-w-0 flex-col gap-4 pt-11 md:w-[234px] md:pt-12">
-      <PublisherAvatar
-        avatarUrl={profile.avatarUrl}
-        name={profile.displayName}
-        isOrganization={isOrganization}
-        size={100}
+      <span
         className={cn(
-          'absolute -inset-s-2 -top-12 z-10 !size-20 border-[1.5px] border-components-panel-bg bg-background-default-dodge shadow-xs md:-top-[68px] md:!size-[100px]',
-          isOrganization && 'rounded-[10px]',
+          'absolute -inset-s-2 -top-12 z-10 inline-flex bg-background-default-dodge shadow-xs md:-top-[68px]',
+          isOrganization ? 'rounded-[10px]' : 'rounded-full',
         )}
-      />
+      >
+        <PublisherAvatar
+          avatarUrl={profile.avatarUrl}
+          name={profile.displayName}
+          isOrganization={isOrganization}
+          size={100}
+          className={cn(
+            '!size-20 border-[1.5px] border-components-panel-bg md:!size-[100px]',
+            isOrganization && 'rounded-[10px]',
+          )}
+        />
+      </span>
 
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-1">
