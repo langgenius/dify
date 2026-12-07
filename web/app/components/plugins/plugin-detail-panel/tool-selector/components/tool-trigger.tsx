@@ -35,15 +35,21 @@ export function ToolTrigger({
       variant="ghost"
       size="medium"
       className={cn(
-        'group w-full justify-start bg-components-input-bg-normal px-3 hover:bg-state-base-hover-alt focus-visible:ring-inset',
+        'group w-full justify-start bg-components-input-bg-normal px-3 hover:bg-state-base-hover-alt focus-visible:-outline-offset-2',
         open && 'bg-state-base-hover-alt',
-        value?.provider_name && 'py-1.5 pl-1.5',
+        value?.provider_name && 'py-1.5 ps-1.5',
         className,
       )}
     >
       {value?.provider_name && provider && (
         <div className="shrink-0 rounded-lg border border-components-panel-border bg-components-panel-bg p-px">
-          <BlockIcon className="size-4!" type={BlockEnum.Tool} toolIcon={provider.icon} />
+          <BlockIcon
+            className="size-4!"
+            type={BlockEnum.Tool}
+            toolIcon={provider.icon}
+            toolIconDark={provider.icon_dark}
+            toolProviderType={provider.type}
+          />
         </div>
       )}
       {value?.tool_name && (

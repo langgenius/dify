@@ -157,6 +157,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated chunk-detail and view-more buttons expose keyboard activation while non-interactive card surface clicks also open details.
     <div
       data-testid="segment-card"
       className={cn(
@@ -165,7 +166,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
         focused.segmentContent ? 'bg-dataset-chunk-detail-card-hover-bg' : '',
         className,
       )}
-      onClick={handleClickCard}
+      onClick={isFullDocMode ? undefined : handleClickCard}
     >
       <div className="relative flex h-5 items-center justify-between">
         <>
@@ -176,7 +177,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
               <button
                 type="button"
                 aria-label={`${labelPrefix}-${String(position).padStart(2, '0')} ${t(($) => $['segment.chunkDetail'], { ns: 'datasetDocuments' })}`}
-                className="rounded-sm border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
                   handleClickCard()
@@ -212,7 +213,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                 textCls="text-text-tertiary system-xs-regular"
               />
               {embeddingAvailable && (
-                <div className="absolute -top-2 -right-2.5 z-20 hidden items-center gap-x-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-1 shadow-md backdrop-blur-[5px] group-focus-within/card:flex group-hover/card:flex">
+                <div className="absolute -inset-e-2.5 -top-2 z-20 hidden items-center gap-x-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-1 shadow-md backdrop-blur-[5px] group-focus-within/card:flex group-hover/card:flex">
                   {!archived && (
                     <>
                       <Tooltip>
@@ -258,10 +259,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                     </>
                   )}
                   <div
-                    onClick={(e: React.MouseEvent<HTMLDivElement, MouseEvent>) =>
-                      e.stopPropagation()
-                    }
+                    role="presentation"
                     className="flex items-center"
+                    onClick={(e) => e.stopPropagation()}
                   >
                     <Switch
                       size="md"
@@ -300,7 +300,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
       {isFullDocMode ? (
         <button
           type="button"
-          className="mt-0.5 mb-2 border-none bg-transparent p-0 text-left system-xs-semibold-uppercase text-text-accent"
+          className="mt-0.5 mb-2 border-none bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent"
           onClick={() => onClick?.()}
         >
           {t(($) => $['operation.viewMore'], { ns: 'common' })}
@@ -311,7 +311,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
           parentChunkId={id}
           childChunks={child_chunks}
           enabled={enabled}
-          onDelete={onDeleteChildChunk!}
+          onDelete={onDeleteChildChunk}
           handleAddNewChildChunk={handleAddNewChildChunk}
           onClickSlice={onClickSlice}
           focused={focused.segmentContent}

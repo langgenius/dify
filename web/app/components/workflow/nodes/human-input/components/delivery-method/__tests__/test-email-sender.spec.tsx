@@ -7,8 +7,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { HooksStoreContext } from '@/app/components/workflow/hooks-store/provider'
-import { createHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { BlockEnum, InputVarType, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -380,7 +379,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
 
     expect(screen.queryByPlaceholderText('result')).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByTestId('monaco-editor'), {
+    fireEvent.change(await screen.findByTestId('monaco-editor'), {
       target: { value: '["approve","reject"]' },
     })
     expect(sendButton).toBeEnabled()
@@ -487,7 +486,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
       />,
     )
 
-    fireEvent.change(screen.getByTestId('monaco-editor'), {
+    fireEvent.change(await screen.findByTestId('monaco-editor'), {
       target: { value: '{invalid' },
     })
     await user.click(

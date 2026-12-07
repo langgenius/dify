@@ -129,7 +129,7 @@ class TestRagPipelineVariableCollectionApi:
             restx_config,
             patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.RagPipelineService",
+                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
             ),
             patch(
@@ -160,7 +160,7 @@ class TestRagPipelineVariableCollectionApi:
             app.test_request_context("/"),
             patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.RagPipelineService",
+                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
             ),
         ):
@@ -334,7 +334,7 @@ def test_direct_variable_access_rejects_different_user(
         patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
         patch.object(sqlite_db.session, "commit") as commit,
         patch(
-            "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.RagPipelineService",
+            "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
             return_value=rag_service,
         ),
         patch(
@@ -371,21 +371,19 @@ class TestRagPipelineVariableResetApi:
             app.test_request_context("/"),
             patch("controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.db", sqlite_db),
             patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.RagPipelineService",
+                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
             ),
             patch(
                 "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.WorkflowDraftVariableService",
                 return_value=srv,
             ),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.dump_response",
-                return_value={"id": "v1"},
-            ),
         ):
-            result = method(api, sqlite_db.session(), editor_user, pipeline, "v1")
+            result = method(api, sqlite_db.session(), editor_user, pipeline, variable.id)
 
-        assert result == {"id": "v1"}
+        assert result["id"] == variable.id
+        assert result["value"] == "value"
+        assert result["edited"] is False
 
 
 class TestSystemAndEnvironmentVariablesApi:
@@ -436,7 +434,7 @@ class TestSystemAndEnvironmentVariablesApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.RagPipelineService",
+                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
             ),
         ):
@@ -468,7 +466,7 @@ class TestSystemAndEnvironmentVariablesApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.RagPipelineService",
+                "controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable.build_rag_pipeline_service",
                 return_value=rag_srv,
             ),
         ):

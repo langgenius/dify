@@ -3,7 +3,7 @@ import { RiAddCircleFill } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMittContext } from './context'
+import { useMittContext } from './mitt-context'
 import { useVisualEditorStore } from './store'
 
 const AddField = () => {
@@ -20,7 +20,7 @@ const AddField = () => {
   }, [setIsAddingNewField, emit])
 
   return (
-    <div className="py-2 pl-5">
+    <div className="py-2 ps-5">
       <Button
         size="small"
         variant="secondary-accent"

@@ -48,8 +48,11 @@ def init_app(app: DifyApp):
     from opentelemetry.trace import set_tracer_provider
 
     from extensions.otel.instrumentation import init_instruments
+    from extensions.otel.parser.base import should_include_content
     from extensions.otel.runtime import setup_context_propagation, shutdown_tracer
+    from services.moderation_tracing import configure_moderation_tracing
 
+    configure_moderation_tracing(include_content=should_include_content())
     setup_context_propagation()
     # Initialize OpenTelemetry
     # Follow Semantic Conventions 1.32.0 to define resource attributes

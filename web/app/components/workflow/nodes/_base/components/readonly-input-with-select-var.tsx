@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
-import { VariableLabelInText } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInText from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-text'
 import { useWorkflow } from '../../../hooks/use-workflow'
 import { BlockEnum } from '../../../types'
 import { getNodeInfoById, isSystemVar } from './variable/utils'

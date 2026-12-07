@@ -4,10 +4,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { THEME_MAP } from '@/app/components/workflow/note-node/constants'
-import {
-  NoteEditor,
-  NoteEditorContextProvider,
-} from '@/app/components/workflow/note-node/note-editor'
+import { NoteEditorContextProvider } from '@/app/components/workflow/note-node/note-editor/context'
+import NoteEditor from '@/app/components/workflow/note-node/note-editor/editor'
 
 const NoteNode = ({ data }: NodeProps<NoteNodeType>) => {
   const { t } = useTranslation(['workflow'])

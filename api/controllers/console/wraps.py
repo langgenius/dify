@@ -16,6 +16,7 @@ from controllers.common.wraps import rbac_permission_required
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.workspace.error import AccountNotInitializedError
+from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -27,7 +28,6 @@ from models import Account
 from models.account import AccountStatus
 from models.dataset import RateLimitLog
 from models.model import DifySetup
-from services.billing_service import BillingService
 from services.entities.feature_entities import LicenseStatus
 from services.errors.billing import BillingError
 from services.feature_service import FeatureService
@@ -99,8 +99,12 @@ def _is_setup_completed() -> bool:
     """Check whether setup exists, caching only successful observations.
 
     Use `once_true` instead of `@cache` because a pre-setup False result must not be memoized.
+    The read uses its own short session, closed before returning, so this check
+    never leaves a request-scoped transaction open for the wrappers and view
+    that follow (nor touches one the request already holds).
     """
-    return db.session.scalar(select(DifySetup).limit(1)) is not None
+    with session_factory.create_session() as session:
+        return session.scalar(select(DifySetup).limit(1)) is not None
 
 
 @overload
@@ -170,15 +174,18 @@ def is_cloud_edition_billing_paid_plan(tenant_id: str) -> bool:
     """
 
     try:
-        return BillingService.is_cloud_paid_plan(tenant_id)
+        plan = FeatureService.get_workspace_plan(tenant_id)
     except BillingError as exc:
         raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+    return plan is not None and plan.is_paid
 
 
 def evaluation_edition_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Run the view only when Evaluation is available on this deployment, or return 404."""
+
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
-        if not SystemFeatureService.is_evaluation_enabled():
+        if not FeatureService.is_evaluation_supported():
             abort(404)
 
         return view(*args, **kwargs)
@@ -187,18 +194,22 @@ def evaluation_edition_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 
 
 def evaluation_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    """Admit an authenticated Evaluation request only for Cloud paid or self-hosted workspaces.
+    """Admit an authenticated Evaluation request only when the workspace may use Evaluation.
 
+    Shares ``FeatureService.can_use_evaluation`` with the ``evaluation_enabled`` feature flag.
     The caller must authenticate and initialize the account first. On success the
     view runs unchanged; Cloud Sandbox raises 403, and billing failures raise 503.
     """
 
     @wraps(view)
     def evaluation_plan_decorated(*args: P.args, **kwargs: P.kwargs):
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            _, tenant_id = current_account_with_tenant()
-            if not is_cloud_edition_billing_paid_plan(tenant_id):
-                raise PaidPlanRequiredError()
+        _, tenant_id = current_account_with_tenant()
+        try:
+            allowed = FeatureService.can_use_evaluation(tenant_id)
+        except BillingError as exc:
+            raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+        if not allowed:
+            raise PaidPlanRequiredError()
         return view(*args, **kwargs)
 
     return document_errors(evaluation_plan_decorated, PaidPlanRequiredError)
@@ -270,8 +281,7 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
             if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or resource != "add_segment":
                 return view(*args, **kwargs)
 
-            features = FeatureService.get_features(current_tenant_id, exclude_vector_space=True)
-            if features.billing.subscription.plan == CloudPlan.SANDBOX:
+            if FeatureService.get_workspace_plan(current_tenant_id) == CloudPlan.SANDBOX:
                 abort(
                     403,
                     "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan.",

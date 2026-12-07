@@ -1,4 +1,11 @@
+import type { SortType } from '@/service/datasets'
 import { DisplayStatusList } from '@/models/datasets'
+
+export const DEFAULT_DOCUMENT_LIST_PAGE = 1
+export const DEFAULT_DOCUMENT_LIST_LIMIT = 10
+export const DEFAULT_DOCUMENT_LIST_KEYWORD = ''
+export const DEFAULT_DOCUMENT_LIST_STATUS = 'all'
+export const DEFAULT_DOCUMENT_LIST_SORT: SortType = '-created_at'
 
 const KNOWN_STATUS_VALUES = new Set<string>([
   'all',
@@ -47,3 +54,12 @@ export const toDocumentListQuery = ({
     ...(normalizedStatus && normalizedStatus !== 'all' && { status: normalizedStatus }),
   }
 }
+
+export const getDefaultDocumentListQuery = () =>
+  toDocumentListQuery({
+    page: DEFAULT_DOCUMENT_LIST_PAGE,
+    limit: DEFAULT_DOCUMENT_LIST_LIMIT,
+    keyword: DEFAULT_DOCUMENT_LIST_KEYWORD,
+    status: DEFAULT_DOCUMENT_LIST_STATUS,
+    sort: DEFAULT_DOCUMENT_LIST_SORT,
+  })

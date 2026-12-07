@@ -5,9 +5,9 @@ import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInNode } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
-import { useStore } from '../../../store'
+import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { useStore } from '../../../store/workflow'
 import { BlockEnum } from '../../../types'
 import { useGetAvailableVars, useVariableAssigner } from '../hooks'
 import { filterVar } from '../utils'
@@ -105,8 +105,8 @@ const NodeGroupItem = ({ item }: NodeGroupItemProps) => {
           {item.title}
         </span>
         <div className="flex items-center">
-          <span className="ml-2 shrink-0">{item.type}</span>
-          <div className="mr-1 ml-2 h-2.5 w-px bg-divider-regular"></div>
+          <span className="ms-2 shrink-0">{item.type}</span>
+          <div className="ms-2 me-1 h-2.5 w-px bg-divider-regular"></div>
           <AddVariable
             availableVars={availableVars}
             variableAssignerNodeId={item.variableAssignerNodeId}

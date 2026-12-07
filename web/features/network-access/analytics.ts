@@ -8,7 +8,7 @@ import type {
   PaidPlanRequiredError,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { isDefinedError, ORPCError } from '@orpc/client'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 
 type NetworkAccessPoint = AppNetworkAccessGroupResponse['available_access_points'][number]
 
@@ -18,7 +18,7 @@ export type AccessControlAnalyticsContext = {
   access_point_total: number
 }
 
-export type IpPolicySource =
+type IpPolicySource =
   | 'list_add_button'
   | 'list_empty_state'
   | 'list_row'

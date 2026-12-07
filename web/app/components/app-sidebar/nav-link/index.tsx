@@ -5,6 +5,11 @@ import * as React from 'react'
 import Link from '@/next/link'
 import { useSelectedLayoutSegment } from '@/next/navigation'
 
+type LinkNavigationEventProps = Pick<
+  React.ComponentProps<typeof Link>,
+  'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
+>
+
 export type NavLinkProps = {
   name: string
   href?: string
@@ -19,7 +24,7 @@ export type NavLinkProps = {
   pathname?: string
   active?: boolean
   onClick?: () => void
-}
+} & LinkNavigationEventProps
 
 const NavLink = ({
   name,
@@ -31,6 +36,10 @@ const NavLink = ({
   pathname,
   active,
   onClick,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
 }: NavLinkProps) => {
   const segment = useSelectedLayoutSegment()
   const formatSegment = (value?: string | null) => {
@@ -56,7 +65,7 @@ const NavLink = ({
       ? 'flex size-8 items-center justify-center p-1.5'
       : 'flex h-8 items-center rounded-lg ps-3 pe-1',
     'rounded-lg',
-    'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
   )
 
   const renderIcon = () => (
@@ -128,7 +137,16 @@ const NavLink = ({
   }
 
   return (
-    <Link key={name} href={href} className={linkClassName} title={mode === 'collapse' ? name : ''}>
+    <Link
+      key={name}
+      href={href}
+      className={linkClassName}
+      title={mode === 'collapse' ? name : ''}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
       {renderIcon()}
       <span
         className={cn(

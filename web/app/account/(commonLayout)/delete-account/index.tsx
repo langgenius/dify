@@ -4,15 +4,19 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
 import CheckEmail from './components/check-email'
-import FeedBack from './components/feed-back'
+import { FeedBackContent } from './components/feed-back'
 import VerifyEmail from './components/verify-email'
 
 type DeleteAccountProps = {
+  open?: boolean
   onCancel: () => void
   onConfirm: () => void
 }
 
-export default function DeleteAccount(props: DeleteAccountProps) {
+function DeleteAccountContent({
+  onCancel,
+  onConfirm,
+}: Pick<DeleteAccountProps, 'onCancel' | 'onConfirm'>) {
   const { t } = useTranslation(['accountSettings'])
   const setCountdownLeftTime = useSetCountdownLeftTime()
 
@@ -28,32 +32,39 @@ export default function DeleteAccount(props: DeleteAccountProps) {
     }
   }, [setCountdownLeftTime])
 
-  if (showFeedbackDialog) return <FeedBack onCancel={props.onCancel} onConfirm={props.onConfirm} />
+  if (showFeedbackDialog) return <FeedBackContent onCancel={onCancel} onConfirm={onConfirm} />
 
   return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['account.delete'], { ns: 'accountSettings' })}</DialogTitle>
+      </DialogHeader>
+      {!showVerifyEmail && <CheckEmail onCancel={onCancel} onConfirm={handleEmailCheckSuccess} />}
+      {showVerifyEmail && (
+        <VerifyEmail
+          onCancel={onCancel}
+          onConfirm={() => {
+            setShowFeedbackDialog(true)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+export default function DeleteAccount({ open = true, onCancel, onConfirm }: DeleteAccountProps) {
+  return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onCancel()
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
       }}
     >
       <DialogContent
         backdropProps={{ className: 'bg-background-overlay-backdrop backdrop-blur-[6px]' }}
       >
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['account.delete'], { ns: 'accountSettings' })}</DialogTitle>
-        </DialogHeader>
-        {!showVerifyEmail && (
-          <CheckEmail onCancel={props.onCancel} onConfirm={handleEmailCheckSuccess} />
-        )}
-        {showVerifyEmail && (
-          <VerifyEmail
-            onCancel={props.onCancel}
-            onConfirm={() => {
-              setShowFeedbackDialog(true)
-            }}
-          />
-        )}
+        <DeleteAccountContent onCancel={onCancel} onConfirm={onConfirm} />
       </DialogContent>
     </Dialog>
   )

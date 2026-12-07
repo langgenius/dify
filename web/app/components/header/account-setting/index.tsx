@@ -11,13 +11,15 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { lazy, Suspense, useRef } from 'react'
+import { lazy, Suspense, useDeferredValue, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
 import CustomPage from '@/app/components/custom/custom-page'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
 import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
+import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import {
   currentWorkspaceAtom,
@@ -28,14 +30,13 @@ import {
 import { env } from '@/env'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/feature-flag'
-import { useChannelDocLink } from '@/features/contacts/im-platform/use-channel-doc-link'
 import { canReadNetworkAccessAtom } from '@/features/network-access/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import AccessRulesPage from './access-rules-page'
 import IpPoliciesPage from './ip-policies-page'
-import MembersPage from './members-page'
+import { MembersPage } from './members-page'
 import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
@@ -52,6 +53,7 @@ const iconClassName = `
 `
 
 type IAccountSettingProps = {
+  open?: boolean
   onCancelAction: () => void
   activeTab: AccountSettingTab
   onTabChangeAction: (tab: AccountSettingTab) => void
@@ -68,10 +70,28 @@ type GroupItem = {
 }
 
 export default function AccountSetting({
+  open = true,
   onCancelAction,
   activeTab,
   onTabChangeAction,
 }: IAccountSettingProps) {
+  const { t } = useTranslation(['navigation'])
+
+  return (
+    <MenuDialog
+      open={open}
+      title={t(($) => $['settings.settings'], { ns: 'navigation' })}
+      onClose={onCancelAction}
+    >
+      <AccountSettingContent activeTab={activeTab} onTabChangeAction={onTabChangeAction} />
+    </MenuDialog>
+  )
+}
+
+function AccountSettingContent({
+  activeTab,
+  onTabChangeAction,
+}: Pick<IAccountSettingProps, 'activeTab' | 'onTabChangeAction'>) {
   const { t } = useTranslation([
     'appLog',
     'billing',
@@ -83,7 +103,7 @@ export default function AccountSetting({
   ])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
   const enableReplaceWebAppLogo = featuresQuery.data?.can_replace_logo
-  const docLink = useChannelDocLink()
+  const docLink = useDocLink()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -122,6 +142,10 @@ export default function AccountSetting({
       return ACCOUNT_SETTING_TAB.MEMBERS
     return activeTab
   })()
+  // Deferring the suspended tab selection prevents synchronous store updates (such as URL state)
+  // from tearing down the current settings panel into a Suspense fallback on tab changes.
+  const deferredMenu = useDeferredValue(activeMenu)
+  const isMenuTransitioning = deferredMenu !== activeMenu
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const settingItems: GroupItem[] = [
@@ -240,129 +264,124 @@ export default function AccountSetting({
   ]
 
   return (
-    <MenuDialog
-      title={t(($) => $['settings.settings'], { ns: 'navigation' })}
-      onClose={onCancelAction}
-    >
-      <div className="mx-auto flex h-screen w-full max-w-270 px-4">
-        <div className="flex w-11 shrink-0 flex-col pe-2 sm:w-56 sm:ps-4 sm:pe-6">
-          <div className="invisible mt-6 mb-8 flex h-9.5 items-center px-3 title-2xl-semi-bold whitespace-nowrap text-text-primary sm:visible">
-            {t(($) => $['settings.settings'], { ns: 'navigation' })}
-          </div>
-          <div className="w-full">
-            {menuItems.map((menuItem) => (
-              <div
-                key={menuItem.key}
-                className={cn(menuItem.key === 'workspace-group' ? 'mb-2' : 'mt-2')}
-              >
-                {menuItem.name && (
-                  <div className="hidden h-7 items-center px-3 system-xs-medium-uppercase text-text-tertiary sm:flex">
-                    {menuItem.name}
-                  </div>
-                )}
-                <div
-                  className={cn(
-                    menuItem.key === 'user-group' && 'border-t border-divider-subtle pt-3',
-                  )}
-                >
-                  {menuItem.items.map((item) => (
-                    <button
-                      type="button"
-                      key={item.key}
-                      className={cn(
-                        'mb-0.5 flex h-8 w-full items-center justify-center rounded-lg px-2 text-start text-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden sm:justify-start sm:px-3',
-                        activeMenu === item.key
-                          ? 'bg-state-base-active system-sm-semibold text-components-menu-item-text-active'
-                          : 'system-sm-medium text-components-menu-item-text',
-                      )}
-                      aria-label={item.name}
-                      aria-current={activeMenu === item.key ? 'page' : undefined}
-                      title={item.name}
-                      onClick={() => {
-                        onTabChangeAction(item.key)
-                      }}
-                    >
-                      {activeMenu === item.key ? item.activeIcon : item.icon}
-                      <div className="hidden truncate sm:block">{item.name}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+    <div className="mx-auto flex h-screen w-full max-w-270 px-4">
+      <div className="flex w-11 shrink-0 flex-col pe-2 sm:w-56 sm:ps-4 sm:pe-6">
+        <div className="invisible mt-6 mb-8 flex h-9.5 items-center px-3 title-2xl-semi-bold whitespace-nowrap text-text-primary sm:visible">
+          {t(($) => $['settings.settings'], { ns: 'navigation' })}
         </div>
-        <div className="relative flex min-h-0 min-w-0 flex-1">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 inset-s-full w-screen bg-components-panel-bg"
-          />
-          <ScrollArea className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-components-panel-bg">
-            {activeMenu !== ACCOUNT_SETTING_TAB.IP_POLICIES && (
-              <div className="mx-4 flex min-h-15 shrink-0 items-end bg-components-panel-bg pe-12 pt-8 pb-2 sm:mx-8">
-                <div className="min-w-0 flex-1">
-                  <h3 className="title-2xl-semi-bold text-text-primary">
-                    {activeItem?.title ?? activeItem?.name}
-                  </h3>
-                  {activeItem?.description && (
-                    <p className="mt-1 system-sm-regular wrap-break-word whitespace-normal text-text-tertiary">
-                      {activeItem.description}
-                      {activeItem?.docLink && (
-                        <a
-                          href={activeItem.docLink.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="ms-0.5 inline-flex items-center text-text-accent focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                        >
-                          {activeItem.docLink.label}
-                          <span aria-hidden className="i-ri-external-link-line size-3" />
-                        </a>
-                      )}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-            <ScrollAreaViewport
-              ref={scrollContainerRef}
-              style={{ overflowX: 'hidden' }}
-              className="min-h-0 flex-1 overscroll-contain"
+        <div className="w-full">
+          {menuItems.map((menuItem) => (
+            <div
+              key={menuItem.key}
+              className={cn(menuItem.key === 'workspace-group' ? 'mb-2' : 'mt-2')}
             >
-              <ScrollAreaContent
-                style={{ minWidth: 0 }}
-                className="min-h-full w-full max-w-full pb-4"
-              >
-                <div className="max-w-full min-w-0 px-4 pt-6 sm:px-8">
-                  {/* First-use translations and queries must not suspend the dialog shell. */}
-                  <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
-                    {activeMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM && (
-                      <ContactsImPlatformAccountSettingPage
-                        canManage={isCurrentWorkspaceManager}
-                        organizationId={currentWorkspace.id}
-                      />
-                    )}
-                    {activeMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
-                      <PermissionsPage containerRef={scrollContainerRef} />
-                    )}
-                    {activeMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET && <AccessRulesPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && <ResourceAccessTokenPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
-                      <WorkflowLogArchivesPage />
-                    )}
-                    {activeMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
-                    {activeMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
-                  </Suspense>
+              {menuItem.name && (
+                <div className="hidden h-7 items-center px-3 system-xs-medium-uppercase text-text-tertiary sm:flex">
+                  {menuItem.name}
                 </div>
-              </ScrollAreaContent>
-            </ScrollAreaViewport>
-            <ScrollAreaScrollbar>
-              <ScrollAreaThumb />
-            </ScrollAreaScrollbar>
-          </ScrollArea>
+              )}
+              <div
+                className={cn(
+                  menuItem.key === 'user-group' && 'border-t border-divider-subtle pt-3',
+                )}
+              >
+                {menuItem.items.map((item) => (
+                  <button
+                    type="button"
+                    key={item.key}
+                    className={cn(
+                      'mb-0.5 flex h-8 w-full items-center justify-center rounded-lg px-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:justify-start sm:px-3',
+                      activeMenu === item.key
+                        ? 'bg-state-base-active system-sm-semibold text-components-menu-item-text-active'
+                        : 'system-sm-medium text-components-menu-item-text',
+                    )}
+                    aria-label={item.name}
+                    aria-current={activeMenu === item.key ? 'page' : undefined}
+                    title={item.name}
+                    onClick={() => {
+                      onTabChangeAction(item.key)
+                    }}
+                  >
+                    {activeMenu === item.key ? item.activeIcon : item.icon}
+                    <div className="hidden truncate sm:block">{item.name}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
-    </MenuDialog>
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 inset-s-full w-screen bg-components-panel-bg"
+        />
+        <ScrollArea className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-components-panel-bg">
+          {activeMenu !== ACCOUNT_SETTING_TAB.IP_POLICIES && (
+            <div className="mx-4 flex min-h-15 shrink-0 items-end bg-components-panel-bg pe-12 pt-8 pb-2 sm:mx-8">
+              <div className="min-w-0 flex-1">
+                <h3 className="title-2xl-semi-bold text-text-primary">
+                  {activeItem?.title ?? activeItem?.name}
+                </h3>
+                {activeItem?.description && (
+                  <p className="mt-1 system-sm-regular wrap-break-word whitespace-normal text-text-tertiary">
+                    {activeItem.description}
+                    {activeItem?.docLink && (
+                      <TextLink href={activeItem.docLink.href} target="_blank" className="ms-0.5">
+                        {activeItem.docLink.label}
+                      </TextLink>
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+          <ScrollAreaViewport
+            ref={scrollContainerRef}
+            style={{ overflowX: 'hidden' }}
+            className="min-h-0 flex-1 overscroll-contain"
+          >
+            <ScrollAreaContent
+              style={{ minWidth: 0 }}
+              className="min-h-full w-full max-w-full pb-4"
+            >
+              <div
+                aria-busy={isMenuTransitioning || undefined}
+                className={cn(
+                  'max-w-full min-w-0 px-4 pt-6 sm:px-8',
+                  isMenuTransitioning && 'opacity-60 transition-opacity',
+                )}
+              >
+                {/* First-use translations and queries must not suspend the dialog shell. */}
+                <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+                  {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM && (
+                    <ContactsImPlatformAccountSettingPage
+                      canManage={isCurrentWorkspaceManager}
+                      organizationId={currentWorkspace.id}
+                    />
+                  )}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
+                    <PermissionsPage containerRef={scrollContainerRef} />
+                  )}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.PERMISSION_SET && <AccessRulesPage />}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && <ResourceAccessTokenPage />}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.BILLING && <BillingPage />}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
+                    <WorkflowLogArchivesPage />
+                  )}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
+                </Suspense>
+              </div>
+            </ScrollAreaContent>
+          </ScrollAreaViewport>
+          <ScrollAreaScrollbar>
+            <ScrollAreaThumb />
+          </ScrollAreaScrollbar>
+        </ScrollArea>
+      </div>
+    </div>
   )
 }

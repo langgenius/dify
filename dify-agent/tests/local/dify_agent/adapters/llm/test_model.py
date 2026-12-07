@@ -24,6 +24,7 @@ from opentelemetry.trace import StatusCode
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior, UserError
 from pydantic_ai.messages import (
+    CompactionPart,
     FilePart,
     InstructionPart,
     ImageUrl,
@@ -649,6 +650,7 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                         tool_call_id="tool-1",
                     ),
                     RetryPromptPart(content="try again", tool_name="lookup", tool_call_id="tool-1"),
+                    CompactionPart(content="Earlier turns established the city."),
                 ]
             ),
             ModelResponse(
@@ -716,7 +718,11 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["prompt_messages"][1]["content"], "hello")
             self.assertEqual(data["prompt_messages"][2]["role"], "tool")
             self.assertEqual(data["prompt_messages"][3]["role"], "tool")
-            self.assertEqual(data["prompt_messages"][4]["role"], "assistant")
+            summary = data["prompt_messages"][4]
+            self.assertEqual(summary["role"], "user")
+            self.assertIn("<pyai:conversation_summary>", summary["content"])
+            self.assertIn("Earlier turns established the city.", summary["content"])
+            self.assertEqual(data["prompt_messages"][5]["role"], "assistant")
             return build_stream_response(
                 LLMResultChunk(
                     model="demo-model",
@@ -1213,6 +1219,151 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.model_name, "demo-model")
         self.assertEqual(cast(TextPart, response.parts[0]).content, "adapter response")
 
+    async def test_tool_round_replays_original_signed_message(self) -> None:
+        tool = _tool_call("lookup", "{}", call_id="call-1")
+        block = TextPromptMessageContent(data="", opaque_body={"signature": "test-signature"})
+        reply = AssistantPromptMessage(content=[block], opaque_body=False, tool_calls=[tool])
+        chunks = [
+            *single_text_chunk("before"),
+            LLMResultChunk(model="demo-model", delta=LLMResultChunkDelta(index=1, message=reply)),
+            *single_text_chunk("after"),
+        ]
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content)["target"]["prompt_messages"])
+            return build_stream_response(*(chunks if len(requests) == 1 else single_text_chunk("done")))
+
+        async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+            adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+            messages: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart("look up")])]
+            response = await adapter.request(messages, None, ModelRequestParameters())
+            messages.extend([response, ModelRequest(parts=[ToolReturnPart("lookup", "result", "call-1")])])
+            await adapter.request(messages, None, ModelRequestParameters())
+            fresh_adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+            await fresh_adapter.request(messages, None, ModelRequestParameters())
+
+        replayed = AssistantPromptMessage.model_validate(requests[1][1])
+        self.assertIs(replayed.opaque_body, False)
+        self.assertEqual(
+            replayed.content, [TextPromptMessageContent(data="before"), block, TextPromptMessageContent(data="after")]
+        )
+        self.assertEqual(replayed.tool_calls, [tool])
+        self.assertEqual(requests[1][2]["tool_call_id"], "call-1")
+        self.assertNotIn("test-signature", json.dumps(requests[2]))
+
+    async def test_unsigned_text_blocks_in_a_tool_round_replay_as_plain_text(self) -> None:
+        requests = []
+        reply = AssistantPromptMessage(
+            content=[TextPromptMessageContent(data="checking")], tool_calls=[_tool_call("lookup", "{}")]
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content)["target"]["prompt_messages"])
+            return build_stream_response(
+                LLMResultChunk(model="demo-model", delta=LLMResultChunkDelta(index=0, message=reply))
+            )
+
+        async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+            adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+            messages: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart("look up")])]
+            async with adapter.request_stream(messages, None, ModelRequestParameters()) as stream:
+                async for _ in stream:
+                    pass
+                messages.append(stream.get())
+            messages.append(ModelRequest(parts=[ToolReturnPart("lookup", "result", "lookup")]))
+            await adapter.request(messages, None, ModelRequestParameters())
+        self.assertEqual(requests[1][1]["content"], "checking")
+
+    async def test_agent_runs_fragmented_tool_call_and_replays_signed_content(self) -> None:
+        for fragment_id in ("call-1", ""):
+            with self.subTest(fragment_id=fragment_id):
+                requests = []
+                seen_queries = []
+                block = TextPromptMessageContent(data="<think>checking", opaque_body={"signature": "signed"})
+                messages = [
+                    AssistantPromptMessage(
+                        content=[block],
+                        opaque_body=False,
+                        tool_calls=[_tool_call("lookup", '{"query":', call_id="call-1")],
+                    ),
+                    AssistantPromptMessage(
+                        content=" details</think>",
+                        tool_calls=[_tool_call("", '"first"', call_id=fragment_id)],
+                    ),
+                    AssistantPromptMessage(tool_calls=[_tool_call("", "}", call_id=fragment_id)]),
+                ]
+
+                def handler(request: httpx.Request) -> httpx.Response:
+                    requests.append(json.loads(request.content)["target"]["prompt_messages"])
+                    if len(requests) == 1:
+                        return build_stream_response(
+                            *[
+                                LLMResultChunk(
+                                    model="demo-model", delta=LLMResultChunkDelta(index=index, message=message)
+                                )
+                                for index, message in enumerate(messages)
+                            ]
+                        )
+                    return build_stream_response(*single_text_chunk("done"))
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+                    agent = Agent(adapter)
+
+                    @agent.tool_plain
+                    async def lookup(query: str) -> str:
+                        seen_queries.append(query)
+                        return f"result for {query}"
+
+                    result = await agent.run("look up first")
+
+                self.assertEqual(seen_queries, ["first"])
+                self.assertEqual(result.output, "done")
+                self.assertEqual(len(requests), 2)
+                self.assertEqual(
+                    AssistantPromptMessage.model_validate(requests[1][1]),
+                    AssistantPromptMessage(
+                        content=[block, TextPromptMessageContent(data=" details</think>")],
+                        opaque_body=False,
+                        tool_calls=[_tool_call("lookup", '{"query":"first"}', call_id="call-1")],
+                    ),
+                )
+                self.assertEqual(requests[1][2]["tool_call_id"], "call-1")
+                self.assertEqual(requests[1][2]["content"], "result for first")
+
+    async def test_agent_runs_tool_when_its_name_arrives_in_a_later_chunk(self) -> None:
+        requests: list[list[dict[str, object]]] = []
+        queries: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content)["target"]["prompt_messages"])
+            if len(requests) == 1:
+                return build_stream_response(
+                    _tool_chunk(_tool_call("", "", call_id="call-1")),
+                    _tool_chunk(
+                        _tool_call("lookup", '{"query":"hello"}', call_id="call-1"), finish_reason="tool_calls"
+                    ),
+                )
+            return build_stream_response(*single_text_chunk("done"))
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = self.make_provider(http_client=client)
+            agent = Agent(DifyLLMAdapterModel("demo-model", provider, model_provider="ollama"))
+
+            @agent.tool_plain
+            async def lookup(query: str) -> str:
+                queries.append(query)
+                return f"result for {query}"
+
+            result = await agent.run("look up hello")
+
+        self.assertEqual(queries, ["hello"])
+        self.assertEqual(len(requests), 2)
+        tool_results = [(m["tool_call_id"], m["content"]) for m in requests[1] if m["role"] == "tool"]
+        self.assertEqual(tool_results, [("call-1", "result for hello")])
+        self.assertEqual(result.output, "done")
+
     async def test_request_maps_tool_call_only_assistant_history_to_empty_string_content(self) -> None:
         messages = [
             ModelRequest(parts=[SystemPromptPart("request system"), UserPromptPart("hello")]),
@@ -1364,6 +1515,36 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                 ModelResponse(parts=[ThinkingPart(content="<!--dify-deepseek-reasoning-->direct")]),
                 AssistantPromptMessage(content="<think>\n<!--dify-deepseek-reasoning-->direct\n</think>"),
             ),
+            (
+                "unmarked_thinking_with_mid_string_marker",
+                ModelResponse(parts=[ThinkingPart(content="Check <!--dify-deepseek-reasoning--> in logs")]),
+                None,
+            ),
+            (
+                "unmarked_thinking_with_mid_string_marker_and_text",
+                ModelResponse(
+                    parts=[
+                        ThinkingPart(content="Check <!--dify-deepseek-reasoning--> in logs"),
+                        TextPart(content="answer"),
+                    ]
+                ),
+                AssistantPromptMessage(content="answer"),
+            ),
+            (
+                "unmarked_thinking_with_extra_leading_newlines",
+                ModelResponse(parts=[ThinkingPart(content="\n\n<!--dify-deepseek-reasoning-->plan\n")]),
+                None,
+            ),
+            (
+                "unmarked_thinking_with_extra_leading_newlines_and_text",
+                ModelResponse(
+                    parts=[
+                        ThinkingPart(content="\n\n<!--dify-deepseek-reasoning-->plan\n"),
+                        TextPart(content="answer"),
+                    ]
+                ),
+                AssistantPromptMessage(content="answer"),
+            ),
         ]
 
         for name, history, expected_message in cases:
@@ -1402,6 +1583,84 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.text, "adapter response")
                     self.assertEqual(ModelMessagesTypeAdapter.dump_json(messages), original_history)
 
+    async def _assert_streaming_tool_round_thinking_replay(
+        self,
+        *,
+        plugin_id: str,
+        model_provider: str,
+        contents: list[str],
+        content_list: bool,
+        expected_part_kinds: list[str],
+        expected_thinking: str,
+        expected_first_text: str | None,
+        expected_replayed_content: str,
+    ) -> None:
+        tool_call = _tool_call("weather", '{"city":"Paris"}', call_id="tool-1")
+        requests: list[dict[str, object]] = []
+        chunks = [
+            LLMResultChunk(
+                model="demo-model",
+                delta=LLMResultChunkDelta(
+                    index=index,
+                    message=AssistantPromptMessage(
+                        content=[TextPromptMessageContent(data=content)] if content_list else content,
+                    ),
+                ),
+            )
+            for index, content in enumerate(contents)
+        ]
+        chunks.append(_tool_chunk(tool_call, index=len(contents), finish_reason="tool_calls"))
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content))
+            if len(requests) == 1:
+                return build_stream_response(*chunks)
+            return build_stream_response(*single_text_chunk("The temperature is 18C."))
+
+        async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+            adapter = DifyLLMAdapterModel(
+                "demo-model",
+                self.make_provider(plugin_id=plugin_id),
+                model_provider=model_provider,
+            )
+            messages: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart("Check the weather in Paris.")])]
+            async with adapter.request_stream(messages, None, ModelRequestParameters()) as stream:
+                _ = [event async for event in stream]
+                first_response = stream.get()
+
+            self.assertEqual([part.part_kind for part in first_response.parts], expected_part_kinds)
+            self.assertEqual(cast(ThinkingPart, first_response.parts[0]).content, expected_thinking)
+            self.assertEqual(first_response.text, expected_first_text)
+            self.assertEqual(first_response.finish_reason, "tool_call")
+            self.assertEqual(first_response.tool_calls[0].tool_name, "weather")
+            self.assertEqual(first_response.tool_calls[0].args, '{"city":"Paris"}')
+            self.assertEqual(first_response.tool_calls[0].tool_call_id, "tool-1")
+            messages.extend(
+                [
+                    first_response,
+                    ModelRequest(parts=[ToolReturnPart(tool_name="weather", content="18C", tool_call_id="tool-1")]),
+                ]
+            )
+            original_history = ModelMessagesTypeAdapter.dump_json(messages)
+            async with adapter.request_stream(messages, None, ModelRequestParameters()) as stream:
+                _ = [event async for event in stream]
+                second_response = stream.get()
+
+        self.assertEqual(len(requests), 2)
+        self.assertTrue(all(cast(dict[str, object], request["target"])["stream"] for request in requests))
+        prompt_messages = cast(
+            list[dict[str, object]],
+            cast(dict[str, object], requests[1]["target"])["prompt_messages"],
+        )
+        self.assertEqual([message["role"] for message in prompt_messages], ["user", "assistant", "tool"])
+        self.assertEqual(prompt_messages[1]["content"], expected_replayed_content)
+        self.assertEqual(prompt_messages[1]["tool_calls"], [tool_call.model_dump(mode="json")])
+        self.assertEqual(prompt_messages[2]["name"], "weather")
+        self.assertEqual(prompt_messages[2]["tool_call_id"], "tool-1")
+        self.assertEqual(prompt_messages[2]["content"], "18C")
+        self.assertEqual(second_response.text, "The temperature is 18C.")
+        self.assertEqual(ModelMessagesTypeAdapter.dump_json(messages), original_history)
+
     async def test_request_stream_replays_deepseek_thinking_in_tool_round_trip(self) -> None:
         contents = [
             "<th",
@@ -1422,78 +1681,49 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
             "<think>\n<!--dify-deepseek-reasoning-->"
             "\nInspect &lt;/think&gt; and &lt;!--dify-deepseek-reasoning--&gt; safely.\n\n</think>PUBLIC_ANSWER"
         )
-        tool_call = _tool_call("weather", '{"city":"Paris"}', call_id="tool-1")
-
         for content_list in (False, True):
             with self.subTest(content_list=content_list):
-                requests: list[dict[str, object]] = []
-                chunks = [
-                    LLMResultChunk(
-                        model="demo-model",
-                        delta=LLMResultChunkDelta(
-                            index=index,
-                            message=AssistantPromptMessage(
-                                content=[TextPromptMessageContent(data=content)] if content_list else content,
-                            ),
-                        ),
-                    )
-                    for index, content in enumerate(contents)
-                ]
-                chunks.append(_tool_chunk(tool_call, index=len(contents), finish_reason="tool_calls"))
-
-                def handler(request: httpx.Request) -> httpx.Response:
-                    requests.append(json.loads(request.content))
-                    if len(requests) == 1:
-                        return build_stream_response(*chunks)
-                    return build_stream_response(*single_text_chunk("The temperature is 18C."))
-
-                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
-                    adapter = DifyLLMAdapterModel(
-                        "demo-model",
-                        self.make_provider(plugin_id="langgenius/deepseek"),
-                        model_provider="deepseek",
-                    )
-                    messages: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart("Check the weather in Paris.")])]
-                    async with adapter.request_stream(messages, None, ModelRequestParameters()) as stream:
-                        _ = [event async for event in stream]
-                        first_response = stream.get()
-
-                    self.assertEqual(
-                        [part.part_kind for part in first_response.parts], ["thinking", "text", "tool-call"]
-                    )
-                    self.assertEqual(cast(ThinkingPart, first_response.parts[0]).content, expected_thinking)
-                    self.assertEqual(first_response.text, "PUBLIC_ANSWER")
-                    self.assertEqual(first_response.finish_reason, "tool_call")
-                    self.assertEqual(first_response.tool_calls[0].tool_name, "weather")
-                    self.assertEqual(first_response.tool_calls[0].args, '{"city":"Paris"}')
-                    self.assertEqual(first_response.tool_calls[0].tool_call_id, "tool-1")
-                    messages.extend(
-                        [
-                            first_response,
-                            ModelRequest(
-                                parts=[ToolReturnPart(tool_name="weather", content="18C", tool_call_id="tool-1")]
-                            ),
-                        ]
-                    )
-                    original_history = ModelMessagesTypeAdapter.dump_json(messages)
-                    async with adapter.request_stream(messages, None, ModelRequestParameters()) as stream:
-                        _ = [event async for event in stream]
-                        second_response = stream.get()
-
-                self.assertEqual(len(requests), 2)
-                self.assertTrue(all(cast(dict[str, object], request["target"])["stream"] for request in requests))
-                prompt_messages = cast(
-                    list[dict[str, object]],
-                    cast(dict[str, object], requests[1]["target"])["prompt_messages"],
+                await self._assert_streaming_tool_round_thinking_replay(
+                    plugin_id="langgenius/deepseek",
+                    model_provider="deepseek",
+                    contents=contents,
+                    content_list=content_list,
+                    expected_part_kinds=["thinking", "text", "tool-call"],
+                    expected_thinking=expected_thinking,
+                    expected_first_text="PUBLIC_ANSWER",
+                    expected_replayed_content=expected_content,
                 )
-                self.assertEqual([message["role"] for message in prompt_messages], ["user", "assistant", "tool"])
-                self.assertEqual(prompt_messages[1]["content"], expected_content)
-                self.assertEqual(prompt_messages[1]["tool_calls"], [tool_call.model_dump(mode="json")])
-                self.assertEqual(prompt_messages[2]["name"], "weather")
-                self.assertEqual(prompt_messages[2]["tool_call_id"], "tool-1")
-                self.assertEqual(prompt_messages[2]["content"], "18C")
-                self.assertEqual(second_response.text, "The temperature is 18C.")
-                self.assertEqual(ModelMessagesTypeAdapter.dump_json(messages), original_history)
+
+    async def test_request_stream_omits_unmarked_thinking_in_active_tool_round_trip(self) -> None:
+        cases = [
+            (
+                "thinking_only",
+                ["<th", "ink>private ", "plan</thi", "nk>"],
+                ["thinking", "tool-call"],
+                None,
+                "",
+            ),
+            (
+                "thinking_and_text",
+                ["<th", "ink>private ", "plan</thi", "nk>Checking ", "weather"],
+                ["thinking", "text", "tool-call"],
+                "Checking weather",
+                "Checking weather",
+            ),
+        ]
+        for name, contents, expected_part_kinds, expected_first_text, expected_replayed_content in cases:
+            for content_list in (False, True):
+                with self.subTest(name=name, content_list=content_list):
+                    await self._assert_streaming_tool_round_thinking_replay(
+                        plugin_id="langgenius/openai",
+                        model_provider="openai",
+                        contents=contents,
+                        content_list=content_list,
+                        expected_part_kinds=expected_part_kinds,
+                        expected_thinking="private plan",
+                        expected_first_text=expected_first_text,
+                        expected_replayed_content=expected_replayed_content,
+                    )
 
     async def test_request_omits_empty_assistant_history_when_response_has_no_content_or_tool_calls(self) -> None:
         messages = [
@@ -1582,6 +1812,23 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage.prompt_tokens, 6)
         self.assertEqual(usage.completion_tokens, 4)
 
+    def _record_text_or_thinking_event(
+        self,
+        streamed_parts: list[tuple[str, str]],
+        event: object,
+    ) -> None:
+        if isinstance(event, PartStartEvent):
+            assert isinstance(event.part, TextPart | ThinkingPart)
+            streamed_parts.append((event.part.part_kind, event.part.content))
+        elif isinstance(event, PartDeltaEvent):
+            assert isinstance(event.delta, TextPartDelta | ThinkingPartDelta)
+            previous_kind, previous_content = streamed_parts[event.index]
+            self.assertEqual(event.delta.part_delta_kind, previous_kind)
+            streamed_parts[event.index] = (
+                previous_kind,
+                previous_content + (event.delta.content_delta or ""),
+            )
+
     async def test_request_stream_flushes_pending_thinking_tags_only_after_natural_eof(self) -> None:
         inflight_usage = make_usage(prompt_tokens=6, completion_tokens=2)
         final_usage = make_usage(prompt_tokens=6, completion_tokens=4)
@@ -1591,77 +1838,55 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
         ]
         for content, part_kind, initial_content in cases:
             for content_list in (False, True):
-                for usage_in_first_chunk in (False, True):
-                    for stop_early in (False, True):
-                        with self.subTest(
-                            content=content,
-                            content_list=content_list,
-                            usage_in_first_chunk=usage_in_first_chunk,
-                            stop_early=stop_early,
-                        ):
-                            chunks = [
-                                LLMResultChunk(
-                                    model="demo-model",
-                                    delta=LLMResultChunkDelta(
-                                        index=0,
-                                        message=AssistantPromptMessage(
-                                            content=[TextPromptMessageContent(data=content)]
-                                            if content_list
-                                            else content,
-                                        ),
-                                        usage=inflight_usage if usage_in_first_chunk else None,
+                for stop_early in (False, True):
+                    with self.subTest(
+                        content=content,
+                        content_list=content_list,
+                        stop_early=stop_early,
+                    ):
+                        chunks = [
+                            LLMResultChunk(
+                                model="demo-model",
+                                delta=LLMResultChunkDelta(
+                                    index=0,
+                                    message=AssistantPromptMessage(
+                                        content=[TextPromptMessageContent(data=content)] if content_list else content,
                                     ),
+                                    usage=inflight_usage,
                                 ),
-                                LLMResultChunk(
-                                    model="demo-model",
-                                    delta=LLMResultChunkDelta(
-                                        index=1,
-                                        message=AssistantPromptMessage(content=""),
-                                        usage=final_usage,
-                                        finish_reason="stop",
-                                    ),
+                            ),
+                            LLMResultChunk(
+                                model="demo-model",
+                                delta=LLMResultChunkDelta(
+                                    index=1,
+                                    message=AssistantPromptMessage(content=""),
+                                    usage=final_usage,
+                                    finish_reason="stop",
                                 ),
-                            ]
-                            body = _TrackingResponseBody([build_stream_response(chunk).content for chunk in chunks])
-                            adapter = self.make_streaming_adapter(body)
-                            streamed_parts: list[tuple[str, str]] = []
+                            ),
+                        ]
+                        body = _TrackingResponseBody([build_stream_response(chunk).content for chunk in chunks])
+                        adapter = self.make_streaming_adapter(body)
+                        streamed_parts: list[tuple[str, str]] = []
 
-                            async with adapter.request_stream(
-                                [ModelRequest(parts=[UserPromptPart("hello")])], None, ModelRequestParameters()
-                            ) as stream:
-                                async for event in stream:
-                                    # Final part snapshots can mask a missing flush delta.
-                                    if isinstance(event, PartStartEvent):
-                                        assert isinstance(event.part, TextPart | ThinkingPart)
-                                        streamed_parts.append((event.part.part_kind, event.part.content))
-                                    elif isinstance(event, PartDeltaEvent):
-                                        assert isinstance(event.delta, TextPartDelta | ThinkingPartDelta)
-                                        previous_kind, previous_content = streamed_parts[event.index]
-                                        self.assertEqual(event.delta.part_delta_kind, previous_kind)
-                                        streamed_parts[event.index] = (
-                                            previous_kind,
-                                            previous_content + (event.delta.content_delta or ""),
-                                        )
-                                    if stop_early:
-                                        break
+                        async with adapter.request_stream(
+                            [ModelRequest(parts=[UserPromptPart("hello")])], None, ModelRequestParameters()
+                        ) as stream:
+                            async for event in stream:
+                                # Final part snapshots can mask a missing flush delta.
+                                self._record_text_or_thinking_event(streamed_parts, event)
+                                if stop_early:
+                                    break
 
-                            response = stream.get()
-                            expected_parts = [(part_kind, initial_content if stop_early else initial_content + "</thi")]
-                            self.assertEqual(streamed_parts, expected_parts)
-                            self.assertEqual(
-                                [
-                                    (part.part_kind, cast(TextPart | ThinkingPart, part).content)
-                                    for part in response.parts
-                                ],
-                                expected_parts,
-                            )
-                            self.assertEqual(body.close_count, 1)
-                            if stop_early:
-                                self.assertEqual(
-                                    adapter.accumulated_usage, inflight_usage if usage_in_first_chunk else None
-                                )
-                            else:
-                                self.assertEqual(adapter.accumulated_usage, final_usage)
+                        response = stream.get()
+                        expected_parts = [(part_kind, initial_content if stop_early else initial_content + "</thi")]
+                        self.assertEqual(streamed_parts, expected_parts)
+                        self.assertEqual(
+                            [(part.part_kind, cast(TextPart | ThinkingPart, part).content) for part in response.parts],
+                            expected_parts,
+                        )
+                        self.assertEqual(body.close_count, 1)
+                        self.assertEqual(adapter.accumulated_usage, inflight_usage if stop_early else final_usage)
 
     async def test_request_stream_closes_gateway_body_after_consumer_error_without_masking_it(self) -> None:
         body = _TrackingResponseBody(
@@ -1790,49 +2015,63 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(adapter.accumulated_usage, make_usage(prompt_tokens=6, completion_tokens=4))
 
     async def test_request_closes_gateway_body_after_mapping_error_without_masking_it(self) -> None:
-        chunk = LLMResultChunk(
-            model="demo-model",
-            delta=LLMResultChunkDelta(
-                index=0,
-                message=AssistantPromptMessage(
-                    content=[
-                        TextPromptMessageContent(data="before<think>plan</thi"),
-                        ImagePromptMessageContent(
-                            format="png",
-                            mime_type="image/png",
-                            url="https://example.com/assistant.png",
-                        ),
-                    ],
+        chunks = [
+            LLMResultChunk(
+                model="demo-model",
+                delta=LLMResultChunkDelta(
+                    index=0,
+                    message=AssistantPromptMessage(
+                        content=[TextPromptMessageContent(data="before<think>plan</thi")],
+                    ),
+                    usage=make_usage(),
                 ),
-                usage=make_usage(),
             ),
-        )
+            LLMResultChunk(
+                model="demo-model",
+                delta=LLMResultChunkDelta(
+                    index=1,
+                    message=AssistantPromptMessage(
+                        content=[
+                            ImagePromptMessageContent(
+                                format="png",
+                                mime_type="image/png",
+                                url="https://example.com/assistant.png",
+                            ),
+                        ],
+                    ),
+                ),
+            ),
+        ]
         for stream_response in (False, True):
             for close_error in (None, RuntimeError("gateway response close failed")):
                 with self.subTest(stream=stream_response, close_error=close_error):
-                    body = _TrackingResponseBody([build_stream_response(chunk).content], close_error=close_error)
+                    body = _TrackingResponseBody(
+                        [build_stream_response(chunk).content for chunk in chunks],
+                        close_error=close_error,
+                    )
                     adapter = self.make_streaming_adapter(body)
 
                     with self.assertRaisesRegex(UnexpectedModelBehavior, "URL-based assistant multimodal") as context:
                         messages = [ModelRequest(parts=[UserPromptPart("hello")])]
                         if stream_response:
-                            events = []
+                            streamed_parts: list[tuple[str, str]] = []
                             async with adapter.request_stream(
                                 messages, None, ModelRequestParameters()
                             ) as streamed_response:
                                 async for event in streamed_response:
-                                    events.append(event)
+                                    self._record_text_or_thinking_event(streamed_parts, event)
                         else:
                             await adapter.request(messages, None, ModelRequestParameters())
 
                     if stream_response:
-                        self.assertEqual(events, [])
+                        expected_parts = [("text", "before"), ("thinking", "plan")]
+                        self.assertEqual(streamed_parts, expected_parts)
                         self.assertEqual(
                             [
                                 (part.part_kind, cast(TextPart | ThinkingPart, part).content)
                                 for part in streamed_response.get().parts
                             ],
-                            [("text", "before"), ("thinking", "plan")],
+                            expected_parts,
                         )
                     self.assertEqual(body.close_count, 1)
                     self.assertEqual(adapter.accumulated_usage, make_usage())
@@ -2041,6 +2280,31 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                 "thinking_whitespace",
                 ["<think>\nreasoning\n</think>answer"],
                 [("thinking", "\nreasoning\n"), ("text", "answer")],
+            ),
+            (
+                "earlier_lt_before_split_stray_close",
+                ["a < b </th", "ink>after"],
+                [("text", "a < b after")],
+            ),
+            (
+                "earlier_lt_before_split_close_in_thinking",
+                ["<think>a < b </th", "ink>after"],
+                [("thinking", "a < b "), ("text", "after")],
+            ),
+            (
+                "earlier_lt_before_split_open",
+                ["a < b <th", "ink>plan</think>after"],
+                [("text", "a < b "), ("thinking", "plan"), ("text", "after")],
+            ),
+            (
+                "false_prefix_recovery_in_text",
+                ["<th>cell</th", ">"],
+                [("text", "<th>cell</th>")],
+            ),
+            (
+                "false_prefix_recovery_in_thinking",
+                ["<think><th>cell</th", ">plan</think>after"],
+                [("thinking", "<th>cell</th>plan"), ("text", "after")],
             ),
         ]
 

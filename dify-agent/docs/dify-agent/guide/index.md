@@ -43,7 +43,7 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_REDIS_URL` | `redis://localhost:6379/0` | Redis connection URL. |
 | `DIFY_AGENT_REDIS_PREFIX` | `dify-agent` | Prefix for Redis record and event keys. |
 | `DIFY_AGENT_SHUTDOWN_GRACE_SECONDS` | `30` | Seconds to wait for active local runs during graceful shutdown before cancellation. |
-| `DIFY_AGENT_RUN_RETENTION_SECONDS` | `7200` | Seconds to retain Redis run records, event streams, cancellation intents, and idempotency claims after their last write; defaults to 2 hours. |
+| `DIFY_AGENT_RUN_RETENTION_SECONDS` | `7200` | Retention window in seconds shared by Redis run records, event streams, cancellation intents, and idempotency claims; defaults to 2 hours. |
 | `DIFY_AGENT_RUN_EVENT_STREAM_MAX_LENGTH` | `5000` | Approximate target maximum for replayable events retained in each per-run Redis Stream. |
 | `DIFY_AGENT_STREAM_TEXT_DELTA_COALESCING_ENABLED` | `true` | Set `false` to publish each text delta without coalescing. |
 | `DIFY_AGENT_STREAM_TEXT_DELTA_FLUSH_INTERVAL_MS` | `100` | Soft debounce interval for compatible text deltas. Already-ready source events may continue to merge after this interval; a waiting source triggers the timed flush. Must be greater than zero; use `DIFY_AGENT_STREAM_TEXT_DELTA_COALESCING_ENABLED=false` to disable coalescing. |
@@ -61,7 +61,7 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_LOCAL_SANDBOX_MATERIALIZED_HOME_ROOT` | `/home/dify` | Root directory, on the Local shellctl filesystem, for per-Binding materialized Homes. |
 | `DIFY_AGENT_LOCAL_SANDBOX_WORKSPACE_ROOT` | `/workspace` | Root directory, on the Local shellctl filesystem, for mutable Workspaces. |
 | `DIFY_AGENT_LOCAL_SANDBOX_HOME_SNAPSHOT_ROOT` | `/home/dify/.snapshots` | Root directory, on the Local shellctl filesystem, for immutable Home Snapshots. |
-| `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_ENDPOINT` | empty | Enterprise Gateway endpoint required by configuration. Default-Home Bindings are supported; immutable Home Snapshot operations remain unsupported. |
+| `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_ENDPOINT` | empty | Enterprise Gateway endpoint required by configuration. Home Snapshot support depends on the Gateway's storage configuration. |
 | `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_AUTH_TOKEN` | empty | Optional `X-Inner-Api-Key` sent to the Enterprise Gateway. |
 | `DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_TIMEOUT` | `30` | Enterprise control-plane timeout in seconds. |
 | `DIFY_AGENT_ENTERPRISE_SANDBOX_PROXY_TIMEOUT` | `60` | Enterprise shellctl-proxy timeout in seconds. |
@@ -70,10 +70,11 @@ in [E2B runtime metering](runtime-metering.md).
 | `DIFY_AGENT_E2B_ACTIVE_TIMEOUT_SECONDS` | `3600` | Maximum continuous active time for the RuntimeLease spanning one complete Agent run. Its default intentionally matches `DIFY_AGENT_RUN_TIMEOUT_SECONDS`, but the settings are independently configurable. Binding resources pause on timeout; this setting does not own the run terminal state and is not a retention TTL. |
 | `DIFY_AGENT_E2B_SHELLCTL_PORT` | `5004` | shellctl port exposed by the E2B template. |
 | `DIFY_AGENT_SHELL_REDACT_PATTERNS` | empty | JSON array of additional regex patterns redacted from Shell output. |
-| `DIFY_AGENT_STUB_API_BASE_URL` | empty | HTTP(S) Agent Stub API base URL reachable from the Sandbox. It may be the service root or `/agent-stub`. Enables `DIFY_AGENT_STUB_*` env injection for user `shell.run` jobs. |
-| `DIFY_AGENT_SANDBOX_FILES_BASE_URL` | empty | Dify API base URL reachable from the Sandbox for signed `/files/*` upload/download bytes, including Config file and skill pulls. Required when Agent Stub file operations are enabled. May include an ingress path prefix, but not a query or fragment. |
+| `DIFY_AGENT_STUB_CHANNEL_MODE` | `auto` | Controls how sandbox jobs reach Agent Stub: `auto` prefers the shellctl reverse tunnel when `GET /healthz` advertises `tunnel_v1` and falls back to direct HTTP(S) if configured; `tunnel` requires the reverse tunnel, never mounts external `/agent-stub/*` routes, and fails fast without falling back; `direct` uses only direct HTTP(S) with JWE tokens. |
+| `DIFY_AGENT_STUB_API_BASE_URL` | empty | Direct HTTP(S) Agent Stub API base URL reachable from the Sandbox (service root or `/agent-stub`). Used in `direct` mode and as the fallback in `auto` mode; ignored in `tunnel` mode. External `/agent-stub/*` routes are mounted only when `DIFY_AGENT_STUB_CHANNEL_MODE != "tunnel"` and this URL is set. |
+| `DIFY_AGENT_SANDBOX_FILES_BASE_URL` | empty | Dify API base URL reachable from the Sandbox for signed `/files/*` upload/download bytes, including Config file and skill pulls. Required whenever `DIFY_AGENT_INNER_API_KEY` is set and Agent Stub is reachable (either `DIFY_AGENT_STUB_API_BASE_URL` is set, or `DIFY_AGENT_STUB_CHANNEL_MODE != "direct"` with a configured runtime backend). Signed file bytes still travel directly to this URL in tunnel mode. May include an ingress path prefix, but not a query or fragment. |
 | `DIFY_AGENT_STUB_UPLOAD_FILE_SIZE_LIMIT` | `50` | Agent service-owned maximum size in MiB for Agent Stub uploads and plugin tool `BLOB` persistence. The service converts it to bytes and sends it to Dify API as the required `max_size` used to sign a size-limited upload URL. Oversized plugin blobs return a text observation without allocating an upload URL. |
-| `DIFY_AGENT_SERVER_SECRET_KEY` | empty | Security-sensitive server-wide root secret used to derive the JWE encryption key for Agent Stub bearer tokens; required when `DIFY_AGENT_STUB_API_BASE_URL` is set. The supplied default config uses a development value; set a unique unpadded base64url 32-byte secret in production. |
+| `DIFY_AGENT_SERVER_SECRET_KEY` | empty | Security-sensitive server-wide root secret used to derive the JWE encryption key for direct-mode Agent Stub bearer tokens; required when `DIFY_AGENT_STUB_CHANNEL_MODE != "tunnel"` and `DIFY_AGENT_STUB_API_BASE_URL` is set (optional in tunnel-only deployments). The supplied default config uses a development value; set a unique unpadded base64url 32-byte secret in production. |
 | `DIFY_AGENT_OUTBOUND_HTTP_CONNECT_TIMEOUT` | `10` | Shared outbound HTTP connect timeout in seconds. |
 | `DIFY_AGENT_OUTBOUND_HTTP_READ_TIMEOUT` | `600` | Shared outbound HTTP read timeout in seconds. |
 | `DIFY_AGENT_OUTBOUND_HTTP_WRITE_TIMEOUT` | `30` | Shared outbound HTTP write timeout in seconds. |
@@ -185,19 +186,28 @@ DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=replace-with-shellctl-token
 DIFY_AGENT_LOCAL_SANDBOX_MATERIALIZED_HOME_ROOT=/tmp/dify-agent/materialized-homes
 DIFY_AGENT_LOCAL_SANDBOX_WORKSPACE_ROOT=/tmp/dify-agent/workspaces
 DIFY_AGENT_LOCAL_SANDBOX_HOME_SNAPSHOT_ROOT=/tmp/dify-agent/home-snapshots
+DIFY_AGENT_STUB_CHANNEL_MODE=auto
 DIFY_AGENT_STUB_API_BASE_URL=https://agent.example.com/agent-stub
 DIFY_AGENT_SANDBOX_FILES_BASE_URL=https://dify.example.com
 DIFY_AGENT_STUB_UPLOAD_FILE_SIZE_LIMIT=50
-# This is security-sensitive: it derives the JWE encryption key for Agent Stub bearer tokens.
-# Replace this development default in production.
+# This is security-sensitive: it derives the JWE encryption key for direct-mode Agent Stub bearer tokens.
+# Replace this development default in production (optional in tunnel-only deployments).
 # Generate one with: python -c 'import secrets; print(secrets.token_urlsafe(32))'
 DIFY_AGENT_SERVER_SECRET_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY
 ```
 
-The two Sandbox-facing base URLs have different owners. Agent Stub control
-requests use `DIFY_AGENT_STUB_API_BASE_URL`; signed file bytes use
-`DIFY_AGENT_SANDBOX_FILES_BASE_URL`. `DIFY_AGENT_INNER_API_URL` remains a
-trusted service-to-service URL and is never returned to the Sandbox.
+The two Sandbox-facing URLs have different roles. In `tunnel` mode (and in `auto`
+mode when `shellctl` advertises `tunnel_v1`), Agent Stub control requests travel
+from the Sandbox CLI over a local Unix domain socket into `shellctl` and back to
+the Agent Backend's in-process embedded Agent Stub ASGI app over a reversed
+HTTP/2-over-WebSocket tunnel — `DIFY_AGENT_STUB_API_BASE_URL` and
+`DIFY_AGENT_SERVER_SECRET_KEY` are not required, and the Agent Backend does not
+need to expose `/agent-stub/*` externally. In `direct` mode (or `auto` fallback
+against legacy `shellctl` without `tunnel_v1`), Agent Stub control requests use
+`DIFY_AGENT_STUB_API_BASE_URL` with JWE bearer tokens derived from
+`DIFY_AGENT_SERVER_SECRET_KEY`. In all modes, signed file bytes travel directly
+to `DIFY_AGENT_SANDBOX_FILES_BASE_URL`, and `DIFY_AGENT_INNER_API_URL` remains
+a trusted service-to-service URL that is never returned to the Sandbox.
 
 Config file and skill pulls use the same split: Agent Stub authorizes the
 Config target and returns a short-lived URL, then the Sandbox fetches the bytes
@@ -207,8 +217,13 @@ Removing Agent Stub gRPC is a breaking transport migration: replace every
 `grpc://` Agent Stub URL with HTTP(S), remove
 `DIFY_AGENT_STUB_GRPC_BIND_ADDRESS`, and deploy without a gRPC fallback.
 
-For a remote Sandbox, expose only `/agent-stub/*` from Agent Backend and the
-existing `/files/*` Dify API data plane. The `/files/*` ingress must preserve
+For a remote Sandbox in tunnel-only mode (`DIFY_AGENT_STUB_CHANNEL_MODE=tunnel`,
+or `auto` with `DIFY_AGENT_STUB_API_BASE_URL` unset), external `/agent-stub/*`
+routes are not mounted on the Agent Backend; only the existing `/files/*` Dify
+API data plane needs to be reachable from the Sandbox. When direct HTTP(S) mode
+is enabled (`DIFY_AGENT_STUB_CHANNEL_MODE != "tunnel"` with
+`DIFY_AGENT_STUB_API_BASE_URL` set), expose only `/agent-stub/*` from Agent
+Backend alongside `/files/*`. The `/files/*` ingress must preserve
 the complete signed query string and set its request-body limit above the
 configured file-size limit to leave room for multipart framing and headers; the
 two limits need not be numerically equal. Use response streaming and timeouts
@@ -251,16 +266,22 @@ only the opaque `backend_binding_ref` resolved by Dify API. See
 [Runtime resources](../concepts/runtime-resources/index.md) for the ownership
 and lifecycle contract.
 
-Run records and event streams use the same `DIFY_AGENT_RUN_RETENTION_SECONDS`
-retention. Status writes refresh the record TTL, and event writes refresh both
-the stream TTL and the corresponding record TTL so active runs that keep
-producing events remain observable. Idempotency claims share that TTL. Event
-appends, accepted cancellation intents, and terminal success/failure/cancellation
-writes refresh a claim only when it is unowned or still belongs to the writing
-run; an older run cannot overwrite a newer owner after claim expiry. Passive
-admission replays extend neither the claim nor the run record TTL. Redis stores
-only the key digest, normalized request fingerprint, and run id for admission,
-never raw keys, layer Config, prompts, snapshots, or credentials.
+Run records, event streams, and pending cancellation intents share the same
+`DIFY_AGENT_RUN_RETENTION_SECONDS` retention. Status writes refresh the record
+TTL, and event writes refresh both the stream TTL and the corresponding record
+TTL so active runs that keep producing events remain observable. While a run is
+`running`, accepted non-terminal event appends also atomically refresh any
+existing pending cancellation intent's TTL alongside the stream and record TTLs;
+they do not create an intent when none exists. Late appends rejected after a
+terminal transition do not refresh retention.
+
+Idempotency claims share that TTL. Event appends, accepted cancellation intents,
+and terminal success/failure/cancellation writes refresh a claim only when it is
+unowned or still belongs to the writing run; an older run cannot overwrite a newer
+owner after claim expiry. Passive admission replays extend neither the claim nor
+the run record TTL. Redis stores only the key digest, normalized request
+fingerprint, and run id for admission, never raw keys, layer Config, prompts,
+snapshots, or credentials.
 
 Text deltas for the same response part and provider metadata are coalesced within a
 soft debounce/size window before being published. The debounce timer flushes
