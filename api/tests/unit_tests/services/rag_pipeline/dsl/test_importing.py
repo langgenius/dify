@@ -263,14 +263,45 @@ class TestRefusedDocuments:
         assert isinstance(result, ImportFailed)
         assert caplog.records == []
 
-    def test_other_refusals_are_logged_with_their_traceback(
+    def test_refusals_after_the_document_and_target_checks_are_logged_with_their_traceback(
         self, slice_: Slice, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.ERROR, logger="services.rag_pipeline.dsl.importing"):
-            slice_.import_content("- a\n- b\n")
+            result = slice_.import_content(_dsl(version="1.0"))
 
+        assert isinstance(result, ImportFailed)
         [record] = caplog.records
         assert record.exc_info is not None
+
+    @pytest.mark.parametrize(
+        ("content", "target"),
+        [(None, None), ("- a\n- b\n", None), ("version: 0.1.0\n", None), (_dsl(), TARGET_ID)],
+        ids=["missing-content", "not-a-mapping", "missing-rag-pipeline", "unknown-target"],
+    )
+    def test_refusals_main_did_not_log_are_not_logged(
+        self, slice_: Slice, caplog: pytest.LogCaptureFixture, content: str | None, target: str | None
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="services.rag_pipeline.dsl.importing"):
+            result = slice_.import_content(content, target_pipeline_id=target)
+
+        assert isinstance(result, ImportFailed)
+        assert caplog.records == []
+
+    def test_a_failed_fetch_is_not_logged_because_the_link_can_carry_tokens(
+        self, slice_: Slice, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="services.rag_pipeline.dsl.importing"):
+            result = slice_.import_url("https://example.com/p.yml?token=secret")
+
+        assert isinstance(result, ImportFailed)
+        assert caplog.records == []
+
+    def test_an_unknown_pending_import_is_not_logged(self, slice_: Slice, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level(logging.DEBUG, logger="services.rag_pipeline.dsl.importing"):
+            result = slice_.service.confirm_import(request_context(), "import-1")
+
+        assert isinstance(result, ImportFailed)
+        assert caplog.records == []
 
     @pytest.mark.parametrize("target", [TARGET_ID, "not-a-uuid"])
     def test_an_unknown_target_is_not_found(self, slice_: Slice, target: str) -> None:

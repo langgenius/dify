@@ -20,7 +20,11 @@ class PipelineNotFoundError(PipelineDslOperationError):
 
 
 class PendingImportError(PipelineDslOperationError):
-    """The pending import is unknown, expired, unreadable, or belongs to another caller."""
+    """The pending import is unknown, expired, unreadable, belongs to another caller, or cannot be removed."""
+
+
+class PendingImportNotFoundError(PendingImportError):
+    """The pending import is unknown, expired, or belongs to another caller."""
 
 
 class PipelineDslDependencyError(PipelineDslOperationError):

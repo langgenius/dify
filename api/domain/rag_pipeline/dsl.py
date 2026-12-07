@@ -19,6 +19,7 @@ import yaml
 from domain.rag_pipeline.errors import (
     ChunkStructureConflictError,
     InvalidPipelineDslError,
+    PipelineDslEnvelopeError,
     PipelineDslSyntaxError,
     PipelineDslWorkflowError,
 )
@@ -158,13 +159,13 @@ class PipelineDsl:
         it has no pipeline data.
         """
         if not isinstance(document, Mapping):
-            raise InvalidPipelineDslError("Invalid YAML format: content must be a mapping")
+            raise PipelineDslEnvelopeError("Invalid YAML format: content must be a mapping")
         version = document.get("version") or CURRENT_PIPELINE_DSL_VERSION
         if not isinstance(version, str):
             raise InvalidPipelineDslError(f"Invalid version type, expected str, got {type(version)}")
         pipeline_source = document.get(PIPELINE_DSL_KIND)
         if not pipeline_source:
-            raise InvalidPipelineDslError("Missing rag_pipeline data in YAML content")
+            raise PipelineDslEnvelopeError("Missing rag_pipeline data in YAML content")
         return cls(
             version=version,
             pipeline_source=pipeline_source,

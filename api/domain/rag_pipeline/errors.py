@@ -13,6 +13,10 @@ class PipelineDslSyntaxError(InvalidPipelineDslError):
     """The document is not YAML. The parser's message can quote the document, secrets included."""
 
 
+class PipelineDslEnvelopeError(InvalidPipelineDslError):
+    """The document is not a mapping, or has no ``rag_pipeline`` section."""
+
+
 class PipelineDslWorkflowError(PipelineDslError):
     """The document's workflow, its variables or its Knowledge Index node cannot be used."""
 

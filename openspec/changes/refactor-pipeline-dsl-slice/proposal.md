@@ -32,7 +32,8 @@ their behavior. There is no canonical spec for knowledge pipeline DSL yet, so th
     error.
 
 Out of scope: who may call the endpoints, the differences between a direct and a confirmed import, the
-request fields that are accepted and ignored, the DSL format and version, and App or snippet DSL behavior.
+request fields that are accepted and ignored, the DSL format and version, and App or snippet DSL behavior,
+except that the shared link fetcher's error is no longer a `ValueError`.
 
 ## Capabilities
 
@@ -47,8 +48,9 @@ request fields that are accepted and ignored, the DSL format and version, and Ap
 
 ## Impact
 
-- Wire: request and response shapes, statuses, expected-failure messages and the exported document are
-  unchanged. The OpenAPI reference drops a `409` on `POST /rag/pipeline/dataset` that `main` never returned.
+- Wire: request and response shapes, statuses and the exported document are unchanged. A few
+  expected-failure messages change wording. The OpenAPI reference drops a `409` on
+  `POST /rag/pipeline/dataset` that `main` never returned.
 - Other callers: creating a knowledge base from a DSL and publishing a customized template use the new use
   cases and keep their results.
 - Data: no migration. Pending imports, remembered dependencies and documents exported before the change stay

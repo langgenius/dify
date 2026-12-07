@@ -3,6 +3,7 @@
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -450,6 +451,68 @@ class TestOverwrite:
 
 
 class TestFailedWrites:
+    @pytest.mark.parametrize("description", [None, 5], ids=["null", "number"])
+    def test_a_conversation_variable_description_that_is_not_text_is_a_workflow_error(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session, description: object
+    ) -> None:
+        variable = {"id": "v1", "name": "topic", "value_type": "string", "value": "x", "description": description}
+
+        with pytest.raises(PipelineDslWorkflowError, match="has no len"):
+            repository.save_import(_write(workflow={"graph": {}, "conversation_variables": [variable]}))
+
+        assert sqlite_session.scalars(select(Pipeline)).all() == []
+
+    @pytest.mark.parametrize(
+        ("settings", "message"),
+        [
+            pytest.param(
+                (replace(HIGH_QUALITY, chunk_structure="x" * 256),),
+                "Invalid knowledge index node: chunk_structure must be at most 255 characters",
+                id="chunk-structure",
+            ),
+            pytest.param(
+                (replace(HIGH_QUALITY, embedding_model="m" * 256),),
+                "Invalid knowledge index node: embedding_model must be at most 255 characters",
+                id="embedding-model",
+            ),
+            pytest.param(
+                (replace(HIGH_QUALITY, embedding_model_provider="p" * 256),),
+                "Invalid knowledge index node: embedding_model_provider must be at most 255 characters",
+                id="embedding-model-provider",
+            ),
+            pytest.param(
+                (replace(ECONOMY, keyword_number=2**31),),
+                "Invalid knowledge index node: keyword_number is out of range",
+                id="keyword-number",
+            ),
+            pytest.param(
+                (replace(HIGH_QUALITY, summary_index_setting={"since": date(2024, 1, 1)}),),
+                "Invalid knowledge index node summary_index_setting: ",
+                id="summary-index-setting",
+            ),
+        ],
+    )
+    def test_a_knowledge_index_value_the_knowledge_base_cannot_store_is_a_workflow_error(
+        self,
+        repository: SQLAlchemyPipelineDslRepository,
+        sqlite_session: Session,
+        settings: tuple[RagPipelineDatasetSettings, ...],
+        message: str,
+    ) -> None:
+        with pytest.raises(PipelineDslWorkflowError) as error:
+            repository.save_import(_write(settings=settings))
+
+        assert str(error.value).startswith(message)
+        assert sqlite_session.scalars(select(Pipeline)).all() == []
+
+    def test_an_icon_the_knowledge_base_cannot_store_is_a_document_error(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        with pytest.raises(InvalidPipelineDslError, match="^Invalid rag_pipeline icon: "):
+            repository.save_import(_write(icon=PipelineIcon(icon=date(2024, 1, 1), icon_type="emoji")))
+
+        assert sqlite_session.scalars(select(Dataset)).all() == []
+
     def test_an_error_before_the_commit_writes_nothing(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:

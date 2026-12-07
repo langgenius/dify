@@ -2,8 +2,10 @@
 
 Invariants:
 
-- Nothing is written before the document, its dependencies, its workflow and its Knowledge Index settings
-  are valid. The pipeline, its draft workflow and its knowledge base are then written in one transaction.
+- The document, its dependencies and its Knowledge Index settings are checked before the write. The
+  pipeline, its draft workflow and its knowledge base are then written in one transaction, which also
+  checks what only the write can (variables, stored sizes, JSON) and rolls back on any refusal, so a
+  refused import leaves nothing written.
 - A confirmed pending import is removed inside that transaction, before it commits, as on ``main``: a
   failed removal fails the import and nothing is written.
 - Effects that cannot join that transaction happen after it commits and never fail the import: the
@@ -20,7 +22,12 @@ from collections.abc import Callable
 from functools import partial
 
 from domain.rag_pipeline.dsl import CURRENT_PIPELINE_DSL_VERSION, PipelineDsl, PipelineIcon
-from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslError, PipelineDslSyntaxError
+from domain.rag_pipeline.errors import (
+    InvalidPipelineDslError,
+    PipelineDslEnvelopeError,
+    PipelineDslError,
+    PipelineDslSyntaxError,
+)
 from machinery.context import RequestContext
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_dataset_reference import restore_dataset_reference
@@ -45,7 +52,7 @@ from services.rag_pipeline.dsl.contracts import (
     PipelineImportWritten,
 )
 from services.rag_pipeline.dsl.errors import (
-    PendingImportError,
+    PendingImportNotFoundError,
     PipelineDslOperationError,
     PipelineDslSourceError,
     PipelineNotFoundError,
@@ -54,6 +61,17 @@ from services.rag_pipeline.dsl.errors import (
 logger = logging.getLogger(__name__)
 
 type _ImportRefusal = PipelineDslError | PipelineDslOperationError
+
+# Refusals main answered without logging: a missing, unreadable, oversized or empty source, text that is not
+# YAML, a document without a pipeline section, an unknown target and an unknown pending import. A source
+# error can carry the URL, and a YAML error can quote the document, secrets included.
+_UNLOGGED_REFUSALS = (
+    PipelineDslSourceError,
+    PipelineDslSyntaxError,
+    PipelineDslEnvelopeError,
+    PipelineNotFoundError,
+    PendingImportNotFoundError,
+)
 
 _DIRECT_IMPORT = ImportWriteRules(
     target_required=True,
@@ -155,7 +173,7 @@ class PipelineDslImportService:
                 context.active_workspace_id,
                 context.account_id,
             ):
-                raise PendingImportError("Import information expired or does not exist")
+                raise PendingImportNotFoundError("Import information expired or does not exist")
             dsl = PipelineDsl.from_yaml(pending.yaml_content)
             written = self._save(
                 context,
@@ -294,8 +312,8 @@ def _inline_content(content: str) -> str:
 def _failed(import_id: str, error: _ImportRefusal) -> ImportFailed:
     """Called while the refusal is being handled, so the log carries its traceback, as main's did.
 
-    A YAML syntax error is not logged, as on main: its message can quote the document, secrets included.
+    Refusals main did not log are not logged.
     """
-    if not isinstance(error, PipelineDslSyntaxError):
+    if not isinstance(error, _UNLOGGED_REFUSALS):
         logger.exception("Knowledge pipeline DSL import %s failed: %s", import_id, error)
     return ImportFailed(import_id=import_id, error=str(error), current_dsl_version=CURRENT_PIPELINE_DSL_VERSION)

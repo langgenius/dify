@@ -99,6 +99,16 @@ class TestPendingImports:
         with pytest.raises(PendingImportError, match="Invalid import information"):
             store.load("import-1")
 
+    def test_an_unreadable_record_does_not_print_the_held_document(
+        self, store: RedisPipelineDslImportStore, redis: InMemoryRedis
+    ) -> None:
+        redis.values["app_import_info:import-1"] = '{"yaml_content": "api_key: sk-secret"}'
+
+        with pytest.raises(PendingImportError) as error:
+            store.load("import-1")
+
+        assert "sk-secret" not in str(error.value.__cause__)
+
     def test_a_consumed_import_is_gone(self, store: RedisPipelineDslImportStore, redis: InMemoryRedis) -> None:
         store.hold("import-1", PENDING_IMPORT)
 

@@ -95,7 +95,7 @@ text of at most 10 MB. A source failure SHALL be reported as a failed import, an
 #### Scenario: Link cannot be fetched
 
 - **WHEN** the link is malformed, unreachable, blocked by outbound request protection, answers with an error,
-  or does not return UTF-8 text
+  does not return UTF-8 text, or fails in any other way while it is fetched
 - **THEN** the import fails with a message that starts with "Error fetching YAML from URL:"
 
 ### Requirement: Accept only a well-formed pipeline DSL document

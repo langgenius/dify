@@ -41,6 +41,10 @@ from services.workflow.draft_variables.contracts import DraftOwnerReader
 
 _NAME_COLUMN_LENGTH = 255
 """The width of ``pipelines.name`` and ``datasets.name``."""
+_DATASET_TEXT_COLUMN_LENGTH = 255
+"""The width of the knowledge base's other text columns, which main left to the database to enforce."""
+_INTEGER_COLUMN_RANGE = range(-(2**31), 2**31)
+"""The range of the knowledge base's integer columns, which main left to the database to enforce."""
 
 
 def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
@@ -310,7 +314,9 @@ def _build_variables(workflow: PipelineWorkflowDsl) -> tuple[list[VariableBase],
         conversation_variables = [
             variable_factory.build_conversation_variable_from_mapping(item) for item in workflow.conversation_variables
         ]
-    except (VariableError, ValidationError) as error:
+    except (VariableError, ValidationError, TypeError) as error:
+        # The factory measures a variable's description with len(), so a description that is not text, such
+        # as null or a number, fails with a TypeError; main reported its text as a failed import.
         raise PipelineDslWorkflowError(str(error)) from error
     # The workflow's environment variable setter refuses the same with a bare ValueError.
     if not all(variable.id for variable in environment_variables):
@@ -318,12 +324,28 @@ def _build_variables(workflow: PipelineWorkflowDsl) -> tuple[list[VariableBase],
     return environment_variables, conversation_variables
 
 
-def _json(value: object) -> str:
-    """Serialize a workflow part as the draft stores it. JSON refuses values YAML can hold, such as dates."""
+def _json(
+    value: object,
+    *,
+    refusal: type[InvalidPipelineDslError | PipelineDslWorkflowError] = PipelineDslWorkflowError,
+    part: str | None = None,
+) -> str:
+    """Serialize a part as its JSON column stores it. JSON refuses values YAML can hold, such as dates.
+
+    Main left the refusal to the column, which failed the import with the serializer's text.
+    """
     try:
         return json.dumps(value)
     except (TypeError, ValueError) as error:
-        raise PipelineDslWorkflowError(str(error)) from error
+        raise refusal(f"Invalid {part}: {error}" if part else str(error)) from error
+
+
+def _require_fits(field: str, value: str | None) -> None:
+    """Refuse a Knowledge Index setting longer than its knowledge base column stores."""
+    if value is not None and len(value) > _DATASET_TEXT_COLUMN_LENGTH:
+        raise PipelineDslWorkflowError(
+            f"Invalid knowledge index node: {field} must be at most {_DATASET_TEXT_COLUMN_LENGTH} characters"
+        )
 
 
 def _require_name_fits(name: str, *, of: str) -> None:
@@ -352,6 +374,8 @@ def _stage_dataset(
         if rules.number_dataset_name:
             name = _unique_dataset_name(session, write.workspace_id, name)
         _require_name_fits(name, of="knowledge base")
+        _json(write.icon.stored(), refusal=InvalidPipelineDslError, part="rag_pipeline icon")
+        _require_fits("chunk_structure", settings.chunk_structure)
         dataset = Dataset(
             tenant_id=write.workspace_id,
             name=name,
@@ -372,6 +396,7 @@ def _stage_dataset(
                 incoming=settings.chunk_structure,
             )
         if rules.replace_dataset_settings:
+            _require_fits("chunk_structure", settings.chunk_structure)
             dataset.indexing_technique = IndexTechniqueType(settings.indexing_technique)
             dataset.retrieval_model = settings.retrieval_model
             dataset.runtime_mode = DatasetRuntimeMode.RAG_PIPELINE
@@ -379,6 +404,8 @@ def _stage_dataset(
 
     match IndexTechniqueType(settings.indexing_technique):
         case IndexTechniqueType.HIGH_QUALITY:
+            _require_fits("embedding_model_provider", settings.embedding_model_provider)
+            _require_fits("embedding_model", settings.embedding_model)
             binding = get_or_create_dataset_collection_binding(
                 session,
                 provider_name=settings.embedding_model_provider or "",
@@ -388,8 +415,11 @@ def _stage_dataset(
             dataset.embedding_model = settings.embedding_model
             dataset.embedding_model_provider = settings.embedding_model_provider
         case IndexTechniqueType.ECONOMY:
+            if settings.keyword_number is not None and settings.keyword_number not in _INTEGER_COLUMN_RANGE:
+                raise PipelineDslWorkflowError("Invalid knowledge index node: keyword_number is out of range")
             dataset.keyword_number = settings.keyword_number
     if settings.summary_index_setting is not None:
+        _json(settings.summary_index_setting, part="knowledge index node summary_index_setting")
         dataset.summary_index_setting = settings.summary_index_setting
     dataset.pipeline_id = pipeline.id
     session.add(dataset)

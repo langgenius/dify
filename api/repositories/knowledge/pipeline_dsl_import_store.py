@@ -11,7 +11,7 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from redis import RedisError
 
 from core.plugin.entities.plugin import PluginDependency
@@ -35,6 +35,9 @@ class ImportRecordRedis(Protocol):
 
 
 class _StoredPendingImport(BaseModel):
+    # A refused record is logged; it holds the whole document, secrets included, so it is not printed.
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     tenant_id: str
     account_id: str
     import_mode: ImportMode
@@ -43,6 +46,8 @@ class _StoredPendingImport(BaseModel):
 
 
 class _StoredDependencies(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     dependencies: list[PluginDependency]
     pipeline_id: str | None
 

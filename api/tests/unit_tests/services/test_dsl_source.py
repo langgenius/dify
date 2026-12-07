@@ -111,8 +111,12 @@ def test_fetch_reports_a_malformed_host_without_requesting_it(monkeypatch: pytes
     assert requested == []
 
 
-def test_an_unexpected_fault_is_not_reported_as_a_fetch_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fail_with(monkeypatch, RuntimeError("bug"))
+def test_any_other_fault_while_fetching_is_reported_as_a_fetch_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    error = OSError("stored file is gone")
+    _fail_with(monkeypatch, error)
 
-    with pytest.raises(RuntimeError, match="^bug$"):
+    with pytest.raises(YamlUrlFetchError) as raised:
         fetch_yaml_url("https://example.com/flow.yml")
+
+    assert str(raised.value) == "Error fetching YAML from URL: stored file is gone"
+    assert raised.value.__cause__ is error
