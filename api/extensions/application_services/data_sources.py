@@ -1,6 +1,6 @@
 """Composition root for data-source services and shared credential gateways."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 import httpx
@@ -16,18 +16,25 @@ from domain.website_crawl.provider import WebsiteCrawlProvider
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from libs.datetime_utils import utc_now
+from libs.login import current_request_actor_id
 from repositories.data_source.api_key_auth_repository import SQLAlchemyDataSourceApiKeyAuthBindingRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.data_source.oauth_binding_repository import SQLAlchemyDataSourceOAuthBindingRepository
 from repositories.data_source.website_crawl_job_repository import WebsiteCrawlJobRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from services.credentials.query import CredentialQuery
 from services.credentials.redis_refresh_lock import RedisCredentialRefreshLock
 from services.data_source.auth.api_key_gateways import (
     ProviderApiKeyAuthCredentialValidator,
     TenantApiKeyAuthCredentialEncryptor,
 )
 from services.data_source.auth.api_key_service import DataSourceApiKeyAuthService
+from services.data_source.auth.provider_gateway import (
+    DatasourceProxyContexts,
+    PluginDatasourceCatalog,
+)
+from services.data_source.auth.provider_service import DatasourceAuthService
 from services.data_source.binding_application_service import DataSourceBindingApplicationService
 from services.data_source.credential_adapters import (
     OAuthDatasourceCredentialRefresher,
@@ -66,6 +73,7 @@ from services.knowledge.dataset_access import DatasetAccessService
 @dataclass(frozen=True, slots=True)
 class DataSourceServices:
     providers: DatasourceProviderService
+    auth: DatasourceAuthService
     website_crawl: WebsiteCrawlService
     website_sources: "WebsiteSourceServices"
     api_key_auth: DataSourceApiKeyAuthService
@@ -82,6 +90,9 @@ class DataSourceServices:
 
 @dataclass(frozen=True, slots=True)
 class DataSourceCredentials:
+    store: SQLAlchemyDatasourceCredentialRepository
+    plugin_manager: PluginDatasourceManager
+    oauth_handler: OAuthHandler
     providers: DatasourceProviderService
     actor: ActorAwareDatasourceCredentialGateway
     stored: TrustedStoredDatasourceCredentialGateway
@@ -91,22 +102,28 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
     credentials = SQLAlchemyDatasourceCredentialRepository(session_factory=database_client)
     provider_manager = PluginDatasourceManager()
     codec = PluginDatasourceCredentialCodec(provider_manager=provider_manager)
+    oauth_handler = OAuthHandler()
     refresher = OAuthDatasourceCredentialRefresher(
         oauth_clients=PluginDatasourceOAuthClientResolver(configs=credentials, provider_manager=provider_manager),
-        oauth_handler=OAuthHandler(),
+        oauth_handler=oauth_handler,
     )
     refresh_lock = RedisCredentialRefreshLock(client=redis_client)
+    actor = ActorAwareDatasourceCredentialGateway(
+        credentials=credentials, codec=codec, refresher=refresher, refresh_lock=refresh_lock
+    )
     return DataSourceCredentials(
+        store=credentials,
+        plugin_manager=provider_manager,
+        oauth_handler=oauth_handler,
         providers=DatasourceProviderService(
             credentials=credentials,
             codec=codec,
             refresher=refresher,
             refresh_lock=refresh_lock,
             provider_manager=provider_manager,
+            request_actor_id=current_request_actor_id,
         ),
-        actor=ActorAwareDatasourceCredentialGateway(
-            credentials=credentials, codec=codec, refresher=refresher, refresh_lock=refresh_lock
-        ),
+        actor=actor,
         stored=TrustedStoredDatasourceCredentialGateway(
             credentials=credentials, codec=codec, refresher=refresher, refresh_lock=refresh_lock
         ),
@@ -116,11 +133,12 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
 def build_data_source_services(
     *,
     database_client: sessionmaker[Session],
+    can_authorize_credentials: Callable[[str, str], bool],
     dataset_access: DatasetAccessService,
     datasets: SQLAlchemyDatasetRepository,
     documents: SQLAlchemyDocumentRepository,
-    actor_credentials: ActorAwareDatasourceCredentialGateway,
-    providers: DatasourceProviderService,
+    credentials: DataSourceCredentials,
+    queries: CredentialQuery,
 ) -> DataSourceServices:
     oauth_bindings = SQLAlchemyDataSourceOAuthBindingRepository(session_factory=database_client)
     notion_gateway = NotionDataSourceGateway(
@@ -130,10 +148,19 @@ def build_data_source_services(
         http_client=ssrf_proxy,
     )
     website = build_website_crawl_services(
-        credentials=DatasourceCredentialGateway(datasource_credentials=providers), documents=documents
+        credentials=DatasourceCredentialGateway(datasource_credentials=credentials.providers), documents=documents
     )
     return DataSourceServices(
-        providers=providers,
+        providers=credentials.providers,
+        auth=DatasourceAuthService(
+            store=credentials.store,
+            plugins=PluginDatasourceCatalog(
+                credentials.plugin_manager, credentials.oauth_handler, console_api_url=dify_config.CONSOLE_API_URL
+            ),
+            queries=queries,
+            contexts=DatasourceProxyContexts(),
+            can_authorize_credentials=can_authorize_credentials,
+        ),
         website_crawl=website.crawling,
         website_sources=website.sources,
         api_key_auth=DataSourceApiKeyAuthService(
@@ -156,7 +183,7 @@ def build_data_source_services(
             datasets=datasets,
             documents=documents,
             source=PluginNotionSourceGateway(
-                credentials=actor_credentials, runtime_loader=DatasourceManager.get_datasource_runtime
+                credentials=credentials.actor, runtime_loader=DatasourceManager.get_datasource_runtime
             ),
         ),
     )

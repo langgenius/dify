@@ -1,7 +1,7 @@
 """Application ports and policies for datasource credential resolution."""
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -10,7 +10,7 @@ from services.credentials.refresh import (
     CredentialRefreshUnavailableError,
     credential_needs_refresh,
 )
-from services.data_source.entities.credential import DatasourceCredentialRecord, DatasourceOAuthClientConfigRecord
+from services.data_source.entities.credential import DatasourceCredentialRecord
 
 
 class NotionCredentialUnavailableError(ValueError):
@@ -58,14 +58,6 @@ class DatasourceProviderCredentialStore(Protocol):
     def get_provider_credential(
         self, *, workspace_id: str, provider: str, plugin_id: str, credential_id: str | None
     ) -> DatasourceCredentialRecord | None: ...
-
-    def list_provider_credentials(
-        self, *, workspace_id: str, provider: str, plugin_id: str
-    ) -> Sequence[DatasourceCredentialRecord]: ...
-
-    def get_oauth_client_config(
-        self, *, workspace_id: str, provider: str, plugin_id: str
-    ) -> DatasourceOAuthClientConfigRecord: ...
 
     def update_if_unchanged(
         self, *, record: DatasourceCredentialRecord, encrypted_credentials: Mapping[str, object], expires_at: int

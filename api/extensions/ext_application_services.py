@@ -190,6 +190,7 @@ from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
+from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -682,14 +683,16 @@ def build_application_services(
         database_client=database_client,
         workspace_roles=workspace_repository,
     )
+    credential_queries = CredentialQueryRepository(session_factory=database_client)
     datasource_credentials = build_data_source_credentials(database_client=database_client)
     data_sources = build_data_source_services(
+        can_authorize_credentials=DatasourceCredentialManagementAccess(workspace_repository.active_member_role),
         database_client=database_client,
         dataset_access=dataset_dependencies.access,
         datasets=dataset_dependencies.datasets,
         documents=dataset_dependencies.documents,
-        actor_credentials=datasource_credentials.actor,
-        providers=datasource_credentials.providers,
+        credentials=datasource_credentials,
+        queries=credential_queries,
     )
     oauth_server = _build_oauth_server_service(database_client=database_client, redis=redis)
     console_apps = ConsoleAppRepository(session_factory=database_client)
@@ -718,7 +721,6 @@ def build_application_services(
     )
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
-    credential_queries = CredentialQueryRepository(session_factory=database_client)
     file_service = build_file_service(session_factory=database_client)
     knowledge = build_knowledge_services(
         database_client=database_client,
