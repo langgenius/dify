@@ -5,10 +5,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { noop } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -100,14 +99,12 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
     if (blockType === BlockEnum.Code) return codeText
   }, [canShowPromptGenerator, blockType, llmPromptText, codeText])
 
-  const [
-    isShowPromptGenerator,
-    { setTrue: doShowPromptGenerator, setFalse: handleHidePromptGenerator },
-  ] = useBoolean(false)
+  const [isShowPromptGenerator, setIsShowPromptGenerator] = useState(false)
+  const handleHidePromptGenerator = useCallback(() => setIsShowPromptGenerator(false), [])
   const handleShowPromptGenerator = useCallback(() => {
     handleNodeSelect(nodeId)
-    doShowPromptGenerator()
-  }, [doShowPromptGenerator, handleNodeSelect, nodeId])
+    setIsShowPromptGenerator(true)
+  }, [handleNodeSelect, nodeId])
 
   const handleUpdatePrompt = useCallback(
     (res: GenRes) => {

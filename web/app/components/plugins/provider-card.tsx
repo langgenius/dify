@@ -4,8 +4,7 @@ import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import { memo, useId, useMemo } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import usePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
@@ -28,10 +27,8 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
-  const [
-    isShowInstallFromMarketplace,
-    { setTrue: showInstallFromMarketplace, setFalse: hideInstallFromMarketplace },
-  ] = useBoolean(false)
+  const [isShowInstallFromMarketplace, setIsShowInstallFromMarketplace] = useState(false)
+  const hideInstallFromMarketplace = useCallback(() => setIsShowInstallFromMarketplace(false), [])
   const { canInstallPlugin } = usePluginInstallPermission()
   const { org, label } = payload
   const pluginLabel = getValueFromI18nObject(label)
@@ -97,7 +94,7 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
             aria-label={`${t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })} ${pluginLabel}`}
             className="grow"
             variant="primary"
-            onClick={showInstallFromMarketplace}
+            onClick={() => setIsShowInstallFromMarketplace(true)}
           >
             {t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })}
           </Button>

@@ -5,7 +5,6 @@ import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -89,7 +88,7 @@ export const GetCodeGeneratorResModal = ({
 
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 
-  const [isLoading, { setTrue: setLoadingTrue, setFalse: setLoadingFalse }] = useBoolean(false)
+  const [isLoading, setIsLoading] = useState(false)
   const storageKey = `${flowId}-${nodeId}`
   const { addVersion, current, currentVersionIndex, setCurrentVersionIndex, versions } = useGenData(
     {
@@ -148,7 +147,7 @@ export const GetCodeGeneratorResModal = ({
   const onGenerate = async () => {
     if (!isValid()) return
     if (isLoading) return
-    setLoadingTrue()
+    setIsLoading(true)
     try {
       const { error, ...res } = await generateRule({
         flow_id: flowId,
@@ -171,7 +170,7 @@ export const GetCodeGeneratorResModal = ({
     } catch (error) {
       reportRequestError(error)
     } finally {
-      setLoadingFalse()
+      setIsLoading(false)
     }
   }
 

@@ -21,7 +21,6 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -111,8 +110,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
     () => currentDataset && toRetrievalConfig(currentDataset.retrieval_model_dict),
   )
   const [isShowModifyRetrievalModal, setIsShowModifyRetrievalModal] = useState(false)
-  const [isResultDrawerOpen, { setTrue: openResultDrawer, setFalse: closeResultDrawer }] =
-    useBoolean(false)
+  const [isResultDrawerOpen, setIsResultDrawerOpen] = useState(false)
 
   // Retrieval failures are announced in the result status region instead of a toast.
   const {
@@ -226,7 +224,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
             setHitResult={setHitResult}
             setExternalHitResult={setExternalHitResult}
             onSubmit={() => {
-              if (isBelowSm) openResultDrawer()
+              if (isBelowSm) setIsResultDrawerOpen(true)
             }}
             onUpdateList={recordsRefetch}
             loading={isRetrievalLoading}
@@ -281,7 +279,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
         showClose
         presentation={isBelowSm ? 'drawer' : 'inline'}
         isOpen={!isBelowSm || isResultDrawerOpen}
-        onClose={closeResultDrawer}
+        onClose={() => setIsResultDrawerOpen(false)}
         title={panelTitle}
       >
         <div className="flex min-w-0 flex-1 flex-col pt-3">

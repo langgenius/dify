@@ -1,8 +1,7 @@
 'use client'
 import type { PluginCategoryEnum } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useBoolean } from 'ahooks'
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInstalledPluginList } from '@/service/use-plugins'
 import NoPluginSelected from './no-plugin-selected'
@@ -60,7 +59,7 @@ const PluginsPicker = ({ updateMode, value, onChange, integrationCategory }: Pro
     [hiddenPlugins, integrationCategory, onChange],
   )
 
-  const [isShowToolPicker, { set: setToolPicker }] = useBoolean(false)
+  const [isShowToolPicker, setIsShowToolPicker] = useState(false)
   return (
     <div className="mt-2 flex w-full flex-col gap-2 rounded-[10px] bg-background-section-burn p-2.5">
       {hasSelected ? (
@@ -102,7 +101,7 @@ const PluginsPicker = ({ updateMode, value, onChange, integrationCategory }: Pro
         value={visiblePlugins}
         onChange={handleVisiblePluginsChange}
         isShow={isShowToolPicker}
-        onShowChange={setToolPicker}
+        onShowChange={setIsShowToolPicker}
         integrationCategory={integrationCategory}
       />
     </div>

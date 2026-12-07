@@ -1,6 +1,5 @@
 'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImagePreview from '@/app/components/base/image-uploader/image-preview'
@@ -12,7 +11,7 @@ type Props = {
 
 const VarPanel = ({ varList, message_files }: Props) => {
   const { t } = useTranslation(['appLog', 'common'])
-  const [isCollapse, { toggle: toggleCollapse }] = useBoolean(false)
+  const [isCollapse, setIsCollapse] = useState(false)
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
 
   return (
@@ -23,7 +22,7 @@ const VarPanel = ({ varList, message_files }: Props) => {
           'flex w-full items-center gap-1 border-b border-divider-subtle px-3 pt-2.5 pb-2 text-start text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           isCollapse && 'border-0 pb-2.5',
         )}
-        onClick={toggleCollapse}
+        onClick={() => setIsCollapse((prev) => !prev)}
       >
         <span aria-hidden className="i-custom-vender-solid-development-variable-02 size-4" />
         <div className="grow system-md-medium">
