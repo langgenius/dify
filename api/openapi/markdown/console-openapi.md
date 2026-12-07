@@ -32824,9 +32824,11 @@ Icon information model.
 
 #### IconType
 
+Supported App and Site icon representations.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IconType | string |  |  |
+| IconType | string | Supported App and Site icon representations. |  |
 
 #### IdentityMode
 
