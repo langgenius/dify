@@ -227,7 +227,7 @@ jobs:
               - 'api/services/agent_config_service.py'
               - 'api/services/agent/composer_service.py'
               - 'api/services/agent/dsl_service.py'
-              - 'api/services/agent/roster_package_importer.py'
+              - 'api/services/agent/roster_package.py'
               - 'api/services/agent/roster_service.py'
               - 'api/services/agent/workflow_publish_service.py'
               - 'api/services/agent/workspace_service.py'

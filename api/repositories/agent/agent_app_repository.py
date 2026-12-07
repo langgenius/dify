@@ -155,7 +155,7 @@ from services.agent.build_session_store import (
 )
 from services.agent.dsl_entities import AgentPackageMetadata
 from services.agent.errors import AgentNameConflictError
-from services.agent.package_soul import PackageSoulFacts
+from services.agent.package_store import PackageSoulFacts
 from services.app_audio_service import AgentTextToSpeechSource
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.audio_types import AudioAppRef

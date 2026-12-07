@@ -2150,22 +2150,22 @@ forbidden_modules =
     services.agent.roster_service
     services.agent.invite_options
     services.agent.dsl_service
-    services.agent.roster_package_exporter
-    services.agent.package_resource_exporter
-    services.agent.roster_package_importer
-    services.agent.package_resource_importer
+    services.agent.roster_package
+    services.agent.package_resource
 allow_indirect_imports = True
 
-[importlinter:contract:agent-package-export-service-boundary]
-name = Agent package exports use detached source records rather than persistence
+[importlinter:contract:agent-package-service-boundary]
+name = Agent package import and export use detached records and injected persistence
 type = forbidden
 source_modules =
-    services.agent.package_export_store
-    services.agent.roster_package_exporter
-    services.agent.package_resource_exporter
+    services.agent.package_store
+    services.agent.package_soul
+    services.agent.package_resource
+    services.agent.roster_package
 forbidden_modules =
     controllers
     core.db.session_factory
+    extensions.ext_storage
     flask
     models.agent
     models.model
@@ -2173,29 +2173,15 @@ forbidden_modules =
     models.tools
     repositories
     sqlalchemy
-allow_indirect_imports = True
-
-[importlinter:contract:agent-package-import-service-boundary]
-name = Agent package imports use injected stores rather than database sessions
-type = forbidden
-source_modules =
-    services.agent.roster_package_importer
-    services.agent.package_import_store
-    services.agent.package_resource_importer
-    services.agent.package_resource_store
-    services.agent.package_soul
-forbidden_modules =
-    controllers
-    core.db.session_factory
-    extensions.ext_storage
-    flask
-    repositories
-    sqlalchemy
-    models.tools
     services.agent.dsl_service
     services.app_service
     services.app_dsl_service
 allow_indirect_imports = True
+ignore_imports =
+    # Preserve the exporters' existing default storage and the importer's IconType validation.
+    services.agent.package_resource -> extensions.ext_storage
+    services.agent.roster_package -> extensions.ext_storage
+    services.agent.roster_package -> models.model
 
 [importlinter:contract:agent-invite-options-service-boundary]
 name = Agent invite options use case and contracts are framework and persistence neutral
@@ -2240,7 +2226,7 @@ ignore_imports =
     repositories.agent.agent_app_repository -> services.agent.app_composer_store
     repositories.agent.agent_app_repository -> services.agent.errors
     repositories.agent.agent_app_repository -> services.agent.dsl_entities
-    repositories.agent.agent_app_repository -> services.agent.package_soul
+    repositories.agent.agent_app_repository -> services.agent.package_store
 
 [importlinter:contract:agent-config-repository-boundary]
 name = Agent config persistence depends on Agent contracts rather than service implementations

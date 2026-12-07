@@ -149,7 +149,7 @@ from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore

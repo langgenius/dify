@@ -44,13 +44,14 @@ from services.agent.errors import (
     RosterAgentPackageResourceUnavailableError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_export_store import (
+from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.package_store import (
     AgentPackageExportSource,
     AgentPackageFiles,
     PackageFile,
     PackageUploadFile,
 )
-from services.agent.package_resource_exporter import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
@@ -59,7 +60,6 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageManifest,
     RosterAgentPackageSkill,
 )
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
 from services.entities.dsl_entities import make_app_dsl

@@ -17,7 +17,7 @@ from models.enums import CreatorUserRole
 from models.model import UploadFile
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from services.agent.errors import RosterAgentPackageResourceUnavailableError
-from services.agent.package_resource_importer import AgentPackageResourceImporter
+from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.roster_package_entities import PackageIcon, PreparedPackageArchive, RosterAgentPackageMember
 
 

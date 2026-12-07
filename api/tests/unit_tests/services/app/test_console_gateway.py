@@ -38,8 +38,8 @@ from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
+from services.agent.package_resource import AgentPackageResourceExporter
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_service import AgentRosterService
 from services.app import console_gateway
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess

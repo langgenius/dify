@@ -20,10 +20,9 @@ from repositories.app.export_repository import AppExportRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.agent.package_import_store import RosterAgentPackageImportStore
-from services.agent.package_resource_importer import AgentPackageResourceImporter
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
+from services.agent.package_resource import AgentPackageResourceImporter
+from services.agent.package_store import RosterAgentPackageImportStore
+from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.api_token_service import ApiTokenCache
 from services.app.api_key_service import AppApiKeyService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess

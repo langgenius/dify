@@ -51,7 +51,8 @@ from services.agent.errors import (
     RosterAgentPackageResourceUnavailableError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_resource_importer import AgentPackageResourceImporter
+from services.agent.package_resource import AgentPackageResourceImporter
+from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
@@ -60,8 +61,6 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageManifest,
     RosterAgentPackageSkill,
 )
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
 from services.app_service import AppService
@@ -775,7 +774,7 @@ def test_import_validates_all_file_limits_before_staging(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     storage = _MemoryStorage()
-    monkeypatch.setattr("services.agent.package_resource_importer.file_size_limit", lambda **_kwargs: 1)
+    monkeypatch.setattr("services.agent.package_resource.file_size_limit", lambda **_kwargs: 1)
 
     with pytest.raises(InvalidRosterAgentPackageError, match="file size limit"):
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package(

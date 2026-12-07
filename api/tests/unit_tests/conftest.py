@@ -432,7 +432,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
     from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
-    from services.agent.roster_package_exporter import RosterAgentPackageExporter
+    from services.agent.roster_package import RosterAgentPackageExporter
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
 

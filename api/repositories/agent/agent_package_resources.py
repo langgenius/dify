@@ -22,18 +22,19 @@ from repositories.agent.agent_skill_bindings import read_package_workspace_skill
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot
 from repositories.file.upload_file_repository import get_upload_files_in_session
 from services.agent.dsl_entities import agent_package_metadata
-from services.agent.package_export_store import (
+from services.agent.package_store import (
     AgentPackageExportSource,
     AgentPackageFiles,
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     PackageFile,
+    PackageImportedToolFile,
+    PackageImportedUploadFile,
+    PackageSoulFacts,
     PackageUploadFile,
     RosterAgentYamlSource,
     package_icon_ids,
 )
-from services.agent.package_resource_store import PackageImportedToolFile, PackageImportedUploadFile
-from services.agent.package_soul import PackageSoulFacts
 from services.entities.dsl_entities import make_app_dsl
 from services.entities.site_dsl import SiteDsl
 

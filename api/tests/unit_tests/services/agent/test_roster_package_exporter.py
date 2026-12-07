@@ -31,7 +31,7 @@ from models.model import App, AppMode, IconType, Site, UploadFile
 from models.skill import AgentSkillBindingSnapshot, Skill
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
 

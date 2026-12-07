@@ -33,9 +33,8 @@ from repositories.agent.agent_package_resources import (
 )
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
-from services.agent.package_export_store import package_icon_ids
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.package_resource_importer import AgentPackageResourceImporter
+from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter
+from services.agent.package_store import package_icon_ids
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,

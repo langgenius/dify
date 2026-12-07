@@ -1,19 +1,9 @@
 """Resolve portable Agent package references using facts from the target workspace."""
 
-from dataclasses import dataclass
-
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.dsl_entities import AgentPackage, portable_ref
+from services.agent.package_store import PackageSoulFacts
 from services.entities.dsl_entities import DslImportWarning
-
-
-@dataclass(frozen=True, slots=True)
-class PackageSoulFacts:
-    """IDs of referenced assets and datasets found in the admitted workspace."""
-
-    dataset_ids: frozenset[str]
-    tool_file_ids: frozenset[str]
-    upload_file_ids: frozenset[str]
 
 
 def resolve_package_soul(

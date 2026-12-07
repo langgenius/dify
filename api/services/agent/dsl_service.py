@@ -54,7 +54,7 @@ from services.agent.dsl_entities import (
     AgentPackageMetadata,
     make_portable_agent_package,
 )
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
+from services.agent.package_resource import AgentPackageResourceExporter
 from services.agent.package_soul import resolve_package_soul
 from services.agent.roster_service import AgentRosterService
 from services.agent.session_policy import (
