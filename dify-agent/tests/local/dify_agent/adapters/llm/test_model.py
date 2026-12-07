@@ -16,7 +16,14 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior, UserError
+from pydantic_ai.exceptions import (
+    ContentFilterError,
+    ModelAPIError,
+    ModelHTTPError,
+    OutputTokenLimitExceeded,
+    UnexpectedModelBehavior,
+    UserError,
+)
 from pydantic_ai.messages import (
     CompactionPart,
     InstructionPart,
@@ -1941,16 +1948,57 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_request_stream_maps_provider_native_finish_reasons(self) -> None:
         cases = {
+            # stop
+            "stop": "stop",
             "end_turn": "stop",
+            "End_Turn": "stop",
+            " end_turn ": "stop",
             "stop_sequence": "stop",
+            "compaction": "stop",
+            "completed": "stop",
+            "complete": "stop",
+            "eos_token": "stop",
+            # length
+            "length": "length",
             "max_tokens": "length",
             "MAX_TOKENS": "length",
+            "max_output_tokens": "length",
             "model_context_window_exceeded": "length",
-            "tool_use": "tool_call",
-            "refusal": "content_filter",
-            "SAFETY": "content_filter",
-            "stop": "stop",
+            "model_length": "length",
+            "continuation": "length",
+            "CONTINUATION": "length",
+            # tool_call
+            "tool_call": "tool_call",
             "tool_calls": "tool_call",
+            "function_call": "tool_call",
+            "function_calls": "tool_call",
+            "tool_use": "tool_call",
+            # content_filter
+            "content_filter": "content_filter",
+            "refusal": "content_filter",
+            "content_filtered": "content_filter",
+            "guardrail_intervened": "content_filter",
+            "safety": "content_filter",
+            "SAFETY": "content_filter",
+            "recitation": "content_filter",
+            "RECITATION": "content_filter",
+            "blocklist": "content_filter",
+            "BLOCKLIST": "content_filter",
+            "prohibited_content": "content_filter",
+            "PROHIBITED_CONTENT": "content_filter",
+            "spii": "content_filter",
+            "SPII": "content_filter",
+            "image_safety": "content_filter",
+            "IMAGE_SAFETY": "content_filter",
+            "image_prohibited_content": "content_filter",
+            "IMAGE_PROHIBITED_CONTENT": "content_filter",
+            "image_recitation": "content_filter",
+            "IMAGE_RECITATION": "content_filter",
+            "model_armor": "content_filter",
+            "MODEL_ARMOR": "content_filter",
+            "sensitive": "content_filter",
+            # error and unknown fallback
+            "error": "error",
             "something_else": "error",
         }
         for raw, expected in cases.items():
@@ -1969,39 +2017,106 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                     )
 
                 async with self.mock_gateway_stream(httpx.MockTransport(handler)):
-                    adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="anthropic")
-                    async with adapter.request_stream(
+                    response = await self.invoke_adapter(
                         [ModelRequest(parts=[UserPromptPart("hello")])],
-                        model_settings=None,
-                        model_request_parameters=ModelRequestParameters(),
-                    ) as stream:
-                        _ = [event async for event in stream]
-                        response = stream.get()
+                        stream=True,
+                        model_provider="anthropic",
+                    )
 
                 self.assertEqual(response.finish_reason, expected)
 
-    async def test_agent_does_not_retry_an_empty_max_tokens_response(self) -> None:
-        requests: list[httpx.Request] = []
+    async def test_request_stream_ignores_blank_and_trailing_empty_finish_reasons(self) -> None:
+        for blank in ("", "   "):
+            with self.subTest(standalone_blank=blank):
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return build_stream_response(
-                LLMResultChunk(
-                    model="demo-model",
-                    delta=LLMResultChunkDelta(
-                        index=0,
-                        message=AssistantPromptMessage(content="", tool_calls=[]),
-                        finish_reason="max_tokens",
-                    ),
-                )
-            )
+                def handler(_request: httpx.Request, blank: str = blank) -> httpx.Response:
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="hi", tool_calls=[]),
+                                finish_reason=blank,
+                            ),
+                        )
+                    )
 
-        async with self.mock_gateway_stream(httpx.MockTransport(handler)):
-            adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="anthropic")
-            with self.assertRaisesRegex(UnexpectedModelBehavior, "Model token limit"):
-                await Agent(adapter).run("hello")
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    response = await self.invoke_adapter(
+                        [ModelRequest(parts=[UserPromptPart("hello")])],
+                        stream=True,
+                        model_provider="anthropic",
+                    )
 
-        self.assertEqual(len(requests), 1)
+                self.assertIsNone(response.finish_reason)
+
+        for trailing in (None, "", "   "):
+            with self.subTest(trailing_finish_reason=trailing):
+
+                def handler(_request: httpx.Request, trailing: str | None = trailing) -> httpx.Response:
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="hi", tool_calls=[]),
+                                finish_reason="end_turn",
+                            ),
+                        ),
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=1,
+                                message=AssistantPromptMessage(content="", tool_calls=[]),
+                                usage=make_usage(5, 3),
+                                finish_reason=trailing,
+                            ),
+                        ),
+                    )
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    response = await self.invoke_adapter(
+                        [ModelRequest(parts=[UserPromptPart("hello")])],
+                        stream=True,
+                        model_provider="anthropic",
+                    )
+
+                self.assertEqual(response.finish_reason, "stop")
+                self.assertEqual(response.usage.input_tokens, 5)
+                self.assertEqual(response.usage.output_tokens, 3)
+
+    async def test_agent_does_not_retry_empty_terminal_finish_reasons(self) -> None:
+        cases: list[tuple[str, type[Exception]]] = [
+            ("max_tokens", OutputTokenLimitExceeded),
+            ("MAX_TOKENS", OutputTokenLimitExceeded),
+            ("refusal", ContentFilterError),
+            ("SAFETY", ContentFilterError),
+            ("PROHIBITED_CONTENT", ContentFilterError),
+            ("guardrail_intervened", ContentFilterError),
+        ]
+        for finish_reason, expected_error in cases:
+            with self.subTest(finish_reason=finish_reason):
+                requests: list[httpx.Request] = []
+
+                def handler(request: httpx.Request, finish_reason: str = finish_reason) -> httpx.Response:
+                    requests.append(request)
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="", tool_calls=[]),
+                                finish_reason=finish_reason,
+                            ),
+                        )
+                    )
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="anthropic")
+                    with self.assertRaises(expected_error):
+                        await Agent(adapter).run("hello")
+
+                self.assertEqual(len(requests), 1)
 
     async def test_request_stream_assigns_fallback_ids_to_tool_calls_without_ids(self) -> None:
         def handler(_request: httpx.Request) -> httpx.Response:
