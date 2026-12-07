@@ -1740,6 +1740,7 @@ def test_update_note_records_an_audit_log_without_the_note_text(
 ) -> None:
     """Note writes are audited by identifiers and length, never by the note content."""
     _persist_target(sqlite_session, _snapshot(soul=_soul(config_note="")))
+    note = "Secret memory text."
 
     with caplog.at_level("INFO", logger=MODULE):
         _service(sqlite_session).update_note(
@@ -1748,7 +1749,7 @@ def test_update_note_records_an_audit_log_without_the_note_text(
             user_id=USER,
             config_version_id=SNAPSHOT,
             config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-            note="Secret memory text.",
+            note=note,
         )
 
     records = [
@@ -1762,8 +1763,8 @@ def test_update_note_records_an_audit_log_without_the_note_text(
     assert AGENT in message
     assert SNAPSHOT in message
     assert "kind=snapshot" in message
-    assert "note_chars=19" in message
-    assert "Secret memory text." not in message
+    assert f"note_chars={len(note)}" in message
+    assert note not in message
 
 
 @pytest.mark.parametrize("kind", [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT])

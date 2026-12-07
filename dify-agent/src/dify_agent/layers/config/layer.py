@@ -58,9 +58,12 @@ _CONFIG_CLI_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
     "dify-agent config prompt pull --help": ("config", "prompt", "pull"),
 }
 _NOTE_PUSH_HELP = "dify-agent config note push --help"
+# Keep in sync with the Go CLI: `dify-agent config note push [PATH|-]` reads a
+# local file (default `./.dify_conf/note.md`) or stdin. See
+# dify-agent-runtime/cmd/dify-agent-cli/main.go.
 _NOTE_PUSH_HINT = (
-    "Maintain your own memory by writing a file and running "
-    "`dify-agent config note push <path>` (or `dify-agent config note push -` from stdin)."
+    "Maintain your own memory by writing `./.dify_conf/note.md` and running "
+    "`dify-agent config note push` (or `dify-agent config note push -` from stdin)."
 )
 _CONFIG_CLI_MUTATION_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
     _NOTE_PUSH_HELP: ("config", "note", "push"),
