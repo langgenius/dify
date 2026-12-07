@@ -103,45 +103,51 @@ export function AgentLogSourcePicker({
       inputValue={inputValue}
       onInputValueChange={setInputValue}
     >
-      <div className={showLabel ? 'relative flex flex-col gap-1' : 'max-w-full min-w-0'}>
+      <div className={showLabel ? 'flex flex-col gap-1' : 'max-w-full min-w-0'}>
         {showLabel && <ComboboxLabel>{label}</ComboboxLabel>}
-        <ComboboxTrigger
-          ref={triggerRef}
-          aria-label={showLabel ? undefined : label}
-          className={cn(
-            'group/source-trigger flex h-8 max-w-full min-w-22 items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-3 py-2 text-start system-sm-regular text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-disabled data-placeholder:text-components-input-text-placeholder data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none',
-            showLabel ? 'w-full' : 'w-fit',
-            canClear && 'pe-8',
-          )}
-        >
-          <span className="min-w-0 grow truncate">
-            <ComboboxValue<AgentLogSourceResponse['id'], true> placeholder={placeholder}>
-              {(selectedValue) => {
-                if (!selectedValue?.length) return placeholder
-                if (selectedValue.length === 1) {
-                  return (
-                    sourceById.get(selectedValue[0]!)?.app_name ??
-                    tCommon(($) => $['dynamicSelect.selected'], { count: 1 })
-                  )
-                }
-                return tCommon(($) => $['dynamicSelect.selected'], { count: selectedValue.length })
-              }}
-            </ComboboxValue>
-          </span>
-          {!canClear && (
-            <ComboboxIcon className="block text-text-quaternary transition-colors group-hover/source-trigger:text-text-secondary group-data-popup-open/source-trigger:text-text-secondary" />
-          )}
-        </ComboboxTrigger>
-        {canClear && (
-          <ComboboxClear
-            tabIndex={0}
-            className="absolute inset-e-1.5 bottom-1.5"
-            aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
-            onClick={() => triggerRef.current?.focus()}
+        <div className={showLabel ? 'group/source-field relative' : 'contents'}>
+          <ComboboxTrigger
+            ref={triggerRef}
+            aria-label={showLabel ? undefined : label}
+            className={cn(
+              'group/source-trigger flex h-8 max-w-full min-w-22 items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-3 py-2 text-start system-sm-regular text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-disabled data-placeholder:text-components-input-text-placeholder data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none',
+              showLabel
+                ? 'w-full group-hover/source-field:bg-state-base-hover-alt disabled:group-hover/source-field:bg-components-input-bg-disabled'
+                : 'w-fit',
+              canClear && 'pe-8',
+            )}
           >
-            <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
-          </ComboboxClear>
-        )}
+            <span className="min-w-0 grow truncate">
+              <ComboboxValue<AgentLogSourceResponse['id'], true> placeholder={placeholder}>
+                {(selectedValue) => {
+                  if (!selectedValue?.length) return placeholder
+                  if (selectedValue.length === 1) {
+                    return (
+                      sourceById.get(selectedValue[0]!)?.app_name ??
+                      tCommon(($) => $['dynamicSelect.selected'], { count: 1 })
+                    )
+                  }
+                  return tCommon(($) => $['dynamicSelect.selected'], {
+                    count: selectedValue.length,
+                  })
+                }}
+              </ComboboxValue>
+            </span>
+            {!canClear && (
+              <ComboboxIcon className="block text-text-quaternary transition-colors group-hover/source-trigger:text-text-secondary group-data-popup-open/source-trigger:text-text-secondary" />
+            )}
+          </ComboboxTrigger>
+          {canClear && (
+            <ComboboxClear
+              tabIndex={0}
+              className="absolute inset-e-1.5 top-1/2 -translate-y-1/2"
+              aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
+              onClick={() => triggerRef.current?.focus()}
+            >
+              <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
+            </ComboboxClear>
+          )}
+        </div>
       </div>
       <ComboboxPortal>
         <ComboboxPositioner>
