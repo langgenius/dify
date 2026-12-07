@@ -7,7 +7,7 @@ import { mergeProps } from '../merge-props'
 import { useRender } from '../use-render'
 
 const badgeVariants = cva(
-  'inline-flex shrink-0 items-center justify-center bg-components-badge-bg-dimm whitespace-nowrap inset-ring-1',
+  'inline-flex shrink-0 items-center justify-center bg-components-badge-bg-dimm whitespace-nowrap tabular-nums inset-ring-1 forced-colors:outline-1 forced-colors:-outline-offset-1',
   {
     variants: {
       /**
@@ -42,7 +42,6 @@ const badgeVariants = cva(
 
 type BadgeVariantProps = NonNullableVariantProps<typeof badgeVariants>
 type BadgeTone = NonNullable<BadgeVariantProps['tone']>
-type BadgeSize = NonNullable<BadgeVariantProps['size']>
 
 type BadgeProps = useRender.ComponentProps<'span'> & BadgeVariantProps
 
@@ -64,4 +63,4 @@ function Badge({ className, tone, size, render, ...props }: BadgeProps) {
 }
 
 export { Badge }
-export type { BadgeProps, BadgeSize, BadgeTone }
+export type { BadgeProps, BadgeTone }

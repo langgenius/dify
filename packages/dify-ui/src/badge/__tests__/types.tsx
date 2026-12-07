@@ -1,4 +1,4 @@
-import type { BadgeProps, BadgeSize, BadgeTone } from '@langgenius/dify-ui/badge'
+import type { BadgeProps, BadgeTone } from '@langgenius/dify-ui/badge'
 import type * as React from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { expectTypeOf } from 'vite-plus/test'
@@ -6,14 +6,13 @@ import { expectTypeOf } from 'vite-plus/test'
 export function badgeTypeContracts(
   spanRef: React.Ref<HTMLSpanElement>,
   optionalTone?: BadgeTone,
-  optionalSize?: BadgeSize,
+  optionalSize?: BadgeProps['size'],
 ) {
   expectTypeOf<BadgeTone>().toEqualTypeOf<
     'neutral' | 'accent' | 'success' | 'warning' | 'destructive' | 'on-surface'
   >()
-  expectTypeOf<BadgeSize>().toEqualTypeOf<'xs' | 'sm' | 'md'>()
   expectTypeOf<BadgeProps['tone']>().toEqualTypeOf<BadgeTone | undefined>()
-  expectTypeOf<BadgeProps['size']>().toEqualTypeOf<BadgeSize | undefined>()
+  expectTypeOf<BadgeProps['size']>().toEqualTypeOf<'xs' | 'sm' | 'md' | undefined>()
 
   const valid = [
     <Badge key="default" ref={spanRef} className="ms-1" data-testid="badge">
@@ -40,8 +39,11 @@ export function badgeTypeContracts(
     <Badge key="optional" tone={optionalTone} size={optionalSize}>
       Optional
     </Badge>,
-    <Badge key="render" render={<div />}>
+    <Badge key="render-element" render={<div />}>
       Composed
+    </Badge>,
+    <Badge key="render-fn" render={(props) => <li {...props} />}>
+      List item
     </Badge>,
   ]
 
@@ -53,8 +55,11 @@ export function badgeTypeContracts(
   const unsupportedTone = <Badge tone="info">Beta</Badge>
   // @ts-expect-error Only defined Badge sizes are allowed.
   const unsupportedSize = <Badge size="lg">Beta</Badge>
+  // @ts-expect-error Badge uses native DOM className, not a state callback.
+  const callbackClassName = <Badge className={() => 'ms-1'}>Beta</Badge>
 
   return {
+    callbackClassName,
     nullSize,
     nullTone,
     unsupportedSize,

@@ -25,6 +25,7 @@ describe('Badge', () => {
     const customBadge = screen.getByTestId('custom').element()
 
     expect(defaultBadge.tagName).toBe('SPAN')
+    expect(getComputedStyle(defaultBadge).display).toBe('inline-flex')
     expect(ref.current).toBe(defaultBadge)
     expect(customBadge.tagName).toBe('DIV')
     await expect.element(screen.getByTestId('default')).toHaveTextContent('Beta')

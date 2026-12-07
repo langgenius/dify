@@ -345,7 +345,7 @@ type FileTreeBadgeProps = useRender.ComponentProps<'span'>
  * Renders a `<span>` element.
  */
 function FileTreeBadge({ className, ...props }: FileTreeBadgeProps) {
-  return <Badge size="xs" className={cn('ms-1 uppercase', className)} {...props} />
+  return <Badge {...props} size="xs" className={cn('ms-1 uppercase', className)} />
 }
 
 export {
