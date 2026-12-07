@@ -13,6 +13,11 @@ fallback is returned instead: ``WarnNearLimits`` warns the model as the run
 approaches the window, and ``SlidingWindowCompaction`` discards the oldest
 messages (emitting an observable receipt) once the run overflows the window.
 Truncation is never silent.
+
+``build_context_usage_capability`` adds the observability-only
+``ReportContextUsage`` capability, which emits a ``ContextUsageMeasuredEvent``
+before every model request so per-turn context occupancy can be reconciled with
+provider usage.
 """
 
 from dify_agent.runtime.context import Deps
@@ -20,6 +25,7 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai_harness.compaction import (
     ClearToolResults,
+    ReportContextUsage,
     SlidingWindowCompaction,
     SummarizingCompaction,
     TieredCompaction,
@@ -78,4 +84,23 @@ def build_compaction_fallback(*, context_window_tokens: int | None) -> list[Abst
     ]
 
 
-__all__ = ["build_compaction_capability", "build_compaction_fallback"]
+def build_context_usage_capability(*, context_window_tokens: int | None) -> ReportContextUsage[Deps]:
+    """Build the per-turn context-usage measurement capability for the effective model window.
+
+    Emits one ``ContextUsageMeasuredEvent`` before every model request so the
+    usage-dashboard can reconcile per-turn context occupancy against provider
+    usage. The measured ``used_tokens`` is a pre-request estimate of the message
+    token count (harness tokenizer) divided by ``window_tokens``; it reconciles
+    with the provider's reported ``prompt_tokens`` up to tokenizer error, since
+    the estimate runs before the request while the provider counts the exact
+    serialized prompt. When ``context_window_tokens`` is ``None`` the harness
+    resolves the window from the model and otherwise falls back to its default,
+    marking the event ``resolved=False``.
+
+    Register this AFTER the compaction capability so the measurement reflects the
+    post-compaction history the model actually receives.
+    """
+    return ReportContextUsage(context_window=context_window_tokens)
+
+
+__all__ = ["build_compaction_capability", "build_compaction_fallback", "build_context_usage_capability"]

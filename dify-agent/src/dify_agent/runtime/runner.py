@@ -20,7 +20,14 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai import capture_run_messages
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
-from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    CapabilityEvent,
+    PartDeltaEvent,
+    PartStartEvent,
+    TextPart,
+    TextPartDelta,
+)
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from dify_agent.protocol.snapshot import SessionSnapshot
@@ -47,7 +54,11 @@ from dify_agent.protocol.schemas import (
     RunFailureType,
 )
 from dify_agent.runtime.agent_factory import create_agent, normalize_user_input
-from dify_agent.runtime.compaction import build_compaction_capability, build_compaction_fallback
+from dify_agent.runtime.compaction import (
+    build_compaction_capability,
+    build_compaction_fallback,
+    build_context_usage_capability,
+)
 from dify_agent.runtime_backend import BindingLostError
 from dify_agent.runtime.event_coalescer import (
     DEFAULT_TEXT_DELTA_FLUSH_INTERVAL_SECONDS,
@@ -367,6 +378,8 @@ class AgentRunRunner:
                 )
                 if compaction is not None:
                     capabilities.append(compaction)
+            # Observe the post-compaction history the model actually receives.
+            capabilities.append(build_context_usage_capability(context_window_tokens=llm_config.context_window_tokens))
             agent = create_agent(
                 model,
                 toolsets=[module for module in modules.values() if isinstance(module, AbstractToolset)],
@@ -403,9 +416,16 @@ class AgentRunRunner:
             async for event in published_events:
                 if self.is_cancelled() or timeout.expired():
                     raise asyncio.CancelledError
-                await emit_pydantic_ai_event(
-                    self.sink, run_id=self.run_id, data=event, agent_message_delta=_extract_agent_message_delta(event)
-                )
+                # Capability events (e.g. ContextUsageMeasuredEvent) are not members
+                # of the serialized AgentStreamEvent union; they are delivered to
+                # on_event subscribers and must never enter the run-event sink.
+                if not isinstance(event, CapabilityEvent):
+                    await emit_pydantic_ai_event(
+                        self.sink,
+                        run_id=self.run_id,
+                        data=event,
+                        agent_message_delta=_extract_agent_message_delta(event),
+                    )
 
         timeout = asyncio.timeout(self.run_timeout_seconds)
         try:

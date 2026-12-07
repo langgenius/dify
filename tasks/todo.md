@@ -58,10 +58,11 @@
 
 ## Phase 3: usage-dashboard
 
-- [ ] Task 7: 上下文占用率测量（启用 vendored `ReportContextUsage`）
+- [x] Task 7: 上下文占用率测量（启用 vendored `ReportContextUsage`）
   - Acceptance: 每轮产生 ContextUsageMeasuredEvent；与 provider usage 可对账
   - Verify: `make -C dify-agent test tests/local/`
   - Files: `dify-agent/src/dify_agent/runtime/`、`adapters/llm/model.py`、`tests/local/`
+  - 完成：新增 `build_context_usage_capability(*, context_window_tokens)` → `ReportContextUsage(context_window=...)`（显式传窗口，未改 model.py）；`runner._run_agent` 在压缩能力之后无条件 append，每轮 before_model_request 经 `ctx.emit` 产生 `ContextUsageMeasuredEvent`（used/window/resolved/fraction），估算值与 provider prompt_tokens 可对账（误差说明写入 docstring）。关键发现：`pydantic_ai.messages.AgentStreamEvent`（`PydanticAIStreamRunEvent.data` 的判别联合，Discriminator('event_kind')）**不含** harness `CapabilityEvent`，事件无法进入 run-event sink；`handle_events` 增加 `if not isinstance(event, CapabilityEvent)` 过滤，避免 12 个 runner 回归。用户决策 Fix 1：仅进程内可见（供 Task 8 小票消费），零契约变更，不新增 RunEvent 类型。测试：test_compaction.py 新增 3 个（builder 配置窗口/None 透传；行为级 on_event 采集断言 window/used/resolved/fraction；未知窗口 resolved=False）。验证：runtime（test_runner+test_compaction）34 passed、ruff check/format 绿、typecheck 0 error
 - [ ] Task 8: 每轮小票回喂模型（轮次/占用/累计成本/耗时；仅状态不给建议）
   - Acceptance: 小票出现在每轮模型输入；system_reminders 通道（冲突则 user 前缀）；不破坏首条 system 约束
   - Verify: 假后端断言 + provider 兼容性用例

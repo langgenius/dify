@@ -14,14 +14,20 @@ from pydantic_ai.models.test import TestModel
 from pydantic_ai_harness.compaction import (
     ClearToolResults,
     CompactionReceiptPart,
+    ContextUsageMeasuredEvent,
     LimitWarningPart,
+    ReportContextUsage,
     SlidingWindowCompaction,
     SummarizingCompaction,
     TieredCompaction,
     WarnNearLimits,
 )
 
-from dify_agent.runtime.compaction import build_compaction_capability, build_compaction_fallback
+from dify_agent.runtime.compaction import (
+    build_compaction_capability,
+    build_compaction_fallback,
+    build_context_usage_capability,
+)
 
 
 def test_build_compaction_capability_uses_effective_input_budget_and_standard_tiers() -> None:
@@ -201,3 +207,48 @@ def test_compaction_fallback_overflow_drops_oldest_with_observable_warning_and_r
     # The newest message is retained; the oldest dropped ones are gone.
     assert _has_prompt("user-29-")
     assert not _has_prompt("user-1-")
+
+
+def test_build_context_usage_capability_uses_configured_window() -> None:
+    capability = build_context_usage_capability(context_window_tokens=4096)
+
+    assert isinstance(capability, ReportContextUsage)
+    assert capability.context_window == 4096
+    assert build_context_usage_capability(context_window_tokens=None).context_window is None
+
+
+def test_context_usage_capability_emits_measured_event_for_configured_window() -> None:
+    measured: list[ContextUsageMeasuredEvent] = []
+    agent = Agent[None, str](TestModel(call_tools=[]), deps_type=type(None))
+
+    @agent.on_event(ContextUsageMeasuredEvent)
+    def _collect(_ctx, event: ContextUsageMeasuredEvent) -> None:
+        measured.append(event)
+
+    history = [ModelRequest(parts=[UserPromptPart("hello " + "world " * 50)])]
+    capability = build_context_usage_capability(context_window_tokens=4096)
+    agent.run_sync("next", message_history=history, capabilities=[capability])
+
+    assert len(measured) == 1
+    event = measured[0]
+    assert event.window_tokens == 4096
+    assert event.used_tokens > 0
+    assert event.resolved is True
+    assert event.fraction == event.used_tokens / event.window_tokens
+
+
+def test_context_usage_capability_marks_window_unresolved_when_unknown() -> None:
+    measured: list[ContextUsageMeasuredEvent] = []
+    agent = Agent[None, str](TestModel(call_tools=[]), deps_type=type(None))
+
+    @agent.on_event(ContextUsageMeasuredEvent)
+    def _collect(_ctx, event: ContextUsageMeasuredEvent) -> None:
+        measured.append(event)
+
+    capability = build_context_usage_capability(context_window_tokens=None)
+    agent.run_sync("next", capabilities=[capability])
+
+    assert len(measured) == 1
+    event = measured[0]
+    assert event.resolved is False
+    assert event.window_tokens > 0
