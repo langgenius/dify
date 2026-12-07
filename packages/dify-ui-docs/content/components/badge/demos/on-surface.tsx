@@ -5,14 +5,14 @@ export function BadgeOnSurfaceDemo() {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button variant="primary">
-        Publish changes
+        Publish
         <Badge tone="on-surface" size="xs">
-          21
+          12
         </Badge>
       </Button>
       <Button>
-        Review drafts
-        <Badge size="xs">21</Badge>
+        Drafts
+        <Badge size="xs">12</Badge>
       </Button>
     </div>
   )
