@@ -1,0 +1,249 @@
+"""Staged-upload rows of KnowledgeFS, with the upload files and stored bytes they own.
+
+Every change locks the row first and runs in its own short session, so two requests for the same
+upload see each other's decisions. The domain decides each step; this module applies it.
+"""
+
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Protocol
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session, sessionmaker
+
+from domain.knowledge_fs.staged_upload import (
+    EXPIRABLE_STATUSES,
+    StagedUploadAbortStep,
+    StagedUploadClaimStep,
+    StagedUploadFinishStep,
+    abort_step,
+    claim_step,
+    finish_step,
+    holds_claim,
+    records_claim_failure,
+)
+from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
+from models.knowledge_fs import KnowledgeFSControlSpaceState, KnowledgeFSStagedUpload
+from models.model import UploadFile
+from repositories.sqlalchemy_knowledge_fs_control_space_repository import SQLAlchemyKnowledgeFSControlSpaceRepository
+from services.knowledge_fs.uploads.contracts import (
+    ClaimBeginning,
+    ClaimFinish,
+    NewStagedUpload,
+    StagedUpload,
+    StagedUploadClaim,
+)
+from services.knowledge_fs.uploads.errors import KnowledgeFSStagedUploadNotFoundError
+
+
+class StoredBytes(Protocol):
+    """The part of Dify's file storage the rows need: removing a file's bytes."""
+
+    def delete(self, filename: str) -> None: ...
+
+
+class SQLAlchemyStagedUploadRepository:
+    def __init__(self, *, session_maker: sessionmaker[Session], storage: StoredBytes) -> None:
+        self._session_maker = session_maker
+        self._storage = storage
+
+    def add(self, upload: NewStagedUpload) -> StagedUpload:
+        row = KnowledgeFSStagedUpload(
+            tenant_id=upload.workspace_id,
+            account_id=upload.account_id,
+            upload_file_id=upload.file.id,
+            file_name=upload.file.name,
+            content_type=upload.content_type,
+            size_bytes=upload.file.size,
+            checksum_sha256_base64=upload.checksum_sha256_base64,
+            expires_at=_naive(upload.expires_at),
+        )
+        try:
+            with self._session_maker(expire_on_commit=False) as session:
+                session.add(row)
+                session.commit()
+        except Exception:
+            self._storage.delete(upload.file.key)
+            with self._session_maker() as session:
+                stored = session.get(UploadFile, upload.file.id)
+                if stored is not None:
+                    session.delete(stored)
+                    session.commit()
+            raise
+        return StagedUpload(
+            id=row.id,
+            file_name=row.file_name,
+            content_type=row.content_type,
+            size_bytes=row.size_bytes,
+            status=row.status,
+            expires_at=row.expires_at,
+        )
+
+    def begin_claim(
+        self, *, workspace_id: str, account_id: str, upload_id: str, control_space_id: str, now: datetime
+    ) -> ClaimBeginning:
+        with self._session_maker(expire_on_commit=False) as session:
+            row = session.scalar(_owned(workspace_id, account_id, upload_id).with_for_update())
+            if row is None:
+                raise KnowledgeFSStagedUploadNotFoundError("KnowledgeFS staged upload was not found")
+            file = session.get(UploadFile, row.upload_file_id)
+            if file is None or file.tenant_id != workspace_id or file.created_by != account_id:
+                raise KnowledgeFSStagedUploadNotFoundError("KnowledgeFS staged upload file was not found")
+            step = claim_step(
+                status=row.status,
+                claimed_space_id=row.control_space_id,
+                requested_space_id=control_space_id,
+                expires_at=row.expires_at,
+                now=_naive(now),
+            )
+            if step is StagedUploadClaimStep.EXPIRE:
+                row.status = KnowledgeFSStagedUploadStatus.EXPIRED
+                row.row_version += 1
+                session.commit()
+            elif step is StagedUploadClaimStep.START:
+                row.status = KnowledgeFSStagedUploadStatus.CLAIMING
+                row.control_space_id = control_space_id
+                row.last_error_code = None
+                row.row_version += 1
+                session.commit()
+            return ClaimBeginning(step=step, upload=_claim(row, file.key))
+
+    def active_knowledge_space_id(self, *, workspace_id: str, control_space_id: str) -> str | None:
+        with self._session_maker() as session:
+            control_space = SQLAlchemyKnowledgeFSControlSpaceRepository(session).get(
+                tenant_id=workspace_id, control_space_id=control_space_id
+            )
+            if control_space is None or control_space.state is not KnowledgeFSControlSpaceState.ACTIVE:
+                return None
+            return control_space.knowledge_space_id
+
+    def record_upload_session(
+        self,
+        *,
+        workspace_id: str,
+        account_id: str,
+        upload_id: str,
+        control_space_id: str,
+        knowledge_space_id: str,
+        upload_session_id: str,
+    ) -> bool:
+        with self._session_maker() as session:
+            row = session.scalar(_owned(workspace_id, account_id, upload_id).with_for_update())
+            if row is None or not holds_claim(row.status):
+                return False
+            row.control_space_id = control_space_id
+            row.knowledge_space_id = knowledge_space_id
+            row.upload_session_id = upload_session_id
+            row.row_version += 1
+            session.commit()
+            return True
+
+    def finish_claim(
+        self,
+        *,
+        workspace_id: str,
+        account_id: str,
+        upload_id: str,
+        document_asset_id: str,
+        compilation_job_id: str,
+        now: datetime,
+    ) -> ClaimFinish | None:
+        with self._session_maker(expire_on_commit=False) as session:
+            row = session.scalar(_owned(workspace_id, account_id, upload_id).with_for_update())
+            if row is None:
+                return None
+            step = finish_step(row.status)
+            if step is StagedUploadFinishStep.FINISH:
+                claimed_at = _naive(now)
+                row.document_asset_id = document_asset_id
+                row.compilation_job_id = compilation_job_id
+                row.claimed_at = claimed_at
+                row.status = KnowledgeFSStagedUploadStatus.CLAIMED
+                row.last_error_code = None
+                row.row_version += 1
+                file = session.get(UploadFile, row.upload_file_id)
+                if file is not None:
+                    file.used = True
+                    file.used_by = account_id
+                    file.used_at = claimed_at
+                session.commit()
+            return ClaimFinish(
+                step=step, document_asset_id=row.document_asset_id, compilation_job_id=row.compilation_job_id
+            )
+
+    def record_claim_failure(self, *, workspace_id: str, account_id: str, upload_id: str, error_code: str) -> None:
+        with self._session_maker() as session:
+            row = session.scalar(_owned(workspace_id, account_id, upload_id).with_for_update())
+            if row is None or not records_claim_failure(row.status):
+                return
+            row.status = KnowledgeFSStagedUploadStatus.FAILED
+            row.last_error_code = error_code
+            row.row_version += 1
+            session.commit()
+
+    def abort(self, *, workspace_id: str, account_id: str, upload_id: str) -> StagedUploadAbortStep | None:
+        with self._session_maker() as session:
+            row = session.scalar(_owned(workspace_id, account_id, upload_id).with_for_update())
+            if row is None:
+                return None
+            step = abort_step(status=row.status, has_upload_session=row.upload_session_id is not None)
+            if step is StagedUploadAbortStep.ABORT:
+                file = session.get(UploadFile, row.upload_file_id)
+                if file is not None:
+                    self._storage.delete(file.key)
+                row.status = KnowledgeFSStagedUploadStatus.ABORTED
+                row.row_version += 1
+                session.commit()
+            return step
+
+    def expire_unclaimed(self, *, now: datetime, limit: int) -> int:
+        with self._session_maker() as session:
+            rows: Sequence[KnowledgeFSStagedUpload] = session.scalars(
+                sa.select(KnowledgeFSStagedUpload)
+                .where(
+                    KnowledgeFSStagedUpload.status.in_(EXPIRABLE_STATUSES),
+                    KnowledgeFSStagedUpload.expires_at <= _naive(now),
+                    KnowledgeFSStagedUpload.upload_session_id.is_(None),
+                )
+                .order_by(KnowledgeFSStagedUpload.expires_at, KnowledgeFSStagedUpload.id)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+            ).all()
+            for row in rows:
+                file = session.get(UploadFile, row.upload_file_id)
+                if file is not None:
+                    self._storage.delete(file.key)
+                row.status = KnowledgeFSStagedUploadStatus.EXPIRED
+                row.row_version += 1
+            session.commit()
+            return len(rows)
+
+
+def _owned(workspace_id: str, account_id: str, upload_id: str) -> sa.Select[tuple[KnowledgeFSStagedUpload]]:
+    return sa.select(KnowledgeFSStagedUpload).where(
+        KnowledgeFSStagedUpload.id == upload_id,
+        KnowledgeFSStagedUpload.tenant_id == workspace_id,
+        KnowledgeFSStagedUpload.account_id == account_id,
+    )
+
+
+def _naive(moment: datetime) -> datetime:
+    """The UTC moment as the rows store it: without a time zone."""
+    return moment.replace(tzinfo=None)
+
+
+def _claim(row: KnowledgeFSStagedUpload, file_key: str) -> StagedUploadClaim:
+    return StagedUploadClaim(
+        id=row.id,
+        status=row.status,
+        file_name=row.file_name,
+        content_type=row.content_type,
+        size_bytes=row.size_bytes,
+        checksum_sha256_base64=row.checksum_sha256_base64,
+        upload_file_id=row.upload_file_id,
+        upload_file_key=file_key,
+        knowledge_space_id=row.knowledge_space_id,
+        upload_session_id=row.upload_session_id,
+        document_asset_id=row.document_asset_id,
+        compilation_job_id=row.compilation_job_id,
+    )

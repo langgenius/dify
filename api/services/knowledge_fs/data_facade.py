@@ -3,18 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
-from services.knowledge_fs.buffered_upload_admission import (
-    DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION,
-    KnowledgeFSBufferedUploadAdmissionPort,
-)
 from services.knowledge_fs.capability_broker import (
-    KnowledgeFSIssuedProductCapability,
     KnowledgeFSProductCapabilityIssuer,
 )
 from services.knowledge_fs.product_dto import (
@@ -26,8 +20,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSDiffQuery,
     KnowledgeFSDiffResponse,
-    KnowledgeFSDocumentListResponse,
-    KnowledgeFSDocumentUploadAcceptedResponse,
     KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSEmbeddingSettingsResponse,
     KnowledgeFSFindQuery,
@@ -45,7 +37,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOverviewHealthResponse,
     KnowledgeFSOverviewInventoryResponse,
     KnowledgeFSOverviewQueryOutcomesResponse,
-    KnowledgeFSPresignedUploadResponse,
     KnowledgeFSProfileMigrationResponse,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSQueryResponse,
@@ -60,7 +51,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSettingsPayload,
     KnowledgeFSSettingsResponse,
     KnowledgeFSSettingsUpdateResponse,
-    KnowledgeFSSmallFileUploadResponse,
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceConnectionListResponse,
     KnowledgeFSSourceConnectionRefreshPayload,
@@ -88,13 +78,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSStatResponse,
     KnowledgeFSTreeQuery,
     KnowledgeFSTreeResponse,
-    KnowledgeFSUploadPartPresignPayload,
-    KnowledgeFSUploadSessionAbortPayload,
-    KnowledgeFSUploadSessionCompletePayload,
-    KnowledgeFSUploadSessionCreatePayload,
-    KnowledgeFSUploadSessionCreateRemotePayload,
-    KnowledgeFSUploadSessionCreateResponse,
-    KnowledgeFSUploadSessionMutationResponse,
 )
 from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, is_product_operation_ready
 from services.knowledge_fs.product_remote import (
@@ -102,10 +85,7 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRemoteError,
     KnowledgeFSProductRemotePort,
     KnowledgeFSProductRequestRejectedError,
-    KnowledgeFSRemoteBinaryRequest,
     KnowledgeFSRemoteJSONRequest,
-    KnowledgeFSRemoteMultipartFile,
-    KnowledgeFSRemoteMultipartRequest,
     KnowledgeFSRemoteSSERequest,
     KnowledgeFSRemoteSSEResponse,
 )
@@ -134,12 +114,7 @@ from services.knowledge_fs.space_settings.errors import (
 )
 from services.knowledge_fs.space_settings.public_failures import settings_revision_conflict_failure
 
-_BUFFERED_UPLOAD_CAPABILITY_MIN_REMAINING = timedelta(seconds=15)
 _SETTINGS_CHANGE = TypeAdapter(SpaceSettingsChange)
-
-
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class KnowledgeFSDataFacade:
@@ -148,16 +123,10 @@ class KnowledgeFSDataFacade:
         *,
         broker: KnowledgeFSProductCapabilityIssuer,
         remote: KnowledgeFSProductRemotePort,
-        buffered_upload_admission: KnowledgeFSBufferedUploadAdmissionPort = (
-            DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
-        ),
-        clock: Callable[[], datetime] = _utc_now,
         query_image_previews: KnowledgeFSQueryImagePreviewPort = load_query_image_previews,
     ) -> None:
         self._broker = broker
         self._remote = remote
-        self._buffered_upload_admission = buffered_upload_admission
-        self._clock = clock
         self._query_image_previews = query_image_previews
 
     @staticmethod
@@ -187,27 +156,6 @@ class KnowledgeFSDataFacade:
             image.mime_type = image.mime_type or preview.mime_type
             image.byte_size = image.byte_size if image.byte_size is not None else preview.byte_size
             image.preview_url = preview.preview_url
-
-    def _ensure_fresh_buffered_upload_capability(
-        self,
-        *,
-        issued: KnowledgeFSIssuedProductCapability,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        operation_id: str,
-        resource_id: str | None = None,
-    ) -> KnowledgeFSIssuedProductCapability:
-        if issued.expires_at - self._clock() > _BUFFERED_UPLOAD_CAPABILITY_MIN_REMAINING:
-            return issued
-        return self._broker.issue_interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id=operation_id,
-            resource_id=resource_id,
-            trace_id=issued.trace_id,
-        )
 
     def stream_query(
         self,
@@ -596,232 +544,6 @@ class KnowledgeFSDataFacade:
             return _update_managed_settings(payload=payload, execute=execute)
         except ValidationError as exc:
             raise KnowledgeFSProductRemoteError("KnowledgeFS returned an invalid settings response") from exc
-
-    def list_documents(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        cursor: str | None,
-    ) -> KnowledgeFSDocumentListResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listDocuments",
-            query=(("cursor", cursor),) if cursor else (),
-        )
-        return KnowledgeFSDocumentListResponse.model_validate(raw)
-
-    def create_document(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        body_reader: Callable[[int], KnowledgeFSRemoteMultipartFile],
-    ) -> KnowledgeFSDocumentUploadAcceptedResponse:
-        operation_id = "createDocument"
-        _assert_multipart_bff_ready(operation_id)
-        issued = self._broker.issue_interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id=operation_id,
-        )
-        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id]
-        if operation.kfs_path is None:
-            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation_id}")
-        with self._buffered_upload_admission.admit(reserved_bytes=operation.max_request_bytes):
-            issued = self._ensure_fresh_buffered_upload_capability(
-                issued=issued,
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                operation_id=operation_id,
-            )
-            upload = body_reader(operation.max_request_bytes)
-            if not upload.filename or not upload.content_type or not isinstance(upload.body, bytes) or not upload.body:
-                raise KnowledgeFSProductRequestRejectedError(status_code=422)
-            if len(upload.body) > operation.max_request_bytes:
-                raise KnowledgeFSProductRequestRejectedError(status_code=413)
-            issued = self._ensure_fresh_buffered_upload_capability(
-                issued=issued,
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                operation_id=operation_id,
-            )
-            path = _resolve_product_path(
-                template=operation.kfs_path,
-                knowledge_space_id=issued.knowledge_space_id,
-                resource_id=None,
-                resource_resolver=operation.resource_resolver,
-                path_parameters=(),
-            )
-            raw = self._remote.execute_multipart(
-                KnowledgeFSRemoteMultipartRequest(
-                    operation_id=operation_id,
-                    method=operation.method,
-                    path=path,
-                    namespace_id=tenant_id,
-                    knowledge_space_id=issued.knowledge_space_id,
-                    capability_token=issued.token,
-                    trace_id=issued.trace_id,
-                    file=upload,
-                )
-            )
-            return KnowledgeFSDocumentUploadAcceptedResponse.model_validate(raw)
-
-    def create_upload_session(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSUploadSessionCreatePayload,
-        idempotency_key: str,
-    ) -> KnowledgeFSUploadSessionCreateResponse:
-        remote_payload = KnowledgeFSUploadSessionCreateRemotePayload(
-            **payload.model_dump(mode="python"),
-            idempotencyKey=idempotency_key,
-        )
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="createUploadSession",
-            payload=remote_payload,
-        )
-        return KnowledgeFSUploadSessionCreateResponse.model_validate(raw)
-
-    def presign_upload_session_part(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        upload_session_id: str,
-        part_number: int,
-        payload: KnowledgeFSUploadPartPresignPayload,
-    ) -> KnowledgeFSPresignedUploadResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="presignUploadSessionPart",
-            resource_id=upload_session_id,
-            payload=payload,
-            bind_space_in_body=True,
-            path_parameters=(("partNumber", str(part_number)),),
-        )
-        return KnowledgeFSPresignedUploadResponse.model_validate(raw)
-
-    def complete_upload_session(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        upload_session_id: str,
-        payload: KnowledgeFSUploadSessionCompletePayload,
-    ) -> KnowledgeFSUploadSessionMutationResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="completeUploadSession",
-            resource_id=upload_session_id,
-            payload=payload,
-            bind_space_in_body=True,
-        )
-        return KnowledgeFSUploadSessionMutationResponse.model_validate(raw)
-
-    def abort_upload_session(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        upload_session_id: str,
-        payload: KnowledgeFSUploadSessionAbortPayload,
-    ) -> KnowledgeFSUploadSessionMutationResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="abortUploadSession",
-            resource_id=upload_session_id,
-            payload=payload,
-            bind_space_in_body=True,
-        )
-        return KnowledgeFSUploadSessionMutationResponse.model_validate(raw)
-
-    def upload_small_file(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        upload_session_id: str,
-        body_reader: Callable[[int], bytes],
-    ) -> KnowledgeFSSmallFileUploadResponse:
-        operation_id = "uploadSmallFile"
-        _assert_binary_bff_ready(operation_id)
-        issued = self._broker.issue_interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id=operation_id,
-            resource_id=upload_session_id,
-        )
-        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id]
-        if operation.kfs_path is None:
-            raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation_id}")
-        with self._buffered_upload_admission.admit(reserved_bytes=operation.max_request_bytes):
-            issued = self._ensure_fresh_buffered_upload_capability(
-                issued=issued,
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                operation_id=operation_id,
-                resource_id=upload_session_id,
-            )
-            body = body_reader(operation.max_request_bytes)
-            if not isinstance(body, bytes) or not body:
-                raise KnowledgeFSProductRequestRejectedError(status_code=422)
-            if len(body) > operation.max_request_bytes:
-                raise KnowledgeFSProductRequestRejectedError(status_code=413)
-            issued = self._ensure_fresh_buffered_upload_capability(
-                issued=issued,
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                operation_id=operation_id,
-                resource_id=upload_session_id,
-            )
-            path = _resolve_product_path(
-                template=operation.kfs_path,
-                knowledge_space_id=issued.knowledge_space_id,
-                resource_id=upload_session_id,
-                resource_resolver=operation.resource_resolver,
-                path_parameters=(),
-            )
-            raw = self._remote.execute_binary(
-                KnowledgeFSRemoteBinaryRequest(
-                    operation_id=operation_id,
-                    method=operation.method,
-                    path=path,
-                    namespace_id=tenant_id,
-                    knowledge_space_id=issued.knowledge_space_id,
-                    capability_token=issued.token,
-                    trace_id=issued.trace_id,
-                    body=body,
-                    query=(("knowledgeSpaceId", issued.knowledge_space_id),),
-                )
-            )
-            return KnowledgeFSSmallFileUploadResponse.model_validate(raw)
 
     def list_sources(
         self,
@@ -1703,22 +1425,6 @@ def _assert_json_bff_ready(operation_id: str) -> None:
     if KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id].transport != "json":
         raise KnowledgeFSOperationUnavailableError(
             f"KnowledgeFS operation does not allow the buffered JSON BFF: {operation_id}"
-        )
-
-
-def _assert_binary_bff_ready(operation_id: str) -> None:
-    _assert_ready(operation_id)
-    if KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id].transport != "binary":
-        raise KnowledgeFSOperationUnavailableError(
-            f"KnowledgeFS operation does not allow the bounded binary BFF: {operation_id}"
-        )
-
-
-def _assert_multipart_bff_ready(operation_id: str) -> None:
-    _assert_ready(operation_id)
-    if KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id].transport != "multipart":
-        raise KnowledgeFSOperationUnavailableError(
-            f"KnowledgeFS operation does not allow the bounded multipart BFF: {operation_id}"
         )
 
 

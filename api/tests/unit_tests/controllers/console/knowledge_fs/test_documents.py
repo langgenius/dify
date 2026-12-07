@@ -5,8 +5,8 @@ status, body, download headers and bytes the routes answered with and what they 
 capability issuer, the remote service and the file storage for. It was recorded on the commit this
 slice started from, so a difference here is a behaviour change.
 
-The document list stays with the upload routes, which share its path; it is replayed here too, so
-the table covers every route the recording did.
+The document list is served by the upload routes, which share its path, and answers through the
+Documents use cases; it is replayed here too, so the table covers every route the recording did.
 """
 
 import json
@@ -20,29 +20,19 @@ from flask.testing import FlaskClient
 from pydantic import JsonValue, ValidationError
 
 from controllers.console import flask_admission, wraps
-from controllers.console.knowledge_fs import documents, request_checks, resources
+from controllers.console.knowledge_fs import documents, request_checks, uploads
 from controllers.console.wraps import RBACPermission
 from enums import DeploymentEdition
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
-from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
-from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.documents.adapters import RemoteDocumentsGateway, StorageDocumentFileStore
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.documents.contracts import KnowledgeFSDocumentDisplayStatus
 from services.knowledge_fs.download_service import KnowledgeFSDownloadService
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
-from services.knowledge_fs.product_dto import KnowledgeFSTechnicalSummary
-from services.knowledge_fs.product_remote import (
-    KnowledgeFSRemoteBinaryRequest,
-    KnowledgeFSRemoteMultipartRequest,
-    KnowledgeFSRemoteSSERequest,
-    KnowledgeFSRemoteSSEResponse,
-)
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from tests.helpers.unit.knowledge_fs_console import (
     ACCOUNT_ID,
@@ -73,59 +63,6 @@ class _Services:
     knowledge_fs: _KnowledgeFS
 
 
-class _DocumentListIssuer(RecordingCapabilityIssuer):
-    """The recording issuer, typed for the facade the document list still reads.
-
-    The list asks only for interactive capabilities, so any other kind of grant fails the test.
-    """
-
-    def issue_namespace_interactive(
-        self, *, tenant_id: str, account_id: str, operation_id: str, trace_id: str | None = None
-    ) -> KnowledgeFSIssuedProductCapability:
-        _ = (tenant_id, account_id, trace_id)
-        raise AssertionError(f"unexpected namespace grant for {operation_id}")
-
-    def issue_service(
-        self,
-        *,
-        profile: KnowledgeFSServiceApiProfile,
-        operation_id: str,
-        resource_id: str | None = None,
-        trace_id: str | None = None,
-    ) -> KnowledgeFSIssuedProductCapability:
-        _ = (profile, resource_id, trace_id)
-        raise AssertionError(f"unexpected service grant for {operation_id}")
-
-
-class _DocumentListRemote(RecordingRemote):
-    """The recording remote, typed for the facade the document list still reads.
-
-    The list sends only JSON requests, so any other kind of request fails the test.
-    """
-
-    def batch_space_summaries(
-        self, *, namespace_id: str, knowledge_space_ids: tuple[str, ...], capability_token: str, trace_id: str
-    ) -> dict[str, KnowledgeFSTechnicalSummary]:
-        _ = (namespace_id, knowledge_space_ids, capability_token, trace_id)
-        raise AssertionError("unexpected space summary request")
-
-    def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> JsonValue:
-        raise AssertionError(f"unexpected binary request to {request.path}")
-
-    def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> JsonValue:
-        raise AssertionError(f"unexpected multipart request to {request.path}")
-
-    def execute_sse(self, request: KnowledgeFSRemoteSSERequest) -> KnowledgeFSRemoteSSEResponse:
-        raise AssertionError(f"unexpected event stream request to {request.path}")
-
-
-@dataclass(frozen=True)
-class _Runtime:
-    """What the document list, which stays with the upload routes, still reads."""
-
-    facade: KnowledgeFSDataFacade
-
-
 @dataclass(frozen=True)
 class DocumentsConsole:
     client: FlaskClient
@@ -147,9 +84,9 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
     def current_account() -> AccountWithTenant:
         return AccountWithTenant(account, WORKSPACE_ID)
 
-    for module in (flask_admission, wraps, resources):
+    for module in (flask_admission, wraps):
         monkeypatch.setattr(module, "current_account_with_tenant", current_account)
-    issuer, remote, storage = _DocumentListIssuer(), _DocumentListRemote(), RecordingStorage()
+    issuer, remote, storage = RecordingCapabilityIssuer(), RecordingRemote(), RecordingStorage()
     object_storage = KnowledgeFSObjectStorageService(backend=storage)
     services = _Services(
         knowledge_fs=_KnowledgeFS(
@@ -161,15 +98,13 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         )
     )
     monkeypatch.setattr(documents, "application_services", lambda: services)
-    runtime = _Runtime(facade=KnowledgeFSDataFacade(broker=issuer, remote=remote, query_image_previews=lambda **_: {}))
-    monkeypatch.setattr(resources, "get_knowledge_fs_runtime", lambda _session_maker: runtime)
+    monkeypatch.setattr(uploads, "application_services", lambda: services)
     state = {"enabled": True, "rate_limited": False}
 
     def features() -> KnowledgeFSFeatures:
         return KnowledgeFSFeatures(enabled=state["enabled"], upload_enabled=state["enabled"], agent_enabled=False)
 
     monkeypatch.setattr(request_checks, "get_knowledge_fs_features", features)
-    monkeypatch.setattr(resources, "get_knowledge_fs_features", features)
 
     def rate_limit() -> None:
         if state["rate_limited"]:
@@ -187,7 +122,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         (documents.KnowledgeFSSpaceLogicalDocumentsDownloadApi, "/logical-documents/download-zip"),
         (documents.KnowledgeFSSpaceLogicalDocumentDownloadApi, "/logical-documents/<string:document_id>/download"),
         (documents.KnowledgeFSSpaceLogicalDocumentApi, "/logical-documents/<string:document_id>"),
-        (resources.KnowledgeFSSpaceDocumentsApi, "/documents"),
+        (uploads.KnowledgeFSSpaceDocumentsApi, "/documents"),
         (documents.KnowledgeFSSpaceMetadataApi, "/metadata"),
         (documents.KnowledgeFSSpaceMetadataFieldApi, "/metadata/<string:field_id>"),
         (documents.KnowledgeFSSpaceBulkDocumentsApi, "/documents/bulk"),

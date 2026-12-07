@@ -21,6 +21,7 @@ from services.knowledge_fs.documents.contracts import (
     DeletionJob,
     Document,
     DocumentAvailabilityChange,
+    DocumentPage,
     DocumentDeletionRequest,
     DocumentMetadata,
     DocumentReindexResult,
@@ -100,6 +101,11 @@ class _DocumentReply(_Reply):
     version: int = Field(ge=1)
     created_at: datetime
     updated_at: datetime | None = None
+
+
+class _DocumentPageReply(_Reply):
+    data: list[_DocumentReply] = Field(validation_alias=_items_or_data())
+    next_cursor: str | None = None
 
 
 class _RevisionReply(_Reply):
@@ -351,6 +357,7 @@ class _ReindexReply(_Reply):
 
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
 _DOCUMENT = TypeAdapter(Document)
+_DOCUMENT_PAGE = TypeAdapter(DocumentPage)
 _REVISION_PAGE = TypeAdapter(DocumentRevisionPage)
 _BACKGROUND_TASK = TypeAdapter(BackgroundTask)
 _BACKGROUND_TASK_PAGE = TypeAdapter(BackgroundTaskPage)
@@ -461,6 +468,10 @@ class RemoteDocumentsGateway:
     def get_deletion_job(self, *, grant: SpaceGrant, job_id: str) -> DeletionJob:
         reply = self._remote.json(grant=grant, path_parameters=(("jobId", job_id),))
         return _read(_DeletionJobReply, _DELETION_JOB, reply)
+
+    def list_documents(self, *, grant: SpaceGrant, cursor: str | None) -> DocumentPage:
+        reply = self._remote.json(grant=grant, query=_query(("cursor", cursor or None)))
+        return _read(_DocumentPageReply, _DOCUMENT_PAGE, reply)
 
     def get_document(self, *, grant: SpaceGrant, document_id: str) -> Document:
         reply = self._remote.json(grant=grant, path_parameters=(("documentId", document_id),))

@@ -90,6 +90,15 @@ _REQUESTS: dict[str, tuple[Call, JsonValue, str, str, list[list[str]], JsonValue
         None,
         [],
     ),
+    "list_documents": (
+        lambda gateway: gateway.list_documents(grant=_grant(KnowledgeFSOperation.LIST_DOCUMENTS), cursor="c-1"),
+        {"data": [ASSET], "nextCursor": "c-2"},
+        "GET",
+        f"{SPACE}/documents",
+        [["cursor", "c-1"]],
+        None,
+        [],
+    ),
     "get_logical_document": (
         lambda gateway: gateway.get_logical_document(
             grant=_grant(KnowledgeFSOperation.GET_LOGICAL_DOCUMENT), document_id="doc-1"
@@ -437,8 +446,17 @@ def test_unset_filters_and_empty_task_values_are_left_out_of_the_query() -> None
     gateway.list_background_tasks(
         grant=_grant(KnowledgeFSOperation.LIST_BACKGROUND_TASKS), cursor="", limit=100, task_ids=""
     )
+    gateway.list_documents(grant=_grant(KnowledgeFSOperation.LIST_DOCUMENTS), cursor="")
 
-    assert [request["query"] for request in remote.requests] == [[["limit", "50"]], [["limit", "100"]]]
+    assert [request["query"] for request in remote.requests] == [[["limit", "50"]], [["limit", "100"]], []]
+
+
+def test_a_document_page_reads_its_files_and_next_cursor() -> None:
+    gateway, _ = _gateway({"data": [ASSET], "next_cursor": "c-2", "nextCursor": "c-3"})
+
+    page = gateway.list_documents(grant=_grant(KnowledgeFSOperation.LIST_DOCUMENTS), cursor=None)
+
+    assert ([document.id for document in page.data], page.next_cursor) == (["asset-1"], "c-2")
 
 
 @pytest.mark.parametrize(

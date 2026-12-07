@@ -1502,14 +1502,6 @@ class KnowledgeFSSettingsUpdateResponse(ResponseModel):
     settings: KnowledgeFSSettingsResponse
 
 
-class KnowledgeFSDocumentCreatePayload(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    text: str = Field(min_length=1, max_length=1_000_000)
-    idempotency_key: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSDocumentResponse(ResponseModel):
     id: str
     knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
@@ -1526,61 +1518,6 @@ class KnowledgeFSDocumentResponse(ResponseModel):
     version: int = Field(ge=1)
     created_at: datetime = Field(validation_alias=AliasChoices("created_at", "createdAt"))
     updated_at: datetime | None = Field(default=None, validation_alias=AliasChoices("updated_at", "updatedAt"))
-
-
-class KnowledgeFSDocumentUploadCompilationJobResponse(ResponseModel):
-    id: str
-    stage: Literal["queued"]
-
-
-class KnowledgeFSDocumentUploadLogicalDocumentResponse(ResponseModel):
-    id: str
-    revision: int = Field(ge=1)
-
-
-class KnowledgeFSDocumentUploadAcceptedResponse(ResponseModel):
-    asset: KnowledgeFSDocumentResponse
-    asset_status_url: str | None = Field(
-        default=None, validation_alias=AliasChoices("asset_status_url", "assetStatusUrl")
-    )
-    compilation_job: KnowledgeFSDocumentUploadCompilationJobResponse = Field(
-        validation_alias=AliasChoices("compilation_job", "compilationJob")
-    )
-    document_revision: int = Field(ge=1, validation_alias=AliasChoices("document_revision", "documentRevision"))
-    logical_document: KnowledgeFSDocumentUploadLogicalDocumentResponse = Field(
-        validation_alias=AliasChoices("logical_document", "logicalDocument")
-    )
-    logical_document_id: str = Field(validation_alias=AliasChoices("logical_document_id", "logicalDocumentId"))
-    status: Literal["accepted"] | None = None
-    status_url: str = Field(validation_alias=AliasChoices("status_url", "statusUrl"))
-
-
-class KnowledgeFSStagedUploadResponse(ResponseModel):
-    id: str
-    file_name: str = Field(validation_alias=AliasChoices("file_name", "fileName"))
-    content_type: str = Field(validation_alias=AliasChoices("content_type", "contentType"))
-    size_bytes: int = Field(gt=0, validation_alias=AliasChoices("size_bytes", "sizeBytes"))
-    status: Literal["uploaded", "claiming", "claimed", "failed", "aborted", "expired"]
-    expires_at: datetime = Field(validation_alias=AliasChoices("expires_at", "expiresAt"))
-
-
-class KnowledgeFSDocumentStagedUploadPayload(BaseModel):
-    upload_id: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSDocumentStagedUploadAcceptedResponse(ResponseModel):
-    status: Literal["accepted"] = "accepted"
-    upload_id: str
-    document_asset_id: str
-    compilation_job_id: str
-
-
-class KnowledgeFSDocumentCreateAcceptedResponse(
-    RootModel[KnowledgeFSDocumentStagedUploadAcceptedResponse | KnowledgeFSDocumentUploadAcceptedResponse]
-):
-    """Accepted staged or legacy multipart upload, preserving both response shapes."""
 
 
 class KnowledgeFSDocumentListResponse(ResponseModel):
@@ -2964,109 +2901,6 @@ class KnowledgeFSTraceListResponse(ResponseModel):
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
 
 
-class KnowledgeFSUploadSessionResponse(ResponseModel):
-    compilation_job_id: str | None = Field(
-        default=None, validation_alias=AliasChoices("compilation_job_id", "compilationJobId")
-    )
-    completed_at: int | None = Field(default=None, validation_alias=AliasChoices("completed_at", "completedAt"))
-    document_asset_id: str | None = Field(
-        default=None, validation_alias=AliasChoices("document_asset_id", "documentAssetId")
-    )
-    expected_size_bytes: int = Field(gt=0, validation_alias=AliasChoices("expected_size_bytes", "expectedSizeBytes"))
-    expires_at: int = Field(ge=0, validation_alias=AliasChoices("expires_at", "expiresAt"))
-    id: str = Field(min_length=1, max_length=255)
-    mode: Literal["multipart", "single", "small_fallback"]
-    multipart_part_count: int | None = Field(
-        default=None, ge=1, validation_alias=AliasChoices("multipart_part_count", "multipartPartCount")
-    )
-    multipart_part_size_bytes: int | None = Field(
-        default=None,
-        gt=0,
-        validation_alias=AliasChoices("multipart_part_size_bytes", "multipartPartSizeBytes"),
-    )
-    status: Literal[
-        "creating",
-        "ready",
-        "completing",
-        "completed",
-        "aborting",
-        "aborted",
-        "expired",
-        "failed",
-    ]
-
-
-class KnowledgeFSUploadSessionCreatePayload(BaseModel):
-    checksum_sha256_base64: str = Field(
-        min_length=1,
-        max_length=255,
-        alias="checksumSha256Base64",
-    )
-    content_type: str = Field(min_length=1, max_length=255, alias="contentType")
-    expected_size_bytes: int = Field(gt=0, alias="expectedSizeBytes")
-    file_name: str = Field(min_length=1, max_length=512, alias="fileName")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSUploadSessionCreateRemotePayload(KnowledgeFSUploadSessionCreatePayload):
-    idempotency_key: str = Field(min_length=8, max_length=255, alias="idempotencyKey")
-
-
-class KnowledgeFSPresignedUploadResponse(ResponseModel):
-    expires_at: int = Field(ge=0, validation_alias=AliasChoices("expires_at", "expiresAt"))
-    headers: dict[str, str]
-    method: Literal["PUT"]
-    url: str = Field(min_length=1, max_length=8_192)
-
-
-class KnowledgeFSUploadSessionCreateResponse(ResponseModel):
-    session: KnowledgeFSUploadSessionResponse
-    upload: KnowledgeFSPresignedUploadResponse | None = None
-
-
-class KnowledgeFSUploadPartPresignPayload(BaseModel):
-    checksum_sha256_base64: str = Field(
-        min_length=1,
-        max_length=255,
-        alias="checksumSha256Base64",
-    )
-    content_length: int = Field(gt=0, alias="contentLength")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSUploadSessionPartPayload(BaseModel):
-    checksum_sha256_base64: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=255,
-        alias="checksumSha256Base64",
-    )
-    etag: str = Field(min_length=1, max_length=255)
-    part_number: int = Field(ge=1, le=10_000, alias="partNumber")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSUploadSessionCompletePayload(BaseModel):
-    parts: list[KnowledgeFSUploadSessionPartPayload] | None = Field(default=None, max_length=10_000)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSUploadSessionAbortPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSUploadSessionMutationResponse(ResponseModel):
-    session: KnowledgeFSUploadSessionResponse
-
-
-class KnowledgeFSSmallFileUploadResponse(ResponseModel):
-    session: KnowledgeFSUploadSessionResponse
-
-
 class KnowledgeFSStreamCapabilityPayload(BaseModel):
     control_space_id: str = Field(min_length=1, max_length=255)
 
@@ -3150,7 +2984,6 @@ __all__ = [
     "KnowledgeFSDocumentChunkListResponse",
     "KnowledgeFSDocumentChunkResponse",
     "KnowledgeFSDocumentCompilationJobResponse",
-    "KnowledgeFSDocumentCreatePayload",
     "KnowledgeFSDocumentDeletePayload",
     "KnowledgeFSDocumentDownloadDescriptor",
     "KnowledgeFSDocumentListResponse",
@@ -3161,11 +2994,6 @@ __all__ = [
     "KnowledgeFSDocumentReindexResponse",
     "KnowledgeFSDocumentResponse",
     "KnowledgeFSDocumentRevisionListResponse",
-    "KnowledgeFSDocumentStagedUploadAcceptedResponse",
-    "KnowledgeFSDocumentStagedUploadPayload",
-    "KnowledgeFSDocumentUploadAcceptedResponse",
-    "KnowledgeFSDocumentUploadCompilationJobResponse",
-    "KnowledgeFSDocumentUploadLogicalDocumentResponse",
     "KnowledgeFSDurableDeletionAcceptedResponse",
     "KnowledgeFSExternalAccessPayload",
     "KnowledgeFSExternalAccessResponse",
@@ -3216,7 +3044,6 @@ __all__ = [
     "KnowledgeFSOverviewWindowQuery",
     "KnowledgeFSPermissionListResponse",
     "KnowledgeFSPermissionResponse",
-    "KnowledgeFSPresignedUploadResponse",
     "KnowledgeFSPublicErrorCode",
     "KnowledgeFSPublicFailureResponse",
     "KnowledgeFSQueryAdmissionResponse",
@@ -3252,7 +3079,6 @@ __all__ = [
     "KnowledgeFSScoreThresholdIntent",
     "KnowledgeFSSettingsPayload",
     "KnowledgeFSSettingsResponse",
-    "KnowledgeFSSmallFileUploadResponse",
     "KnowledgeFSSourceConnectionCreatePayload",
     "KnowledgeFSSourceConnectionListQuery",
     "KnowledgeFSSourceConnectionListResponse",
@@ -3292,7 +3118,6 @@ __all__ = [
     "KnowledgeFSSpaceListQuery",
     "KnowledgeFSSpaceListResponse",
     "KnowledgeFSSpaceUpdatePayload",
-    "KnowledgeFSStagedUploadResponse",
     "KnowledgeFSStreamCapabilityPayload",
     "KnowledgeFSStreamCapabilityResponse",
     "KnowledgeFSTechnicalSummary",
@@ -3300,15 +3125,6 @@ __all__ = [
     "KnowledgeFSTraceEntryListResponse",
     "KnowledgeFSTraceListResponse",
     "KnowledgeFSTraceResponse",
-    "KnowledgeFSUploadPartPresignPayload",
-    "KnowledgeFSUploadSessionAbortPayload",
-    "KnowledgeFSUploadSessionCompletePayload",
-    "KnowledgeFSUploadSessionCreatePayload",
-    "KnowledgeFSUploadSessionCreateRemotePayload",
-    "KnowledgeFSUploadSessionCreateResponse",
-    "KnowledgeFSUploadSessionMutationResponse",
-    "KnowledgeFSUploadSessionPartPayload",
-    "KnowledgeFSUploadSessionResponse",
     "KnowledgeFSWorkflowFailedRetrievalCapturePayload",
     "KnowledgeFSWorkflowFailedRetrievalCaptureResponse",
 ]

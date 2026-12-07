@@ -223,6 +223,12 @@ class Document:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentPage:
+    data: tuple[Document, ...]
+    next_cursor: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class BackgroundTaskDocumentFailure:
     """One document a bulk background task failed on."""
 
@@ -574,6 +580,8 @@ class DocumentsGateway(Protocol):
     ) -> BulkDeletionAccepted: ...
 
     def get_deletion_job(self, *, grant: SpaceGrant, job_id: str) -> DeletionJob: ...
+
+    def list_documents(self, *, grant: SpaceGrant, cursor: str | None) -> DocumentPage: ...
 
     def get_document(self, *, grant: SpaceGrant, document_id: str) -> Document: ...
 

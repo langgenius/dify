@@ -15,6 +15,8 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
+
 from .base import DefaultFieldsDCMixin, TypeBase
 from .types import EnumText, LongText, StringUUID
 
@@ -203,15 +205,6 @@ class KnowledgeFSLifecycleOutboxStatus(StrEnum):
     SUCCEEDED = "succeeded"
     RETRY = "retry"
     DEAD_LETTER = "dead_letter"
-
-
-class KnowledgeFSStagedUploadStatus(StrEnum):
-    UPLOADED = "uploaded"
-    CLAIMING = "claiming"
-    CLAIMED = "claimed"
-    FAILED = "failed"
-    ABORTED = "aborted"
-    EXPIRED = "expired"
 
 
 class KnowledgeFSUpgradeJobStatus(StrEnum):

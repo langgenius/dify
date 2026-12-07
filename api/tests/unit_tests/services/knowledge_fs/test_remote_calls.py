@@ -1,8 +1,10 @@
 """Forwarding a granted operation: the request it builds and what it refuses to build."""
 
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import pytest
+from pydantic import JsonValue
 
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRequestRejectedError
 from services.knowledge_fs.operation_specs import (
@@ -11,7 +13,17 @@ from services.knowledge_fs.operation_specs import (
     KnowledgeFSTransport,
 )
 from services.knowledge_fs.operations import KnowledgeFSOperation
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, path_segment, resolve_product_path
+from services.knowledge_fs.product_remote import (
+    KnowledgeFSRemoteBinaryRequest,
+    KnowledgeFSRemoteMultipartFile,
+    KnowledgeFSRemoteMultipartRequest,
+)
+from services.knowledge_fs.remote_calls import (
+    KnowledgeFSFileRemoteCalls,
+    KnowledgeFSRemoteCalls,
+    path_segment,
+    resolve_product_path,
+)
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 
@@ -134,3 +146,75 @@ def test_a_call_addressed_under_the_space_does_not_repeat_it_in_the_query() -> N
 
     assert remote.requests[0]["path"] == "/knowledge-spaces/ks-1/quality/traces"
     assert remote.requests[0]["query"] == [["cursor", "c"]]
+
+
+@dataclass
+class _FileRemote:
+    requests: list[KnowledgeFSRemoteMultipartRequest | KnowledgeFSRemoteBinaryRequest] = field(default_factory=list)
+
+    def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> JsonValue:
+        self.requests.append(request)
+        return {"multipart": True}
+
+    def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> JsonValue:
+        self.requests.append(request)
+        return {"binary": True}
+
+
+def test_a_multipart_call_sends_the_file_to_the_space_under_the_grant() -> None:
+    remote = _FileRemote()
+    file = KnowledgeFSRemoteMultipartFile(filename="guide.pdf", content_type="application/pdf", body=b"pdf")
+
+    reply = KnowledgeFSFileRemoteCalls(load_remote=lambda: remote).multipart(
+        grant=_grant(KnowledgeFSOperation.CREATE_DOCUMENT), file=file
+    )
+
+    assert reply == {"multipart": True}
+    assert remote.requests == [
+        KnowledgeFSRemoteMultipartRequest(
+            operation_id=KnowledgeFSOperation.CREATE_DOCUMENT,
+            method="POST",
+            path="/knowledge-spaces/ks-1/documents",
+            namespace_id="ws-1",
+            knowledge_space_id="ks-1",
+            capability_token="capability-token",
+            trace_id="trace-1",
+            file=file,
+        )
+    ]
+
+
+def test_a_binary_call_names_the_space_in_the_query() -> None:
+    remote = _FileRemote()
+
+    reply = KnowledgeFSFileRemoteCalls(load_remote=lambda: remote).binary(
+        grant=_grant(KnowledgeFSOperation.UPLOAD_SMALL_FILE), resource_id="session-1", body=b"bytes"
+    )
+
+    assert reply == {"binary": True}
+    assert remote.requests == [
+        KnowledgeFSRemoteBinaryRequest(
+            operation_id=KnowledgeFSOperation.UPLOAD_SMALL_FILE,
+            method="POST",
+            path="/upload-sessions/session-1/small-file",
+            namespace_id="ws-1",
+            knowledge_space_id="ks-1",
+            capability_token="capability-token",
+            trace_id="trace-1",
+            body=b"bytes",
+            query=(("knowledgeSpaceId", "ks-1"),),
+        )
+    ]
+
+
+def test_a_file_call_refuses_an_operation_of_another_transport() -> None:
+    remote = _FileRemote()
+    calls = KnowledgeFSFileRemoteCalls(load_remote=lambda: remote)
+    file = KnowledgeFSRemoteMultipartFile(filename="a", content_type="text/plain", body=b"a")
+
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="multipart"):
+        calls.multipart(grant=_grant(KnowledgeFSOperation.UPLOAD_SMALL_FILE), file=file)
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="binary"):
+        calls.binary(grant=_grant(KnowledgeFSOperation.CREATE_DOCUMENT), resource_id="s", body=b"a")
+
+    assert remote.requests == []

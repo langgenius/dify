@@ -143,6 +143,37 @@ class KnowledgeFSDownloadTooLargeHTTPError(BaseHTTPException):
     code = 413
 
 
+# The staged-upload answers keep the generic bodies the console has always received for them.
+class KnowledgeFSStagedUploadNotFoundHTTPError(BaseHTTPException):
+    error_code = "not_found"
+    description = (
+        "The requested URL was not found on the server. "
+        "If you entered the URL manually please check your spelling and try again."
+    )
+    code = 404
+
+
+class KnowledgeFSStagedUploadConflictHTTPError(BaseHTTPException):
+    error_code = "conflict"
+    description = (
+        "A conflict happened while processing the request. "
+        "The resource might have been modified while the request was being processed."
+    )
+    code = 409
+
+
+class KnowledgeFSStagedUploadTooLargeHTTPError(BaseHTTPException):
+    error_code = "request_entity_too_large"
+    description = "The data value transmitted exceeds the capacity limit."
+    code = 413
+
+
+class KnowledgeFSStagedUploadInvalidHTTPError(BaseHTTPException):
+    error_code = "unprocessable_entity"
+    description = "The request was well-formed but was unable to be followed due to semantic errors."
+    code = 422
+
+
 # How a request KnowledgeFS itself refused is reported, by the status it refused with.
 _REJECTION_ERRORS: Mapping[int, type[_KnowledgeFSFailureHTTPError]] = {
     HTTPStatus.BAD_REQUEST: KnowledgeFSInvalidRequestHTTPError,
@@ -211,6 +242,10 @@ __all__ = [
     "KnowledgeFSRequestTooLargeHTTPError",
     "KnowledgeFSResourceNotFoundHTTPError",
     "KnowledgeFSSpaceNotFoundHTTPError",
+    "KnowledgeFSStagedUploadConflictHTTPError",
+    "KnowledgeFSStagedUploadInvalidHTTPError",
+    "KnowledgeFSStagedUploadNotFoundHTTPError",
+    "KnowledgeFSStagedUploadTooLargeHTTPError",
     "KnowledgeFSTimeoutHTTPError",
     "KnowledgeFSUpstreamUnavailableHTTPError",
     "knowledge_fs_space_call_errors",

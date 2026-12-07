@@ -451,18 +451,6 @@ export const zKnowledgeFsStreamCapabilityResponse = z.object({
 })
 
 /**
- * KnowledgeFSStagedUploadResponse
- */
-export const zKnowledgeFsStagedUploadResponse = z.object({
-  content_type: z.string(),
-  expires_at: z.iso.datetime(),
-  file_name: z.string(),
-  id: z.string(),
-  size_bytes: z.int().gt(0),
-  status: z.enum(['aborted', 'claimed', 'claiming', 'expired', 'failed', 'uploaded']),
-})
-
-/**
  * KnowledgeFSJWKResponse
  */
 export const zKnowledgeFsjwkResponse = z.object({
@@ -2686,53 +2674,6 @@ export const zKnowledgeFsTraceSource = z.enum([
 ])
 
 /**
- * KnowledgeFSUploadSessionResponse
- */
-export const zKnowledgeFsUploadSessionResponse = z.object({
-  compilation_job_id: z.string().nullish(),
-  completed_at: z.int().nullish(),
-  document_asset_id: z.string().nullish(),
-  expected_size_bytes: z.int().gt(0),
-  expires_at: z.int().gte(0),
-  id: z.string().min(1).max(255),
-  mode: z.enum(['multipart', 'single', 'small_fallback']),
-  multipart_part_count: z.int().gte(1).nullish(),
-  multipart_part_size_bytes: z.int().gt(0).nullish(),
-  status: z.enum([
-    'aborted',
-    'aborting',
-    'completed',
-    'completing',
-    'creating',
-    'expired',
-    'failed',
-    'ready',
-  ]),
-})
-
-/**
- * KnowledgeFSUploadSessionCreateResponse
- */
-export const zKnowledgeFsUploadSessionCreateResponse = z.object({
-  session: zKnowledgeFsUploadSessionResponse,
-  upload: zKnowledgeFsPresignedUploadResponse.nullish(),
-})
-
-/**
- * KnowledgeFSUploadSessionMutationResponse
- */
-export const zKnowledgeFsUploadSessionMutationResponse = z.object({
-  session: zKnowledgeFsUploadSessionResponse,
-})
-
-/**
- * KnowledgeFSSmallFileUploadResponse
- */
-export const zKnowledgeFsSmallFileUploadResponse = z.object({
-  session: zKnowledgeFsUploadSessionResponse,
-})
-
-/**
  * KnowledgeFSUploadSessionPartPayload
  */
 export const zKnowledgeFsUploadSessionPartPayload = z.object({
@@ -2746,6 +2687,36 @@ export const zKnowledgeFsUploadSessionPartPayload = z.object({
  */
 export const zKnowledgeFsUploadSessionCompletePayload = z.object({
   parts: z.array(zKnowledgeFsUploadSessionPartPayload).max(10000).nullish(),
+})
+
+/**
+ * KnowledgeFSStagedUploadStatus
+ *
+ * Where a file staged in the workspace stands on its way into one knowledge base.
+ *
+ * ``uploaded`` waits for a claim; ``claiming`` is a claim under way; ``claimed`` is final once
+ * KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted`` and
+ * ``expired`` are final and no longer hold the file.
+ */
+export const zKnowledgeFsStagedUploadStatus = z.enum([
+  'aborted',
+  'claimed',
+  'claiming',
+  'expired',
+  'failed',
+  'uploaded',
+])
+
+/**
+ * KnowledgeFSStagedUploadResponse
+ */
+export const zKnowledgeFsStagedUploadResponse = z.object({
+  content_type: z.string(),
+  expires_at: z.iso.datetime(),
+  file_name: z.string(),
+  id: z.string(),
+  size_bytes: z.int().gt(0),
+  status: zKnowledgeFsStagedUploadStatus,
 })
 
 /**
@@ -3968,6 +3939,65 @@ export const zKnowledgeFsTraceEntryListResponse = z.object({
   path: z.string(),
   preview: z.boolean().nullish(),
   truncated: z.boolean(),
+})
+
+/**
+ * KnowledgeFSUploadSessionMode
+ *
+ * How the client sends the file's bytes in an upload session.
+ */
+export const zKnowledgeFsUploadSessionMode = z.enum(['multipart', 'single', 'small_fallback'])
+
+/**
+ * KnowledgeFSUploadSessionStatus
+ */
+export const zKnowledgeFsUploadSessionStatus = z.enum([
+  'aborted',
+  'aborting',
+  'completed',
+  'completing',
+  'creating',
+  'expired',
+  'failed',
+  'ready',
+])
+
+/**
+ * KnowledgeFSUploadSessionResponse
+ */
+export const zKnowledgeFsUploadSessionResponse = z.object({
+  compilation_job_id: z.string().nullish(),
+  completed_at: z.int().nullish(),
+  document_asset_id: z.string().nullish(),
+  expected_size_bytes: z.int().gt(0),
+  expires_at: z.int().gte(0),
+  id: z.string().min(1).max(255),
+  mode: zKnowledgeFsUploadSessionMode,
+  multipart_part_count: z.int().gte(1).nullish(),
+  multipart_part_size_bytes: z.int().gt(0).nullish(),
+  status: zKnowledgeFsUploadSessionStatus,
+})
+
+/**
+ * KnowledgeFSUploadSessionCreateResponse
+ */
+export const zKnowledgeFsUploadSessionCreateResponse = z.object({
+  session: zKnowledgeFsUploadSessionResponse,
+  upload: zKnowledgeFsPresignedUploadResponse.nullish(),
+})
+
+/**
+ * KnowledgeFSUploadSessionMutationResponse
+ */
+export const zKnowledgeFsUploadSessionMutationResponse = z.object({
+  session: zKnowledgeFsUploadSessionResponse,
+})
+
+/**
+ * KnowledgeFSSmallFileUploadResponse
+ */
+export const zKnowledgeFsSmallFileUploadResponse = z.object({
+  session: zKnowledgeFsUploadSessionResponse,
 })
 
 /**

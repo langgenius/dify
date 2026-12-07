@@ -29,8 +29,11 @@ class SpaceAccess(Protocol):
         control_space_id: str,
         operation: KnowledgeFSOperation,
         resource_id: str | None = None,
+        trace_id: str | None = None,
     ) -> SpaceGrant:
         """Grant the account one operation on a knowledge base of the workspace.
+
+        ``trace_id`` renews an earlier grant under the same trace; ``None`` starts a new trace.
 
         Raises ``KnowledgeFSSpaceNotFoundError`` when the knowledge base is not visible to the
         account, ``KnowledgeFSAccessDeniedError`` when it is visible but the operation is not

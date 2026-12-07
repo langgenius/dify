@@ -36211,7 +36211,19 @@ How deep a retrieval run searches a knowledge base.
 | file_name | string |  | Yes |
 | id | string |  | Yes |
 | size_bytes | integer |  | Yes |
-| status | string, <br>**Available values:** "aborted", "claimed", "claiming", "expired", "failed", "uploaded" | *Enum:* `"aborted"`, `"claimed"`, `"claiming"`, `"expired"`, `"failed"`, `"uploaded"` | Yes |
+| status | [KnowledgeFSStagedUploadStatus](#knowledgefsstageduploadstatus) |  | Yes |
+
+#### KnowledgeFSStagedUploadStatus
+
+Where a file staged in the workspace stands on its way into one knowledge base.
+
+``uploaded`` waits for a claim; ``claiming`` is a claim under way; ``claimed`` is final once
+KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted`` and
+``expired`` are final and no longer hold the file.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSStagedUploadStatus | string | Where a file staged in the workspace stands on its way into one knowledge base.  ``uploaded`` waits for a claim; ``claiming`` is a claim under way; ``claimed`` is final once KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted`` and ``expired`` are final and no longer hold the file. |  |
 
 #### KnowledgeFSStreamCapabilityPayload
 
@@ -36674,6 +36686,14 @@ Where a recorded retrieval run was asked from.
 | session | [KnowledgeFSUploadSessionResponse](#knowledgefsuploadsessionresponse) |  | Yes |
 | upload | [KnowledgeFSPresignedUploadResponse](#knowledgefspresigneduploadresponse) |  | No |
 
+#### KnowledgeFSUploadSessionMode
+
+How the client sends the file's bytes in an upload session.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSUploadSessionMode | string | How the client sends the file's bytes in an upload session. |  |
+
 #### KnowledgeFSUploadSessionMutationResponse
 
 | Name | Type | Description | Required |
@@ -36698,10 +36718,16 @@ Where a recorded retrieval run was asked from.
 | expected_size_bytes | integer |  | Yes |
 | expires_at | integer |  | Yes |
 | id | string |  | Yes |
-| mode | string, <br>**Available values:** "multipart", "single", "small_fallback" | *Enum:* `"multipart"`, `"single"`, `"small_fallback"` | Yes |
+| mode | [KnowledgeFSUploadSessionMode](#knowledgefsuploadsessionmode) |  | Yes |
 | multipart_part_count | integer |  | No |
 | multipart_part_size_bytes | integer |  | No |
-| status | string, <br>**Available values:** "aborted", "aborting", "completed", "completing", "creating", "expired", "failed", "ready" | *Enum:* `"aborted"`, `"aborting"`, `"completed"`, `"completing"`, `"creating"`, `"expired"`, `"failed"`, `"ready"` | Yes |
+| status | [KnowledgeFSUploadSessionStatus](#knowledgefsuploadsessionstatus) |  | Yes |
+
+#### KnowledgeFSUploadSessionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSUploadSessionStatus | string |  |  |
 
 #### KnowledgeFileInfo
 

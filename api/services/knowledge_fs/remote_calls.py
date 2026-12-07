@@ -15,7 +15,12 @@ from services.knowledge_fs.operation_specs import (
     KnowledgeFSResourceKind,
     KnowledgeFSTransport,
 )
-from services.knowledge_fs.product_remote import KnowledgeFSRemoteJSONRequest
+from services.knowledge_fs.product_remote import (
+    KnowledgeFSRemoteBinaryRequest,
+    KnowledgeFSRemoteJSONRequest,
+    KnowledgeFSRemoteMultipartFile,
+    KnowledgeFSRemoteMultipartRequest,
+)
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 # Resources KnowledgeFS addresses outside a knowledge base path; their requests name the knowledge base in the query.
@@ -84,6 +89,70 @@ class KnowledgeFSRemoteCalls:
                 headers=headers,
             )
         )
+
+
+class KnowledgeFSFileRemote(Protocol):
+    def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> JsonValue: ...
+
+    def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> JsonValue: ...
+
+
+class KnowledgeFSFileRemoteCalls:
+    """Forwarding one granted operation whose request body is a file rather than JSON."""
+
+    def __init__(self, *, load_remote: Callable[[], KnowledgeFSFileRemote]) -> None:
+        # Loaded per call: an unconfigured deployment must fail the request, not the process start.
+        self._load_remote = load_remote
+
+    def multipart(self, *, grant: SpaceGrant, file: KnowledgeFSRemoteMultipartFile) -> JsonValue:
+        """Send ``file`` as the one part of a multipart request to an operation on the knowledge base."""
+        path = _file_operation_path(grant, KnowledgeFSTransport.MULTIPART, resource_id=None)
+        return self._load_remote().execute_multipart(
+            KnowledgeFSRemoteMultipartRequest(
+                operation_id=grant.operation,
+                method=KNOWLEDGE_FS_OPERATION_SPECS[grant.operation].method,
+                path=path,
+                namespace_id=grant.workspace_id,
+                knowledge_space_id=grant.knowledge_space_id,
+                capability_token=grant.capability_token,
+                trace_id=grant.trace_id,
+                file=file,
+            )
+        )
+
+    def binary(self, *, grant: SpaceGrant, resource_id: str, body: bytes) -> JsonValue:
+        """Send ``body`` as the raw request body to the resource; the knowledge base goes in the query."""
+        path = _file_operation_path(grant, KnowledgeFSTransport.BINARY, resource_id=resource_id)
+        return self._load_remote().execute_binary(
+            KnowledgeFSRemoteBinaryRequest(
+                operation_id=grant.operation,
+                method=KNOWLEDGE_FS_OPERATION_SPECS[grant.operation].method,
+                path=path,
+                namespace_id=grant.workspace_id,
+                knowledge_space_id=grant.knowledge_space_id,
+                capability_token=grant.capability_token,
+                trace_id=grant.trace_id,
+                body=body,
+                query=(("knowledgeSpaceId", grant.knowledge_space_id),),
+            )
+        )
+
+
+def _file_operation_path(grant: SpaceGrant, transport: KnowledgeFSTransport, *, resource_id: str | None) -> str:
+    spec = KNOWLEDGE_FS_OPERATION_SPECS[grant.operation]
+    if spec.transport is not transport:
+        raise KnowledgeFSOperationUnavailableError(
+            f"KnowledgeFS operation does not allow the {transport} BFF: {grant.operation}"
+        )
+    if spec.kfs_path is None:
+        raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {grant.operation}")
+    return resolve_product_path(
+        template=spec.kfs_path,
+        knowledge_space_id=grant.knowledge_space_id,
+        resource_id=resource_id,
+        resource_resolver=spec.resource_resolver,
+        path_parameters=(),
+    )
 
 
 def resolve_product_path(

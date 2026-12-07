@@ -43,6 +43,7 @@ class CapabilitySpaceAccess:
         control_space_id: str,
         operation: KnowledgeFSOperation,
         resource_id: str | None = None,
+        trace_id: str | None = None,
     ) -> SpaceGrant:
         if not is_operation_ready(operation):
             raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation}")
@@ -53,6 +54,7 @@ class CapabilitySpaceAccess:
                 control_space_id=control_space_id,
                 operation_id=operation,
                 resource_id=resource_id,
+                trace_id=trace_id,
             )
         except KnowledgeFSProductNotFoundError as error:
             raise KnowledgeFSSpaceNotFoundError("KnowledgeFS control-space was not found") from error

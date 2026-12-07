@@ -142,6 +142,12 @@ _USE_CASES: dict[str, tuple[Use, JsonValue, KnowledgeFSOperation, str | None]] =
         KnowledgeFSOperation.GET_DELETION_JOB,
         "deletion-1",
     ),
+    "list_documents": (
+        lambda service: service.list_documents(context=CONTEXT, control_space_id=SPACE, cursor=None),
+        {"data": [ASSET]},
+        KnowledgeFSOperation.LIST_DOCUMENTS,
+        None,
+    ),
     "get_document": (
         lambda service: service.get_document(context=CONTEXT, control_space_id=SPACE, document_id="asset-1"),
         ASSET,

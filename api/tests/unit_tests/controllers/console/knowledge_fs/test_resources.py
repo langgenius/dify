@@ -2,17 +2,15 @@ from __future__ import annotations
 
 import ast
 import inspect
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 from http import HTTPStatus
 from inspect import unwrap
-from io import BytesIO
 from pathlib import Path
 from types import FunctionType
-from typing import Literal, Never, cast
+from typing import Literal, cast
 
 import pytest
 from flask import Flask
@@ -68,9 +66,6 @@ from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpace
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSAtomicSourceUpdatePayload,
-    KnowledgeFSDocumentStagedUploadAcceptedResponse,
-    KnowledgeFSDocumentStagedUploadPayload,
-    KnowledgeFSDocumentUploadAcceptedResponse,
     KnowledgeFSNamespacePreviewJobResponse,
     KnowledgeFSNamespacePreviewPageResponse,
     KnowledgeFSOverviewBaseStatsResponse,
@@ -80,7 +75,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSQueryAdmissionResponse,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSQueryStreamCapabilityResponse,
-    KnowledgeFSSmallFileUploadResponse,
     KnowledgeFSSourceImportConfigurationPayload,
     KnowledgeFSSourceResponse,
     KnowledgeFSSourceSyncPolicyResponse,
@@ -88,7 +82,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSourceWorkflowResponse,
     KnowledgeFSSpaceCreatePayload,
     KnowledgeFSSpaceCreateResponse,
-    KnowledgeFSStagedUploadResponse,
     KnowledgeFSStreamCapabilityPayload,
     KnowledgeFSStreamCapabilityResponse,
 )
@@ -96,7 +89,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
-    KnowledgeFSRemoteMultipartFile,
     KnowledgeFSRemoteSSEResponse,
 )
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
@@ -290,7 +282,6 @@ class TestKnowledgeFsProductControllersCases:
                 console_resources.KnowledgeFSInitialSourcePreviewJobsApi.post,
                 (),
             ),
-            (console_resources.KnowledgeFSStagedUploadsApi, console_resources.KnowledgeFSStagedUploadsApi.post, ()),
             (
                 console_resources.KnowledgeFSSpaceQueryAdmissionApi,
                 console_resources.KnowledgeFSSpaceQueryAdmissionApi.post,
@@ -634,289 +625,19 @@ class TestKnowledgeFsProductControllersCases:
         assert set(api_doc["responses"]) == {"202"}
 
     @staticmethod
-    def test_small_file_console_bff_reads_only_through_facade_and_returns_no_capability_material(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[dict[str, object]] = []
-
-        class Facade:
-            def upload_small_file(self, **kwargs: object) -> KnowledgeFSSmallFileUploadResponse:
-                calls.append({name: value for name, value in kwargs.items() if name != "body_reader"})
-                body_reader = kwargs["body_reader"]
-                assert callable(body_reader)
-                assert body_reader(8 * 1024 * 1024) == b"tiny"
-                return KnowledgeFSSmallFileUploadResponse.model_validate(
-                    {
-                        "session": {
-                            "compilationJobId": "compilation-1",
-                            "completedAt": 2_000_000,
-                            "documentAssetId": "asset-1",
-                            "expectedSizeBytes": 4,
-                            "expiresAt": 2_060_000,
-                            "id": "session-1",
-                            "mode": "small_fallback",
-                            "status": "completed",
-                        }
-                    }
-                )
-
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: _FacadeRuntime(facade=Facade()))
-        app = Flask(__name__)
-
-        with app.test_request_context(
-            method="POST",
-            data={"file": (BytesIO(b"tiny"), "small.txt")},
-            content_type="multipart/form-data",
-        ):
-            post = inspect.unwrap(console_resources.KnowledgeFSSpaceSmallFileUploadApi.post)
-            response = post(console_resources.KnowledgeFSSpaceSmallFileUploadApi(), "control-1", "session-1")
-
-        assert response["session"]["status"] == "completed"
-        assert "token" not in str(response).lower()
-        assert "url" not in str(response).lower()
-        assert calls == [
-            {
-                "tenant_id": "tenant-1",
-                "account_id": "account-1",
-                "control_space_id": "control-1",
-                "upload_session_id": "session-1",
-            }
-        ]
-
-    @staticmethod
-    def test_document_upload_console_bff_reads_only_through_facade_and_returns_accepted_response(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[dict[str, object]] = []
-
-        class Facade:
-            def create_document(self, **kwargs: object) -> KnowledgeFSDocumentUploadAcceptedResponse:
-                calls.append({name: value for name, value in kwargs.items() if name != "body_reader"})
-                body_reader = kwargs["body_reader"]
-                assert callable(body_reader)
-                assert body_reader(15 * 1024 * 1024) == KnowledgeFSRemoteMultipartFile(
-                    filename="notes.md",
-                    content_type="text/markdown",
-                    body=b"# Notes",
-                )
-                return KnowledgeFSDocumentUploadAcceptedResponse.model_validate(
-                    {
-                        "asset": {
-                            "createdAt": "2030-01-01T00:00:00Z",
-                            "filename": "notes.md",
-                            "id": "asset-1",
-                            "knowledgeSpaceId": "space-1",
-                            "metadata": {},
-                            "mimeType": "text/markdown",
-                            "objectKey": "documents/asset-1/notes.md",
-                            "parserStatus": "pending",
-                            "sha256": "sha256",
-                            "sizeBytes": 7,
-                            "sourceId": None,
-                            "updatedAt": None,
-                            "version": 1,
-                        },
-                        "assetStatusUrl": "/knowledge-spaces/space-1/documents/asset-1",
-                        "compilationJob": {"id": "job-1", "stage": "queued"},
-                        "documentRevision": 1,
-                        "logicalDocument": {"id": "document-1", "revision": 1},
-                        "logicalDocumentId": "document-1",
-                        "statusUrl": "/knowledge-spaces/space-1/logical-documents/document-1/tasks/job-1",
-                    }
-                )
-
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: _FacadeRuntime(facade=Facade()))
-        app = Flask(__name__)
-
-        with app.test_request_context(
-            method="POST",
-            data={"file": (BytesIO(b"# Notes"), "notes.md", "text/markdown")},
-            content_type="multipart/form-data",
-        ):
-            post = inspect.unwrap(console_resources.KnowledgeFSSpaceDocumentsApi.post)
-            response, status = post(console_resources.KnowledgeFSSpaceDocumentsApi(), "control-1")
-
-        assert status == 202
-        assert response["logical_document_id"] == "document-1"
-        assert calls == [
-            {
-                "tenant_id": "tenant-1",
-                "account_id": "account-1",
-                "control_space_id": "control-1",
-            }
-        ]
-
-    @staticmethod
-    def test_staged_document_claim_passes_only_upload_id_to_the_admission_service(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        staged_uploads = FakeComponent(
-            claim=Recorder(
-                KnowledgeFSDocumentStagedUploadAcceptedResponse(
-                    upload_id="staged-1",
-                    document_asset_id="asset-1",
-                    compilation_job_id="job-1",
-                )
-            )
-        )
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_staged_uploads", lambda: staged_uploads)
-        app = Flask(__name__)
-
-        with app.test_request_context(method="POST", json={"upload_id": "staged-1"}):
-            post = inspect.unwrap(console_resources.KnowledgeFSSpaceDocumentsApi.post)
-            response, status = post(console_resources.KnowledgeFSSpaceDocumentsApi(), "control-1")
-
-        assert status == 202
-        assert response == {
-            "status": "accepted",
-            "upload_id": "staged-1",
-            "document_asset_id": "asset-1",
-            "compilation_job_id": "job-1",
-        }
-        assert len(staged_uploads.claim.calls) == 1
-        claimed = narrowed(staged_uploads.claim.last_call.kwargs["payload"], KnowledgeFSDocumentStagedUploadPayload)
-        assert claimed.upload_id == "staged-1"
-
-    @staticmethod
-    @pytest.mark.parametrize("file_size_limit_mb", [15, 50])
-    def test_workspace_staging_upload_persists_before_space_creation(
-        monkeypatch: pytest.MonkeyPatch,
-        file_size_limit_mb: int,
-    ) -> None:
-        admission_events: list[str] = []
-
-        class RecordingAdmission:
-            active = False
-
-            @contextmanager
-            def admit(self, *, reserved_bytes: int) -> Generator[None]:
-                admission_events.append(f"admit:{reserved_bytes}")
-                self.active = True
-                try:
-                    yield
-                finally:
-                    self.active = False
-                    admission_events.append("release")
-
-        admission = RecordingAdmission()
-        staged = KnowledgeFSStagedUploadResponse(
-            id="staged-1",
-            file_name="notes.md",
-            content_type="text/markdown",
-            size_bytes=7,
-            status="uploaded",
-            expires_at=datetime(2030, 1, 1, tzinfo=UTC),
-        )
-
-        def stage(**_: object) -> KnowledgeFSStagedUploadResponse:
-            assert admission.active
-            admission_events.append("stage")
-            return staged
-
-        staged_uploads = FakeComponent(stage=Recorder(effect=stage))
-        account = _knowledge_fs_product_controllers_account()
-        monkeypatch.setattr(console_resources, "current_account_with_tenant", lambda: (account, "tenant-1"))
-        monkeypatch.setattr(console_resources, "_staged_uploads", lambda: staged_uploads)
-        monkeypatch.setattr(console_resources, "DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION", admission)
-        monkeypatch.setattr(
-            console_resources.FeatureService,
-            "get_knowledge_file_size_limit",
-            lambda _tenant_id: file_size_limit_mb,
-        )
-        app = Flask(__name__)
-
-        with app.test_request_context(
-            method="POST",
-            data={"file": (BytesIO(b"# Notes"), "notes.md", "text/markdown")},
-            content_type="multipart/form-data",
-        ):
-            post = inspect.unwrap(console_resources.KnowledgeFSStagedUploadsApi.post)
-            response, status = post(console_resources.KnowledgeFSStagedUploadsApi())
-
-        assert status == 201
-        assert response["id"] == "staged-1"
-        assert admission_events == [f"admit:{file_size_limit_mb * 1024 * 1024}", "stage", "release"]
-        assert staged_uploads.stage.calls == [
-            invocation(
-                tenant_id="tenant-1",
-                account=account,
-                file_name="notes.md",
-                content_type="text/markdown",
-                body=b"# Notes",
-                file_size_limit_mb=file_size_limit_mb,
-            )
-        ]
-
-    @staticmethod
-    def test_workspace_staging_zero_byte_plan_limit_returns_request_too_large_before_admission(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        class FailingAdmission:
-            def admit(self, *, reserved_bytes: int) -> Never:
-                _ = reserved_bytes
-                raise AssertionError("a disabled upload limit must fail before admission")
-
-        staged_uploads = FakeComponent(stage=Recorder())
-        account = _knowledge_fs_product_controllers_account()
-        monkeypatch.setattr(console_resources, "current_account_with_tenant", lambda: (account, "tenant-1"))
-        monkeypatch.setattr(console_resources, "_staged_uploads", lambda: staged_uploads)
-        monkeypatch.setattr(console_resources, "DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION", FailingAdmission())
-        monkeypatch.setattr(
-            console_resources.FeatureService,
-            "get_knowledge_file_size_limit",
-            lambda _tenant_id: 0,
-        )
-        app = Flask(__name__)
-
-        with app.test_request_context(
-            method="POST",
-            data={"file": (BytesIO(b"# Notes"), "notes.md", "text/markdown")},
-            content_type="multipart/form-data",
-        ):
-            post = inspect.unwrap(console_resources.KnowledgeFSStagedUploadsApi.post)
-            with pytest.raises(KnowledgeFSProductRequestRejectedError) as rejected:
-                post(console_resources.KnowledgeFSStagedUploadsApi())
-
-        assert rejected.value.status_code == 413
-        assert staged_uploads.stage.calls == []
-
-    @staticmethod
-    def test_small_file_console_bff_maps_oversize_to_413() -> None:
-        app = Flask(__name__)
-        with app.test_request_context(
-            method="POST",
-            data={"file": (BytesIO(b"large"), "large.bin")},
-            content_type="multipart/form-data",
-        ):
-            with pytest.raises(KnowledgeFSProductRequestRejectedError) as oversized:
-                console_resources._read_small_file_body(4)
-        assert oversized.value.status_code == 413
-
-        @console_resources._knowledge_fs_errors
-        def reject() -> Never:
-            raise KnowledgeFSProductRequestRejectedError(status_code=413)
-
-        with pytest.raises(KnowledgeFSRequestTooLargeHTTPError):
-            reject()
-
-    @staticmethod
     def test_console_knowledge_rate_limit_covers_every_write_download_and_retrieval_entrypoint() -> None:
         """Mirror the legacy dataset console: every mutating, download, or retrieval route is rate limited.
 
         Pure reads stay unlimited. The exemptions are workspace-level source previews (like legacy
-        data source browsing), a staged-upload discard, the deprecated buffered query route that
-        fails closed anyway, and the internal capability-token stream transport. The document
-        download reads moved to the Documents routes, whose recorded cases cover the limit.
+        data source browsing), the deprecated buffered query route that fails closed anyway, and
+        the internal capability-token stream transport. The document download reads and the
+        upload routes moved to their own modules, whose recorded cases cover the limit.
         """
         space = "/knowledge-fs/spaces/<string:control_space_id>"
         exempt_writes = {
             ("post", "/knowledge-fs/source-provider-preview"),
             ("post", "/knowledge-fs/source-provider-preview/jobs"),
             ("delete", "/knowledge-fs/source-provider-preview/jobs/<string:job_id>"),
-            ("delete", "/knowledge-fs/uploads/<string:upload_id>"),
             ("post", f"{space}/queries"),
             ("post", "_QUERY_STREAM_PROXY_PATH"),
         }
@@ -1792,14 +1513,6 @@ _CONSOLE_DELEGATION_CASES = (
         {"control_space_id": "space-1"},
     ),
     (
-        console_resources.KnowledgeFSSpaceDocumentsApi,
-        console_resources.KnowledgeFSSpaceDocumentsApi.get,
-        ("space-1",),
-        "facade",
-        "list_documents",
-        {"control_space_id": "space-1"},
-    ),
-    (
         console_resources.KnowledgeFSSpaceSourcesApi,
         console_resources.KnowledgeFSSpaceSourcesApi.get,
         ("space-1",),
@@ -1942,46 +1655,6 @@ _CONSOLE_DELEGATION_CASES = (
         "facade",
         "list_research_task_partials",
         {"control_space_id": "space-1", "task_id": "task-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceUploadSessionsApi,
-        console_resources.KnowledgeFSSpaceUploadSessionsApi.post,
-        ("space-1",),
-        "facade",
-        "create_upload_session",
-        {"control_space_id": "space-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceUploadSessionPartPresignApi,
-        console_resources.KnowledgeFSSpaceUploadSessionPartPresignApi.post,
-        ("space-1", "session-1", 3),
-        "facade",
-        "presign_upload_session_part",
-        {"control_space_id": "space-1", "upload_session_id": "session-1", "part_number": 3},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceUploadSessionCompleteApi,
-        console_resources.KnowledgeFSSpaceUploadSessionCompleteApi.post,
-        ("space-1", "session-1"),
-        "facade",
-        "complete_upload_session",
-        {"control_space_id": "space-1", "upload_session_id": "session-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceUploadSessionAbortApi,
-        console_resources.KnowledgeFSSpaceUploadSessionAbortApi.post,
-        ("space-1", "session-1"),
-        "facade",
-        "abort_upload_session",
-        {"control_space_id": "space-1", "upload_session_id": "session-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSmallFileUploadApi,
-        console_resources.KnowledgeFSSpaceSmallFileUploadApi.post,
-        ("space-1", "session-1"),
-        "facade",
-        "upload_small_file",
-        {"control_space_id": "space-1", "upload_session_id": "session-1"},
     ),
 )
 
@@ -3145,7 +2818,6 @@ class TestKnowledgeFsResourceDelegationCases:
 
     @staticmethod
     def test_console_request_rejections_preserve_http_status_contracts() -> None:
-        from services.knowledge_fs.product_remote import KnowledgeFSProductRequestRejectedError
 
         expected: dict[Literal[400, 403, 409, 413, 422, 429, 503, 504], type[BaseHTTPException]] = {
             400: KnowledgeFSInvalidRequestHTTPError,
@@ -3194,7 +2866,6 @@ class TestKnowledgeFsResourceDelegationCases:
     def test_console_unavailable_and_timeout_rejections_preserve_safe_failure_metadata(
         status: Literal[503, 504], failure_code: str, category: str, safe_message: str
     ) -> None:
-        from services.knowledge_fs.product_remote import KnowledgeFSProductRequestRejectedError
 
         expected_failure = {
             "action": "retry",
@@ -3227,7 +2898,6 @@ class TestKnowledgeFsResourceDelegationCases:
 
     @staticmethod
     def test_console_settings_conflict_exposes_documented_failure_details() -> None:
-        from services.knowledge_fs.product_remote import KnowledgeFSProductRequestRejectedError
 
         failure = KnowledgeFSPublicFailureResponse.model_validate(
             {
@@ -3251,7 +2921,6 @@ class TestKnowledgeFsResourceDelegationCases:
 
     @staticmethod
     def test_console_request_rejection_preserves_safe_failure_metadata() -> None:
-        from services.knowledge_fs.product_remote import KnowledgeFSProductRequestRejectedError
 
         failure = KnowledgeFSPublicFailureResponse.model_validate(
             {
@@ -3350,7 +3019,6 @@ class TestKnowledgeFsResourceDelegationCases:
 
         from services.knowledge_fs.product_remote import (
             KnowledgeFSProductRemoteError,
-            KnowledgeFSProductRequestRejectedError,
         )
         from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiAuthorizationError
 
@@ -3391,34 +3059,6 @@ class TestKnowledgeFsResourceDelegationCases:
             )
             with pytest.raises(http_error):
                 guarded()
-
-    @staticmethod
-    def test_console_small_file_reader_rejects_malformed_and_empty_multipart_bodies() -> None:
-        from io import BytesIO
-
-        from services.knowledge_fs.product_remote import KnowledgeFSProductRequestRejectedError
-
-        app = Flask(__name__)
-        with app.test_request_context(
-            "/",
-            method="POST",
-            data=b"x",
-            environ_overrides={"CONTENT_LENGTH": str(64 * 1024 + 2)},
-        ):
-            with pytest.raises(KnowledgeFSProductRequestRejectedError) as too_large:
-                console_resources._read_small_file_body(1)
-        assert too_large.value.status_code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
-
-        malformed_payloads = (
-            dict[str, object](),
-            {"file": (BytesIO(b"content"), "")},
-            {"file": (BytesIO(b""), "empty.txt")},
-        )
-        for payload in malformed_payloads:
-            with app.test_request_context("/", method="POST", data=payload, content_type="multipart/form-data"):
-                with pytest.raises(KnowledgeFSProductRequestRejectedError) as rejected:
-                    console_resources._read_small_file_body(10)
-            assert rejected.value.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
 
     @staticmethod
     def test_console_app_binding_route_rejects_unknown_caller_kind_before_revoke(

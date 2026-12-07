@@ -45,8 +45,6 @@ from models.model import App, AppMode, Tag, TagBinding, UploadFile
 from models.oauth import DatasourceProvider
 from models.provider_ids import ModelProviderID
 from services.dataset_knowledge_fs_upgrade_file_lease import release_upgrade_file_lease
-from services.feature_service import FeatureService
-from services.file_service import FileService
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.documents.contracts import (
     KnowledgeFSBackgroundTaskOperation,
@@ -56,13 +54,16 @@ from services.knowledge_fs.documents.contracts import (
     KnowledgeFSMetadataFieldType,
     LogicalDocument,
 )
-from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError, KnowledgeFSSpaceNotFoundError
+from services.knowledge_fs.errors import (
+    KnowledgeFSAccessDeniedError,
+    KnowledgeFSRemoteReplyInvalidError,
+    KnowledgeFSSpaceNotFoundError,
+)
 from services.knowledge_fs.initial_source_import import (
     KnowledgeFSInitialSourceNotReadyError,
     submit_initial_source_for_upgrade,
 )
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSDocumentStagedUploadPayload,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSInitialSourcePayload,
     KnowledgeFSMemberBindingPayload,
@@ -82,7 +83,9 @@ from services.knowledge_fs.product_dto import (
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
-from services.knowledge_fs.staged_upload_service import KnowledgeFSStagedUploadService
+from services.knowledge_fs.uploads.application import UploadsService
+from services.knowledge_fs.uploads.contracts import UploadedDocumentFile
+from services.knowledge_fs.uploads.errors import UploadSessionRequestInvalidError
 
 _ACTIVE_JOB_STATUSES = (KnowledgeFSUpgradeJobStatus.QUEUED, KnowledgeFSUpgradeJobStatus.RUNNING)
 _SOURCE_SELECTION_LIMIT = 200
@@ -740,10 +743,10 @@ class KnowledgeFSUpgradeRunner:
     """Execute one durable stage or item per dedicated-worker delivery."""
 
     def __init__(
-        self, session_maker: sessionmaker[Session], *, files: FileService, documents: DocumentsService
+        self, session_maker: sessionmaker[Session], *, uploads: UploadsService, documents: DocumentsService
     ) -> None:
         self._session_maker = session_maker
-        self._files = files
+        self._uploads = uploads
         self._documents = documents
 
     def run_next(self, *, job_id: str, celery_task_id: str) -> bool | None:
@@ -1047,11 +1050,6 @@ class KnowledgeFSUpgradeRunner:
             self._fail_document(document_id=document_id, error=error)
             raise error
         try:
-            staged = KnowledgeFSStagedUploadService(
-                self._session_maker,
-                facade=get_knowledge_fs_runtime(self._session_maker).facade,
-                files=self._files,
-            )
             if staged_upload_id is None:
                 with self._session_maker() as session:
                     upload_file = session.scalar(
@@ -1066,28 +1064,20 @@ class KnowledgeFSUpgradeRunner:
                     storage_key = upload_file.key
                     file_name = upload_file.name
                     content_type = upload_file.mime_type or "application/octet-stream"
-                    session.expunge(account)
                 body = storage.load(storage_key)
                 if not isinstance(body, bytes):
                     raise KnowledgeFSUpgradeError("Legacy source file returned an invalid body")
-                staged_response = staged.stage(
-                    tenant_id=job.tenant_id,
-                    account=account,
-                    file_name=file_name,
-                    content_type=content_type,
-                    body=body,
-                    file_size_limit_mb=FeatureService.get_knowledge_file_size_limit(job.tenant_id),
+                staged_upload = self._uploads.stage(
+                    context=_owner_context(job),
+                    file=UploadedDocumentFile(filename=file_name, content_type=content_type, body=body),
                 )
-                staged_upload_id = staged_response.id
+                staged_upload_id = staged_upload.id
                 with self._session_maker.begin() as session:
                     persisted_document = session.get(KnowledgeFSUpgradeDocument, document_id)
                     assert persisted_document is not None
                     persisted_document.staged_upload_id = staged_upload_id
-            claimed = staged.claim(
-                tenant_id=job.tenant_id,
-                account_id=job.owner_account_id,
-                control_space_id=_required_space_id(job),
-                payload=KnowledgeFSDocumentStagedUploadPayload(upload_id=staged_upload_id),
+            claimed = self._uploads.claim(
+                context=_owner_context(job), control_space_id=_required_space_id(job), upload_id=staged_upload_id
             )
             # Completion creates a candidate revision before compilation starts. Persist its
             # stable logical identity now, including for documents that never become active.
@@ -1496,18 +1486,25 @@ def upgrade_discovery_response(
     )
 
 
+_WRAPPING_ERRORS = (
+    KnowledgeFSSpaceNotFoundError,
+    KnowledgeFSAccessDeniedError,
+    KnowledgeFSRemoteReplyInvalidError,
+    UploadSessionRequestInvalidError,
+)
+
+
 def _recorded_failure(error: Exception) -> Exception:
     """The error an upgrade job, source or document records when it fails.
 
     Space access reports a knowledge base it cannot find or may not use with its own errors,
-    raised from the capability broker's error. Upgrade records keep the broker's error, so the
-    code and message users see on a failed upgrade stay what they were before space access.
-    Any other error is recorded as raised.
+    raised from the capability broker's error, and the capability gateways report a reply or a
+    request KnowledgeFS cannot read with their own errors, raised from the validation error.
+    Upgrade records keep the wrapped error, so the code and message users see on a failed upgrade
+    stay what they were before. Any other error is recorded as raised.
     """
     cause = error.__cause__
-    if isinstance(error, (KnowledgeFSSpaceNotFoundError, KnowledgeFSAccessDeniedError)) and isinstance(
-        cause, Exception
-    ):
+    if isinstance(error, _WRAPPING_ERRORS) and isinstance(cause, Exception):
         return cause
     return error
 

@@ -21,6 +21,7 @@ from services.knowledge_fs.documents.contracts import (
     DeletionJob,
     Document,
     DocumentAvailabilityChange,
+    DocumentPage,
     DocumentDeletionRequest,
     DocumentFileStore,
     DocumentMetadata,
@@ -188,6 +189,11 @@ class DocumentsService:
             sha256=asset.sha256,
             size_bytes=asset.size_bytes,
         )
+
+    def list_documents(self, *, context: RequestContext, control_space_id: str, cursor: str | None) -> DocumentPage:
+        """List the uploaded files (document assets) of the knowledge base, a page from ``cursor`` on."""
+        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_DOCUMENTS)
+        return self._gateway.list_documents(grant=grant, cursor=cursor)
 
     def get_document(self, *, context: RequestContext, control_space_id: str, document_id: str) -> Document:
         """Read one uploaded file (document asset); ``document_id`` is the asset id."""

@@ -37,7 +37,7 @@ def run_knowledge_fs_upgrade(self, *, job_id: str) -> None:
 
     runner = KnowledgeFSUpgradeRunner(
         session_factory.get_session_maker(),
-        files=application_services().files,
+        uploads=application_services().knowledge_fs.uploads,
         documents=application_services().knowledge_fs.documents,
     )
     try:

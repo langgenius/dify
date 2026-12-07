@@ -171,7 +171,9 @@ def is_core_coverage_path(path: str) -> bool:
             "api/controllers/console/knowledge_fs/",
             "api/controllers/inner_api/knowledge_fs/",
             "api/controllers/service_api/knowledge_fs/",
+            "api/domain/knowledge_fs/",
             "api/fields/knowledge_fs/",
+            "api/repositories/knowledge_fs/",
             "api/services/knowledge_fs/",
         )
     ):

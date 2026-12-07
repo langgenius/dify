@@ -2,17 +2,18 @@ from __future__ import annotations
 
 import json
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import override
-from unittest.mock import create_autospec, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.entities.model_entities import ModelStatus
+from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
 from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
@@ -52,7 +53,6 @@ from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeRunner,
     KnowledgeFSUpgradeSnapshotService,
 )
-from services.file_service import FileService
 from services.knowledge.datasets.upgrades import enqueue_upgrade_job
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.documents.contracts import (
@@ -80,17 +80,17 @@ from services.knowledge_fs.initial_source_import import (
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSDocumentStagedUploadAcceptedResponse,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSModelIntent,
     KnowledgeFSSpaceCreatePayload,
     KnowledgeFSSpaceCreateResponse,
-    KnowledgeFSStagedUploadResponse,
     KnowledgeFSUpgradeModelChoice,
     KnowledgeFSUpgradeModelsPayload,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
+from services.knowledge_fs.uploads.application import UploadsService
+from services.knowledge_fs.uploads.contracts import ClaimedDocument, StagedUpload, UploadedDocumentFile
 from tests.helpers.unit.knowledge_fs_console import RecordingCapabilityIssuer
 from tests.helpers.unit.knowledge_fs_documents import (
     background_task_page,
@@ -107,13 +107,13 @@ _ACCOUNT_ID = "00000000-0000-0000-0000-000000000002"
 
 @dataclass(frozen=True, slots=True)
 class _ApplicationServicesStub:
-    files: FileService
     knowledge_fs: _KnowledgeFSServicesStub
 
 
 @dataclass(frozen=True)
 class _KnowledgeFSServicesStub:
     documents: DocumentsService
+    uploads: UploadsService
 
 
 _DATASET_ID = "00000000-0000-0000-0000-000000000003"
@@ -358,19 +358,28 @@ class FakeApplication:
     create_space: CallRecorder = field(default_factory=CallRecorder)
 
 
-@dataclass
-class FakeStagedUploads:
-    staged: deque[KnowledgeFSStagedUploadResponse] = field(default_factory=deque)
-    claimed: deque[KnowledgeFSDocumentStagedUploadAcceptedResponse] = field(default_factory=deque)
-    stage_calls: list[dict[str, object]] = field(default_factory=list)
-    claim_calls: list[dict[str, object]] = field(default_factory=list)
+class FakeStagedUploads(UploadsService):
+    """The Uploads use cases as the upgrade calls them: staged and claimed results in order."""
 
-    def stage(self, **kwargs: object) -> KnowledgeFSStagedUploadResponse:
-        self.stage_calls.append(kwargs)
+    def __init__(
+        self,
+        *,
+        staged: Iterable[StagedUpload] = (),
+        claimed: Iterable[ClaimedDocument] = (),
+    ) -> None:
+        self.staged = deque(staged)
+        self.claimed = deque(claimed)
+        self.stage_calls: list[tuple[RequestContext, UploadedDocumentFile]] = []
+        self.claim_calls: list[dict[str, object]] = []
+
+    @override
+    def stage(self, *, context: RequestContext, file: UploadedDocumentFile) -> StagedUpload:
+        self.stage_calls.append((context, file))
         return self.staged.popleft()
 
-    def claim(self, **kwargs: object) -> KnowledgeFSDocumentStagedUploadAcceptedResponse:
-        self.claim_calls.append(kwargs)
+    @override
+    def claim(self, *, context: RequestContext, control_space_id: str, upload_id: str) -> ClaimedDocument:
+        self.claim_calls.append({"context": context, "control_space_id": control_space_id, "upload_id": upload_id})
         return self.claimed.popleft()
 
 
@@ -411,21 +420,19 @@ class FakeProviderManager:
         return self.defaults.get(model_type)
 
 
-def _staged_response(upload_id: str) -> KnowledgeFSStagedUploadResponse:
-    return KnowledgeFSStagedUploadResponse.model_validate(
-        {
-            "id": upload_id,
-            "fileName": "shared.txt",
-            "contentType": "text/plain",
-            "sizeBytes": 11,
-            "status": "uploaded",
-            "expiresAt": "2026-08-17T00:00:00Z",
-        }
+def _staged_response(upload_id: str) -> StagedUpload:
+    return StagedUpload(
+        id=upload_id,
+        file_name="shared.txt",
+        content_type="text/plain",
+        size_bytes=11,
+        status=KnowledgeFSStagedUploadStatus.UPLOADED,
+        expires_at=datetime(2026, 8, 17),
     )
 
 
-def _claimed_response(asset_id: str, compilation_job_id: str) -> KnowledgeFSDocumentStagedUploadAcceptedResponse:
-    return KnowledgeFSDocumentStagedUploadAcceptedResponse(
+def _claimed_response(asset_id: str, compilation_job_id: str) -> ClaimedDocument:
+    return ClaimedDocument(
         upload_id=f"upload-{asset_id}",
         document_asset_id=asset_id,
         compilation_job_id=compilation_job_id,
@@ -433,11 +440,14 @@ def _claimed_response(asset_id: str, compilation_job_id: str) -> KnowledgeFSDocu
 
 
 def _runner(
-    session_factory: sessionmaker[Session], calls: UpgradeDocumentCalls | None = None
+    session_factory: sessionmaker[Session],
+    calls: UpgradeDocumentCalls | None = None,
+    *,
+    uploads: UploadsService | None = None,
 ) -> KnowledgeFSUpgradeRunner:
     return KnowledgeFSUpgradeRunner(
         session_factory,
-        files=create_autospec(FileService, instance=True, spec_set=True),
+        uploads=uploads or FakeStagedUploads(),
         documents=RecordedUpgradeDocuments(calls or UpgradeDocumentCalls()),
     )
 
@@ -445,8 +455,7 @@ def _runner(
 def _task_services(calls: UpgradeDocumentCalls) -> _ApplicationServicesStub:
     """The application services the upgrade tasks read, with Documents answered from ``calls``."""
     return _ApplicationServicesStub(
-        files=create_autospec(FileService, instance=True, spec_set=True),
-        knowledge_fs=_KnowledgeFSServicesStub(documents=RecordedUpgradeDocuments(calls)),
+        knowledge_fs=_KnowledgeFSServicesStub(documents=RecordedUpgradeDocuments(calls), uploads=FakeStagedUploads()),
     )
 
 
@@ -1036,15 +1045,12 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
         session.add(lease)
 
     staged = FakeStagedUploads(
-        staged=deque([_staged_response("staged-1"), _staged_response("staged-2")]),
-        claimed=deque(
-            [
-                _claimed_response("asset-1", "compilation-1"),
-                _claimed_response("asset-2", "compilation-2"),
-            ]
-        ),
+        staged=[_staged_response("staged-1"), _staged_response("staged-2")],
+        claimed=[
+            _claimed_response("asset-1", "compilation-1"),
+            _claimed_response("asset-2", "compilation-2"),
+        ],
     )
-    monkeypatch.setattr(upgrade_module, "KnowledgeFSStagedUploadService", lambda *_args, **_kwargs: staged)
     kfs_documents = UpgradeDocumentCalls(
         resolve_document_reference=CallRecorder(
             outcomes=deque(
@@ -1055,15 +1061,9 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
             )
         )
     )
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime())
     monkeypatch.setattr(upgrade_module.storage, "load", lambda _key: b"shared body")
-    monkeypatch.setattr(
-        upgrade_module.FeatureService,
-        "get_knowledge_file_size_limit",
-        lambda _tenant_id: 15,
-    )
 
-    runner = _runner(sqlite_session_factory, kfs_documents)
+    runner = _runner(sqlite_session_factory, kfs_documents, uploads=staged)
     assert runner._submit_next_document(job) is True
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeFileLease, lease.id)
@@ -1076,7 +1076,9 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
         assert persisted is not None
         assert persisted.status is KnowledgeFSUpgradeFileLeaseStatus.RELEASED
         assert persisted.released_at is not None
-    assert [call["body"] for call in staged.stage_calls] == [b"shared body", b"shared body"]
+    assert [file for _, file in staged.stage_calls] == [
+        UploadedDocumentFile(filename="shared.txt", content_type="text/plain", body=b"shared body")
+    ] * 2
     assert len(staged.claim_calls) == 2
     with sqlite_session_factory() as session:
         identities = {
@@ -2196,9 +2198,7 @@ def test_document_submission_persists_missing_file_and_invalid_body_errors(
         session.add(missing)
 
     staged = FakeStagedUploads()
-    monkeypatch.setattr(upgrade_module, "KnowledgeFSStagedUploadService", lambda *_args, **_kwargs: staged)
-    monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime())
-    runner = _runner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory, uploads=staged)
     with pytest.raises(KnowledgeFSUpgradeError, match="source file is unavailable"):
         runner._submit_next_document(job)
 

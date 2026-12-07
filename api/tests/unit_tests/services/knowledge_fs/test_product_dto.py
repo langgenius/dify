@@ -63,9 +63,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSTraceListQuery,
     KnowledgeFSTraceResponse,
     KnowledgeFSTreeResponse,
-    KnowledgeFSUploadPartPresignPayload,
-    KnowledgeFSUploadSessionCompletePayload,
-    KnowledgeFSUploadSessionCreatePayload,
     KnowledgeFSWorkflowFailedRetrievalCapturePayload,
     KnowledgeFSWorkflowFailedRetrievalCaptureResponse,
 )
@@ -1218,73 +1215,6 @@ def test_source_update_payload_rejects_invalid_provider_parameters(
 def test_source_update_payload_rejects_unsafe_general_mutations(field: str) -> None:
     with pytest.raises(ValidationError):
         KnowledgeFSSourceUpdatePayload.model_validate({field: None})
-
-
-def test_upload_session_dtos_validate_and_serialize_the_kfs_wire_shape() -> None:
-    create = KnowledgeFSUploadSessionCreatePayload.model_validate(
-        {
-            "checksumSha256Base64": "whole-checksum",
-            "contentType": "application/pdf",
-            "expectedSizeBytes": 12,
-            "fileName": "guide.pdf",
-        }
-    )
-    presign = KnowledgeFSUploadPartPresignPayload.model_validate(
-        {
-            "checksumSha256Base64": "part-checksum",
-            "contentLength": 12,
-        }
-    )
-    complete = KnowledgeFSUploadSessionCompletePayload.model_validate(
-        {
-            "parts": [
-                {
-                    "checksumSha256Base64": "part-checksum",
-                    "etag": "etag-1",
-                    "partNumber": 1,
-                }
-            ]
-        }
-    )
-
-    assert create.model_dump(mode="json", by_alias=True) == {
-        "checksumSha256Base64": "whole-checksum",
-        "contentType": "application/pdf",
-        "expectedSizeBytes": 12,
-        "fileName": "guide.pdf",
-    }
-    assert presign.model_dump(mode="json", by_alias=True)["contentLength"] == 12
-    assert complete.model_dump(mode="json", by_alias=True)["parts"][0]["partNumber"] == 1
-
-
-@pytest.mark.parametrize(
-    ("model", "payload"),
-    [
-        (
-            KnowledgeFSUploadSessionCreatePayload,
-            {
-                "checksumSha256Base64": "checksum",
-                "contentType": "application/pdf",
-                "expectedSizeBytes": 0,
-                "fileName": "guide.pdf",
-            },
-        ),
-        (
-            KnowledgeFSUploadPartPresignPayload,
-            {"checksumSha256Base64": "checksum", "contentLength": 0},
-        ),
-        (
-            KnowledgeFSUploadSessionCompletePayload,
-            {"parts": [{"etag": "etag", "partNumber": 0}]},
-        ),
-    ],
-)
-def test_upload_session_dtos_reject_invalid_sizes_and_part_numbers(
-    model: type[object],
-    payload: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError):
-        model.model_validate(payload)  # type: ignore[attr-defined]
 
 
 def test_background_task_dtos_accept_the_knowledge_fs_wire_shape() -> None:

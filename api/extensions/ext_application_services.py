@@ -1066,7 +1066,7 @@ def build_application_services(
         ),
         data_sources=data_sources,
         knowledge=knowledge,
-        knowledge_fs=build_knowledge_fs_services(database_client=database_client),
+        knowledge_fs=build_knowledge_fs_services(database_client=database_client, files=file_service),
         app_scoped_end_users=app_scoped_end_users,
         webapp_access=webapp_access,
         web_authentication=WebAuthenticationService(

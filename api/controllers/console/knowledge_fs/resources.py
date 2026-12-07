@@ -53,8 +53,6 @@ from controllers.console.wraps import (
     setup_required,
 )
 from core.db.session_factory import session_factory
-from extensions.ext_application_services import application_services
-from libs.exception import RelayedHTTPError
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import current_account_with_tenant, login_required
@@ -64,11 +62,7 @@ from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
-from services.feature_service import FeatureService
-from services.file_scan import FileScanService, ScanScope
-from services.file_scan.entities import SCOPE_KNOWLEDGE_FS_SPACE
 from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementError
-from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
 from services.knowledge_fs.control_plane_service import (
     KnowledgeFSControlPlaneInvariantError,
 )
@@ -92,12 +86,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlPreviewPageListResponse,
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSCursorQuery,
-    KnowledgeFSDocumentCreateAcceptedResponse,
-    KnowledgeFSDocumentListResponse,
-    KnowledgeFSDocumentResponse,
-    KnowledgeFSDocumentStagedUploadAcceptedResponse,
-    KnowledgeFSDocumentStagedUploadPayload,
-    KnowledgeFSDocumentUploadAcceptedResponse,
     KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSExternalAccessResponse,
@@ -124,7 +112,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOverviewStatsResponse,
     KnowledgeFSOverviewWindowQuery,
     KnowledgeFSPermissionListResponse,
-    KnowledgeFSPresignedUploadResponse,
     KnowledgeFSQueryAdmissionResponse,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSQueryResponse,
@@ -137,7 +124,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSResearchTaskPlanResponse,
     KnowledgeFSResearchTaskResponse,
     KnowledgeFSResearchTaskStreamQuery,
-    KnowledgeFSSmallFileUploadResponse,
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceConnectionListQuery,
     KnowledgeFSSourceConnectionListResponse,
@@ -173,15 +159,8 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSpaceTagListResponse,
     KnowledgeFSSpaceTagsReplacePayload,
     KnowledgeFSSpaceUpdatePayload,
-    KnowledgeFSStagedUploadResponse,
     KnowledgeFSStreamCapabilityPayload,
     KnowledgeFSStreamCapabilityResponse,
-    KnowledgeFSUploadPartPresignPayload,
-    KnowledgeFSUploadSessionAbortPayload,
-    KnowledgeFSUploadSessionCompletePayload,
-    KnowledgeFSUploadSessionCreatePayload,
-    KnowledgeFSUploadSessionCreateResponse,
-    KnowledgeFSUploadSessionMutationResponse,
     knowledge_fs_initial_preview_configuration_fingerprint,
 )
 from services.knowledge_fs.product_remote import (
@@ -189,7 +168,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRemoteError,
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
-    KnowledgeFSRemoteMultipartFile,
     KnowledgeFSRemoteSSEResponse,
 )
 from services.knowledge_fs.query_images import KnowledgeFSQueryImageError, validate_query_image_references
@@ -200,14 +178,6 @@ from services.knowledge_fs.source_import_commit_service import (
     retry_or_resume_source_workflow,
 )
 from services.knowledge_fs.space_tag_service import KnowledgeFSSpaceTagValidationError
-from services.knowledge_fs.staged_upload_service import (
-    KnowledgeFSStagedUploadConflictError,
-    KnowledgeFSStagedUploadInvalidError,
-    KnowledgeFSStagedUploadNotFoundError,
-    KnowledgeFSStagedUploadScanBlockedError,
-    KnowledgeFSStagedUploadService,
-    KnowledgeFSStagedUploadTooLargeError,
-)
 from services.knowledge_fs_capability import (
     KnowledgeFSCapabilityConfigurationError,
     create_configured_knowledge_fs_capability_issuer,
@@ -218,8 +188,6 @@ register_schema_models(
     KnowledgeFSAppBindingPayload,
     KnowledgeFSAsyncSourceImportPayload,
     KnowledgeFSOverviewWindowQuery,
-    KnowledgeFSCursorQuery,
-    KnowledgeFSDocumentStagedUploadPayload,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSCrawlPreviewPageListQuery,
     KnowledgeFSMembersReplacePayload,
@@ -252,21 +220,12 @@ register_schema_models(
     KnowledgeFSSpaceTagsReplacePayload,
     KnowledgeFSSpaceUpdatePayload,
     KnowledgeFSStreamCapabilityPayload,
-    KnowledgeFSUploadPartPresignPayload,
-    KnowledgeFSUploadSessionAbortPayload,
-    KnowledgeFSUploadSessionCompletePayload,
-    KnowledgeFSUploadSessionCreatePayload,
 )
 register_response_schema_models(
     console_ns,
     BinaryFileResponse,
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingResponse,
-    KnowledgeFSDocumentListResponse,
-    KnowledgeFSDocumentResponse,
-    KnowledgeFSDocumentUploadAcceptedResponse,
-    KnowledgeFSDocumentStagedUploadAcceptedResponse,
-    KnowledgeFSDocumentCreateAcceptedResponse,
     KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSExternalAccessResponse,
     KnowledgeFSJWKSResponse,
@@ -278,7 +237,6 @@ register_response_schema_models(
     KnowledgeFSResearchTaskPartialListResponse,
     KnowledgeFSResearchTaskPlanResponse,
     KnowledgeFSResearchTaskListResponse,
-    KnowledgeFSSmallFileUploadResponse,
     KnowledgeFSCrawlPreviewPageListResponse,
     KnowledgeFSSourceConnectionListResponse,
     KnowledgeFSSourceConnectionResponse,
@@ -297,19 +255,15 @@ register_response_schema_models(
     KnowledgeFSSpaceListResponse,
     KnowledgeFSSpaceTagListResponse,
     KnowledgeFSStreamCapabilityResponse,
-    KnowledgeFSStagedUploadResponse,
     KnowledgeFSOverviewActivityListResponse,
     KnowledgeFSOverviewAttentionListResponse,
     KnowledgeFSOverviewHealthResponse,
     KnowledgeFSOverviewInventoryResponse,
     KnowledgeFSOverviewQueryOutcomesResponse,
     KnowledgeFSOverviewStatsResponse,
-    KnowledgeFSPresignedUploadResponse,
     KnowledgeFSInitialSourcePreviewResponse,
     KnowledgeFSInitialSourcePreviewJobCreateResponse,
     KnowledgeFSInitialSourcePreviewJobResponse,
-    KnowledgeFSUploadSessionCreateResponse,
-    KnowledgeFSUploadSessionMutationResponse,
 )
 
 
@@ -337,23 +291,6 @@ def _knowledge_fs_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
             raise Conflict() from exc
         except KnowledgeFSProductResourceNotFoundError as exc:
             raise KnowledgeFSResourceNotFoundHTTPError(exc.failure) from exc
-        except KnowledgeFSStagedUploadScanBlockedError as exc:
-            # The details carry the structured reason so the upload UI can name the file, the
-            # cause and the next step in the user's language.
-            raise RelayedHTTPError(
-                status=HTTPStatus.UNPROCESSABLE_ENTITY,
-                error_code=exc.outcome.code.value if exc.outcome.code else "file_scan_unavailable",
-                message=exc.outcome.describe(),
-                details=exc.outcome.to_error(),
-            ) from exc
-        except KnowledgeFSStagedUploadNotFoundError as exc:
-            raise NotFound() from exc
-        except KnowledgeFSStagedUploadConflictError as exc:
-            raise Conflict() from exc
-        except KnowledgeFSStagedUploadTooLargeError as exc:
-            raise RequestEntityTooLarge() from exc
-        except KnowledgeFSStagedUploadInvalidError as exc:
-            raise UnprocessableEntity() from exc
         except KnowledgeFSProductRemoteError as exc:
             raise KnowledgeFSUpstreamUnavailableHTTPError(exc.failure) from exc
         except KnowledgeFSProductRequestRejectedError as exc:
@@ -405,30 +342,6 @@ _SPACE_CALL_ERRORS = (
 )
 
 
-_SMALL_FILE_UPLOAD_PARAMS = {
-    "file": {
-        "description": "Strictly bounded small-file fallback payload",
-        "in": "formData",
-        "type": "file",
-        "required": True,
-    }
-}
-_DOCUMENT_UPLOAD_PARAMS = {
-    "file": {
-        "description": "Document file to parse, chunk, and index (maximum 15 MB)",
-        "in": "formData",
-        "type": "file",
-        "required": True,
-    }
-}
-_STAGED_UPLOAD_PARAMS = {
-    "file": {
-        "description": "Workspace-scoped document bytes staged before Agent Knowledge Base admission",
-        "in": "formData",
-        "type": "file",
-        "required": True,
-    }
-}
 _IDEMPOTENCY_HEADER_PARAMS = {
     "Idempotency-Key": {
         "description": "Stable key used to make the mutation safe to retry",
@@ -439,28 +352,9 @@ _IDEMPOTENCY_HEADER_PARAMS = {
         "type": "string",
     }
 }
-_SMALL_FILE_MULTIPART_OVERHEAD_MAX_BYTES = 64 * 1024
 _MAX_STREAM_CAPABILITY_BYTES = 16 * 1024
 _MAX_STREAM_TRACE_ID_BYTES = 255
 _QUERY_STREAM_PROXY_PATH = "/knowledge-fs/query-stream"
-
-
-def _read_small_file_body(max_bytes: int) -> bytes:
-    content_length = request.content_length
-    if content_length is not None and content_length > max_bytes + _SMALL_FILE_MULTIPART_OVERHEAD_MAX_BYTES:
-        raise KnowledgeFSProductRequestRejectedError(status_code=413)
-    uploads = request.files.getlist("file")
-    if set(request.files) != {"file"} or len(uploads) != 1 or request.form:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
-    upload = uploads[0]
-    if not upload.filename:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
-    body = upload.stream.read(max_bytes + 1)
-    if len(body) > max_bytes:
-        raise KnowledgeFSProductRequestRejectedError(status_code=413)
-    if not body:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
-    return body
 
 
 def _stream_capability() -> tuple[str, str]:
@@ -505,65 +399,9 @@ def _stream_response(upstream: KnowledgeFSRemoteSSEResponse) -> Response:
     )
 
 
-def _read_document_upload(max_bytes: int) -> KnowledgeFSRemoteMultipartFile:
-    content_length = request.content_length
-    if content_length is not None and content_length > max_bytes + _SMALL_FILE_MULTIPART_OVERHEAD_MAX_BYTES:
-        raise KnowledgeFSProductRequestRejectedError(status_code=413)
-    uploads = request.files.getlist("file")
-    if set(request.files) != {"file"} or len(uploads) != 1 or request.form:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
-    upload = uploads[0]
-    if not upload.filename:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
-    body = upload.stream.read(max_bytes + 1)
-    if len(body) > max_bytes:
-        raise KnowledgeFSProductRequestRejectedError(status_code=413)
-    if not body:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
-    return KnowledgeFSRemoteMultipartFile(
-        filename=upload.filename,
-        content_type=upload.mimetype or "application/octet-stream",
-        body=body,
-    )
-
-
-def _scanned_document_upload_reader(
-    *, tenant_id: str, control_space_id: str
-) -> Callable[[int], KnowledgeFSRemoteMultipartFile]:
-    """Read a direct multipart upload and stop it when the Space's malware scan rejects the file."""
-
-    def read(max_bytes: int) -> KnowledgeFSRemoteMultipartFile:
-        upload = _read_document_upload(max_bytes)
-        outcome = FileScanService().scan_content(
-            tenant_id=tenant_id,
-            scope=ScanScope(SCOPE_KNOWLEDGE_FS_SPACE, control_space_id),
-            file_name=upload.filename,
-            mime_type=upload.content_type,
-            content=upload.body,
-        )
-        if not outcome.allowed:
-            raise KnowledgeFSStagedUploadScanBlockedError(outcome)
-        return upload
-
-    return read
-
-
-def _read_staged_upload(max_bytes: int) -> KnowledgeFSRemoteMultipartFile:
-    return _read_document_upload(max_bytes)
-
-
 def _actor() -> tuple[str, str]:
     account, tenant_id = current_account_with_tenant()
     return account.id, tenant_id
-
-
-def _staged_uploads() -> KnowledgeFSStagedUploadService:
-    session_maker = session_factory.get_session_maker()
-    return KnowledgeFSStagedUploadService(
-        session_maker,
-        facade=_console_services().facade,
-        files=application_services().files,
-    )
 
 
 def _payload[PayloadT: BaseModel](model: type[PayloadT]) -> PayloadT:
@@ -776,57 +614,6 @@ class KnowledgeFSInitialSourcePreviewJobApi(Resource):
         except KnowledgeFSProductResourceNotFoundError as exc:
             raise NotFound() from exc
         return dump_response(KnowledgeFSInitialSourcePreviewJobResponse, result)
-
-
-@console_ns.route("/knowledge-fs/uploads")
-class KnowledgeFSStagedUploadsApi(Resource):
-    @error_responses(
-        KnowledgeFSRequestTooLargeHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-        KnowledgeFSOperationUnavailableHTTPError,
-    )
-    @console_ns.doc(consumes=["multipart/form-data"], params=_STAGED_UPLOAD_PARAMS)
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base document bytes staged in the current workspace",
-        console_ns.models[KnowledgeFSStagedUploadResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self):
-        account, tenant_id = current_account_with_tenant()
-        file_size_limit_mb = FeatureService.get_knowledge_file_size_limit(tenant_id)
-        max_bytes = file_size_limit_mb * 1024 * 1024
-        if max_bytes < 1:
-            raise KnowledgeFSProductRequestRejectedError(status_code=413)
-        with DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION.admit(reserved_bytes=max_bytes):
-            upload = _read_staged_upload(max_bytes)
-            result = _staged_uploads().stage(
-                tenant_id=tenant_id,
-                account=account,
-                file_name=upload.filename,
-                content_type=upload.content_type,
-                body=upload.body,
-                file_size_limit_mb=file_size_limit_mb,
-            )
-        return dump_response(KnowledgeFSStagedUploadResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route("/knowledge-fs/uploads/<string:upload_id>")
-class KnowledgeFSStagedUploadApi(Resource):
-    @error_responses(KnowledgeFSOperationUnavailableHTTPError)
-    @console_ns.response(HTTPStatus.NO_CONTENT, "Agent Knowledge Base staged upload discarded")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def delete(self, upload_id: str):
-        actor_id, tenant_id = _actor()
-        _staged_uploads().abort(tenant_id=tenant_id, account_id=actor_id, upload_id=upload_id)
-        return "", HTTPStatus.NO_CONTENT
 
 
 @console_ns.route("/knowledge-fs/spaces")
@@ -1369,76 +1156,6 @@ class KnowledgeFSSpaceOverviewHealthApi(Resource):
             control_space_id=control_space_id,
         )
         return dump_response(KnowledgeFSOverviewHealthResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/documents")
-class KnowledgeFSSpaceDocumentsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSCursorQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base documents",
-        console_ns.models[KnowledgeFSDocumentListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSCursorQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.list_documents(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-        )
-        return dump_response(KnowledgeFSDocumentListResponse, result)
-
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestTooLargeHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-        KnowledgeFSRateLimitHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSDocumentStagedUploadPayload.__name__])
-    @console_ns.doc(
-        description=(
-            "Claim a workspace-staged upload. Multipart file bodies remain accepted as a legacy compatibility path."
-        )
-    )
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base document accepted for processing",
-        console_ns.models[KnowledgeFSDocumentCreateAcceptedResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        if request.is_json:
-            result = _staged_uploads().claim(
-                tenant_id=tenant_id,
-                account_id=actor_id,
-                control_space_id=control_space_id,
-                payload=_payload(KnowledgeFSDocumentStagedUploadPayload),
-            )
-            return (
-                dump_response(KnowledgeFSDocumentCreateAcceptedResponse, result),
-                HTTPStatus.ACCEPTED,
-            )
-        legacy_result = _console_services().facade.create_document(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            body_reader=_scanned_document_upload_reader(tenant_id=tenant_id, control_space_id=control_space_id),
-        )
-        return dump_response(KnowledgeFSDocumentCreateAcceptedResponse, legacy_result), HTTPStatus.ACCEPTED
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/source-providers")
@@ -2349,179 +2066,6 @@ class KnowledgeFSSpaceResearchTaskPartialsApi(Resource):
             limit=query.limit,
         )
         return dump_response(KnowledgeFSResearchTaskPartialListResponse, result)
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/upload-sessions",
-)
-class KnowledgeFSSpaceUploadSessionsApi(Resource):
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestTooLargeHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSUploadSessionCreatePayload.__name__])
-    @console_ns.doc(params=_IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base upload session created",
-        console_ns.models[KnowledgeFSUploadSessionCreateResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.create_upload_session(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSUploadSessionCreatePayload),
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSUploadSessionCreateResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/upload-sessions/"
-    "<string:upload_session_id>/parts/<int:part_number>/presign",
-)
-class KnowledgeFSSpaceUploadSessionPartPresignApi(Resource):
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestTooLargeHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSUploadPartPresignPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base upload part URL created",
-        console_ns.models[KnowledgeFSPresignedUploadResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, upload_session_id: str, part_number: int):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.presign_upload_session_part(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            upload_session_id=upload_session_id,
-            part_number=part_number,
-            payload=_payload(KnowledgeFSUploadPartPresignPayload),
-        )
-        return dump_response(KnowledgeFSPresignedUploadResponse, result)
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/upload-sessions/<string:upload_session_id>/complete",
-)
-class KnowledgeFSSpaceUploadSessionCompleteApi(Resource):
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestTooLargeHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSUploadSessionCompletePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base upload session completed",
-        console_ns.models[KnowledgeFSUploadSessionMutationResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, upload_session_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.complete_upload_session(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            upload_session_id=upload_session_id,
-            payload=_payload(KnowledgeFSUploadSessionCompletePayload),
-        )
-        return dump_response(KnowledgeFSUploadSessionMutationResponse, result)
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/upload-sessions/<string:upload_session_id>/abort",
-)
-class KnowledgeFSSpaceUploadSessionAbortApi(Resource):
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestTooLargeHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSUploadSessionAbortPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base upload session aborted",
-        console_ns.models[KnowledgeFSUploadSessionMutationResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, upload_session_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.abort_upload_session(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            upload_session_id=upload_session_id,
-            payload=_payload(KnowledgeFSUploadSessionAbortPayload),
-        )
-        return dump_response(KnowledgeFSUploadSessionMutationResponse, result)
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/upload-sessions/<string:upload_session_id>/small-file"
-)
-class KnowledgeFSSpaceSmallFileUploadApi(Resource):
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestTooLargeHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-    )
-    @console_ns.doc(consumes=["multipart/form-data"], params=_SMALL_FILE_UPLOAD_PARAMS)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base small-file fallback completed",
-        console_ns.models[KnowledgeFSSmallFileUploadResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, upload_session_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.upload_small_file(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            upload_session_id=upload_session_id,
-            body_reader=_read_small_file_body,
-        )
-        return dump_response(KnowledgeFSSmallFileUploadResponse, result)
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/query-stream-capability")

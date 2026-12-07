@@ -1519,7 +1519,7 @@ export type KnowledgeFsStagedUploadResponse = {
   file_name: string
   id: string
   size_bytes: number
-  status: 'aborted' | 'claimed' | 'claiming' | 'expired' | 'failed' | 'uploaded'
+  status: KnowledgeFsStagedUploadStatus
 }
 
 export type KnowledgeFsjwkResponse = {
@@ -2718,18 +2718,10 @@ export type KnowledgeFsUploadSessionResponse = {
   expected_size_bytes: number
   expires_at: number
   id: string
-  mode: 'multipart' | 'single' | 'small_fallback'
+  mode: KnowledgeFsUploadSessionMode
   multipart_part_count?: number | null
   multipart_part_size_bytes?: number | null
-  status:
-    | 'aborted'
-    | 'aborting'
-    | 'completed'
-    | 'completing'
-    | 'creating'
-    | 'expired'
-    | 'failed'
-    | 'ready'
+  status: KnowledgeFsUploadSessionStatus
 }
 
 export type KnowledgeFsUploadSessionPartPayload = {
@@ -2737,6 +2729,14 @@ export type KnowledgeFsUploadSessionPartPayload = {
   etag: string
   partNumber: number
 }
+
+export type KnowledgeFsStagedUploadStatus =
+  | 'aborted'
+  | 'claimed'
+  | 'claiming'
+  | 'expired'
+  | 'failed'
+  | 'uploaded'
 
 export type KnowledgeAgentClientKind = 'cimd' | 'dcr'
 
@@ -2973,6 +2973,18 @@ export type KnowledgeFsTraceStageResponse = {
 export type KnowledgeFsTraceStepStatus = 'error' | 'ok' | 'skipped'
 
 export type KnowledgeFsTraceEntryKind = 'directory' | 'resource'
+
+export type KnowledgeFsUploadSessionMode = 'multipart' | 'single' | 'small_fallback'
+
+export type KnowledgeFsUploadSessionStatus =
+  | 'aborted'
+  | 'aborting'
+  | 'completed'
+  | 'completing'
+  | 'creating'
+  | 'expired'
+  | 'failed'
+  | 'ready'
 
 export type KnowledgeFsQualityReplayEvidenceDiff = {
   evidence_items?: Array<KnowledgeFsQualityReplayEvidenceItem> | null
