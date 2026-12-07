@@ -227,7 +227,12 @@ function LogExportProgressContent({
                 {percentageLabel}
               </span>
             )}
-            <LogExportProgressBar percentage={percentage} rows={rows} className="col-span-full" />
+            <LogExportProgressBar
+              percentage={percentage}
+              rows={rows}
+              indeterminateText={statusText}
+              className="col-span-full"
+            />
           </div>
         ) : (
           statusText && (

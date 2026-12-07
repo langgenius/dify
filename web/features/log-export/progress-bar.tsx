@@ -10,19 +10,24 @@ import { useLocale } from '#i18n'
 export function LogExportProgressBar({
   percentage,
   rows,
+  indeterminateText,
   className,
 }: {
   percentage?: number
   rows?: string
+  indeterminateText?: string
   className?: string
 }) {
   const { t } = useTranslation(['appLog'])
   const locale = useLocale()
+  const fallbackText = indeterminateText ?? t(($) => $['export.progressPreparing'])
   return (
     <Progress
       value={percentage ?? null}
       locale={locale}
-      getAriaValueText={rows ? () => rows : undefined}
+      getAriaValueText={(formattedValue, value) =>
+        rows ?? (value === null ? fallbackText : formattedValue)
+      }
       className={className}
     >
       <ProgressLabel className="sr-only">{t(($) => $['export.title'])}</ProgressLabel>
