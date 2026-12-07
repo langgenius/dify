@@ -22,6 +22,7 @@ from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSLi
 from services.knowledge_fs.tidy.contracts import TIDY_FINDING_CURSOR_PATTERN, TidyFindingKind, TidyFindingStatus
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
     FakeKnowledgeFacade,
     FakeKnowledgeTidy,
     SpaceListing,
@@ -86,6 +87,7 @@ def _server() -> tuple[KnowledgeAgentMcpServer, FakeKnowledgeFacade, list[dict[s
     server = KnowledgeAgentMcpServer(
         facade=facade,
         document_detail=FakeKnowledgeDocumentDetail(facade),
+        documents=FakeKnowledgeDocuments(facade),
         tidy=FakeKnowledgeTidy(facade),
         spaces=GrantedSpaces(),
         names=NoNames(),

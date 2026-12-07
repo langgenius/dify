@@ -93,3 +93,14 @@ def knowledge_fs_idempotency_key() -> str:
         ).idempotency_key
     except ValidationError as error:
         raise KnowledgeFSInvalidRequestHTTPError() from error
+
+
+def knowledge_fs_query[M: BaseModel](model: type[M]) -> M:
+    """Validate the query string against ``model``, for routes whose method is not GET.
+
+    A query string that does not match is the KnowledgeFS ``invalid request`` error.
+    """
+    try:
+        return model.model_validate(request.args.to_dict())
+    except ValidationError as error:
+        raise KnowledgeFSInvalidRequestHTTPError() from error

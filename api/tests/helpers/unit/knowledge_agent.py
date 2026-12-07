@@ -14,7 +14,7 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, NoReturn, NotRequired, Unpack, override
+from typing import Any, NoReturn, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import JsonValue
@@ -31,18 +31,21 @@ from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
 from services.knowledge_fs.document_detail.application import DocumentDetailService
 from services.knowledge_fs.document_detail.contracts import DocumentChunkPage, DocumentOutline
+from services.knowledge_fs.documents.application import DocumentsService
+from services.knowledge_fs.documents.contracts import (
+    KnowledgeFSDocumentDisplayStatus,
+    LogicalDocument,
+    LogicalDocumentPage,
+)
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_dto import (
     KnowledgeFSCatQuery,
     KnowledgeFSCatResponse,
-    KnowledgeFSDocumentDisplayStatus,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
     KnowledgeFSListResponse,
-    KnowledgeFSLogicalDocumentListResponse,
-    KnowledgeFSLogicalDocumentResponse,
 )
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
@@ -202,13 +205,6 @@ class _ActorArgs(_ActorFields, closed=True):
     """The actor keywords accepted alongside an operation's explicit parameters."""
 
 
-class _LogicalDocumentArgs(_ActorFields, closed=True):
-    cursor: str | None
-    limit: NotRequired[int]
-    query: NotRequired[str | None]
-    status: NotRequired[KnowledgeFSDocumentDisplayStatus | None]
-
-
 class _RecordedArgs(_ActorFields, total=False, closed=True):
     """The call log retains exactly the keywords supplied to each facade operation."""
 
@@ -229,8 +225,8 @@ class _FacadeAnswers(TypedDict, total=False):
     grep_knowledge_fs: KnowledgeFSGrepResponse
     list_knowledge_fs: KnowledgeFSListResponse
     cat_knowledge_fs: KnowledgeFSCatResponse
-    list_logical_documents: KnowledgeFSLogicalDocumentListResponse
-    get_logical_document: KnowledgeFSLogicalDocumentResponse
+    list_logical_documents: LogicalDocumentPage
+    get_logical_document: LogicalDocument
     get_document_outline: DocumentOutline
     list_document_chunks: DocumentChunkPage
     open_knowledge_fs_node: JsonValue
@@ -286,18 +282,6 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
     def cat_knowledge_fs(self, *, query: KnowledgeFSCatQuery, **actor: Unpack[_ActorArgs]) -> KnowledgeFSCatResponse:
         self._record("cat_knowledge_fs", **actor, query=query)
         return self.answers["cat_knowledge_fs"]
-
-    @override
-    def list_logical_documents(self, **kwargs: Unpack[_LogicalDocumentArgs]) -> KnowledgeFSLogicalDocumentListResponse:
-        self._record("list_logical_documents", **kwargs)
-        return self.answers["list_logical_documents"]
-
-    @override
-    def get_logical_document(
-        self, *, document_id: str, **actor: Unpack[_ActorArgs]
-    ) -> KnowledgeFSLogicalDocumentResponse:
-        self._record("get_logical_document", **actor, document_id=document_id)
-        return self.answers["get_logical_document"]
 
     @override
     def open_knowledge_fs_node(self, *, node_id: str, **actor: Unpack[_ActorArgs]) -> JsonValue:
@@ -366,6 +350,50 @@ class FakeKnowledgeDocumentDetail(DocumentDetailService):
         return self._facade.answers["list_document_chunks"]
 
 
+class FakeKnowledgeDocuments(DocumentsService):
+    """Documents as the MCP tools call it, recorded and answered through the fake facade's call log."""
+
+    def __init__(self, facade: FakeKnowledgeFacade) -> None:
+        self._facade = facade
+
+    @override
+    def list_logical_documents(
+        self,
+        *,
+        context: RequestContext,
+        control_space_id: str,
+        cursor: str | None,
+        limit: int,
+        query: str | None,
+        status: KnowledgeFSDocumentDisplayStatus | None,
+    ) -> LogicalDocumentPage:
+        # The MCP tools never filter the document list, so the call log keeps only what they vary.
+        if query is not None or status is not None:
+            raise AssertionError("MCP tools do not filter the document list")
+        self._facade._record(
+            "list_logical_documents",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            cursor=cursor,
+            limit=limit,
+        )
+        return self._facade.answers["list_logical_documents"]
+
+    @override
+    def get_logical_document(
+        self, *, context: RequestContext, control_space_id: str, document_id: str
+    ) -> LogicalDocument:
+        self._facade._record(
+            "get_logical_document",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            document_id=document_id,
+        )
+        return self._facade.answers["get_logical_document"]
+
+
 class FakeKnowledgeTidy(TidyService):
     """Tidy as the MCP tools call it, recorded and answered through the fake facade's call log."""
 
@@ -409,6 +437,7 @@ class FakeKnowledgeFSServices:
     """The KnowledgeFS use-case groups the Agent Knowledge Base transports reach."""
 
     document_detail: FakeKnowledgeDocumentDetail
+    documents: FakeKnowledgeDocuments
     tidy: FakeKnowledgeTidy
 
 
@@ -420,10 +449,12 @@ class FakeKnowledgeApplicationServices:
 
 
 def knowledge_application_services(facade: FakeKnowledgeFacade) -> FakeKnowledgeApplicationServices:
-    """Application services whose Document detail and Tidy use cases answer from the fake facade's prepared answers."""
+    """Application services whose Document detail, Documents and Tidy use cases answer from the fake facade."""
     return FakeKnowledgeApplicationServices(
         knowledge_fs=FakeKnowledgeFSServices(
-            document_detail=FakeKnowledgeDocumentDetail(facade), tidy=FakeKnowledgeTidy(facade)
+            document_detail=FakeKnowledgeDocumentDetail(facade),
+            documents=FakeKnowledgeDocuments(facade),
+            tidy=FakeKnowledgeTidy(facade),
         )
     )
 

@@ -17,10 +17,10 @@ from services.knowledge_agent.oauth import (
     validate_redirect_uri,
     verify_pkce,
 )
-from services.knowledge_fs.product_dto import KnowledgeFSLogicalDocumentListResponse
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
     FakeKnowledgeFacade,
     FakeKnowledgeTidy,
     SpaceListing,
@@ -28,6 +28,7 @@ from tests.helpers.unit.knowledge_agent import (
     SpaceSummary,
     json_rows,
 )
+from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
 
 def test_pkce_s256_only() -> None:
@@ -98,7 +99,7 @@ EVIDENCE = KnowledgeFSRetrievalTestResponse.model_validate(
         "traceId": "trace-1",
     }
 )
-DOCUMENTS = KnowledgeFSLogicalDocumentListResponse.model_validate(
+DOCUMENTS = logical_document_page(
     {
         "data": [
             {
@@ -191,6 +192,7 @@ def _wired(
     server = KnowledgeAgentMcpServer(
         facade=facade,
         document_detail=FakeKnowledgeDocumentDetail(facade),
+        documents=FakeKnowledgeDocuments(facade),
         tidy=FakeKnowledgeTidy(facade),
         spaces=spaces,
         names=names,

@@ -164,6 +164,7 @@ class KnowledgeAgentMcpApi(Resource):
         server = KnowledgeAgentMcpServer(
             facade=runtime.facade,
             document_detail=application_services().knowledge_fs.document_detail,
+            documents=application_services().knowledge_fs.documents,
             tidy=application_services().knowledge_fs.tidy,
             spaces=service,
             names=runtime.application,

@@ -11669,7 +11669,7 @@ Set the malware scan policy of an Agent Knowledge Base
 | cursor | query |  | No | string |
 | limit | query |  | No | integer, <br>**Default:** 50 |
 | query | query |  | No | string |
-| status | query |  | No | string, <br>**Available values:** "disabled", "failed", "processing", "queued", "ready" |
+| status | query | The status the console filters the document list by. | No | string, <br>**Available values:** "disabled", "failed", "processing", "queued", "ready" |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -33675,6 +33675,14 @@ JSON serialization preserves its public economy or high_quality value.
 | failure | [KnowledgeFSPublicFailureResponse](#knowledgefspublicfailureresponse) |  | Yes |
 | job_id | string |  | No |
 
+#### KnowledgeFSBackgroundTaskKind
+
+What a background task acts on: one document, many documents, or a source.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBackgroundTaskKind | string | What a background task acts on: one document, many documents, or a source. |  |
+
 #### KnowledgeFSBackgroundTaskListQuery
 
 | Name | Type | Description | Required |
@@ -33689,6 +33697,12 @@ JSON serialization preserves its public economy or high_quality value.
 | ---- | ---- | ----------- | -------- |
 | data | [ [KnowledgeFSBackgroundTaskResponse](#knowledgefsbackgroundtaskresponse) ] |  | Yes |
 | next_cursor | string |  | No |
+
+#### KnowledgeFSBackgroundTaskOperation
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBackgroundTaskOperation | string |  |  |
 
 #### KnowledgeFSBackgroundTaskResponse
 
@@ -33707,7 +33721,7 @@ JSON serialization preserves its public economy or high_quality value.
 | failures | [ [KnowledgeFSBackgroundTaskFailureResponse](#knowledgefsbackgroundtaskfailureresponse) ] |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| operation | string, <br>**Available values:** "document_delete", "document_processing", "document_reindex", "document_upload", "source_bulk", "source_crawl_import", "source_crawl_preview", "source_online_document_import", "source_online_drive_import", "source_sync" | *Enum:* `"document_delete"`, `"document_processing"`, `"document_reindex"`, `"document_upload"`, `"source_bulk"`, `"source_crawl_import"`, `"source_crawl_preview"`, `"source_online_document_import"`, `"source_online_drive_import"`, `"source_sync"` | Yes |
+| operation | [KnowledgeFSBackgroundTaskOperation](#knowledgefsbackgroundtaskoperation) |  | Yes |
 | progress_completed | integer |  | Yes |
 | progress_failed | integer |  | Yes |
 | progress_percent | integer |  | Yes |
@@ -33715,9 +33729,15 @@ JSON serialization preserves its public economy or high_quality value.
 | semantic_enrichment | [KnowledgeFSSemanticEnrichmentResponse](#knowledgefssemanticenrichmentresponse) |  | No |
 | source_id | string |  | No |
 | source_title | string |  | No |
-| state | string, <br>**Available values:** "canceled", "completed", "failed", "queued", "running" | *Enum:* `"canceled"`, `"completed"`, `"failed"`, `"queued"`, `"running"` | Yes |
-| task_kind | string, <br>**Available values:** "document", "document_bulk", "source" | *Enum:* `"document"`, `"document_bulk"`, `"source"` | Yes |
+| state | [KnowledgeFSBackgroundTaskState](#knowledgefsbackgroundtaskstate) |  | Yes |
+| task_kind | [KnowledgeFSBackgroundTaskKind](#knowledgefsbackgroundtaskkind) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSBackgroundTaskState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBackgroundTaskState | string |  |  |
 
 #### KnowledgeFSBadCaseCreatePayload
 
@@ -33796,15 +33816,23 @@ JSON serialization preserves its public economy or high_quality value.
 | document_id | string |  | Yes |
 | error | [KnowledgeFSDurableDeletionErrorResponse](#knowledgefsdurabledeletionerrorresponse) |  | No |
 | job | [KnowledgeFSDurableDeletionJobResponse](#knowledgefsdurabledeletionjobresponse) |  | No |
-| status | string, <br>**Available values:** "accepted", "pending", "rejected" | *Enum:* `"accepted"`, `"pending"`, `"rejected"` | Yes |
+| status | [KnowledgeFSBulkDeletionStatus](#knowledgefsbulkdeletionstatus) |  | Yes |
 | status_url | string |  | No |
+
+#### KnowledgeFSBulkDeletionStatus
+
+What became of one document of a bulk deletion.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBulkDeletionStatus | string | What became of one document of a bulk deletion. |  |
 
 #### KnowledgeFSBulkDocumentAvailabilityFailureResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | document_id | string |  | Yes |
-| status | string, <br>**Available values:** "conflict", "not_found" | *Enum:* `"conflict"`, `"not_found"` | Yes |
+| status | [KnowledgeFSDocumentAvailabilityFailureStatus](#knowledgefsdocumentavailabilityfailurestatus) |  | Yes |
 
 #### KnowledgeFSBulkDocumentAvailabilityItem
 
@@ -33863,10 +33891,22 @@ JSON serialization preserves its public economy or high_quality value.
 | failures | [ [KnowledgeFSBulkJobFailureResponse](#knowledgefsbulkjobfailureresponse) ] |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| status | string, <br>**Available values:** "canceled", "completed", "failed", "running" | *Enum:* `"canceled"`, `"completed"`, `"failed"`, `"running"` | Yes |
+| status | [KnowledgeFSBulkJobStatus](#knowledgefsbulkjobstatus) |  | Yes |
 | total_items | integer |  | Yes |
-| type | string, <br>**Available values:** "document_delete", "document_reindex", "document_upload" | *Enum:* `"document_delete"`, `"document_reindex"`, `"document_upload"` | Yes |
+| type | [KnowledgeFSBulkJobType](#knowledgefsbulkjobtype) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSBulkJobStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBulkJobStatus | string |  |  |
+
+#### KnowledgeFSBulkJobType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBulkJobType | string |  |  |
 
 #### KnowledgeFSBulkLogicalDocumentDeleteItemPayload
 
@@ -33880,6 +33920,14 @@ JSON serialization preserves its public economy or high_quality value.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | documents | [ [KnowledgeFSBulkLogicalDocumentDeleteItemPayload](#knowledgefsbulklogicaldocumentdeleteitempayload) ] |  | Yes |
+
+#### KnowledgeFSCompilationStage
+
+The last stage a compilation job reached.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSCompilationStage | string | The last stage a compilation job reached. |  |
 
 #### KnowledgeFSConfigurationState
 
@@ -33978,6 +34026,14 @@ JSON serialization preserves its public economy or high_quality value.
 | enabled | boolean |  | Yes |
 | mode | string, <br>**Available values:** "custom", "interval", "manual" | *Enum:* `"custom"`, `"interval"`, `"manual"` | Yes |
 
+#### KnowledgeFSDocumentAvailabilityFailureStatus
+
+Why one document of a bulk availability change was left unchanged.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentAvailabilityFailureStatus | string | Why one document of a bulk availability change was left unchanged. |  |
+
 #### KnowledgeFSDocumentAvailabilityPayload
 
 | Name | Type | Description | Required |
@@ -34052,7 +34108,7 @@ What a chunk holds.
 | knowledge_space_id | string |  | Yes |
 | max_execution_attempts | integer |  | No |
 | run_state | string |  | No |
-| stage | string, <br>**Available values:** "canceled", "failed", "nodes_generated", "outline_built", "parsed", "projection_built", "published", "queued", "smoke_eval_passed" | *Enum:* `"canceled"`, `"failed"`, `"nodes_generated"`, `"outline_built"`, `"parsed"`, `"projection_built"`, `"published"`, `"queued"`, `"smoke_eval_passed"` | Yes |
+| stage | [KnowledgeFSCompilationStage](#knowledgefscompilationstage) |  | Yes |
 | updated_at | number |  | Yes |
 | version | integer |  | Yes |
 
@@ -34174,7 +34230,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | compilation_job | object |  | No |
 | document_id | string |  | No |
 | error | string |  | No |
-| status | string, <br>**Available values:** "disabled", "failed", "not_found", "pending", "queued" | *Enum:* `"disabled"`, `"failed"`, `"not_found"`, `"pending"`, `"queued"` | Yes |
+| status | [KnowledgeFSDocumentReindexStatus](#knowledgefsdocumentreindexstatus) |  | Yes |
 | status_url | string |  | No |
 
 #### KnowledgeFSDocumentReindexPayload
@@ -34191,6 +34247,14 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | bulk_job_id | string |  | Yes |
 | items | [ [KnowledgeFSDocumentReindexItemResponse](#knowledgefsdocumentreindexitemresponse) ] |  | Yes |
 | total | integer |  | Yes |
+
+#### KnowledgeFSDocumentReindexStatus
+
+What became of one document of a reindex request.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentReindexStatus | string | What became of one document of a reindex request. |  |
 
 #### KnowledgeFSDocumentResponse
 
@@ -34231,7 +34295,15 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | mime_type | string |  | Yes |
 | revision | integer |  | Yes |
 | size_bytes | integer |  | Yes |
-| state | string, <br>**Available values:** "active", "candidate", "failed", "superseded" | *Enum:* `"active"`, `"candidate"`, `"failed"`, `"superseded"` | Yes |
+| state | [KnowledgeFSDocumentRevisionState](#knowledgefsdocumentrevisionstate) |  | Yes |
+
+#### KnowledgeFSDocumentRevisionState
+
+Where one uploaded version of a document stands: only the ``active`` one is searched.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentRevisionState | string | Where one uploaded version of a document stands: only the ``active`` one is searched. |  |
 
 #### KnowledgeFSDocumentStagedUploadAcceptedResponse
 
@@ -34680,10 +34752,18 @@ Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
 | provider_item_id | string |  | No |
 | row_version | integer |  | Yes |
 | source_id | string |  | No |
-| status | string, <br>**Available values:** "deleting", "failed", "pending", "ready" | *Enum:* `"deleting"`, `"failed"`, `"pending"`, `"ready"` | Yes |
+| status | [KnowledgeFSLogicalDocumentStatus](#knowledgefslogicaldocumentstatus) |  | Yes |
 | title | string |  | Yes |
 | updated_at | dateTime |  | Yes |
 | user_metadata | object |  | Yes |
+
+#### KnowledgeFSLogicalDocumentStatus
+
+Where a logical document stands.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSLogicalDocumentStatus | string | Where a logical document stands. |  |
 
 #### KnowledgeFSMemberBindingPayload
 
@@ -34703,7 +34783,7 @@ Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | name | string |  | Yes |
-| type | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| type | [KnowledgeFSMetadataFieldType](#knowledgefsmetadatafieldtype) |  | Yes |
 
 #### KnowledgeFSMetadataFieldDeleteQuery
 
@@ -34740,8 +34820,14 @@ Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
 | id | string |  | Yes |
 | name | string |  | Yes |
 | row_version | integer |  | Yes |
-| type | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| type | [KnowledgeFSMetadataFieldType](#knowledgefsmetadatafieldtype) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSMetadataFieldType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSMetadataFieldType | string |  |  |
 
 #### KnowledgeFSMetadataFieldUpdatePayload
 
@@ -35567,8 +35653,14 @@ How deep a retrieval run searches a knowledge base.
 | nodes_total | integer |  | No |
 | provider_calls | integer |  | No |
 | provider_calls_maximum | integer |  | No |
-| state | string, <br>**Available values:** "disabled", "failed", "not_scheduled", "pending", "ready", "running" | *Enum:* `"disabled"`, `"failed"`, `"not_scheduled"`, `"pending"`, `"ready"`, `"running"` | Yes |
+| state | [KnowledgeFSSemanticEnrichmentState](#knowledgefssemanticenrichmentstate) |  | Yes |
 | updated_at | string |  | No |
+
+#### KnowledgeFSSemanticEnrichmentState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSemanticEnrichmentState | string |  |  |
 
 #### KnowledgeFSSettingsPayload
 

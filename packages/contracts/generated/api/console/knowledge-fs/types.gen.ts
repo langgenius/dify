@@ -294,17 +294,7 @@ export type KnowledgeFsBackgroundTaskResponse = {
   failures?: Array<KnowledgeFsBackgroundTaskFailureResponse> | null
   id: string
   knowledge_space_id: string
-  operation:
-    | 'document_delete'
-    | 'document_processing'
-    | 'document_reindex'
-    | 'document_upload'
-    | 'source_bulk'
-    | 'source_crawl_import'
-    | 'source_crawl_preview'
-    | 'source_online_document_import'
-    | 'source_online_drive_import'
-    | 'source_sync'
+  operation: KnowledgeFsBackgroundTaskOperation
   progress_completed: number
   progress_failed: number
   progress_percent: number
@@ -312,8 +302,8 @@ export type KnowledgeFsBackgroundTaskResponse = {
   semantic_enrichment?: KnowledgeFsSemanticEnrichmentResponse | null
   source_id?: string | null
   source_title?: string | null
-  state: 'canceled' | 'completed' | 'failed' | 'queued' | 'running'
-  task_kind: 'document' | 'document_bulk' | 'source'
+  state: KnowledgeFsBackgroundTaskState
+  task_kind: KnowledgeFsBackgroundTaskKind
   updated_at: string
 }
 
@@ -326,9 +316,9 @@ export type KnowledgeFsBulkJobResponse = {
   failures?: Array<KnowledgeFsBulkJobFailureResponse>
   id: string
   knowledge_space_id: string
-  status: 'canceled' | 'completed' | 'failed' | 'running'
+  status: KnowledgeFsBulkJobStatus
   total_items: number
-  type: 'document_delete' | 'document_reindex' | 'document_upload'
+  type: KnowledgeFsBulkJobType
   updated_at: string
 }
 
@@ -433,7 +423,7 @@ export type KnowledgeFsLogicalDocumentResponse = {
   provider_item_id?: string | null
   row_version: number
   source_id?: string | null
-  status: 'deleting' | 'failed' | 'pending' | 'ready'
+  status: KnowledgeFsLogicalDocumentStatus
   title: string
   updated_at: string
   user_metadata: {
@@ -600,16 +590,7 @@ export type KnowledgeFsDocumentCompilationJobResponse = {
   knowledge_space_id: string
   max_execution_attempts?: number | null
   run_state?: string | null
-  stage:
-    | 'canceled'
-    | 'failed'
-    | 'nodes_generated'
-    | 'outline_built'
-    | 'parsed'
-    | 'projection_built'
-    | 'published'
-    | 'queued'
-    | 'smoke_eval_passed'
+  stage: KnowledgeFsCompilationStage
   updated_at: number
   version: number
 }
@@ -663,7 +644,7 @@ export type KnowledgeFsMetadataFieldListResponse = {
 
 export type KnowledgeFsMetadataFieldCreatePayload = {
   name: string
-  type: 'number' | 'string' | 'time'
+  type: KnowledgeFsMetadataFieldType
 }
 
 export type KnowledgeFsMetadataFieldResponse = {
@@ -672,7 +653,7 @@ export type KnowledgeFsMetadataFieldResponse = {
   id: string
   name: string
   row_version: number
-  type: 'number' | 'string' | 'time'
+  type: KnowledgeFsMetadataFieldType
   updated_at: string
 }
 
@@ -1871,6 +1852,18 @@ export type KnowledgeFsBackgroundTaskFailureResponse = {
   job_id?: string | null
 }
 
+export type KnowledgeFsBackgroundTaskOperation =
+  | 'document_delete'
+  | 'document_processing'
+  | 'document_reindex'
+  | 'document_upload'
+  | 'source_bulk'
+  | 'source_crawl_import'
+  | 'source_crawl_preview'
+  | 'source_online_document_import'
+  | 'source_online_drive_import'
+  | 'source_sync'
+
 export type KnowledgeFsSemanticEnrichmentResponse = {
   error_code?: string | null
   error_message?: string | null
@@ -1879,9 +1872,18 @@ export type KnowledgeFsSemanticEnrichmentResponse = {
   nodes_total?: number | null
   provider_calls?: number | null
   provider_calls_maximum?: number | null
-  state: 'disabled' | 'failed' | 'not_scheduled' | 'pending' | 'ready' | 'running'
+  state: KnowledgeFsSemanticEnrichmentState
   updated_at?: string | null
 }
+
+export type KnowledgeFsBackgroundTaskState =
+  | 'canceled'
+  | 'completed'
+  | 'failed'
+  | 'queued'
+  | 'running'
+
+export type KnowledgeFsBackgroundTaskKind = 'document' | 'document_bulk' | 'source'
 
 export type KnowledgeFsBulkJobFailureResponse = {
   document_id: string
@@ -1891,6 +1893,10 @@ export type KnowledgeFsBulkJobFailureResponse = {
   failure?: KnowledgeFsPublicFailureResponse | null
   job_id?: string | null
 }
+
+export type KnowledgeFsBulkJobStatus = 'canceled' | 'completed' | 'failed' | 'running'
+
+export type KnowledgeFsBulkJobType = 'document_delete' | 'document_reindex' | 'document_upload'
 
 export type KnowledgeFsDocumentStagedUploadAcceptedResponse = {
   compilation_job_id: string
@@ -1926,7 +1932,7 @@ export type KnowledgeFsBulkDeletionResultResponse = {
   document_id: string
   error?: KnowledgeFsDurableDeletionErrorResponse | null
   job?: KnowledgeFsDurableDeletionJobResponse | null
-  status: 'accepted' | 'pending' | 'rejected'
+  status: KnowledgeFsBulkDeletionStatus
   status_url?: string | null
 }
 
@@ -1938,7 +1944,7 @@ export type KnowledgeFsDocumentReindexItemResponse = {
   } | null
   document_id?: string | null
   error?: string | null
-  status: 'disabled' | 'failed' | 'not_found' | 'pending' | 'queued'
+  status: KnowledgeFsDocumentReindexStatus
   status_url?: string | null
 }
 
@@ -1982,8 +1988,10 @@ export type KnowledgeFsDocumentRevisionResponse = {
   mime_type: string
   revision: number
   size_bytes: number
-  state: 'active' | 'candidate' | 'failed' | 'superseded'
+  state: KnowledgeFsDocumentRevisionState
 }
+
+export type KnowledgeFsLogicalDocumentStatus = 'deleting' | 'failed' | 'pending' | 'ready'
 
 export type KnowledgeFsDocumentMultimodalItemResponse = {
   asset_url?: string | null
@@ -2058,6 +2066,17 @@ export type KnowledgeFsGoldenQuestionEvidenceCandidateResponse = {
   text: string
 }
 
+export type KnowledgeFsCompilationStage =
+  | 'canceled'
+  | 'failed'
+  | 'nodes_generated'
+  | 'outline_built'
+  | 'parsed'
+  | 'projection_built'
+  | 'published'
+  | 'queued'
+  | 'smoke_eval_passed'
+
 export type KnowledgeFsBulkDocumentAvailabilityItem = {
   documentId: string
   expectedRowVersion: number
@@ -2065,7 +2084,7 @@ export type KnowledgeFsBulkDocumentAvailabilityItem = {
 
 export type KnowledgeFsBulkDocumentAvailabilityFailureResponse = {
   document_id: string
-  status: 'conflict' | 'not_found'
+  status: KnowledgeFsDocumentAvailabilityFailureStatus
 }
 
 export type KnowledgeFsBulkLogicalDocumentDeleteItemPayload = {
@@ -2084,6 +2103,8 @@ export type KnowledgeFsPermissionResponse = {
   role: KnowledgeFsControlSpacePermissionRole
   status: string
 }
+
+export type KnowledgeFsMetadataFieldType = 'number' | 'string' | 'time'
 
 export type KnowledgeFsOverviewActivityResponse = {
   action:
@@ -2761,6 +2782,14 @@ export type KnowledgeFsScoreThresholdIntent = {
   value?: number | null
 }
 
+export type KnowledgeFsSemanticEnrichmentState =
+  | 'disabled'
+  | 'failed'
+  | 'not_scheduled'
+  | 'pending'
+  | 'ready'
+  | 'running'
+
 export type KnowledgeFsDocumentUploadCompilationJobResponse = {
   id: string
   stage: 'queued'
@@ -2777,15 +2806,28 @@ export type KnowledgeFsDurableDeletionErrorResponse = {
   retryable: boolean
 }
 
+export type KnowledgeFsBulkDeletionStatus = 'accepted' | 'pending' | 'rejected'
+
+export type KnowledgeFsDocumentReindexStatus =
+  | 'disabled'
+  | 'failed'
+  | 'not_found'
+  | 'pending'
+  | 'queued'
+
 export type KnowledgeFsDurableDeletionProgressResponse = {
   completed_items: number
   current_item_kind?: string | null
   total_items?: number | null
 }
 
+export type KnowledgeFsDocumentRevisionState = 'active' | 'candidate' | 'failed' | 'superseded'
+
 export type KnowledgeFsMultimodalModality = 'code' | 'image' | 'page' | 'table'
 
 export type KnowledgeFsGoldenQuestionImportStatus = 'active' | 'draft'
+
+export type KnowledgeFsDocumentAvailabilityFailureStatus = 'conflict' | 'not_found'
 
 export type KnowledgeFsControlSpacePermissionRole = 'editor' | 'owner' | 'viewer'
 

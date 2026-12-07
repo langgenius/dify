@@ -6,6 +6,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from services.knowledge_fs.document_detail.adapters import ObjectStorageDocumentAssetStore, RemoteDocumentDetailGateway
 from services.knowledge_fs.document_detail.application import DocumentDetailService
+from services.knowledge_fs.documents.adapters import RemoteDocumentsGateway, StorageDocumentFileStore
+from services.knowledge_fs.documents.application import DocumentsService
+from services.knowledge_fs.download_service import KnowledgeFSDownloadService
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
 from services.knowledge_fs.quality.adapters import RemoteQualityGateway
 from services.knowledge_fs.quality.application import QualityService
@@ -22,6 +25,7 @@ from services.knowledge_fs.tidy.application import TidyService
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
     document_detail: DocumentDetailService
+    documents: DocumentsService
     quality: QualityService
     space_settings: SpaceSettingsService
     tidy: TidyService
@@ -35,11 +39,17 @@ def build_knowledge_fs_services(*, database_client: sessionmaker[Session]) -> Kn
     """
     space_access = CapabilitySpaceAccess(load_issuer=lambda: get_knowledge_fs_runtime(database_client).broker)
     remote = KnowledgeFSRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote)
+    object_storage = KnowledgeFSObjectStorageService()
     return KnowledgeFSServices(
         document_detail=DocumentDetailService(
             space_access=space_access,
             gateway=RemoteDocumentDetailGateway(remote=remote),
-            assets=ObjectStorageDocumentAssetStore(object_storage=KnowledgeFSObjectStorageService()),
+            assets=ObjectStorageDocumentAssetStore(object_storage=object_storage),
+        ),
+        documents=DocumentsService(
+            space_access=space_access,
+            gateway=RemoteDocumentsGateway(remote=remote),
+            files=StorageDocumentFileStore(downloads=KnowledgeFSDownloadService(object_storage=object_storage)),
         ),
         quality=QualityService(
             space_access=space_access,

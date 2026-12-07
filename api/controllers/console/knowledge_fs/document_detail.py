@@ -31,6 +31,7 @@ from controllers.console.knowledge_fs.error import (
 from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled, knowledge_fs_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.knowledge_fs.document_revision import KnowledgeFSDocumentRevisionResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -46,9 +47,6 @@ from services.knowledge_fs.document_detail.errors import (
     DocumentMultimodalAssetTooLargeError,
     DocumentMultimodalManifestNotFoundError,
 )
-
-# Shared with the logical document models until the Documents slice moves them.
-from services.knowledge_fs.product_dto import KnowledgeFSDocumentRevisionResponse
 
 # The rendition the console shows in lists.
 _THUMBNAIL_VARIANT = "thumbnail"

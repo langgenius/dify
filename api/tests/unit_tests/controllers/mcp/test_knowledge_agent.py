@@ -23,7 +23,6 @@ from services.knowledge_agent.access_service import (
 )
 from services.knowledge_agent.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
 from services.knowledge_agent.oauth import KnowledgeAgentOAuthError
-from services.knowledge_fs.product_dto import KnowledgeFSLogicalDocumentListResponse
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeFacade,
     FakeKnowledgeRuntime,
@@ -35,6 +34,7 @@ from tests.helpers.unit.knowledge_agent import (
     knowledge_fs_features,
     register,
 )
+from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
 if TYPE_CHECKING:
     from _typeshed.wsgi import StartResponse, WSGIEnvironment
@@ -213,7 +213,7 @@ def test_revocation_always_answers_200(app: Flask, service: StubService) -> None
 def _document_facade() -> FakeKnowledgeFacade:
     """The facade answering the one operation these tests reach; it records who each call ran as."""
     facade = FakeKnowledgeFacade()
-    facade.answers["list_logical_documents"] = KnowledgeFSLogicalDocumentListResponse.model_validate(
+    facade.answers["list_logical_documents"] = logical_document_page(
         {
             "data": [
                 {

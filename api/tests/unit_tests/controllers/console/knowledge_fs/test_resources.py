@@ -20,9 +20,7 @@ from flask_restx import Resource
 from pydantic import BaseModel
 from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 
-from controllers.common import wraps as common_wraps
 from controllers.console import console_ns, flask_admission, wraps
-from controllers.console import wraps as console_wraps
 from controllers.console.knowledge_fs import resources
 from controllers.console.knowledge_fs import resources as console_resources
 from controllers.console.knowledge_fs.error import (
@@ -38,7 +36,6 @@ from controllers.console.knowledge_fs.error import (
     KnowledgeFSTimeoutHTTPError,
     KnowledgeFSUpstreamUnavailableHTTPError,
 )
-from controllers.console.wraps import RBACPermission as _knowledge_fs_product_controllers_RBACPermission
 from controllers.service_api import service_api_ns
 from controllers.service_api.knowledge_fs import resources as service_resources
 from controllers.service_api.knowledge_fs.error import (
@@ -68,16 +65,12 @@ from services.enterprise.rbac_service import RBACService
 from services.knowledge_fs import source_edit_service
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceIntentConflictError
-from services.knowledge_fs.download_service import KnowledgeFSDownloadUnavailableError
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSAtomicSourceUpdatePayload,
-    KnowledgeFSDocumentDownloadDescriptor,
     KnowledgeFSDocumentStagedUploadAcceptedResponse,
     KnowledgeFSDocumentStagedUploadPayload,
     KnowledgeFSDocumentUploadAcceptedResponse,
-    KnowledgeFSDurableDeletionAcceptedResponse,
-    KnowledgeFSLogicalDocumentDeletePayload,
     KnowledgeFSNamespacePreviewJobResponse,
     KnowledgeFSNamespacePreviewPageResponse,
     KnowledgeFSOverviewBaseStatsResponse,
@@ -557,249 +550,6 @@ class TestKnowledgeFsProductControllersCases:
         assert response == {"job_id": "job-1", "result": None, "status": "completed"}
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("api_class", "method_name", "path_args"),
-        [
-            (
-                console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi,
-                console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi.get,
-                {"control_space_id": "control-1", "document_id": "document-1"},
-            ),
-            (
-                console_resources.KnowledgeFSSpaceLogicalDocumentsDownloadApi,
-                console_resources.KnowledgeFSSpaceLogicalDocumentsDownloadApi.post,
-                {"control_space_id": "control-1"},
-            ),
-        ],
-    )
-    def test_document_download_routes_deny_callers_without_dataset_download_permission(
-        monkeypatch: pytest.MonkeyPatch,
-        api_class: type,
-        method_name: FunctionType,
-        path_args: dict[str, str],
-    ) -> None:
-        permission_gate = Recorder(raises=Forbidden())
-        apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-        monkeypatch.setattr(
-            common_wraps,
-            "current_account_with_tenant",
-            lambda: (_knowledge_fs_product_controllers_account(), "tenant-1"),
-        )
-        monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", permission_gate)
-        # The download routes carry the knowledge rate limit too; it needs a logged-in account.
-        monkeypatch.setattr(console_wraps, "check_knowledge_rate_limit", lambda: None)
-        monkeypatch.setattr(
-            console_resources,
-            "_console_services",
-            lambda: pytest.fail("permission denial must happen before KnowledgeFS access"),
-        )
-
-        permission_wrapper = _rbac_wrapper(method_name)
-        with pytest.raises(Forbidden):
-            permission_wrapper(api_class(), **path_args)
-
-        assert permission_gate.calls == [
-            invocation(
-                "tenant-1",
-                "account-1",
-                scene=_knowledge_fs_product_controllers_RBACPermission.DATASET_DOCUMENT_DOWNLOAD,
-                resource_type=None,
-                resource_id=None,
-            )
-        ]
-
-    @staticmethod
-    def test_single_document_download_allows_dataset_download_permission_and_keeps_tenant_scope(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        descriptor = KnowledgeFSDocumentDownloadDescriptor(
-            document_id="document-1",
-            filename="guide.md",
-            mime_type="text/markdown",
-            object_key="namespaces/tenant-1/spaces/space-1/documents/guide.md",
-            sha256="a" * 64,
-            size_bytes=4,
-        )
-        facade = FakeComponent(prepare_logical_document_download=Recorder(descriptor))
-        download_service = FakeComponent(load_stream=Recorder(iter((b"body",))))
-        permission_gate = Recorder(True)
-        apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-        monkeypatch.setattr(
-            common_wraps,
-            "current_account_with_tenant",
-            lambda: (_knowledge_fs_product_controllers_account(), "tenant-1"),
-        )
-        monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", permission_gate)
-        # The download routes carry the knowledge rate limit too; it needs a logged-in account.
-        monkeypatch.setattr(console_wraps, "check_knowledge_rate_limit", lambda: None)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: FakeRuntime(facade=facade))
-        monkeypatch.setattr(console_resources, "KnowledgeFSDownloadService", lambda: download_service)
-        permission_wrapper = _rbac_wrapper(console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi.get)
-        app = Flask(__name__)
-
-        with app.test_request_context():
-            response = permission_wrapper(
-                console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi(),
-                control_space_id="control-1",
-                document_id="document-1",
-            )
-
-        assert response.get_data() == b"body"
-        assert response.headers["Content-Disposition"] == "attachment; filename*=UTF-8''guide.md"
-        assert permission_gate.calls == [
-            invocation(
-                "tenant-1",
-                "account-1",
-                scene=_knowledge_fs_product_controllers_RBACPermission.DATASET_DOCUMENT_DOWNLOAD,
-                resource_type=None,
-                resource_id=None,
-            )
-        ]
-        assert facade.prepare_logical_document_download.calls == [
-            invocation(
-                tenant_id="tenant-1",
-                account_id="account-1",
-                control_space_id="control-1",
-                document_id="document-1",
-            )
-        ]
-
-    @staticmethod
-    def test_single_document_download_preserves_resource_not_found_after_permission_allows(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        facade = FakeComponent(
-            prepare_logical_document_download=Recorder(
-                raises=KnowledgeFSProductResourceNotFoundError("document not found")
-            )
-        )
-        permission_gate = Recorder(True)
-        download_service_factory = Recorder()
-        apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-        monkeypatch.setattr(
-            common_wraps,
-            "current_account_with_tenant",
-            lambda: (_knowledge_fs_product_controllers_account(), "tenant-1"),
-        )
-        monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", permission_gate)
-        # The download routes carry the knowledge rate limit too; it needs a logged-in account.
-        monkeypatch.setattr(console_wraps, "check_knowledge_rate_limit", lambda: None)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: FakeRuntime(facade=facade))
-        monkeypatch.setattr(console_resources, "KnowledgeFSDownloadService", download_service_factory)
-        permission_wrapper = _rbac_wrapper(console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi.get)
-        app = Flask(__name__)
-
-        with app.test_request_context(), pytest.raises(KnowledgeFSResourceNotFoundHTTPError):
-            permission_wrapper(
-                console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi(),
-                control_space_id="foreign-control",
-                document_id="document-1",
-            )
-
-        assert len(permission_gate.calls) == 1
-        assert facade.prepare_logical_document_download.calls == [
-            invocation(
-                tenant_id="tenant-1",
-                account_id="account-1",
-                control_space_id="foreign-control",
-                document_id="document-1",
-            )
-        ]
-        assert download_service_factory.calls == []
-
-    @staticmethod
-    def test_single_document_download_maps_storage_unavailable_after_permission_allows(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        descriptor = KnowledgeFSDocumentDownloadDescriptor(
-            document_id="document-1",
-            filename="guide.md",
-            mime_type="text/markdown",
-            object_key="namespaces/tenant-1/spaces/space-1/documents/guide.md",
-            sha256="a" * 64,
-            size_bytes=4,
-        )
-        facade = FakeComponent(prepare_logical_document_download=Recorder(descriptor))
-        download_service = FakeComponent(
-            load_stream=Recorder(raises=KnowledgeFSDownloadUnavailableError("storage unavailable"))
-        )
-        permission_gate = Recorder(True)
-        apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-        monkeypatch.setattr(
-            common_wraps,
-            "current_account_with_tenant",
-            lambda: (_knowledge_fs_product_controllers_account(), "tenant-1"),
-        )
-        monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", permission_gate)
-        # The download routes carry the knowledge rate limit too; it needs a logged-in account.
-        monkeypatch.setattr(console_wraps, "check_knowledge_rate_limit", lambda: None)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: FakeRuntime(facade=facade))
-        monkeypatch.setattr(console_resources, "KnowledgeFSDownloadService", lambda: download_service)
-        permission_wrapper = _rbac_wrapper(console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi.get)
-        app = Flask(__name__)
-
-        with app.test_request_context(), pytest.raises(ServiceUnavailable):
-            permission_wrapper(
-                console_resources.KnowledgeFSSpaceLogicalDocumentDownloadApi(),
-                control_space_id="control-1",
-                document_id="document-1",
-            )
-
-        assert len(permission_gate.calls) == 1
-        assert download_service.load_stream.calls == [invocation(descriptor)]
-
-    @staticmethod
-    def test_batch_document_download_maps_storage_unavailable_after_permission_allows(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        descriptor = KnowledgeFSDocumentDownloadDescriptor(
-            document_id="document-1",
-            filename="guide.md",
-            mime_type="text/markdown",
-            object_key="namespaces/tenant-1/spaces/space-1/documents/guide.md",
-            sha256="a" * 64,
-            size_bytes=4,
-        )
-        facade = FakeComponent(prepare_logical_document_download=Recorder(descriptor))
-
-        @contextmanager
-        def unavailable_zip() -> Generator[Never]:
-            raise KnowledgeFSDownloadUnavailableError("storage unavailable")
-            yield
-
-        download_service = FakeComponent(build_zip_tempfile=Recorder(unavailable_zip()))
-        permission_gate = Recorder(True)
-        apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-        monkeypatch.setattr(
-            common_wraps,
-            "current_account_with_tenant",
-            lambda: (_knowledge_fs_product_controllers_account(), "tenant-1"),
-        )
-        monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", permission_gate)
-        # The download routes carry the knowledge rate limit too; it needs a logged-in account.
-        monkeypatch.setattr(console_wraps, "check_knowledge_rate_limit", lambda: None)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: FakeRuntime(facade=facade))
-        monkeypatch.setattr(console_resources, "KnowledgeFSDownloadService", lambda: download_service)
-        permission_wrapper = _rbac_wrapper(console_resources.KnowledgeFSSpaceLogicalDocumentsDownloadApi.post)
-        app = Flask(__name__)
-
-        with (
-            app.test_request_context(json={"document_ids": ["document-1"]}),
-            pytest.raises(ServiceUnavailable),
-        ):
-            permission_wrapper(
-                console_resources.KnowledgeFSSpaceLogicalDocumentsDownloadApi(),
-                control_space_id="control-1",
-            )
-
-        assert len(permission_gate.calls) == 1
-        assert download_service.build_zip_tempfile.calls == [invocation([descriptor])]
-
-    @staticmethod
     def test_knowledge_fs_request_and_response_schemas_are_registered() -> None:
         assert {
             "KnowledgeFSSpaceCreatePayload",
@@ -1134,61 +884,6 @@ class TestKnowledgeFsProductControllersCases:
         assert staged_uploads.stage.calls == []
 
     @staticmethod
-    def test_logical_document_delete_accepts_initial_row_version(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        calls: list[dict[str, object]] = []
-
-        class Facade:
-            def delete_logical_document(self, **kwargs: object) -> KnowledgeFSDurableDeletionAcceptedResponse:
-                calls.append(kwargs)
-                payload = kwargs["payload"]
-                assert isinstance(payload, KnowledgeFSLogicalDocumentDeletePayload)
-                assert payload.expected_revision == 0
-                return KnowledgeFSDurableDeletionAcceptedResponse.model_validate(
-                    {
-                        "job": {
-                            "checkpoint": "requested",
-                            "createdAt": "2030-01-01T00:00:00Z",
-                            "id": "00000000-0000-4000-8000-000000000001",
-                            "knowledgeSpaceId": "space-1",
-                            "runState": "queued",
-                            "targetId": "00000000-0000-4000-8000-000000000002",
-                            "targetType": "logical_document",
-                            "updatedAt": "2030-01-01T00:00:00Z",
-                        },
-                        "statusUrl": "/deletion-jobs/job-1",
-                    }
-                )
-
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: _FacadeRuntime(facade=Facade()))
-        app = Flask(__name__)
-
-        with app.test_request_context(
-            method="DELETE",
-            json={"expectedRevision": 0},
-            headers={"Idempotency-Key": "delete-logical-document-once"},
-        ):
-            delete = inspect.unwrap(console_resources.KnowledgeFSSpaceLogicalDocumentApi.delete)
-            response, status = delete(
-                console_resources.KnowledgeFSSpaceLogicalDocumentApi(),
-                "control-1",
-                "document-1",
-            )
-
-        assert status == 202
-        assert response["job"]["target_type"] == "logical_document"
-        assert len(calls) == 1
-        assert {name: value for name, value in calls[0].items() if name != "payload"} == {
-            "tenant_id": "tenant-1",
-            "account_id": "account-1",
-            "control_space_id": "control-1",
-            "document_id": "document-1",
-            "idempotency_key": "delete-logical-document-once",
-        }
-
-    @staticmethod
     def test_small_file_console_bff_maps_oversize_to_413() -> None:
         app = Flask(__name__)
         with app.test_request_context(
@@ -1213,7 +908,8 @@ class TestKnowledgeFsProductControllersCases:
 
         Pure reads stay unlimited. The exemptions are workspace-level source previews (like legacy
         data source browsing), a staged-upload discard, the deprecated buffered query route that
-        fails closed anyway, and the internal capability-token stream transport.
+        fails closed anyway, and the internal capability-token stream transport. The document
+        download reads moved to the Documents routes, whose recorded cases cover the limit.
         """
         space = "/knowledge-fs/spaces/<string:control_space_id>"
         exempt_writes = {
@@ -1224,7 +920,6 @@ class TestKnowledgeFsProductControllersCases:
             ("post", f"{space}/queries"),
             ("post", "_QUERY_STREAM_PROXY_PATH"),
         }
-        rate_limited_reads = {("get", f"{space}/logical-documents/<string:document_id>/download")}
         tree = ast.parse(
             Path(console_resources.__file__).read_text(encoding="utf-8"),
             filename=console_resources.__file__,
@@ -1257,11 +952,10 @@ class TestKnowledgeFsProductControllersCases:
                     and decorator.args[0].value == "knowledge"
                     for decorator in method_node.decorator_list
                 )
-                expected = key in rate_limited_reads if method_node.name == "get" else key not in exempt_writes
+                expected = method_node.name != "get" and key not in exempt_writes
                 assert rate_limited == expected, f"{key} rate limited={rate_limited}, expected {expected}"
 
         assert exempt_writes <= seen
-        assert rate_limited_reads <= seen
 
     @staticmethod
     def test_space_update_and_delete_publish_their_actual_http_status_contracts() -> None:
@@ -2106,138 +1800,6 @@ _CONSOLE_DELEGATION_CASES = (
         {"control_space_id": "space-1"},
     ),
     (
-        console_resources.KnowledgeFSSpaceBulkDocumentsApi,
-        console_resources.KnowledgeFSSpaceBulkDocumentsApi.delete,
-        ("space-1",),
-        "facade",
-        "bulk_delete_documents",
-        {"control_space_id": "space-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentReindexApi,
-        console_resources.KnowledgeFSSpaceDocumentReindexApi.post,
-        ("space-1",),
-        "facade",
-        "reindex_documents",
-        {"control_space_id": "space-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentApi,
-        console_resources.KnowledgeFSSpaceDocumentApi.get,
-        ("space-1", "document-1"),
-        "facade",
-        "get_document",
-        {"control_space_id": "space-1", "document_id": "document-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentApi,
-        console_resources.KnowledgeFSSpaceDocumentApi.patch,
-        ("space-1", "document-1"),
-        "facade",
-        "update_document_metadata",
-        {"control_space_id": "space-1", "document_id": "document-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceMetadataApi,
-        console_resources.KnowledgeFSSpaceMetadataApi.get,
-        ("space-1",),
-        "facade",
-        "list_metadata_fields",
-        {"control_space_id": "space-1", "cursor": None, "limit": 100},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceMetadataApi,
-        console_resources.KnowledgeFSSpaceMetadataApi.post,
-        ("space-1",),
-        "facade",
-        "create_metadata_field",
-        {"control_space_id": "space-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceMetadataFieldApi,
-        console_resources.KnowledgeFSSpaceMetadataFieldApi.patch,
-        ("space-1", "field-1"),
-        "facade",
-        "update_metadata_field",
-        {"control_space_id": "space-1", "field_id": "field-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceDocumentApi,
-        console_resources.KnowledgeFSSpaceDocumentApi.delete,
-        ("space-1", "document-1"),
-        "facade",
-        "delete_document",
-        {"control_space_id": "space-1", "document_id": "document-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceLogicalDocumentApi,
-        console_resources.KnowledgeFSSpaceLogicalDocumentApi.delete,
-        ("space-1", "document-1"),
-        "facade",
-        "delete_logical_document",
-        {"control_space_id": "space-1", "document_id": "document-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceCompilationJobApi,
-        console_resources.KnowledgeFSSpaceCompilationJobApi.get,
-        ("space-1", "job-1"),
-        "facade",
-        "get_compilation_job",
-        {"control_space_id": "space-1", "job_id": "job-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceCompilationJobApi,
-        console_resources.KnowledgeFSSpaceCompilationJobApi.delete,
-        ("space-1", "job-1"),
-        "facade",
-        "cancel_compilation_job",
-        {"control_space_id": "space-1", "job_id": "job-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceCompilationJobRetryApi,
-        console_resources.KnowledgeFSSpaceCompilationJobRetryApi.post,
-        ("space-1", "job-1"),
-        "facade",
-        "retry_compilation_job",
-        {"control_space_id": "space-1", "job_id": "job-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceBulkJobApi,
-        console_resources.KnowledgeFSSpaceBulkJobApi.get,
-        ("space-1", "job-1"),
-        "facade",
-        "get_bulk_job",
-        {"control_space_id": "space-1", "job_id": "job-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceBackgroundTasksApi,
-        console_resources.KnowledgeFSSpaceBackgroundTasksApi.get,
-        ("space-1",),
-        "facade",
-        "list_background_tasks",
-        {"control_space_id": "space-1", "cursor": None, "limit": 50},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceBackgroundTaskCancelApi,
-        console_resources.KnowledgeFSSpaceBackgroundTaskCancelApi.post,
-        ("space-1", "source", "task-1"),
-        "facade",
-        "cancel_background_task",
-        {"control_space_id": "space-1", "task_kind": "source", "task_id": "task-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceBackgroundTaskRetryApi,
-        console_resources.KnowledgeFSSpaceBackgroundTaskRetryApi.post,
-        ("space-1", "document_bulk", "task-1"),
-        "facade",
-        "retry_background_task",
-        {
-            "control_space_id": "space-1",
-            "task_kind": "document_bulk",
-            "task_id": "task-1",
-        },
-    ),
-    (
         console_resources.KnowledgeFSSpaceSourcesApi,
         console_resources.KnowledgeFSSpaceSourcesApi.get,
         ("space-1",),
@@ -2774,33 +2336,6 @@ class TestKnowledgeFsResourceDelegationCases:
         )
 
     @staticmethod
-    def test_console_document_reference_delegates_exact_asset_identity(monkeypatch: pytest.MonkeyPatch) -> None:
-        facade = FakeComponent(resolve_document_reference=Recorder(_RAW_RESULT))
-        runtime = FakeRuntime(facade=facade)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: runtime)
-        monkeypatch.setattr(console_resources, "dump_response", lambda _schema, raw: raw)
-        app = Flask(__name__)
-
-        with app.test_request_context("/?document_asset_id=asset-1&document_asset_version=7"):
-            result = _invoke(
-                console_resources.KnowledgeFSSpaceDocumentReferenceApi,
-                console_resources.KnowledgeFSSpaceDocumentReferenceApi.get,
-                "space-1",
-            )
-
-        assert result is _RAW_RESULT
-        assert facade.resolve_document_reference.calls == [
-            invocation(
-                tenant_id="tenant-1",
-                account_id="account-1",
-                control_space_id="space-1",
-                document_asset_id="asset-1",
-                document_asset_version=7,
-            )
-        ]
-
-    @staticmethod
     def test_console_space_list_preserves_repeated_creator_filters(monkeypatch: pytest.MonkeyPatch) -> None:
         application = FakeComponent(list_spaces=Recorder(_RAW_RESULT))
         runtime = FakeRuntime(application=application)
@@ -3174,34 +2709,6 @@ class TestKnowledgeFsResourceDelegationCases:
         assert policy_payload.sync_policy.custom_interval_seconds == 7200
         assert source.sync_policy is policy
         assert result is source
-
-    @staticmethod
-    def test_console_metadata_delete_forwards_row_version_cas(monkeypatch: pytest.MonkeyPatch) -> None:
-        facade = FakeComponent(delete_metadata_field=Recorder(_RAW_RESULT))
-        runtime = FakeRuntime(facade=facade)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: runtime)
-        monkeypatch.setattr(console_resources, "dump_response", lambda _schema, raw: raw)
-        app = Flask(__name__)
-
-        with app.test_request_context("/?expectedRowVersion=7", method="DELETE"):
-            result = _invoke(
-                console_resources.KnowledgeFSSpaceMetadataFieldApi,
-                console_resources.KnowledgeFSSpaceMetadataFieldApi.delete,
-                "space-1",
-                "field-1",
-            )
-
-        assert facade.delete_metadata_field.calls == [
-            invocation(
-                tenant_id="tenant-1",
-                account_id="account-1",
-                control_space_id="space-1",
-                field_id="field-1",
-                expected_row_version=7,
-            )
-        ]
-        assert result is _RAW_RESULT
 
     @staticmethod
     def test_console_overview_stats_composes_kfs_metrics_with_dify_app_bindings(
@@ -3811,7 +3318,6 @@ class TestKnowledgeFsResourceDelegationCases:
         from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
         from services.knowledge_fs.product_remote import (
             KnowledgeFSProductRemoteError,
-            KnowledgeFSProductResourceNotFoundError,
         )
         from services.knowledge_fs_capability import KnowledgeFSCapabilityConfigurationError
 
@@ -3845,7 +3351,6 @@ class TestKnowledgeFsResourceDelegationCases:
         from services.knowledge_fs.product_remote import (
             KnowledgeFSProductRemoteError,
             KnowledgeFSProductRequestRejectedError,
-            KnowledgeFSProductResourceNotFoundError,
         )
         from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiAuthorizationError
 

@@ -25,6 +25,7 @@ from services.knowledge_agent.mcp_server import (
     input_schema_for,
 )
 from services.knowledge_fs.document_detail.contracts import DocumentChunkPage, DocumentOutline
+from services.knowledge_fs.documents.contracts import LogicalDocument
 from services.knowledge_fs.errors import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,
@@ -39,8 +40,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
     KnowledgeFSListResponse,
-    KnowledgeFSLogicalDocumentListResponse,
-    KnowledgeFSLogicalDocumentResponse,
 )
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from services.knowledge_fs.tidy.contracts import (
@@ -56,6 +55,7 @@ from services.knowledge_fs.tidy.contracts import (
 )
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
     FakeKnowledgeFacade,
     FakeKnowledgeTidy,
     SpaceListing,
@@ -65,6 +65,7 @@ from tests.helpers.unit.knowledge_agent import (
     document_outline,
     json_rows,
 )
+from tests.helpers.unit.knowledge_fs_documents import logical_document, logical_document_page
 
 KB = "kb-1"
 CONSOLE = "https://cloud.dify.test"
@@ -142,6 +143,7 @@ class Harness:
         self.server = KnowledgeAgentMcpServer(
             facade=self.facade,
             document_detail=FakeKnowledgeDocumentDetail(self.facade),
+            documents=FakeKnowledgeDocuments(self.facade),
             tidy=FakeKnowledgeTidy(self.facade),
             spaces=self.spaces,
             names=self.names,
@@ -672,8 +674,8 @@ def test_read_path_caps_the_text_and_passes_the_cursor_on(
 # -- Documents ---------------------------------------------------------------------------------------
 
 
-def _document(document_id: str = "doc-1", *, active: bool = True, **fields: object) -> dict[str, object]:
-    revision = {
+def _document(document_id: str = "doc-1", *, active: bool = True, **fields: JsonValue) -> JsonValue:
+    revision: dict[str, JsonValue] = {
         "contentHash": "hash",
         "createdAt": "2026-11-01T08:00:00Z",
         "documentAssetId": "asset-7",
@@ -699,12 +701,12 @@ def _document(document_id: str = "doc-1", *, active: bool = True, **fields: obje
     }
 
 
-def _logical(*, active: bool = True, **fields: object) -> KnowledgeFSLogicalDocumentResponse:
-    return KnowledgeFSLogicalDocumentResponse.model_validate(_document("doc-1", active=active, **fields))
+def _logical(*, active: bool = True, **fields: JsonValue) -> LogicalDocument:
+    return logical_document(_document("doc-1", active=active, **fields))
 
 
 def test_list_documents_summarises_each_document_and_pages(harness: Harness) -> None:
-    harness.facade.answers["list_logical_documents"] = KnowledgeFSLogicalDocumentListResponse.model_validate(
+    harness.facade.answers["list_logical_documents"] = logical_document_page(
         {
             "data": [_document("doc-1"), _document("doc-2", active=False, enabled=False, title="Draft")],
             "nextCursor": "page-2",

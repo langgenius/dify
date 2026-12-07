@@ -84,9 +84,10 @@ def test_worker_enqueues_only_the_expected_follow_up(has_more: bool) -> None:
         patch("tasks.knowledge_fs_upgrade_tasks._dispatch_reconciliations") as reconcile,
     ):
         services.return_value.files = "files-1"
+        services.return_value.knowledge_fs.documents = "documents-1"
         run_knowledge_fs_upgrade.run(job_id="job-1")
 
-    runner_type.assert_called_once_with("maker", files="files-1")
+    runner_type.assert_called_once_with("maker", files="files-1", documents="documents-1")
     assert len(runner.runs) == 1
     assert runner.runs[0]["job_id"] == "job-1"
     if has_more:

@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import ExitStack
 from datetime import UTC
 from functools import wraps
 from http import HTTPStatus
 from typing import Literal
 from urllib.parse import quote, urlencode
 
-from flask import Response, jsonify, request, send_file
+from flask import Response, jsonify, request
 from flask_restx import Resource
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 from werkzeug.exceptions import (
     BadRequest,
     Conflict,
@@ -51,7 +50,6 @@ from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
     cloud_edition_billing_rate_limit_check,
-    rbac_permission_required,
     setup_required,
 )
 from core.db.session_factory import session_factory
@@ -75,12 +73,6 @@ from services.knowledge_fs.control_plane_service import (
     KnowledgeFSControlPlaneInvariantError,
 )
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceIntentConflictError
-from services.knowledge_fs.download_service import (
-    KnowledgeFSDownloadObjectNotFoundError,
-    KnowledgeFSDownloadService,
-    KnowledgeFSDownloadTooLargeError,
-    KnowledgeFSDownloadUnavailableError,
-)
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.initial_source_preview import KnowledgeFSInitialSourcePreviewService
 from services.knowledge_fs.initial_source_preview_job import (
@@ -95,30 +87,13 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSAppBindingPayload,
     KnowledgeFSAppBindingResponse,
     KnowledgeFSAsyncSourceImportPayload,
-    KnowledgeFSBackgroundTaskListQuery,
-    KnowledgeFSBackgroundTaskListResponse,
-    KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSBulkDeletionAcceptedResponse,
-    KnowledgeFSBulkDocumentAvailabilityPayload,
-    KnowledgeFSBulkDocumentAvailabilityResponse,
-    KnowledgeFSBulkDocumentDeletePayload,
-    KnowledgeFSBulkJobResponse,
-    KnowledgeFSBulkLogicalDocumentDeletePayload,
     KnowledgeFSCrawlImportPayload,
     KnowledgeFSCrawlPreviewPageListQuery,
     KnowledgeFSCrawlPreviewPageListResponse,
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSCursorQuery,
-    KnowledgeFSDocumentAvailabilityPayload,
-    KnowledgeFSDocumentBatchDownloadPayload,
-    KnowledgeFSDocumentCompilationJobResponse,
     KnowledgeFSDocumentCreateAcceptedResponse,
-    KnowledgeFSDocumentDeletePayload,
     KnowledgeFSDocumentListResponse,
-    KnowledgeFSDocumentMetadataPayload,
-    KnowledgeFSDocumentReferenceQuery,
-    KnowledgeFSDocumentReindexPayload,
-    KnowledgeFSDocumentReindexResponse,
     KnowledgeFSDocumentResponse,
     KnowledgeFSDocumentStagedUploadAcceptedResponse,
     KnowledgeFSDocumentStagedUploadPayload,
@@ -134,18 +109,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialSourcePreviewResponse,
     KnowledgeFSInitialWebsiteSourcePreviewPayload,
     KnowledgeFSJWKSResponse,
-    KnowledgeFSLogicalDocumentDeletePayload,
-    KnowledgeFSLogicalDocumentListQuery,
-    KnowledgeFSLogicalDocumentListResponse,
-    KnowledgeFSLogicalDocumentResponse,
     KnowledgeFSMembersReplacePayload,
-    KnowledgeFSMetadataFieldCreatePayload,
-    KnowledgeFSMetadataFieldDeleteQuery,
-    KnowledgeFSMetadataFieldDeleteResponse,
-    KnowledgeFSMetadataFieldListQuery,
-    KnowledgeFSMetadataFieldListResponse,
-    KnowledgeFSMetadataFieldResponse,
-    KnowledgeFSMetadataFieldUpdatePayload,
     KnowledgeFSNamespacePreviewCreatePayload,
     KnowledgeFSOverviewActivityListQuery,
     KnowledgeFSOverviewActivityListResponse,
@@ -173,7 +137,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSResearchTaskPlanResponse,
     KnowledgeFSResearchTaskResponse,
     KnowledgeFSResearchTaskStreamQuery,
-    KnowledgeFSResolvedDocumentReferenceResponse,
     KnowledgeFSSmallFileUploadResponse,
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceConnectionListQuery,
@@ -254,24 +217,9 @@ register_schema_models(
     console_ns,
     KnowledgeFSAppBindingPayload,
     KnowledgeFSAsyncSourceImportPayload,
-    KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSOverviewWindowQuery,
     KnowledgeFSCursorQuery,
-    KnowledgeFSDocumentReferenceQuery,
-    KnowledgeFSBulkDocumentAvailabilityPayload,
-    KnowledgeFSBulkDocumentDeletePayload,
-    KnowledgeFSBulkLogicalDocumentDeletePayload,
-    KnowledgeFSDocumentBatchDownloadPayload,
-    KnowledgeFSDocumentDeletePayload,
-    KnowledgeFSDocumentAvailabilityPayload,
     KnowledgeFSDocumentStagedUploadPayload,
-    KnowledgeFSLogicalDocumentDeletePayload,
-    KnowledgeFSDocumentMetadataPayload,
-    KnowledgeFSMetadataFieldCreatePayload,
-    KnowledgeFSMetadataFieldDeleteQuery,
-    KnowledgeFSMetadataFieldListQuery,
-    KnowledgeFSMetadataFieldUpdatePayload,
-    KnowledgeFSDocumentReindexPayload,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSCrawlPreviewPageListQuery,
     KnowledgeFSMembersReplacePayload,
@@ -314,15 +262,7 @@ register_response_schema_models(
     BinaryFileResponse,
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingResponse,
-    KnowledgeFSBackgroundTaskListResponse,
-    KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSBulkDeletionAcceptedResponse,
-    KnowledgeFSBulkDocumentAvailabilityResponse,
-    KnowledgeFSBulkJobResponse,
     KnowledgeFSDocumentListResponse,
-    KnowledgeFSDocumentCompilationJobResponse,
-    KnowledgeFSDocumentReindexResponse,
-    KnowledgeFSResolvedDocumentReferenceResponse,
     KnowledgeFSDocumentResponse,
     KnowledgeFSDocumentUploadAcceptedResponse,
     KnowledgeFSDocumentStagedUploadAcceptedResponse,
@@ -330,10 +270,6 @@ register_response_schema_models(
     KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSExternalAccessResponse,
     KnowledgeFSJWKSResponse,
-    KnowledgeFSLogicalDocumentListResponse,
-    KnowledgeFSMetadataFieldDeleteResponse,
-    KnowledgeFSMetadataFieldListResponse,
-    KnowledgeFSMetadataFieldResponse,
     KnowledgeFSPermissionListResponse,
     KnowledgeFSQueryResponse,
     KnowledgeFSQueryAdmissionResponse,
@@ -362,7 +298,6 @@ register_response_schema_models(
     KnowledgeFSSpaceTagListResponse,
     KnowledgeFSStreamCapabilityResponse,
     KnowledgeFSStagedUploadResponse,
-    KnowledgeFSLogicalDocumentResponse,
     KnowledgeFSOverviewActivityListResponse,
     KnowledgeFSOverviewAttentionListResponse,
     KnowledgeFSOverviewHealthResponse,
@@ -508,9 +443,6 @@ _SMALL_FILE_MULTIPART_OVERHEAD_MAX_BYTES = 64 * 1024
 _MAX_STREAM_CAPABILITY_BYTES = 16 * 1024
 _MAX_STREAM_TRACE_ID_BYTES = 255
 _QUERY_STREAM_PROXY_PATH = "/knowledge-fs/query-stream"
-_BACKGROUND_TASK_KIND_ADAPTER: TypeAdapter[Literal["document", "document_bulk", "source"]] = TypeAdapter(
-    Literal["document", "document_bulk", "source"]
-)
 
 
 def _read_small_file_body(max_bytes: int) -> bytes:
@@ -1439,263 +1371,6 @@ class KnowledgeFSSpaceOverviewHealthApi(Resource):
         return dump_response(KnowledgeFSOverviewHealthResponse, result)
 
 
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/logical-documents")
-class KnowledgeFSSpaceLogicalDocumentsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSLogicalDocumentListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base logical documents",
-        console_ns.models[KnowledgeFSLogicalDocumentListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSLogicalDocumentListQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.list_logical_documents(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-            query=query.query,
-            status=query.status,
-        )
-        return dump_response(KnowledgeFSLogicalDocumentListResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSBulkDocumentAvailabilityPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base logical document availability updated",
-        console_ns.models[KnowledgeFSBulkDocumentAvailabilityResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.bulk_update_logical_document_availability(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSBulkDocumentAvailabilityPayload),
-        )
-        return dump_response(KnowledgeFSBulkDocumentAvailabilityResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/document-references/resolve")
-class KnowledgeFSSpaceDocumentReferenceApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSDocumentReferenceQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Resolved Agent Knowledge Base document reference",
-        console_ns.models[KnowledgeFSResolvedDocumentReferenceResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSDocumentReferenceQuery.model_validate(request.args.to_dict(flat=True))
-        result = _console_services().facade.resolve_document_reference(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_asset_id=query.document_asset_id,
-            document_asset_version=query.document_asset_version,
-        )
-        return dump_response(KnowledgeFSResolvedDocumentReferenceResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/logical-documents/bulk")
-class KnowledgeFSSpaceBulkLogicalDocumentsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSBulkLogicalDocumentDeletePayload.__name__])
-    @console_ns.doc(params=_IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base logical document deletions accepted",
-        console_ns.models[KnowledgeFSBulkDeletionAcceptedResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.bulk_delete_logical_documents(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSBulkLogicalDocumentDeletePayload),
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSBulkDeletionAcceptedResponse, result), HTTPStatus.ACCEPTED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/logical-documents/download-zip")
-class KnowledgeFSSpaceLogicalDocumentsDownloadApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSDocumentBatchDownloadPayload.__name__])
-    @console_ns.produces(["application/zip"])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base logical documents ZIP",
-        console_ns.models[BinaryFileResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_DOCUMENT_DOWNLOAD, Workspace()))
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        payload = _payload(KnowledgeFSDocumentBatchDownloadPayload)
-        descriptors = [
-            _console_services().facade.prepare_logical_document_download(
-                tenant_id=tenant_id,
-                account_id=actor_id,
-                control_space_id=control_space_id,
-                document_id=document_id,
-            )
-            for document_id in payload.document_ids
-        ]
-        service = KnowledgeFSDownloadService()
-        try:
-            with ExitStack() as stack:
-                zip_path = stack.enter_context(service.build_zip_tempfile(descriptors))
-                response = send_file(
-                    zip_path,
-                    mimetype="application/zip",
-                    as_attachment=True,
-                    download_name="knowledge-documents.zip",
-                )
-                cleanup = stack.pop_all()
-                response.call_on_close(cleanup.close)
-                return response
-        except KnowledgeFSDownloadTooLargeError as exc:
-            raise RequestEntityTooLarge(str(exc)) from exc
-        except KnowledgeFSDownloadObjectNotFoundError as exc:
-            raise NotFound("Agent Knowledge Base document object not found") from exc
-        except KnowledgeFSDownloadUnavailableError as exc:
-            raise ServiceUnavailable("Agent Knowledge Base object storage is unavailable") from exc
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/logical-documents/<string:document_id>/download")
-class KnowledgeFSSpaceLogicalDocumentDownloadApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.produces(["application/octet-stream"])
-    @console_ns.response(
-        HTTPStatus.OK, "Agent Knowledge Base logical document", console_ns.models[BinaryFileResponse.__name__]
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_DOCUMENT_DOWNLOAD, Workspace()))
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, document_id: str):
-        actor_id, tenant_id = _actor()
-        descriptor = _console_services().facade.prepare_logical_document_download(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_id=document_id,
-        )
-        try:
-            body = KnowledgeFSDownloadService().load_stream(descriptor)
-        except KnowledgeFSDownloadObjectNotFoundError as exc:
-            raise NotFound("Agent Knowledge Base document object not found") from exc
-        except KnowledgeFSDownloadUnavailableError as exc:
-            raise ServiceUnavailable("Agent Knowledge Base object storage is unavailable") from exc
-        response = Response(body, content_type=descriptor.mime_type or "application/octet-stream")
-        response.content_length = descriptor.size_bytes
-        response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(descriptor.filename, safe='')}"
-        response.headers["ETag"] = f'"{descriptor.sha256}"'
-        return response
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/logical-documents/<string:document_id>")
-class KnowledgeFSSpaceLogicalDocumentApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base logical document",
-        console_ns.models[KnowledgeFSLogicalDocumentResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, document_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_logical_document(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_id=document_id,
-        )
-        return dump_response(KnowledgeFSLogicalDocumentResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSDocumentAvailabilityPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base logical document availability updated",
-        console_ns.models[KnowledgeFSLogicalDocumentResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str, document_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.update_logical_document_availability(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_id=document_id,
-            payload=_payload(KnowledgeFSDocumentAvailabilityPayload),
-        )
-        return dump_response(KnowledgeFSLogicalDocumentResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSLogicalDocumentDeletePayload.__name__])
-    @console_ns.doc(params=_IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base logical document deletion accepted",
-        console_ns.models[KnowledgeFSDurableDeletionAcceptedResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str, document_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.delete_logical_document(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_id=document_id,
-            payload=_payload(KnowledgeFSLogicalDocumentDeletePayload),
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSDurableDeletionAcceptedResponse, result), HTTPStatus.ACCEPTED
-
-
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/documents")
 class KnowledgeFSSpaceDocumentsApi(Resource):
     @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
@@ -1764,392 +1439,6 @@ class KnowledgeFSSpaceDocumentsApi(Resource):
             body_reader=_scanned_document_upload_reader(tenant_id=tenant_id, control_space_id=control_space_id),
         )
         return dump_response(KnowledgeFSDocumentCreateAcceptedResponse, legacy_result), HTTPStatus.ACCEPTED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/metadata")
-class KnowledgeFSSpaceMetadataApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSMetadataFieldListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base metadata fields",
-        console_ns.models[KnowledgeFSMetadataFieldListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = query_params_from_request(KnowledgeFSMetadataFieldListQuery)
-        result = _console_services().facade.list_metadata_fields(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-        )
-        return dump_response(KnowledgeFSMetadataFieldListResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSMetadataFieldCreatePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base metadata field created",
-        console_ns.models[KnowledgeFSMetadataFieldResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.create_metadata_field(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSMetadataFieldCreatePayload),
-        )
-        return dump_response(KnowledgeFSMetadataFieldResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/metadata/<string:field_id>")
-class KnowledgeFSSpaceMetadataFieldApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSMetadataFieldUpdatePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base metadata field updated",
-        console_ns.models[KnowledgeFSMetadataFieldResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str, field_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.update_metadata_field(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            field_id=field_id,
-            payload=_payload(KnowledgeFSMetadataFieldUpdatePayload),
-        )
-        return dump_response(KnowledgeFSMetadataFieldResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSMetadataFieldDeleteQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base metadata field deleted",
-        console_ns.models[KnowledgeFSMetadataFieldDeleteResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str, field_id: str):
-        actor_id, tenant_id = _actor()
-        query = query_params_from_request(KnowledgeFSMetadataFieldDeleteQuery)
-        result = _console_services().facade.delete_metadata_field(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            field_id=field_id,
-            expected_row_version=query.expected_row_version,
-        )
-        return dump_response(KnowledgeFSMetadataFieldDeleteResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/documents/bulk")
-class KnowledgeFSSpaceBulkDocumentsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSBulkDocumentDeletePayload.__name__])
-    @console_ns.doc(params=_IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base document deletions accepted",
-        console_ns.models[KnowledgeFSBulkDeletionAcceptedResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.bulk_delete_documents(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSBulkDocumentDeletePayload),
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSBulkDeletionAcceptedResponse, result), HTTPStatus.ACCEPTED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/documents/reindex")
-class KnowledgeFSSpaceDocumentReindexApi(Resource):
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestTooLargeHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSDocumentReindexPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base document reindex queued",
-        console_ns.models[KnowledgeFSDocumentReindexResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.reindex_documents(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSDocumentReindexPayload),
-        )
-        return dump_response(KnowledgeFSDocumentReindexResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/documents/<string:document_id>")
-class KnowledgeFSSpaceDocumentApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base document",
-        console_ns.models[KnowledgeFSDocumentResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, document_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_document(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_id=document_id,
-        )
-        return dump_response(KnowledgeFSDocumentResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSDocumentMetadataPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base document metadata updated",
-        console_ns.models[KnowledgeFSLogicalDocumentResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str, document_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.update_document_metadata(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_id=document_id,
-            payload=_payload(KnowledgeFSDocumentMetadataPayload),
-        )
-        return dump_response(KnowledgeFSLogicalDocumentResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSDocumentDeletePayload.__name__])
-    @console_ns.doc(params=_IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base document deletion accepted",
-        console_ns.models[KnowledgeFSDurableDeletionAcceptedResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str, document_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.delete_document(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            document_id=document_id,
-            payload=_payload(KnowledgeFSDocumentDeletePayload),
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSDurableDeletionAcceptedResponse, result), HTTPStatus.ACCEPTED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/jobs/<string:job_id>")
-class KnowledgeFSSpaceCompilationJobApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base compilation job",
-        console_ns.models[KnowledgeFSDocumentCompilationJobResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, job_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_compilation_job(
-            tenant_id=tenant_id, account_id=actor_id, control_space_id=control_space_id, job_id=job_id
-        )
-        return dump_response(KnowledgeFSDocumentCompilationJobResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base compilation job canceled",
-        console_ns.models[KnowledgeFSDocumentCompilationJobResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str, job_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.cancel_compilation_job(
-            tenant_id=tenant_id, account_id=actor_id, control_space_id=control_space_id, job_id=job_id
-        )
-        return dump_response(KnowledgeFSDocumentCompilationJobResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/jobs/<string:job_id>/retry")
-class KnowledgeFSSpaceCompilationJobRetryApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base compilation job retried",
-        console_ns.models[KnowledgeFSDocumentCompilationJobResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, job_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.retry_compilation_job(
-            tenant_id=tenant_id, account_id=actor_id, control_space_id=control_space_id, job_id=job_id
-        )
-        return dump_response(KnowledgeFSDocumentCompilationJobResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/bulk-jobs/<string:job_id>")
-class KnowledgeFSSpaceBulkJobApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base bulk job",
-        console_ns.models[KnowledgeFSBulkJobResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, job_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_bulk_job(
-            tenant_id=tenant_id, account_id=actor_id, control_space_id=control_space_id, job_id=job_id
-        )
-        return dump_response(KnowledgeFSBulkJobResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/background-tasks")
-class KnowledgeFSSpaceBackgroundTasksApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSBackgroundTaskListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base background tasks",
-        console_ns.models[KnowledgeFSBackgroundTaskListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSBackgroundTaskListQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.list_background_tasks(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-            task_ids=query.task_ids,
-        )
-        return dump_response(KnowledgeFSBackgroundTaskListResponse, result)
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/background-tasks/<string:task_kind>/<string:task_id>/cancel"
-)
-class KnowledgeFSSpaceBackgroundTaskCancelApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base background task canceled",
-        console_ns.models[KnowledgeFSBackgroundTaskResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, task_kind: str, task_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.cancel_background_task(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            task_kind=_BACKGROUND_TASK_KIND_ADAPTER.validate_python(task_kind),
-            task_id=task_id,
-        )
-        return dump_response(KnowledgeFSBackgroundTaskResponse, result)
-
-
-@console_ns.route(
-    "/knowledge-fs/spaces/<string:control_space_id>/background-tasks/<string:task_kind>/<string:task_id>/retry"
-)
-class KnowledgeFSSpaceBackgroundTaskRetryApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base background task retried",
-        console_ns.models[KnowledgeFSBackgroundTaskResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, task_kind: str, task_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.retry_background_task(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            task_kind=_BACKGROUND_TASK_KIND_ADAPTER.validate_python(task_kind),
-            task_id=task_id,
-        )
-        return dump_response(KnowledgeFSBackgroundTaskResponse, result)
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/source-providers")

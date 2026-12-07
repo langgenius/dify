@@ -42,8 +42,13 @@ class KnowledgeFSRemoteCalls:
         query: tuple[tuple[str, str], ...] = (),
         path_parameters: tuple[tuple[str, str], ...] = (),
         headers: tuple[tuple[str, str], ...] = (),
+        resource_id: str | None = None,
     ) -> JsonValue:
         """Run the granted operation as one buffered JSON request and return the decoded reply.
+
+        ``resource_id`` fills the ``{id}`` of an operation addressed outside a knowledge base
+        path, such as ``/jobs/{id}``; operations under the knowledge base path name their
+        resources with ``path_parameters``.
 
         An operation on a job, a query or a research task whose path does not name the knowledge
         base carries the knowledge base as the last ``knowledgeSpaceId`` query parameter.
@@ -59,7 +64,7 @@ class KnowledgeFSRemoteCalls:
         path = resolve_product_path(
             template=spec.kfs_path,
             knowledge_space_id=grant.knowledge_space_id,
-            resource_id=None,
+            resource_id=resource_id,
             resource_resolver=spec.resource_resolver,
             path_parameters=path_parameters,
         )

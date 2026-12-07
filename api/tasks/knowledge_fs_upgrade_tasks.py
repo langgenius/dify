@@ -38,6 +38,7 @@ def run_knowledge_fs_upgrade(self, *, job_id: str) -> None:
     runner = KnowledgeFSUpgradeRunner(
         session_factory.get_session_maker(),
         files=application_services().files,
+        documents=application_services().knowledge_fs.documents,
     )
     try:
         has_more = runner.run_next(job_id=job_id, celery_task_id=self.request.id)
@@ -92,7 +93,7 @@ def reconcile_knowledge_fs_upgrade_documents(self, *, job_id: str) -> None:
     if not reconciler.start_delivery(job_id=job_id, task_id=task_id):
         return
     try:
-        reconciler.reconcile(job_id=job_id)
+        reconciler.reconcile(job_id=job_id, knowledge_documents=application_services().knowledge_fs.documents)
     except Exception:
         logger.warning(
             "KnowledgeFS Dataset upgrade document reconciliation is not ready",

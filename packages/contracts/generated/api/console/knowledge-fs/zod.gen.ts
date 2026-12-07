@@ -218,35 +218,6 @@ export const zKnowledgeFsDocumentAvailabilityPayload = z.object({
 })
 
 /**
- * KnowledgeFSMetadataFieldCreatePayload
- */
-export const zKnowledgeFsMetadataFieldCreatePayload = z.object({
-  name: z.string().min(1).max(255),
-  type: z.enum(['number', 'string', 'time']),
-})
-
-/**
- * KnowledgeFSMetadataFieldResponse
- */
-export const zKnowledgeFsMetadataFieldResponse = z.object({
-  count: z.int().gte(0),
-  created_at: z.iso.datetime(),
-  id: z.string(),
-  name: z.string(),
-  row_version: z.int().gte(0),
-  type: z.enum(['number', 'string', 'time']),
-  updated_at: z.iso.datetime(),
-})
-
-/**
- * KnowledgeFSMetadataFieldListResponse
- */
-export const zKnowledgeFsMetadataFieldListResponse = z.object({
-  data: z.array(zKnowledgeFsMetadataFieldResponse),
-  next_cursor: z.string().nullish(),
-})
-
-/**
  * KnowledgeFSMetadataFieldDeleteResponse
  */
 export const zKnowledgeFsMetadataFieldDeleteResponse = z.object({
@@ -912,38 +883,6 @@ export const zKnowledgeFsRateLimitExceededError = zErrorResponse.and(
 )
 
 /**
- * KnowledgeFSDocumentCompilationJobResponse
- */
-export const zKnowledgeFsDocumentCompilationJobResponse = z.object({
-  base_head_revision: z.int().gte(0).nullish(),
-  candidate_fingerprint: z.string().nullish(),
-  candidate_publication_id: z.string().nullish(),
-  completed_at: z.number().nullish(),
-  created_at: z.number(),
-  document_asset_id: z.string(),
-  error: z.string().nullish(),
-  execution_attempts: z.int().gte(0).nullish(),
-  failure: zKnowledgeFsPublicFailureResponse.nullish(),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  max_execution_attempts: z.int().gte(1).nullish(),
-  run_state: z.string().nullish(),
-  stage: z.enum([
-    'canceled',
-    'failed',
-    'nodes_generated',
-    'outline_built',
-    'parsed',
-    'projection_built',
-    'published',
-    'queued',
-    'smoke_eval_passed',
-  ]),
-  updated_at: z.number(),
-  version: z.int().gte(1),
-})
-
-/**
  * KnowledgeFSSourceWorkflowResponse
  */
 export const zKnowledgeFsSourceWorkflowResponse = z.object({
@@ -1480,68 +1419,38 @@ export const zKnowledgeFsBackgroundTaskFailureResponse = z.object({
 })
 
 /**
- * KnowledgeFSSemanticEnrichmentResponse
+ * KnowledgeFSBackgroundTaskOperation
  */
-export const zKnowledgeFsSemanticEnrichmentResponse = z.object({
-  error_code: z.string().nullish(),
-  error_message: z.string().nullish(),
-  failure: zKnowledgeFsPublicFailureResponse.nullish(),
-  nodes_completed: z.int().gte(0),
-  nodes_total: z.int().gte(0).nullish(),
-  provider_calls: z.int().gte(0).nullish(),
-  provider_calls_maximum: z.int().gte(0).nullish(),
-  state: z.enum(['disabled', 'failed', 'not_scheduled', 'pending', 'ready', 'running']),
-  updated_at: z.iso.datetime().nullish(),
-})
+export const zKnowledgeFsBackgroundTaskOperation = z.enum([
+  'document_delete',
+  'document_processing',
+  'document_reindex',
+  'document_upload',
+  'source_bulk',
+  'source_crawl_import',
+  'source_crawl_preview',
+  'source_online_document_import',
+  'source_online_drive_import',
+  'source_sync',
+])
 
 /**
- * KnowledgeFSBackgroundTaskResponse
+ * KnowledgeFSBackgroundTaskState
  */
-export const zKnowledgeFsBackgroundTaskResponse = z.object({
-  can_cancel: z.boolean(),
-  can_retry: z.boolean(),
-  completed_at: z.iso.datetime().nullish(),
-  created_at: z.iso.datetime(),
-  document_id: z.string().nullish(),
-  document_revision: z.int().gte(1).nullish(),
-  document_title: z.string().nullish(),
-  error_code: z.string().nullish(),
-  error_message: z.string().nullish(),
-  failure: zKnowledgeFsPublicFailureResponse.nullish(),
-  failures: z.array(zKnowledgeFsBackgroundTaskFailureResponse).nullish(),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  operation: z.enum([
-    'document_delete',
-    'document_processing',
-    'document_reindex',
-    'document_upload',
-    'source_bulk',
-    'source_crawl_import',
-    'source_crawl_preview',
-    'source_online_document_import',
-    'source_online_drive_import',
-    'source_sync',
-  ]),
-  progress_completed: z.int().gte(0),
-  progress_failed: z.int().gte(0),
-  progress_percent: z.int().gte(0).lte(100),
-  progress_total: z.int().gte(0),
-  semantic_enrichment: zKnowledgeFsSemanticEnrichmentResponse.nullish(),
-  source_id: z.string().nullish(),
-  source_title: z.string().nullish(),
-  state: z.enum(['canceled', 'completed', 'failed', 'queued', 'running']),
-  task_kind: z.enum(['document', 'document_bulk', 'source']),
-  updated_at: z.iso.datetime(),
-})
+export const zKnowledgeFsBackgroundTaskState = z.enum([
+  'canceled',
+  'completed',
+  'failed',
+  'queued',
+  'running',
+])
 
 /**
- * KnowledgeFSBackgroundTaskListResponse
+ * KnowledgeFSBackgroundTaskKind
+ *
+ * What a background task acts on: one document, many documents, or a source.
  */
-export const zKnowledgeFsBackgroundTaskListResponse = z.object({
-  data: z.array(zKnowledgeFsBackgroundTaskResponse),
-  next_cursor: z.string().nullish(),
-})
+export const zKnowledgeFsBackgroundTaskKind = z.enum(['document', 'document_bulk', 'source'])
 
 /**
  * KnowledgeFSBulkJobFailureResponse
@@ -1556,6 +1465,20 @@ export const zKnowledgeFsBulkJobFailureResponse = z.object({
 })
 
 /**
+ * KnowledgeFSBulkJobStatus
+ */
+export const zKnowledgeFsBulkJobStatus = z.enum(['canceled', 'completed', 'failed', 'running'])
+
+/**
+ * KnowledgeFSBulkJobType
+ */
+export const zKnowledgeFsBulkJobType = z.enum([
+  'document_delete',
+  'document_reindex',
+  'document_upload',
+])
+
+/**
  * KnowledgeFSBulkJobResponse
  */
 export const zKnowledgeFsBulkJobResponse = z.object({
@@ -1567,9 +1490,9 @@ export const zKnowledgeFsBulkJobResponse = z.object({
   failures: z.array(zKnowledgeFsBulkJobFailureResponse).optional(),
   id: z.string(),
   knowledge_space_id: z.string(),
-  status: z.enum(['canceled', 'completed', 'failed', 'running']),
+  status: zKnowledgeFsBulkJobStatus,
   total_items: z.int().gte(0),
-  type: z.enum(['document_delete', 'document_reindex', 'document_upload']),
+  type: zKnowledgeFsBulkJobType,
   updated_at: z.iso.datetime(),
 })
 
@@ -1599,81 +1522,11 @@ export const zKnowledgeFsBulkDocumentDeletePayload = z.object({
 })
 
 /**
- * KnowledgeFSDocumentReindexItemResponse
+ * KnowledgeFSLogicalDocumentStatus
+ *
+ * Where a logical document stands.
  */
-export const zKnowledgeFsDocumentReindexItemResponse = z.object({
-  asset: zKnowledgeFsDocumentResponse.nullish(),
-  code: z.string().nullish(),
-  compilation_job: z.record(z.string(), z.unknown()).nullish(),
-  document_id: z.string().nullish(),
-  error: z.string().nullish(),
-  status: z.enum(['disabled', 'failed', 'not_found', 'pending', 'queued']),
-  status_url: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSDocumentReindexResponse
- */
-export const zKnowledgeFsDocumentReindexResponse = z.object({
-  bulk_job_id: z.string(),
-  items: z.array(zKnowledgeFsDocumentReindexItemResponse),
-  total: z.int().gte(0),
-})
-
-/**
- * KnowledgeFSDocumentRevisionResponse
- */
-export const zKnowledgeFsDocumentRevisionResponse = z.object({
-  activated_at: z.iso.datetime().nullish(),
-  content_hash: z.string(),
-  created_at: z.iso.datetime(),
-  document_asset_id: z.string(),
-  document_asset_version: z.int().gte(1),
-  document_id: z.string(),
-  knowledge_space_id: z.string(),
-  mime_type: z.string(),
-  revision: z.int().gte(1),
-  size_bytes: z.int().gte(0),
-  state: z.enum(['active', 'candidate', 'failed', 'superseded']),
-})
-
-/**
- * KnowledgeFSLogicalDocumentResponse
- */
-export const zKnowledgeFsLogicalDocumentResponse = z.object({
-  active: zKnowledgeFsDocumentRevisionResponse.nullable(),
-  active_revision: z.int().gte(1).nullish(),
-  created_at: z.iso.datetime(),
-  disabled_at: z.iso.datetime().nullish(),
-  disabled_by_subject_id: z.string().nullish(),
-  enabled: z.boolean().optional().default(true),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  latest_task: zKnowledgeFsBackgroundTaskResponse.nullish(),
-  provider_item_id: z.string().nullish(),
-  row_version: z.int().gte(0),
-  source_id: z.string().nullish(),
-  status: z.enum(['deleting', 'failed', 'pending', 'ready']),
-  title: z.string(),
-  updated_at: z.iso.datetime(),
-  user_metadata: z.record(z.string(), z.unknown()),
-})
-
-/**
- * KnowledgeFSDocumentRevisionListResponse
- */
-export const zKnowledgeFsDocumentRevisionListResponse = z.object({
-  data: z.array(zKnowledgeFsDocumentRevisionResponse),
-  next_cursor: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSLogicalDocumentListResponse
- */
-export const zKnowledgeFsLogicalDocumentListResponse = z.object({
-  data: z.array(zKnowledgeFsLogicalDocumentResponse),
-  next_cursor: z.string().nullish(),
-})
+export const zKnowledgeFsLogicalDocumentStatus = z.enum(['deleting', 'failed', 'pending', 'ready'])
 
 /**
  * KnowledgeFSDocumentOutlineNodeResponse
@@ -1868,6 +1721,45 @@ export const zKnowledgeFsGoldenQuestionEvidenceMatchResponse = z.object({
 })
 
 /**
+ * KnowledgeFSCompilationStage
+ *
+ * The last stage a compilation job reached.
+ */
+export const zKnowledgeFsCompilationStage = z.enum([
+  'canceled',
+  'failed',
+  'nodes_generated',
+  'outline_built',
+  'parsed',
+  'projection_built',
+  'published',
+  'queued',
+  'smoke_eval_passed',
+])
+
+/**
+ * KnowledgeFSDocumentCompilationJobResponse
+ */
+export const zKnowledgeFsDocumentCompilationJobResponse = z.object({
+  base_head_revision: z.int().gte(0).nullish(),
+  candidate_fingerprint: z.string().nullish(),
+  candidate_publication_id: z.string().nullish(),
+  completed_at: z.number().nullish(),
+  created_at: z.number(),
+  document_asset_id: z.string(),
+  error: z.string().nullish(),
+  execution_attempts: z.int().gte(0).nullish(),
+  failure: zKnowledgeFsPublicFailureResponse.nullish(),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  max_execution_attempts: z.int().gte(1).nullish(),
+  run_state: z.string().nullish(),
+  stage: zKnowledgeFsCompilationStage,
+  updated_at: z.number(),
+  version: z.int().gte(1),
+})
+
+/**
  * KnowledgeFSBulkDocumentAvailabilityItem
  */
 export const zKnowledgeFsBulkDocumentAvailabilityItem = z.object({
@@ -1884,27 +1776,6 @@ export const zKnowledgeFsBulkDocumentAvailabilityPayload = z.object({
 })
 
 /**
- * KnowledgeFSBulkDocumentAvailabilityFailureResponse
- */
-export const zKnowledgeFsBulkDocumentAvailabilityFailureResponse = z.object({
-  document_id: z.string(),
-  status: z.enum(['conflict', 'not_found']),
-})
-
-/**
- * KnowledgeFSBulkDocumentAvailabilityResponse
- */
-export const zKnowledgeFsBulkDocumentAvailabilityResponse = z.object({
-  items: z.array(
-    z.union([
-      zKnowledgeFsLogicalDocumentResponse,
-      zKnowledgeFsBulkDocumentAvailabilityFailureResponse,
-    ]),
-  ),
-  total: z.int().gte(0),
-})
-
-/**
  * KnowledgeFSBulkLogicalDocumentDeleteItemPayload
  */
 export const zKnowledgeFsBulkLogicalDocumentDeleteItemPayload = z.object({
@@ -1917,6 +1788,40 @@ export const zKnowledgeFsBulkLogicalDocumentDeleteItemPayload = z.object({
  */
 export const zKnowledgeFsBulkLogicalDocumentDeletePayload = z.object({
   documents: z.array(zKnowledgeFsBulkLogicalDocumentDeleteItemPayload).min(1).max(100),
+})
+
+/**
+ * KnowledgeFSMetadataFieldType
+ */
+export const zKnowledgeFsMetadataFieldType = z.enum(['number', 'string', 'time'])
+
+/**
+ * KnowledgeFSMetadataFieldCreatePayload
+ */
+export const zKnowledgeFsMetadataFieldCreatePayload = z.object({
+  name: z.string().min(1).max(255),
+  type: zKnowledgeFsMetadataFieldType,
+})
+
+/**
+ * KnowledgeFSMetadataFieldResponse
+ */
+export const zKnowledgeFsMetadataFieldResponse = z.object({
+  count: z.int().gte(0),
+  created_at: z.iso.datetime(),
+  id: z.string(),
+  name: z.string(),
+  row_version: z.int().gte(0),
+  type: zKnowledgeFsMetadataFieldType,
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * KnowledgeFSMetadataFieldListResponse
+ */
+export const zKnowledgeFsMetadataFieldListResponse = z.object({
+  data: z.array(zKnowledgeFsMetadataFieldResponse),
+  next_cursor: z.string().nullish(),
 })
 
 /**
@@ -3092,6 +2997,71 @@ export const zKnowledgeFsSpaceCreatePayload = z.object({
 })
 
 /**
+ * KnowledgeFSSemanticEnrichmentState
+ */
+export const zKnowledgeFsSemanticEnrichmentState = z.enum([
+  'disabled',
+  'failed',
+  'not_scheduled',
+  'pending',
+  'ready',
+  'running',
+])
+
+/**
+ * KnowledgeFSSemanticEnrichmentResponse
+ */
+export const zKnowledgeFsSemanticEnrichmentResponse = z.object({
+  error_code: z.string().nullish(),
+  error_message: z.string().nullish(),
+  failure: zKnowledgeFsPublicFailureResponse.nullish(),
+  nodes_completed: z.int().gte(0),
+  nodes_total: z.int().gte(0).nullish(),
+  provider_calls: z.int().gte(0).nullish(),
+  provider_calls_maximum: z.int().gte(0).nullish(),
+  state: zKnowledgeFsSemanticEnrichmentState,
+  updated_at: z.iso.datetime().nullish(),
+})
+
+/**
+ * KnowledgeFSBackgroundTaskResponse
+ */
+export const zKnowledgeFsBackgroundTaskResponse = z.object({
+  can_cancel: z.boolean(),
+  can_retry: z.boolean(),
+  completed_at: z.iso.datetime().nullish(),
+  created_at: z.iso.datetime(),
+  document_id: z.string().nullish(),
+  document_revision: z.int().gte(1).nullish(),
+  document_title: z.string().nullish(),
+  error_code: z.string().nullish(),
+  error_message: z.string().nullish(),
+  failure: zKnowledgeFsPublicFailureResponse.nullish(),
+  failures: z.array(zKnowledgeFsBackgroundTaskFailureResponse).nullish(),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  operation: zKnowledgeFsBackgroundTaskOperation,
+  progress_completed: z.int().gte(0),
+  progress_failed: z.int().gte(0),
+  progress_percent: z.int().gte(0).lte(100),
+  progress_total: z.int().gte(0),
+  semantic_enrichment: zKnowledgeFsSemanticEnrichmentResponse.nullish(),
+  source_id: z.string().nullish(),
+  source_title: z.string().nullish(),
+  state: zKnowledgeFsBackgroundTaskState,
+  task_kind: zKnowledgeFsBackgroundTaskKind,
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * KnowledgeFSBackgroundTaskListResponse
+ */
+export const zKnowledgeFsBackgroundTaskListResponse = z.object({
+  data: z.array(zKnowledgeFsBackgroundTaskResponse),
+  next_cursor: z.string().nullish(),
+})
+
+/**
  * KnowledgeFSDocumentUploadCompilationJobResponse
  */
 export const zKnowledgeFsDocumentUploadCompilationJobResponse = z.object({
@@ -3138,6 +3108,48 @@ export const zKnowledgeFsDurableDeletionErrorResponse = z.object({
   code: z.string(),
   message: z.string(),
   retryable: z.boolean(),
+})
+
+/**
+ * KnowledgeFSBulkDeletionStatus
+ *
+ * What became of one document of a bulk deletion.
+ */
+export const zKnowledgeFsBulkDeletionStatus = z.enum(['accepted', 'pending', 'rejected'])
+
+/**
+ * KnowledgeFSDocumentReindexStatus
+ *
+ * What became of one document of a reindex request.
+ */
+export const zKnowledgeFsDocumentReindexStatus = z.enum([
+  'disabled',
+  'failed',
+  'not_found',
+  'pending',
+  'queued',
+])
+
+/**
+ * KnowledgeFSDocumentReindexItemResponse
+ */
+export const zKnowledgeFsDocumentReindexItemResponse = z.object({
+  asset: zKnowledgeFsDocumentResponse.nullish(),
+  code: z.string().nullish(),
+  compilation_job: z.record(z.string(), z.unknown()).nullish(),
+  document_id: z.string().nullish(),
+  error: z.string().nullish(),
+  status: zKnowledgeFsDocumentReindexStatus,
+  status_url: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSDocumentReindexResponse
+ */
+export const zKnowledgeFsDocumentReindexResponse = z.object({
+  bulk_job_id: z.string(),
+  items: z.array(zKnowledgeFsDocumentReindexItemResponse),
+  total: z.int().gte(0),
 })
 
 /**
@@ -3209,7 +3221,7 @@ export const zKnowledgeFsBulkDeletionResultResponse = z.object({
   document_id: z.string(),
   error: zKnowledgeFsDurableDeletionErrorResponse.nullish(),
   job: zKnowledgeFsDurableDeletionJobResponse.nullish(),
-  status: z.enum(['accepted', 'pending', 'rejected']),
+  status: zKnowledgeFsBulkDeletionStatus,
   status_url: z.string().nullish(),
 })
 
@@ -3222,6 +3234,73 @@ export const zKnowledgeFsBulkDeletionAcceptedResponse = z.object({
   results: z.array(zKnowledgeFsBulkDeletionResultResponse).optional(),
   status_url: z.string().nullish(),
   total: z.int().gte(1),
+})
+
+/**
+ * KnowledgeFSDocumentRevisionState
+ *
+ * Where one uploaded version of a document stands: only the ``active`` one is searched.
+ */
+export const zKnowledgeFsDocumentRevisionState = z.enum([
+  'active',
+  'candidate',
+  'failed',
+  'superseded',
+])
+
+/**
+ * KnowledgeFSDocumentRevisionResponse
+ */
+export const zKnowledgeFsDocumentRevisionResponse = z.object({
+  activated_at: z.iso.datetime().nullish(),
+  content_hash: z.string(),
+  created_at: z.iso.datetime(),
+  document_asset_id: z.string(),
+  document_asset_version: z.int().gte(1),
+  document_id: z.string(),
+  knowledge_space_id: z.string(),
+  mime_type: z.string(),
+  revision: z.int().gte(1),
+  size_bytes: z.int().gte(0),
+  state: zKnowledgeFsDocumentRevisionState,
+})
+
+/**
+ * KnowledgeFSLogicalDocumentResponse
+ */
+export const zKnowledgeFsLogicalDocumentResponse = z.object({
+  active: zKnowledgeFsDocumentRevisionResponse.nullable(),
+  active_revision: z.int().gte(1).nullish(),
+  created_at: z.iso.datetime(),
+  disabled_at: z.iso.datetime().nullish(),
+  disabled_by_subject_id: z.string().nullish(),
+  enabled: z.boolean().optional().default(true),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  latest_task: zKnowledgeFsBackgroundTaskResponse.nullish(),
+  provider_item_id: z.string().nullish(),
+  row_version: z.int().gte(0),
+  source_id: z.string().nullish(),
+  status: zKnowledgeFsLogicalDocumentStatus,
+  title: z.string(),
+  updated_at: z.iso.datetime(),
+  user_metadata: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * KnowledgeFSDocumentRevisionListResponse
+ */
+export const zKnowledgeFsDocumentRevisionListResponse = z.object({
+  data: z.array(zKnowledgeFsDocumentRevisionResponse),
+  next_cursor: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSLogicalDocumentListResponse
+ */
+export const zKnowledgeFsLogicalDocumentListResponse = z.object({
+  data: z.array(zKnowledgeFsLogicalDocumentResponse),
+  next_cursor: z.string().nullish(),
 })
 
 /**
@@ -3287,6 +3366,34 @@ export const zKnowledgeFsGoldenQuestionBulkImportResponse = z.object({
   active_count: z.int().gte(0),
   draft_count: z.int().gte(0),
   items: z.array(zKnowledgeFsGoldenQuestionBulkImportItemResponse),
+})
+
+/**
+ * KnowledgeFSDocumentAvailabilityFailureStatus
+ *
+ * Why one document of a bulk availability change was left unchanged.
+ */
+export const zKnowledgeFsDocumentAvailabilityFailureStatus = z.enum(['conflict', 'not_found'])
+
+/**
+ * KnowledgeFSBulkDocumentAvailabilityFailureResponse
+ */
+export const zKnowledgeFsBulkDocumentAvailabilityFailureResponse = z.object({
+  document_id: z.string(),
+  status: zKnowledgeFsDocumentAvailabilityFailureStatus,
+})
+
+/**
+ * KnowledgeFSBulkDocumentAvailabilityResponse
+ */
+export const zKnowledgeFsBulkDocumentAvailabilityResponse = z.object({
+  items: z.array(
+    z.union([
+      zKnowledgeFsLogicalDocumentResponse,
+      zKnowledgeFsBulkDocumentAvailabilityFailureResponse,
+    ]),
+  ),
+  total: z.int().gte(0),
 })
 
 /**

@@ -131,6 +131,18 @@ class KnowledgeFSObjectStorageUnavailableHTTPError(BaseHTTPException):
     code = 503
 
 
+class KnowledgeFSDocumentObjectNotFoundHTTPError(BaseHTTPException):
+    error_code = "not_found"
+    description = "Agent Knowledge Base document object not found"
+    code = 404
+
+
+class KnowledgeFSDownloadTooLargeHTTPError(BaseHTTPException):
+    error_code = "request_entity_too_large"
+    description = "Agent Knowledge Base batch download exceeds the size limit"
+    code = 413
+
+
 # How a request KnowledgeFS itself refused is reported, by the status it refused with.
 _REJECTION_ERRORS: Mapping[int, type[_KnowledgeFSFailureHTTPError]] = {
     HTTPStatus.BAD_REQUEST: KnowledgeFSInvalidRequestHTTPError,
@@ -186,6 +198,8 @@ __all__ = [
     "KnowledgeFSAccessDeniedHTTPError",
     "KnowledgeFSConflictHTTPError",
     "KnowledgeFSDisabledHTTPError",
+    "KnowledgeFSDocumentObjectNotFoundHTTPError",
+    "KnowledgeFSDownloadTooLargeHTTPError",
     "KnowledgeFSInvalidRequestHTTPError",
     "KnowledgeFSMultimodalAssetNotFoundHTTPError",
     "KnowledgeFSMultimodalAssetTooLargeHTTPError",

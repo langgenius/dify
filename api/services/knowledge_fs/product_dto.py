@@ -620,19 +620,6 @@ class KnowledgeFSCursorQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-type KnowledgeFSDocumentDisplayStatus = Literal["ready", "queued", "processing", "failed", "disabled"]
-
-
-class KnowledgeFSLogicalDocumentListQuery(KnowledgeFSCursorQuery):
-    query: str | None = Field(default=None, max_length=200)
-    status: KnowledgeFSDocumentDisplayStatus | None = None
-
-    @field_validator("query")
-    @classmethod
-    def normalize_query(cls, value: str | None) -> str | None:
-        return value.strip() or None if value is not None else None
-
-
 # Who produced a retrieval trace: the console retrieval test, a KnowledgeFS workflow node, the
 # service API, an agent, or an MCP client. Mirrors KnowledgeFS `AnswerTraceSourceSchema`.
 type KnowledgeFSTraceSource = Literal["retrieval_test", "workflow", "service_api", "agent", "mcp"]
@@ -1612,22 +1599,6 @@ class KnowledgeFSDocumentDownloadDescriptor(ResponseModel):
     size_bytes: int = Field(ge=0)
 
 
-class KnowledgeFSDocumentBatchDownloadPayload(BaseModel):
-    document_ids: list[str] = Field(min_length=1, max_length=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("document_ids")
-    @classmethod
-    def validate_document_ids(cls, value: list[str]) -> list[str]:
-        normalized = [document_id.strip() for document_id in value]
-        if any(not document_id for document_id in normalized):
-            raise ValueError("document_ids must not contain empty identifiers")
-        if len(set(normalized)) != len(normalized):
-            raise ValueError("document_ids must be unique")
-        return normalized
-
-
 class KnowledgeFSDocumentOutlineNodeResponse(ResponseModel):
     child_node_ids: list[str] = Field(
         default_factory=list, validation_alias=AliasChoices("child_node_ids", "childNodeIds")
@@ -1717,37 +1688,6 @@ class KnowledgeFSLogicalDocumentListResponse(ResponseModel):
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
 
 
-class KnowledgeFSDocumentAvailabilityPayload(BaseModel):
-    enabled: bool
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentAvailabilityItem(BaseModel):
-    document_id: str = Field(alias="documentId")
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentAvailabilityPayload(BaseModel):
-    documents: list[KnowledgeFSBulkDocumentAvailabilityItem] = Field(min_length=1, max_length=100)
-    enabled: bool
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentAvailabilityFailureResponse(ResponseModel):
-    document_id: str = Field(validation_alias=AliasChoices("document_id", "documentId"))
-    status: Literal["conflict", "not_found"]
-
-
-class KnowledgeFSBulkDocumentAvailabilityResponse(ResponseModel):
-    items: list[KnowledgeFSLogicalDocumentResponse | KnowledgeFSBulkDocumentAvailabilityFailureResponse]
-    total: int = Field(ge=0)
-
-
 class KnowledgeFSDocumentRevisionListResponse(ResponseModel):
     data: list[KnowledgeFSDocumentRevisionResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
@@ -1770,30 +1710,6 @@ class KnowledgeFSMetadataFieldListQuery(BaseModel):
     limit: int = Field(default=100, ge=1, le=100)
 
     model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSMetadataFieldCreatePayload(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    type: Literal["string", "number", "time"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSMetadataFieldUpdatePayload(BaseModel):
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-    name: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSMetadataFieldDeleteQuery(BaseModel):
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSMetadataFieldDeleteResponse(ResponseModel):
-    deleted: Literal[True]
 
 
 class KnowledgeFSDocumentChunkResponse(ResponseModel):
@@ -1832,16 +1748,6 @@ class KnowledgeFSDocumentDeletePayload(BaseModel):
 
 class KnowledgeFSLogicalDocumentDeletePayload(BaseModel):
     expected_revision: int = Field(ge=0, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkLogicalDocumentDeleteItemPayload(KnowledgeFSLogicalDocumentDeletePayload):
-    document_id: str = Field(min_length=1, alias="documentId")
-
-
-class KnowledgeFSBulkLogicalDocumentDeletePayload(BaseModel):
-    documents: list[KnowledgeFSBulkLogicalDocumentDeleteItemPayload] = Field(min_length=1, max_length=100)
 
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
@@ -3232,21 +3138,14 @@ __all__ = [
     "KnowledgeFSBackgroundTaskListResponse",
     "KnowledgeFSBackgroundTaskResponse",
     "KnowledgeFSBulkDeletionAcceptedResponse",
-    "KnowledgeFSBulkDocumentAvailabilityFailureResponse",
-    "KnowledgeFSBulkDocumentAvailabilityItem",
-    "KnowledgeFSBulkDocumentAvailabilityPayload",
-    "KnowledgeFSBulkDocumentAvailabilityResponse",
     "KnowledgeFSBulkDocumentDeletePayload",
     "KnowledgeFSBulkJobResponse",
-    "KnowledgeFSBulkLogicalDocumentDeletePayload",
     "KnowledgeFSCrawlImportPayload",
     "KnowledgeFSCrawlPreviewPageListQuery",
     "KnowledgeFSCrawlPreviewPageListResponse",
     "KnowledgeFSCrawlPreviewSelectionPayload",
     "KnowledgeFSCursorQuery",
     "KnowledgeFSDeferredSyncPolicyPayload",
-    "KnowledgeFSDocumentAvailabilityPayload",
-    "KnowledgeFSDocumentBatchDownloadPayload",
     "KnowledgeFSDocumentChunkListQuery",
     "KnowledgeFSDocumentChunkListResponse",
     "KnowledgeFSDocumentChunkResponse",

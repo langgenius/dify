@@ -4,7 +4,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Never, override
+from typing import Never, override
 from unittest.mock import patch
 
 import pytest
@@ -18,17 +18,9 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSCatQuery,
     KnowledgeFSDiffQuery,
-    KnowledgeFSDocumentDeletePayload,
-    KnowledgeFSDocumentResponse,
-    KnowledgeFSDocumentRevisionListResponse,
-    KnowledgeFSDocumentRevisionResponse,
     KnowledgeFSFindQuery,
     KnowledgeFSGrepQuery,
     KnowledgeFSListQuery,
-    KnowledgeFSLogicalDocumentDeletePayload,
-    KnowledgeFSLogicalDocumentResponse,
-    KnowledgeFSMetadataFieldCreatePayload,
-    KnowledgeFSMetadataFieldUpdatePayload,
     KnowledgeFSProductRerankProfile,
     KnowledgeFSProductRetrievalProfile,
     KnowledgeFSProductScoreThreshold,
@@ -51,7 +43,6 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,
-    KnowledgeFSProductResourceNotFoundError,
     KnowledgeFSRemoteBinaryRequest,
     KnowledgeFSRemoteJSONRequest,
     KnowledgeFSRemoteMultipartFile,
@@ -1388,60 +1379,6 @@ def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes(
     assert {call["control_space_id"] for call in broker.calls} == {"control-1"}
 
 
-def test_metadata_field_facade_uses_catalog_routes_and_row_version_cas() -> None:
-    remote = RecordingRemote()
-    broker = RecordingBroker()
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
-
-    listed = facade.list_metadata_fields(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        cursor="field-cursor",
-        limit=25,
-    )
-    facade.create_metadata_field(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        payload=KnowledgeFSMetadataFieldCreatePayload(name="category", type="string"),
-    )
-    facade.update_metadata_field(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        field_id="field-1",
-        payload=KnowledgeFSMetadataFieldUpdatePayload(expected_row_version=3, name="topic"),
-    )
-    deleted = facade.delete_metadata_field(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        field_id="field-1",
-        expected_row_version=4,
-    )
-
-    assert listed.data[0].name == "category"
-    assert deleted.deleted
-    assert [request.operation_id for request in remote.requests] == [
-        "listMetadataFields",
-        "createMetadataField",
-        "updateMetadataField",
-        "deleteMetadataField",
-    ]
-    assert [request.path for request in remote.requests] == [
-        "/knowledge-spaces/space-1/metadata-fields",
-        "/knowledge-spaces/space-1/metadata-fields",
-        "/knowledge-spaces/space-1/metadata-fields/field-1",
-        "/knowledge-spaces/space-1/metadata-fields/field-1",
-    ]
-    assert remote.requests[0].query == (("cursor", "field-cursor"), ("limit", "25"))
-    assert remote.requests[1].payload == {"name": "category", "type": "string"}
-    assert remote.requests[2].payload == {"expectedRowVersion": 3, "name": "topic"}
-    assert remote.requests[3].query == (("expectedRowVersion", "4"),)
-    assert {call["control_space_id"] for call in broker.calls} == {"control-1"}
-
-
 def test_active_settings_revision_conflict_is_actionable_without_remote_mutation() -> None:
     remote = ActiveSettingsRemote()
     facade = KnowledgeFSDataFacade(broker=ServiceBroker(), remote=remote)  # type: ignore[arg-type]
@@ -1872,97 +1809,19 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
         control_space_id="control-1",
         source_id="source-1",
     )
-    job = facade.get_compilation_job(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        job_id="job-1",
-    )
-    deletion = facade.delete_document(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        document_id="document-1",
-        payload=KnowledgeFSDocumentDeletePayload(expected_revision=2),
-        idempotency_key="delete-document-once",
-    )
 
     assert source.version == 2
-    assert remote.requests[-4].payload == {
+    assert remote.requests[-2].payload == {
         "name": "Docs",
         "providerParameters": {"limit": 50, "url": "https://docs.example.com"},
         "uri": "https://docs.example.com",
     }
     assert credential_test.valid is True
-    assert job.id == "job-1"
-    assert deletion.job.target_type == "document"
-    assert [request.path for request in remote.requests[-4:]] == [
+    assert [request.path for request in remote.requests[-2:]] == [
         "/knowledge-spaces/space-1/sources/source-1",
         "/knowledge-spaces/space-1/sources/source-1/test",
-        "/jobs/job-1",
-        "/knowledge-spaces/space-1/documents/document-1",
     ]
-    assert remote.requests[-2].query == (("knowledgeSpaceId", "space-1"),)
-    assert remote.requests[-1].headers == (("Idempotency-Key", "delete-document-once"),)
-    assert [call["resource_id"] for call in broker.calls[-4:]] == [
-        "source-1",
-        "source-1",
-        "job-1",
-        "document-1",
-    ]
-
-
-def test_deletion_receipt_read_is_scoped_to_the_admitted_knowledge_space() -> None:
-    class DeletionReceiptRemote(RecordingRemote):
-        @override
-        def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> dict[str, JsonValue]:
-            self.requests.append(request)
-            return {
-                "id": "deletion-1",
-                "knowledgeSpaceId": "space-1",
-                "targetType": "logical_document",
-                "targetId": "logical-1",
-                "checkpoint": "completed",
-                "runState": "completed",
-                "createdAt": "2030-01-01T00:00:00Z",
-                "updatedAt": "2030-01-01T00:00:01Z",
-            }
-
-    remote = DeletionReceiptRemote()
-    broker = RecordingBroker()
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
-    receipt = facade.get_deletion_job(
-        tenant_id="tenant-1", account_id="account-1", control_space_id="control-1", job_id="deletion-1"
-    )
-    assert receipt.target_id == "logical-1"
-    assert receipt.run_state == "completed"
-    request = remote.requests[-1]
-    assert request.path == "/deletion-jobs/deletion-1"
-    assert request.query == (("knowledgeSpaceId", "space-1"),)
-    assert request.namespace_id == "tenant-1"
-    assert broker.calls[-1]["resource_id"] == "deletion-1"
-    assert broker.calls[-1]["control_space_id"] == "control-1"
-
-
-def test_logical_document_delete_preserves_initial_row_version() -> None:
-    remote = RecordingRemote()
-    facade = KnowledgeFSDataFacade(broker=RecordingBroker(), remote=remote)  # type: ignore[arg-type]
-
-    deletion = facade.delete_logical_document(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        document_id="document-1",
-        payload=KnowledgeFSLogicalDocumentDeletePayload(expected_revision=0),
-        idempotency_key="delete-logical-once",
-    )
-
-    request = remote.requests[-1]
-    assert deletion.job.target_type == "logical_document"
-    assert request.operation_id == "deleteLogicalDocument"
-    assert request.path == "/knowledge-spaces/space-1/logical-documents/document-1"
-    assert request.payload == {"expectedRevision": 0}
-    assert request.headers == (("Idempotency-Key", "delete-logical-once"),)
+    assert [call["resource_id"] for call in broker.calls[-2:]] == ["source-1", "source-1"]
 
 
 @pytest.mark.parametrize(
@@ -2032,122 +1891,6 @@ def test_logical_document_delete_preserves_initial_row_version() -> None:
             "listDocuments",
             {"cursor": "cursor-1"},
             None,
-        ),
-        (
-            KnowledgeFSDataFacade.list_logical_documents,
-            data_facade_module.KnowledgeFSLogicalDocumentListResponse,
-            "listLogicalDocuments",
-            {"cursor": "cursor-1", "limit": 25, "query": "late report", "status": "processing"},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.resolve_document_reference,
-            data_facade_module.KnowledgeFSResolvedDocumentReferenceResponse,
-            "resolveDocumentReference",
-            {"document_asset_id": "asset-1", "document_asset_version": 7},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.get_logical_document,
-            data_facade_module.KnowledgeFSLogicalDocumentResponse,
-            "getLogicalDocument",
-            {"document_id": "document-1"},
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.delete_logical_document,
-            data_facade_module.KnowledgeFSDurableDeletionAcceptedResponse,
-            "deleteLogicalDocument",
-            {
-                "document_id": "document-1",
-                "payload": PassThroughPayload(),
-                "idempotency_key": "delete-logical-document-once",
-            },
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.get_document,
-            data_facade_module.KnowledgeFSDocumentResponse,
-            "getDocument",
-            {"document_id": "document-1"},
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.list_document_revisions,
-            data_facade_module.KnowledgeFSDocumentRevisionListResponse,
-            "listDocumentRevisions",
-            {"document_id": "document-1", "cursor": "cursor-1", "limit": 1},
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.update_document_metadata,
-            data_facade_module.KnowledgeFSLogicalDocumentResponse,
-            "updateDocumentMetadata",
-            {"document_id": "document-1", "payload": PassThroughPayload()},
-            "document-1",
-        ),
-        (
-            KnowledgeFSDataFacade.bulk_delete_documents,
-            data_facade_module.KnowledgeFSBulkDeletionAcceptedResponse,
-            "bulkDeleteDocuments",
-            {"payload": PassThroughPayload(), "idempotency_key": "bulk-delete-once"},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.reindex_documents,
-            data_facade_module.KnowledgeFSDocumentReindexResponse,
-            "reindexDocuments",
-            {"payload": PassThroughPayload()},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.cancel_compilation_job,
-            data_facade_module.KnowledgeFSDocumentCompilationJobResponse,
-            "cancelCompilationJob",
-            {"job_id": "job-1"},
-            "job-1",
-        ),
-        (
-            KnowledgeFSDataFacade.retry_compilation_job,
-            data_facade_module.KnowledgeFSDocumentCompilationJobResponse,
-            "retryCompilationJob",
-            {"job_id": "job-1"},
-            "job-1",
-        ),
-        (
-            KnowledgeFSDataFacade.get_bulk_job,
-            data_facade_module.KnowledgeFSBulkJobResponse,
-            "getBulkJob",
-            {"job_id": "job-1"},
-            "job-1",
-        ),
-        (
-            KnowledgeFSDataFacade.list_background_tasks,
-            data_facade_module.KnowledgeFSBackgroundTaskListResponse,
-            "listBackgroundTasks",
-            {"cursor": "cursor-1", "limit": 25},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.list_background_tasks,
-            data_facade_module.KnowledgeFSBackgroundTaskListResponse,
-            "listBackgroundTasks",
-            {"limit": 25, "task_ids": "018f0d60-7a49-7cc2-9c1b-5b36f18f2c42"},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.cancel_background_task,
-            data_facade_module.KnowledgeFSBackgroundTaskResponse,
-            "cancelBackgroundTask",
-            {"task_kind": "source", "task_id": "task-1"},
-            "task-1",
-        ),
-        (
-            KnowledgeFSDataFacade.retry_background_task,
-            data_facade_module.KnowledgeFSBackgroundTaskResponse,
-            "retryBackgroundTask",
-            {"task_kind": "document_bulk", "task_id": "task-1"},
-            "task-1",
         ),
         (
             KnowledgeFSDataFacade.get_source,
@@ -2459,226 +2202,3 @@ def test_service_settings_migration_preserves_service_identity_on_every_operatio
         "/knowledge-spaces/space-1/product-settings",
         "/knowledge-spaces/space-1/embedding-profile",
     ]
-
-
-def logical_document(
-    *,
-    active: KnowledgeFSDocumentRevisionResponse | None,
-    status: Literal["deleting", "failed", "pending", "ready"] = "ready",
-) -> KnowledgeFSLogicalDocumentResponse:
-    return KnowledgeFSLogicalDocumentResponse(
-        active=active,
-        active_revision=active.revision if active else None,
-        created_at=datetime.now(UTC),
-        enabled=True,
-        id="logical-1",
-        knowledge_space_id="space-1",
-        row_version=1,
-        status=status,
-        title="Document",
-        updated_at=datetime.now(UTC),
-        user_metadata={},
-    )
-
-
-def revision(
-    *, state: Literal["active", "candidate", "failed", "superseded"] = "active"
-) -> KnowledgeFSDocumentRevisionResponse:
-    return KnowledgeFSDocumentRevisionResponse(
-        activated_at=datetime.now(UTC) if state == "active" else None,
-        content_hash="a" * 64,
-        created_at=datetime.now(UTC),
-        document_asset_id="asset-1",
-        document_asset_version=2,
-        document_id="logical-1",
-        knowledge_space_id="space-1",
-        mime_type="text/markdown",
-        revision=3,
-        size_bytes=4,
-        state=state,
-    )
-
-
-def asset() -> KnowledgeFSDocumentResponse:
-    return KnowledgeFSDocumentResponse(
-        id="asset-1",
-        knowledge_space_id="space-1",
-        filename="page.md",
-        metadata={},
-        mime_type="text/markdown",
-        object_key="tenant/spaces/space-1/documents/page.md",
-        parser_status="parsed",
-        sha256="a" * 64,
-        size_bytes=4,
-        version=2,
-        created_at=datetime.now(UTC),
-    )
-
-
-class FakeDownloadFacade(KnowledgeFSDataFacade):
-    """Serves canned facade reads and records the calls download preparation makes."""
-
-    def __init__(
-        self,
-        *,
-        logical: KnowledgeFSLogicalDocumentResponse,
-        revisions: KnowledgeFSDocumentRevisionListResponse | None = None,
-        document: KnowledgeFSDocumentResponse | None = None,
-    ) -> None:
-        self._logical = logical
-        self._revisions = revisions
-        self._document = document
-        self.get_logical_document_calls: list[dict[str, object]] = []
-        self.list_document_revisions_calls: list[dict[str, object]] = []
-        self.get_document_calls: list[dict[str, object]] = []
-
-    @override
-    def get_logical_document(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, document_id: str
-    ) -> KnowledgeFSLogicalDocumentResponse:
-        self.get_logical_document_calls.append(
-            {
-                "tenant_id": tenant_id,
-                "account_id": account_id,
-                "control_space_id": control_space_id,
-                "document_id": document_id,
-            }
-        )
-        return self._logical
-
-    @override
-    def list_document_revisions(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        document_id: str,
-        cursor: str | None = None,
-        limit: int | None = None,
-    ) -> KnowledgeFSDocumentRevisionListResponse:
-        self.list_document_revisions_calls.append(
-            {
-                "tenant_id": tenant_id,
-                "account_id": account_id,
-                "control_space_id": control_space_id,
-                "document_id": document_id,
-                "cursor": cursor,
-                "limit": limit,
-            }
-        )
-        assert self._revisions is not None
-        return self._revisions
-
-    @override
-    def get_document(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, document_id: str
-    ) -> KnowledgeFSDocumentResponse:
-        self.get_document_calls.append(
-            {
-                "tenant_id": tenant_id,
-                "account_id": account_id,
-                "control_space_id": control_space_id,
-                "document_id": document_id,
-            }
-        )
-        assert self._document is not None
-        return self._document
-
-
-def test_prepare_logical_document_download_resolves_active_asset() -> None:
-    facade = FakeDownloadFacade(logical=logical_document(active=revision()), document=asset())
-
-    result = facade.prepare_logical_document_download(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        document_id="logical-1",
-    )
-
-    assert result.document_id == "logical-1"
-    assert result.object_key == "tenant/spaces/space-1/documents/page.md"
-    assert facade.list_document_revisions_calls == []
-    assert facade.get_document_calls == [
-        {
-            "tenant_id": "tenant-1",
-            "account_id": "account-1",
-            "control_space_id": "control-1",
-            "document_id": "asset-1",
-        }
-    ]
-
-
-def test_prepare_logical_document_download_resolves_latest_failed_revision_without_active_revision() -> None:
-    facade = FakeDownloadFacade(
-        logical=logical_document(active=None, status="failed"),
-        revisions=KnowledgeFSDocumentRevisionListResponse(data=[revision(state="failed")]),
-        document=asset(),
-    )
-
-    result = facade.prepare_logical_document_download(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        document_id="logical-1",
-    )
-
-    assert result.document_id == "logical-1"
-    assert result.object_key == "tenant/spaces/space-1/documents/page.md"
-    assert facade.list_document_revisions_calls == [
-        {
-            "tenant_id": "tenant-1",
-            "account_id": "account-1",
-            "control_space_id": "control-1",
-            "document_id": "logical-1",
-            "cursor": None,
-            "limit": 1,
-        }
-    ]
-
-
-def test_prepare_logical_document_download_rejects_document_without_visible_revision() -> None:
-    facade = FakeDownloadFacade(
-        logical=logical_document(active=None, status="failed"),
-        revisions=KnowledgeFSDocumentRevisionListResponse(data=[]),
-    )
-
-    with pytest.raises(KnowledgeFSProductResourceNotFoundError):
-        facade.prepare_logical_document_download(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            document_id="logical-1",
-        )
-
-
-def test_prepare_logical_document_download_rejects_latest_candidate_revision() -> None:
-    facade = FakeDownloadFacade(
-        logical=logical_document(active=None, status="failed"),
-        revisions=KnowledgeFSDocumentRevisionListResponse(data=[revision(state="candidate")]),
-    )
-
-    with pytest.raises(KnowledgeFSProductResourceNotFoundError):
-        facade.prepare_logical_document_download(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            document_id="logical-1",
-        )
-
-    assert facade.get_document_calls == []
-
-
-def test_prepare_logical_document_download_rejects_pending_document_without_active_revision() -> None:
-    facade = FakeDownloadFacade(logical=logical_document(active=None, status="pending"))
-
-    with pytest.raises(KnowledgeFSProductResourceNotFoundError):
-        facade.prepare_logical_document_download(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            document_id="logical-1",
-        )
-
-    assert facade.list_document_revisions_calls == []
-    assert facade.get_document_calls == []

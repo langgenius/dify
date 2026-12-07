@@ -25,7 +25,9 @@ from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.application import DocumentDetailService
-from services.knowledge_fs.document_detail.contracts import OutlineNode
+from services.knowledge_fs.document_detail.contracts import DocumentRevision, OutlineNode
+from services.knowledge_fs.documents.application import DocumentsService
+from services.knowledge_fs.documents.contracts import LogicalDocument
 from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSGrepQuery, KnowledgeFSListQuery
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload
 from services.knowledge_fs.tidy.application import TidyService
@@ -383,6 +385,7 @@ class KnowledgeAgentMcpServer:
         *,
         facade: KnowledgeFSDataFacade,
         document_detail: DocumentDetailService,
+        documents: DocumentsService,
         tidy: TidyService,
         spaces: KnowledgeAgentSpaces,
         names: KnowledgeAgentSpaceNames,
@@ -391,6 +394,7 @@ class KnowledgeAgentMcpServer:
     ) -> None:
         self._facade = facade
         self._document_detail = document_detail
+        self._documents = documents
         self._tidy = tidy
         self._spaces = spaces
         self._names = names
@@ -662,13 +666,20 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_list_documents(self, scope: _Scope, args: _ListDocumentsArgs) -> dict[str, Any]:
-        response = self._facade.list_logical_documents(**scope, cursor=args.cursor, limit=args.limit or 50)
+        response = self._documents.list_logical_documents(
+            context=_request_context(scope),
+            control_space_id=scope["control_space_id"],
+            cursor=args.cursor,
+            limit=args.limit or 50,
+            query=None,
+            status=None,
+        )
         return {
             "documents": [self._document_summary(args.knowledge_base_id, document) for document in response.data],
             **_page(response.next_cursor, False),
         }
 
-    def _document_summary(self, knowledge_base_id: str, document: Any) -> dict[str, Any]:
+    def _document_summary(self, knowledge_base_id: str, document: LogicalDocument) -> dict[str, Any]:
         active = document.active
         return {
             "id": document.id,
@@ -685,15 +696,19 @@ class KnowledgeAgentMcpServer:
         }
 
     def _tool_get_document(self, scope: _Scope, args: _DocumentArgs) -> dict[str, Any]:
-        document = self._facade.get_logical_document(**scope, document_id=args.document_id)
+        document = self._documents.get_logical_document(
+            context=_request_context(scope), control_space_id=scope["control_space_id"], document_id=args.document_id
+        )
         return {
             **self._document_summary(args.knowledge_base_id, document),
             "createdAt": str(document.created_at),
             "metadata": document.user_metadata or {},
         }
 
-    def _active(self, scope: _Scope, args: _DocumentArgs) -> Any:
-        document = self._facade.get_logical_document(**scope, document_id=args.document_id)
+    def _active(self, scope: _Scope, args: _DocumentArgs) -> DocumentRevision:
+        document = self._documents.get_logical_document(
+            context=_request_context(scope), control_space_id=scope["control_space_id"], document_id=args.document_id
+        )
         if document.active is None:
             raise KnowledgeAgentToolError("This document has no readable revision yet (it may still be processing).")
         return document.active
