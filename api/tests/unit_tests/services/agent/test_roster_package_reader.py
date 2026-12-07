@@ -244,10 +244,33 @@ def test_file_resource_rejects_invalid_metadata(overrides: dict[str, object], me
         RosterAgentPackageFile.model_validate(values)
 
 
+def _soul_with_version(soul_version: int) -> AgentSoulConfig:
+    return AgentSoulConfig.model_validate(
+        {
+            "schema_version": soul_version,
+            "config_skills": [{"name": "research", "file_id": "s_000001"}],
+            "config_files": [
+                {
+                    "name": "guide.pdf",
+                    "file_kind": "tool_file",
+                    "file_id": "f_000001",
+                }
+            ],
+        }
+    )
+
+
 def test_manifest_rejects_unsupported_soul_version() -> None:
     manifest = _manifest(skill_payload=_skill_archive(), file_payload=b"pdf-content")
     with pytest.raises(ValueError, match="unsupported Agent Soul schema version"):
-        manifest.validate_apps({"app.yaml": _package_app(AgentSoulConfig(schema_version=2))})
+        manifest.validate_apps({"app.yaml": _package_app(_soul_with_version(3))})
+
+
+@pytest.mark.parametrize("soul_version", [1, 2])
+def test_manifest_accepts_supported_soul_versions(soul_version: int) -> None:
+    manifest = _manifest(skill_payload=_skill_archive(), file_payload=b"pdf-content")
+
+    manifest.validate_apps({"app.yaml": _package_app(_soul_with_version(soul_version))})
 
 
 @pytest.mark.parametrize(
