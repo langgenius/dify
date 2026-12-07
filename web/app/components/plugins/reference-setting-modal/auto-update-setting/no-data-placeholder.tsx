@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -33,4 +33,4 @@ const NoDataPlaceholder: FC<Props> = ({ className, noPlugins }) => {
   )
 }
 
-export default React.memo(NoDataPlaceholder)
+export default memo(NoDataPlaceholder)

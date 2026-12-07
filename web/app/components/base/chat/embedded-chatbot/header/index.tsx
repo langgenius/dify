@@ -1,12 +1,11 @@
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import type { Theme } from '../theme/theme'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ViewFormDropdown from '@/app/components/base/chat/embedded-chatbot/inputs-form/view-form-dropdown'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
@@ -19,7 +18,7 @@ import { CssTransform } from '../theme/utils'
 type IHeaderProps = {
   isBelowSm?: boolean
   allowResetChat?: boolean
-  customerIcon?: React.ReactNode
+  customerIcon?: ReactNode
   title: string
   theme?: Theme
   onCreateNewChat?: () => void
@@ -260,4 +259,4 @@ const Header: FC<IHeaderProps> = ({
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

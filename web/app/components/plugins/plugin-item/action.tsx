@@ -11,8 +11,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
@@ -140,4 +139,4 @@ const Action: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Action)
+export default memo(Action)

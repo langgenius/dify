@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import type { FormInputItem } from '../types'
-import * as React from 'react'
+import { memo } from 'react'
 import InputField from '@/app/components/base/prompt-editor/plugins/hitl-input-block/input-field'
 
 type Props = Readonly<{
@@ -22,4 +22,4 @@ const AddInputField: FC<Props> = ({ nodeId, unavailableVariableNames, onSave, on
     />
   )
 }
-export default React.memo(AddInputField)
+export default memo(AddInputField)

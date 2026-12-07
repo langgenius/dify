@@ -90,6 +90,18 @@ export const webReactOverrides = [
       'no-barrel-files/no-barrel-files': 'error',
       ...tanstackQueryRules,
       'dify/no-query-data-type-parameters': 'error',
+      'unicorn/import-style': [
+        'error',
+        {
+          extendDefaultStyles: false,
+          styles: {
+            react: { named: true },
+            'react-dom': { named: true },
+            'react-dom/client': { named: true },
+            'react-dom/server': { named: true },
+          },
+        },
+      ],
       'react/only-export-components': [
         'error',
         {

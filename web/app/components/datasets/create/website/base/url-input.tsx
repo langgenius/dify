@@ -1,8 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import Input from './text-input'
@@ -35,4 +34,4 @@ const UrlInput: FC<Props> = ({ isRunning, onRun }) => {
     </div>
   )
 }
-export default React.memo(UrlInput)
+export default memo(UrlInput)

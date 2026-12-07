@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import type { Dependency, InstallStatus, Plugin, VersionProps } from '../../types'
 import type { InstallBundleCompleteCallback } from './index'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { InstallStep } from '../../types'
 import Install from './steps/install'
 import Installed from './steps/installed'
@@ -65,4 +64,4 @@ const ReadyToInstall: FC<Props> = ({
     </>
   )
 }
-export default React.memo(ReadyToInstall)
+export default memo(ReadyToInstall)

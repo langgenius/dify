@@ -7,8 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SimplePieChart from '@/app/components/base/simple-pie-chart'
 import { toast } from '@/app/notifications'
@@ -194,4 +193,4 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
     </div>
   )
 }
-export default React.memo(CSVUploader)
+export default memo(CSVUploader)

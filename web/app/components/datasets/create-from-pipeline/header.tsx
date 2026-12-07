@@ -1,10 +1,11 @@
+import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
 
-const Header = ({ backLinkRef }: { backLinkRef: React.RefObject<HTMLAnchorElement | null> }) => {
+const Header = ({ backLinkRef }: { backLinkRef: RefObject<HTMLAnchorElement | null> }) => {
   const { t } = useTranslation(['datasetPipeline'])
 
   return (
@@ -26,4 +27,4 @@ const Header = ({ backLinkRef }: { backLinkRef: React.RefObject<HTMLAnchorElemen
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

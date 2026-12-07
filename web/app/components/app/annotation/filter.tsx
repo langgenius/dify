@@ -1,7 +1,7 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, JSX } from 'react'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
@@ -14,7 +14,7 @@ type IFilterProps = {
   appId: string
   queryParams: QueryParam
   setQueryParams: (v: QueryParam) => void
-  children: React.JSX.Element
+  children: JSX.Element
 }
 
 const Filter: FC<IFilterProps> = ({ appId, queryParams, setQueryParams, children }) => {
@@ -39,4 +39,4 @@ const Filter: FC<IFilterProps> = ({ appId, queryParams, setQueryParams, children
     </div>
   )
 }
-export default React.memo(Filter)
+export default memo(Filter)

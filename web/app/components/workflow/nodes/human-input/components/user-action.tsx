@@ -1,8 +1,7 @@
-import type { FC } from 'react'
+import type { ChangeEvent, FC } from 'react'
 import type { UserAction } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { HUMAN_INPUT_TIMEOUT_HANDLE } from '../shared/constants'
@@ -22,7 +21,7 @@ type UserActionItemProps = {
 const UserActionItem: FC<UserActionItemProps> = ({ data, onChange, onDelete, readonly }) => {
   const { t } = useTranslation(['common', 'workflowHumanInput', 'workflow'])
 
-  const handleIDChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleIDChange = (e: ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value
     if (!value.trim()) {
       onChange({ ...data, id: '' })
@@ -69,7 +68,7 @@ const UserActionItem: FC<UserActionItemProps> = ({ data, onChange, onDelete, rea
     if (sanitized) onChange({ ...data, id: sanitized })
   }
 
-  const handleTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleTextChange = (e: ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value
     if (value.length > ACTION_VALUE_MAX_LENGTH) {
       value = value.slice(0, ACTION_VALUE_MAX_LENGTH)

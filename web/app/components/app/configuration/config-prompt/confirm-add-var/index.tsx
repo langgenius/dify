@@ -1,8 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useId, useRef } from 'react'
+import { memo, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarHighlight from '../../base/var-highlight'
 
@@ -85,4 +84,4 @@ const ConfirmAddVar: FC<IConfirmAddVarProps> = ({
     </div>
   )
 }
-export default React.memo(ConfirmAddVar)
+export default memo(ConfirmAddVar)

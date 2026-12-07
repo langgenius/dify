@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
+import { memo } from 'react'
 import { InputVarType } from '../../../types'
 
 type Props = Readonly<{
@@ -44,4 +44,4 @@ const InputVarTypeIcon: FC<Props> = ({ className, type }) => {
     />
   )
 }
-export default React.memo(InputVarTypeIcon)
+export default memo(InputVarTypeIcon)

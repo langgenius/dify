@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import type { PluginCategoryEnum } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInstalledPluginList } from '@/service/use-plugins'
 import NoPluginSelected from './no-plugin-selected'
@@ -110,4 +109,4 @@ const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCate
     </div>
   )
 }
-export default React.memo(PluginsPicker)
+export default memo(PluginsPicker)

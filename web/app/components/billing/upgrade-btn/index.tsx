@@ -5,7 +5,7 @@ import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   pricingQueryParamName,
@@ -93,4 +93,4 @@ const UpgradeBtn: FC<Props> = ({
     </PremiumBadgeButton>
   )
 }
-export default React.memo(UpgradeBtn)
+export default memo(UpgradeBtn)

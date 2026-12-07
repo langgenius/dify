@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import type { Timeout as TimeoutPayloadType } from '../../types'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -115,4 +115,4 @@ const Timeout: FC<Props> = ({ readonly, payload, onChange }) => {
     </FieldCollapse>
   )
 }
-export default React.memo(Timeout)
+export default memo(Timeout)

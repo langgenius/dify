@@ -1,6 +1,7 @@
+import type { ReactElement } from 'react'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { createRef, useState } from 'react'
 import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
@@ -9,7 +10,7 @@ import { WorkflowContext } from '../../store/workflow'
 import { BlockSelectorPanels } from '../tabs'
 import { TabType } from '../types'
 
-const render = (ui: React.ReactElement) =>
+const render = (ui: ReactElement) =>
   renderWithConsoleQuery(
     <WorkflowContext value={createTestWorkflowStore()}>{ui}</WorkflowContext>,
     { systemFeatures: { enable_marketplace: true } },
@@ -104,7 +105,7 @@ describe('Tabs', () => {
 
   const baseProps = {
     defaultTab: TabType.Start,
-    searchInputRef: React.createRef<HTMLInputElement>(),
+    searchInputRef: createRef<HTMLInputElement>(),
     onSelect: vi.fn(),
     onRequestClose: vi.fn(),
     blocks: [],
@@ -162,7 +163,7 @@ describe('Tabs', () => {
     const user = userEvent.setup()
 
     function Harness() {
-      const [tabs, setTabs] = React.useState(baseProps.tabs)
+      const [tabs, setTabs] = useState(baseProps.tabs)
 
       return (
         <>

@@ -16,8 +16,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
@@ -54,14 +53,14 @@ const FormItem: FC<Props> = ({
   ]
 
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
-  const labelId = React.useId()
+  const labelId = useId()
   const { type } = payload
-  const focusTargetRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
-  React.useEffect(() => {
+  const focusTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  useEffect(() => {
     if (focusOnMount) focusTargetRef.current?.focus()
   }, [focusOnMount, type])
   const fileSettings = useHooksStore((s) => s.fileSettings)
-  const jsonSchemaPlaceholder = React.useMemo(() => {
+  const jsonSchemaPlaceholder = useMemo(() => {
     const schema = (payload as any)?.json_schema
     if (!schema) return ''
     return typeof schema === 'string' ? schema : JSON.stringify(schema, null, 2)
@@ -423,4 +422,4 @@ const FormItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(FormItem)
+export default memo(FormItem)

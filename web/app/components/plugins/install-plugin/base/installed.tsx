@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import type { Plugin, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge/index'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
@@ -153,4 +153,4 @@ const Installed: FC<Props> = ({
     </>
   )
 }
-export default React.memo(Installed)
+export default memo(Installed)

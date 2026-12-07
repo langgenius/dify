@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -99,4 +98,4 @@ const Operation: FC<Props> = ({
     </Menu>
   )
 }
-export default React.memo(Operation)
+export default memo(Operation)

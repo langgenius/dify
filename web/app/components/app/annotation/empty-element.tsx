@@ -1,6 +1,6 @@
 'use client'
 import type { FC, SVGProps } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const ThreeDotsIcon = ({ className }: SVGProps<SVGElement>) => {
@@ -41,4 +41,4 @@ const EmptyElement: FC = () => {
     </div>
   )
 }
-export default React.memo(EmptyElement)
+export default memo(EmptyElement)

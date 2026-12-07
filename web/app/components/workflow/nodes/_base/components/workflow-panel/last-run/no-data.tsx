@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SingleRunButton from '../../single-run-button'
 
@@ -32,4 +32,4 @@ const NoData: FC<Props> = ({ canSingleRun, onSingleRun, disabledReason }) => {
     </div>
   )
 }
-export default React.memo(NoData)
+export default memo(NoData)

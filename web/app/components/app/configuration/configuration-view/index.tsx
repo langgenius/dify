@@ -26,7 +26,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { produce } from 'immer'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppPublisher from '@/app/components/app/app-publisher/features-wrapper'
 import Config from '@/app/components/app/configuration/config'
@@ -305,4 +305,4 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
   )
 }
 
-export default React.memo(ConfigurationView)
+export default memo(ConfigurationView)

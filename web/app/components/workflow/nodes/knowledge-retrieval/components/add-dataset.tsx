@@ -1,8 +1,7 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FC } from 'react'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SelectDataset from '@/app/components/app/configuration/dataset-config/select-dataset'
 
@@ -43,4 +42,4 @@ const AddDataset: FC<Props> = ({ selectedIds, modal, onChange }) => {
     </div>
   )
 }
-export default React.memo(AddDataset)
+export default memo(AddDataset)

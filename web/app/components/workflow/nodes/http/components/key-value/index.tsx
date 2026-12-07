@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import type { KeyValue } from '../../types'
-import * as React from 'react'
+import { memo } from 'react'
 import KeyValueEdit from './key-value-edit'
 
 type Props = Readonly<{
@@ -61,4 +61,4 @@ const KeyValueList: FC<Props> = ({
   //   onSwitchToKeyValueEdit={toggleKeyValueEdit}
   // />
 }
-export default React.memo(KeyValueList)
+export default memo(KeyValueList)

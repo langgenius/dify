@@ -1,8 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { memo, useEffect } from 'react'
 
 type IConfigStringProps = {
   id?: string
@@ -34,4 +33,4 @@ const ConfigString: FC<IConfigStringProps> = ({ id, value, onChange, maxLength }
   )
 }
 
-export default React.memo(ConfigString)
+export default memo(ConfigString)

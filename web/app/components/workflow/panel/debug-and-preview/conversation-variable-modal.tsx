@@ -8,8 +8,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { capitalize } from 'es-toolkit/string'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -45,9 +44,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
   const { formatTime } = useTimestamp()
   const varList = useStore((s) => s.conversationVariables)
   const appID = useAtomValue(editorAppIdAtom)
-  const [currentVar, setCurrentVar] = React.useState<ConversationVariable | undefined>(
-    () => varList[0],
-  )
+  const [currentVar, setCurrentVar] = useState<ConversationVariable | undefined>(() => varList[0])
   const { data: latestValues } = useQuery(
     consoleQuery.apps.byAppId.conversationVariables.get.queryOptions({
       input:
@@ -63,7 +60,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
   const updatedAt = latestVariable?.updated_at
   const copyResetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(copyResetTimer.current), [])
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [isCopied, setIsCopied] = useState(false)
   const handleCopy = useCallback(() => {
     copy(currentValue)
     setIsCopied(true)

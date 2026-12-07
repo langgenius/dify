@@ -4,8 +4,7 @@ import type {
 } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Attachment } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import ImageList from '../../common/image-list'
@@ -139,4 +138,4 @@ const Records = ({ records, isPlaceholderData, onClickRecord }: RecordsProps) =>
   )
 }
 
-export default React.memo(Records)
+export default memo(Records)

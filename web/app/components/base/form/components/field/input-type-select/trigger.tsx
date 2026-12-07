@@ -1,5 +1,5 @@
 import type { FileTypeSelectOption } from './types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputTypeIcon from './input-type-icon'
 
@@ -24,4 +24,4 @@ const Trigger = ({ option }: TriggerProps) => {
   )
 }
 
-export default React.memo(Trigger)
+export default memo(Trigger)

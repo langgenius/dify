@@ -1,6 +1,6 @@
 import type { RelatedAppListResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import LinkedAppsPanel from '@/app/components/base/linked-apps-panel'
 import NoLinkedAppsPanel from '../no-linked-apps-panel'
@@ -67,4 +67,4 @@ const Statistics = ({ expand, documentCount, relatedApps }: StatisticsProps) => 
   )
 }
 
-export default React.memo(Statistics)
+export default memo(Statistics)

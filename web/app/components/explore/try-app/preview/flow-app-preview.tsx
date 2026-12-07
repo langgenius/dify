@@ -4,7 +4,7 @@ import type { FC } from 'react'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { BlockEnum } from '@/app/components/workflow/types'
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
@@ -176,4 +176,4 @@ const FlowAppPreview: FC<Props> = ({ appId, className }) => {
     </div>
   )
 }
-export default React.memo(FlowAppPreview)
+export default memo(FlowAppPreview)

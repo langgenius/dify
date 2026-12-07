@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IAppUnavailableProps = {
@@ -38,4 +38,4 @@ const AppUnavailable: FC<IAppUnavailableProps> = ({
     </div>
   )
 }
-export default React.memo(AppUnavailable)
+export default memo(AppUnavailable)

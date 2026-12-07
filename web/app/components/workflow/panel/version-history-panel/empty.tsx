@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type EmptyProps = {
@@ -27,4 +27,4 @@ const Empty: FC<EmptyProps> = ({ onResetFilter }) => {
   )
 }
 
-export default React.memo(Empty)
+export default memo(Empty)

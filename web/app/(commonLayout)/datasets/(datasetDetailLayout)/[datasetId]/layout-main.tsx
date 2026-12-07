@@ -1,12 +1,11 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import DatasetDetailContext from '@/context/dataset-detail'
@@ -25,7 +24,7 @@ import { getHttpErrorStatus } from '@/service/http-error'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
 type IAppDetailLayoutProps = {
-  children: React.ReactNode
+  children: ReactNode
   datasetId: string
 }
 
@@ -109,7 +108,7 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     }),
   )
   const shouldRedirect = shouldRedirectToDatasetList(error)
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(datasetRes?.permission_keys, {
         currentUserId,
@@ -199,4 +198,4 @@ const DatasetDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     </div>
   )
 }
-export default React.memo(DatasetDetailLayout)
+export default memo(DatasetDetailLayout)

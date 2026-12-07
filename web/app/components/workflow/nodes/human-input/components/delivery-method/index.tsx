@@ -1,8 +1,9 @@
+import type { FC } from 'react'
 import type { DeliveryMethod, DeliveryMethodType, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { produce } from 'immer'
-import * as React from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodesSyncDraft } from '../../../../hooks/use-nodes-sync-draft'
 import MethodItem from './method-item'
@@ -22,7 +23,7 @@ type Props = Readonly<{
   readonly?: boolean
 }>
 
-const DeliveryMethodForm: React.FC<Props> = ({
+const DeliveryMethodForm: FC<Props> = ({
   nodeId,
   value,
   nodesOutputVars,
@@ -32,7 +33,7 @@ const DeliveryMethodForm: React.FC<Props> = ({
   onChange,
   readonly,
 }) => {
-  const deliveryLabelId = React.useId()
+  const deliveryLabelId = useId()
 
   const { t } = useTranslation(['workflowHumanInput'])
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
@@ -56,7 +57,7 @@ const DeliveryMethodForm: React.FC<Props> = ({
     onChange(newMethods)
   }
 
-  const [showUpgradeModal, setShowUpgradeModal] = React.useState(false)
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false)
   const handleShowUpgradeModal = () => {
     setShowUpgradeModal(true)
   }

@@ -14,8 +14,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { intersectionBy } from 'es-toolkit/compat'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -363,4 +362,4 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
     </FeaturePanel>
   )
 }
-export default React.memo(DatasetConfig)
+export default memo(DatasetConfig)

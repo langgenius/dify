@@ -1,8 +1,8 @@
+import type { ReactNode } from 'react'
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveEffectVarConfirm from '@/app/components/workflow/nodes/_base/components/remove-effect-var-confirm'
 import FieldListContainer from './field-list-container'
@@ -10,7 +10,7 @@ import { useFieldList } from './hooks'
 
 type FieldListProps = {
   nodeId: string
-  LabelRightContent: React.ReactNode
+  LabelRightContent: ReactNode
   inputFields: InputVar[]
   handleInputFieldsChange: (key: string, value: InputVar[]) => void
   readonly?: boolean
@@ -79,4 +79,4 @@ const FieldList = ({
   )
 }
 
-export default React.memo(FieldList)
+export default memo(FieldList)

@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type Props = Readonly<{
   type: 'edit' | 'variable'
@@ -28,4 +28,4 @@ const TagLabel: FC<Props> = ({ type, children, className, onClick }) => {
     </Component>
   )
 }
-export default React.memo(TagLabel)
+export default memo(TagLabel)

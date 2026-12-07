@@ -2,8 +2,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VarInInspect } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { getProcessedFiles } from '@/app/components/base/file-uploader/utils'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import BoolValue from '../panel/chat-variable-panel/components/bool-value'
@@ -240,4 +239,4 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
   )
 }
 
-export default React.memo(ValueContent)
+export default memo(ValueContent)

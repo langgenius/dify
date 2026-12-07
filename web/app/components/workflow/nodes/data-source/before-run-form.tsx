@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import type { CustomRunFormProps } from './types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import LocalFile from '@/app/components/datasets/documents/create-from-pipeline/data-source/local-file'
 import OnlineDocuments from '@/app/components/datasets/documents/create-from-pipeline/data-source/online-documents'
@@ -112,4 +111,4 @@ const BeforeRunFormWrapper = (props: CustomRunFormProps) => {
   )
 }
 
-export default React.memo(BeforeRunFormWrapper)
+export default memo(BeforeRunFormWrapper)

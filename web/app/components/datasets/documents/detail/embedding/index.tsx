@@ -2,8 +2,7 @@ import type { FC } from 'react'
 import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -132,4 +131,4 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     </>
   )
 }
-export default React.memo(EmbeddingDetail)
+export default memo(EmbeddingDetail)

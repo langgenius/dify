@@ -1,21 +1,20 @@
 import type { TextareaProps } from '@langgenius/dify-ui/textarea'
-import type { FC } from 'react'
+import type { FC, RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import { ChunkingMode } from '@/models/datasets'
 type IAutoResizeTextAreaProps = Omit<TextareaProps, 'defaultValue' | 'onValueChange' | 'value'> & {
   value: string
   onValueChange: (value: string) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  labelRef: React.RefObject<HTMLDivElement | null>
+  containerRef: RefObject<HTMLDivElement | null>
+  labelRef: RefObject<HTMLDivElement | null>
   focusOnMount?: boolean
 }
 
-const AutoResizeTextArea: FC<IAutoResizeTextAreaProps> = React.memo(
+const AutoResizeTextArea: FC<IAutoResizeTextAreaProps> = memo(
   ({
     className,
     placeholder,
@@ -94,13 +93,13 @@ type IQATextAreaProps = {
   isEditMode?: boolean
 }
 
-const QATextArea: FC<IQATextAreaProps> = React.memo(
+const QATextArea: FC<IQATextAreaProps> = memo(
   ({ question, answer, onQuestionChange, onAnswerChange, isEditMode = true }) => {
     const { t } = useTranslation(['datasetDocuments'])
     const containerRef = useRef<HTMLDivElement>(null)
     const labelRef = useRef<HTMLDivElement>(null)
-    const questionLabelId = React.useId()
-    const answerLabelId = React.useId()
+    const questionLabelId = useId()
+    const answerLabelId = useId()
 
     return (
       <div ref={containerRef} className="h-full overflow-hidden">
@@ -203,4 +202,4 @@ const ChunkContent: FC<IChunkContentProps> = ({
 
 ChunkContent.displayName = 'ChunkContent'
 
-export default React.memo(ChunkContent)
+export default memo(ChunkContent)

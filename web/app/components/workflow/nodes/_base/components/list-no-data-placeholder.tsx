@@ -1,9 +1,9 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import type { FC, ReactNode } from 'react'
+import { memo } from 'react'
 
 type Props = Readonly<{
-  children: React.ReactNode
+  children: ReactNode
 }>
 
 const ListNoDataPlaceholder: FC<Props> = ({ children }) => {
@@ -13,4 +13,4 @@ const ListNoDataPlaceholder: FC<Props> = ({ children }) => {
     </div>
   )
 }
-export default React.memo(ListNoDataPlaceholder)
+export default memo(ListNoDataPlaceholder)

@@ -1,8 +1,7 @@
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
 import { useParams } from '@/next/navigation'
@@ -79,4 +78,4 @@ const Actions = ({
   )
 }
 
-export default React.memo(Actions)
+export default memo(Actions)

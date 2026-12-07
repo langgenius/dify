@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IAutomaticBtnProps = {
@@ -17,4 +17,4 @@ const AutomaticBtn: FC<IAutomaticBtnProps> = ({ onClick }) => {
     </Button>
   )
 }
-export default React.memo(AutomaticBtn)
+export default memo(AutomaticBtn)

@@ -10,7 +10,7 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from '@langgenius/dify-ui/number-field'
-import * as React from 'react'
+import { memo } from 'react'
 import Datepicker from '../base/date-picker'
 import { DataType } from '../types'
 
@@ -74,4 +74,4 @@ const InputCombined: FC<Props> = ({
     />
   )
 }
-export default React.memo(InputCombined)
+export default memo(InputCombined)

@@ -4,8 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type Props = Readonly<{
@@ -96,4 +95,4 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
   )
 }
 
-export default React.memo(CSVUploader)
+export default memo(CSVUploader)

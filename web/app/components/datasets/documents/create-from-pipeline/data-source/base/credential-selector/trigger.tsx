@@ -1,6 +1,6 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { CredentialIcon } from '@/app/components/datasets/common/credential-icon'
 
 type TriggerProps = {
@@ -30,4 +30,4 @@ const Trigger = ({ currentCredential, isOpen }: TriggerProps) => {
   )
 }
 
-export default React.memo(Trigger)
+export default memo(Trigger)

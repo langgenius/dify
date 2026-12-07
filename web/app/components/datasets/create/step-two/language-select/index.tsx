@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { memo } from 'react'
 import { languages } from '@/i18n/language'
 
 type ILanguageSelectProps = {
@@ -52,4 +52,4 @@ const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, d
     </Select>
   )
 }
-export default React.memo(LanguageSelect)
+export default memo(LanguageSelect)

@@ -1,9 +1,8 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, MouseEvent } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import formatNodeList from '@/app/components/workflow/run/utils/format-log'
@@ -50,7 +49,7 @@ const TracingList: FC<TracingListProps> = ({
     setHoveredParallel(id)
   }, [])
 
-  const handleParallelMouseLeave = useCallback((e: React.MouseEvent) => {
+  const handleParallelMouseLeave = useCallback((e: MouseEvent) => {
     setHoveredParallel(getHoveredParallelId(e.relatedTarget))
   }, [])
 

@@ -10,8 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -93,4 +92,4 @@ const EditModal: FC<Props> = ({ isShow, saveLoading, data, onClose, onSave }) =>
   )
 }
 
-export default React.memo(EditModal)
+export default memo(EditModal)

@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { memo } from 'react'
 import { VarType } from '@/app/components/workflow/types'
 
 type Props = Readonly<{
@@ -71,4 +71,4 @@ const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange })
     </div>
   )
 }
-export default React.memo(VarReferencePicker)
+export default memo(VarReferencePicker)

@@ -11,8 +11,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ADD_EXTERNAL_DATA_TOOL } from '@/app/components/app/configuration/config-var'
 import AutomaticBtn from '@/app/components/app/configuration/config/automatic/automatic-btn'
@@ -73,9 +72,8 @@ const Prompt: FC<ISimplePromptInput> = ({
   } = useDebugConfigurationContext()
   const [toolDialog] = useState(() => createDialogHandle<(name: string) => void>())
 
-  const [newPromptVariables, setNewPromptVariables] =
-    React.useState<PromptVariable[]>(promptVariables)
-  const [newTemplates, setNewTemplates] = React.useState('')
+  const [newPromptVariables, setNewPromptVariables] = useState<PromptVariable[]>(promptVariables)
+  const [newTemplates, setNewTemplates] = useState('')
   const [isShowConfirmAddVar, { setTrue: showConfirmAddVar, setFalse: hideConfirmAddVar }] =
     useBoolean(false)
 
@@ -306,4 +304,4 @@ const Prompt: FC<ISimplePromptInput> = ({
   )
 }
 
-export default React.memo(Prompt)
+export default memo(Prompt)

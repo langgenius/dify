@@ -1,5 +1,6 @@
+import type { RefObject } from 'react'
 import { useThrottleFn } from 'ahooks'
-import * as React from 'react'
+import { useState } from 'react'
 
 export const ScrollPosition = {
   belowTheWrap: 'belowTheWrap',
@@ -10,13 +11,11 @@ export const ScrollPosition = {
 export type ScrollPosition = (typeof ScrollPosition)[keyof typeof ScrollPosition]
 
 type Params = {
-  wrapElemRef: React.RefObject<HTMLElement | null>
-  nextToStickyELemRef: React.RefObject<HTMLElement | null>
+  wrapElemRef: RefObject<HTMLElement | null>
+  nextToStickyELemRef: RefObject<HTMLElement | null>
 }
 const useStickyScroll = ({ wrapElemRef, nextToStickyELemRef }: Params) => {
-  const [scrollPosition, setScrollPosition] = React.useState<ScrollPosition>(
-    ScrollPosition.belowTheWrap,
-  )
+  const [scrollPosition, setScrollPosition] = useState<ScrollPosition>(ScrollPosition.belowTheWrap)
   const { run: handleScroll } = useThrottleFn(
     () => {
       const wrapDom = wrapElemRef.current

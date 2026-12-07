@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import type { CrawlOptions } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from '../base/checkbox-with-label'
 import Field from '../base/field'
@@ -82,4 +81,4 @@ const Options: FC<Props> = ({ className = '', payload, onChange }) => {
     </div>
   )
 }
-export default React.memo(Options)
+export default memo(Options)

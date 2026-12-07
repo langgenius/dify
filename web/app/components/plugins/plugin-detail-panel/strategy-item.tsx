@@ -5,7 +5,6 @@ import type {
   AgentStrategyProviderIdentity,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useId, useState } from 'react'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import StrategyDetailPanel from './strategy-detail'

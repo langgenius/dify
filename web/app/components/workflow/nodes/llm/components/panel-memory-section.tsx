@@ -3,7 +3,7 @@ import type { LLMNodeType } from '../types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import MemoryConfig from '@/app/components/workflow/nodes/_base/components/memory-config'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
@@ -55,8 +55,8 @@ const PanelMemorySection: FC<Props> = ({
   handleSyeQueryChange,
   handleMemoryChange,
 }) => {
-  const userLabelId = React.useId()
-  const memoryLabelId = React.useId()
+  const userLabelId = useId()
+  const memoryLabelId = useId()
 
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const isSnippetFlow = resourceKind === 'snippet'
@@ -140,4 +140,4 @@ const PanelMemorySection: FC<Props> = ({
   )
 }
 
-export default React.memo(PanelMemorySection)
+export default memo(PanelMemorySection)

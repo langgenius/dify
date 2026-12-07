@@ -1,6 +1,5 @@
 import type { PipelineInputVarType } from '@/models/pipeline'
 import { useSelector } from '@tanstack/react-form'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { withForm } from '@/app/components/base/form'
 import { useHiddenFieldNames } from './hooks'

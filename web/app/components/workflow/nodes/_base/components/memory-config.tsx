@@ -15,8 +15,7 @@ import {
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { MemoryRole } from '../../../types'
@@ -222,4 +221,4 @@ const MemoryConfig: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(MemoryConfig)
+export default memo(MemoryConfig)

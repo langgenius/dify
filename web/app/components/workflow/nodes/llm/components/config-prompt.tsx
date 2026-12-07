@@ -4,8 +4,7 @@ import type { ModelConfig, PromptItem, ValueSelector, Var, Variable } from '../.
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
@@ -311,4 +310,4 @@ const ConfigPrompt: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(ConfigPrompt)
+export default memo(ConfigPrompt)

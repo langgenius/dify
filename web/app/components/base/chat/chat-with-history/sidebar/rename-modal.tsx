@@ -12,8 +12,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IRenameModalProps = {
@@ -69,4 +68,4 @@ const RenameModal: FC<IRenameModalProps> = ({ isShow, saveLoading, name, onClose
     </Dialog>
   )
 }
-export default React.memo(RenameModal)
+export default memo(RenameModal)

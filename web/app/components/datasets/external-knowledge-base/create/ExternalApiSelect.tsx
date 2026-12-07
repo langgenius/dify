@@ -1,5 +1,5 @@
+import type { FC } from 'react'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -16,7 +16,7 @@ type ExternalApiSelectProps = {
   onSelect: (item: ApiItem) => void
 }
 
-const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
+const ExternalApiSelect: FC<ExternalApiSelectProps> = ({
   'aria-labelledby': ariaLabelledBy,
   items,
   value,

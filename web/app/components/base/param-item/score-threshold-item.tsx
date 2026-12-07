@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ParamItem from '.'
 
@@ -60,4 +60,4 @@ const ScoreThresholdItem: FC<Props> = ({
     />
   )
 }
-export default React.memo(ScoreThresholdItem)
+export default memo(ScoreThresholdItem)

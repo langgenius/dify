@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import Field from './field'
 
 type Props = Readonly<{
@@ -29,4 +29,4 @@ const ShowPanel: FC<Props> = ({ payload, rootClassName }) => {
     </div>
   )
 }
-export default React.memo(ShowPanel)
+export default memo(ShowPanel)

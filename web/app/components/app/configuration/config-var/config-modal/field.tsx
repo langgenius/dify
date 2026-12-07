@@ -1,7 +1,7 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -12,7 +12,7 @@ type Props = Readonly<{
   isOptional?: boolean
   errorMessage?: string
   errorId?: string
-  children: React.JSX.Element
+  children: JSX.Element
 }>
 
 const Field: FC<Props> = ({
@@ -50,4 +50,4 @@ const Field: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

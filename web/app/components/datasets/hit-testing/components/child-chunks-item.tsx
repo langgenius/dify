@@ -1,7 +1,7 @@
 'use client'
 import type { HitTestingChildChunk } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { SliceContent } from '../../formatted-text/flavours/shared'
 import { Score } from './score'
 
@@ -27,4 +27,4 @@ const ChildChunks: FC<Props> = ({ payload, isShowAll }) => {
     </div>
   )
 }
-export default React.memo(ChildChunks)
+export default memo(ChildChunks)

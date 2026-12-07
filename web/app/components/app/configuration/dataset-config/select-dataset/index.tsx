@@ -14,8 +14,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import Badge from '@/app/components/base/badge'
@@ -230,4 +229,4 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
     </Dialog>
   )
 }
-export default React.memo(SelectDataSet)
+export default memo(SelectDataSet)

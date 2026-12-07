@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
@@ -116,4 +115,4 @@ const FileTypeItem: FC<Props> = ({
   )
 }
 
-export default React.memo(FileTypeItem)
+export default memo(FileTypeItem)

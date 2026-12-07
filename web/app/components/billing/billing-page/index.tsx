@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -31,9 +31,9 @@ const Billing: FC = () => {
   return (
     <div>
       <div className="grid min-h-132 xl:min-h-120">
-        <React.Suspense fallback={<PlanLoading />}>
+        <Suspense fallback={<PlanLoading />}>
           <PlanComp loc="billing-page" />
-        </React.Suspense>
+        </Suspense>
       </div>
       {deploymentEdition === 'CLOUD' && isCurrentWorkspaceManager && (
         <a
@@ -68,4 +68,4 @@ const Billing: FC = () => {
   )
 }
 
-export default React.memo(Billing)
+export default memo(Billing)

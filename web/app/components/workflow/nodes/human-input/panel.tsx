@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import type { HumanInputNodeType } from './types'
 import type { NodePanelProps, Var } from '@/app/components/workflow/types'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
+import { memo } from 'react'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import { VarType } from '@/app/components/workflow/types'
 import DeliveryMethod from './components/delivery-method'
@@ -49,4 +49,4 @@ const Panel: FC<NodePanelProps<HumanInputNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

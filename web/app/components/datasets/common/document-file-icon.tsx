@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import type { FileAppearanceType } from '@/app/components/base/file-uploader/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { FileAppearanceTypeEnum } from '@/app/components/base/file-uploader/types'
 import FileTypeIcon from '../../base/file-uploader/file-type-icon'
 
@@ -36,4 +36,4 @@ const DocumentFileIcon: FC<Props> = ({ extension, name, size = 'md', className }
     />
   )
 }
-export default React.memo(DocumentFileIcon)
+export default memo(DocumentFileIcon)

@@ -5,7 +5,7 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import UsageInfo from '@/app/components/billing/usage-info'
@@ -169,4 +169,4 @@ const PlanComp: FC<Props> = ({ loc }) => {
     </div>
   )
 }
-export default React.memo(PlanComp)
+export default memo(PlanComp)

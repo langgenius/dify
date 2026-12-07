@@ -1,6 +1,5 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import ModelName from '@/app/components/header/account-setting/model-provider-page/model-name'

@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import type { SavedMessage } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { Markdown } from '@/app/components/base/markdown'
@@ -64,4 +64,4 @@ const SavedItems: FC<ISavedItemsProps> = ({
     </div>
   )
 }
-export default React.memo(SavedItems)
+export default memo(SavedItems)

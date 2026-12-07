@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import Main from '@/app/components/share/text-generation'
 import AuthenticatedLayout from '../../components/authenticated-layout'
 
@@ -10,4 +10,4 @@ const Workflow = () => {
   )
 }
 
-export default React.memo(Workflow)
+export default memo(Workflow)

@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import type { LLMNodeType, StructuredOutput } from '../types'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
@@ -29,7 +29,7 @@ const PanelOutputSection: FC<Props> = ({
   handleStructureOutputEnableChange,
   handleStructureOutputChange,
 }) => {
-  const structuredLabelId = React.useId()
+  const structuredLabelId = useId()
 
   const { t } = useTranslation(['app', 'workflowModels'])
   return (
@@ -115,4 +115,4 @@ const PanelOutputSection: FC<Props> = ({
   )
 }
 
-export default React.memo(PanelOutputSection)
+export default memo(PanelOutputSection)

@@ -1,7 +1,7 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toChunkingMode } from '@/app/components/datasets/dataset-fields'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -86,4 +86,4 @@ const DatasetInfo = ({ expand }: DatasetInfoProps) => {
     </div>
   )
 }
-export default React.memo(DatasetInfo)
+export default memo(DatasetInfo)

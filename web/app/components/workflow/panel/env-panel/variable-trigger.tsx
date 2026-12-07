@@ -1,14 +1,15 @@
 'use client'
+import type { SetStateAction } from 'react'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import VariableModal from '@/app/components/workflow/panel/env-panel/variable-modal'
 
 type Props = Readonly<{
   open: boolean
-  setOpen: (value: React.SetStateAction<boolean>) => void
+  setOpen: (value: SetStateAction<boolean>) => void
   env?: EnvironmentVariable
   onClose: () => void
   onSave: (env: EnvironmentVariable) => void
@@ -16,7 +17,7 @@ type Props = Readonly<{
 
 const VariableTrigger = ({ open, setOpen, env, onClose, onSave }: Props) => {
   const { t } = useTranslation(['workflow'])
-  const handleOpenChange = React.useCallback(
+  const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
       setOpen(nextOpen)
       if (!nextOpen) onClose()

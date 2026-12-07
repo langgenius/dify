@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const HitHistoryNoData: FC = () => {
@@ -20,4 +20,4 @@ const HitHistoryNoData: FC = () => {
   )
 }
 
-export default React.memo(HitHistoryNoData)
+export default memo(HitHistoryNoData)

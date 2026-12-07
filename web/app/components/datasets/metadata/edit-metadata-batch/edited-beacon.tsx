@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -37,4 +36,4 @@ const EditedBeacon: FC<Props> = ({ fieldId, onReset }) => {
     </>
   )
 }
-export default React.memo(EditedBeacon)
+export default memo(EditedBeacon)

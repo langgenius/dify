@@ -19,8 +19,7 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -85,7 +84,7 @@ export type IConfigVarProps = {
 }
 
 const ConfigVar: FC<IConfigVarProps> = ({ promptVariables, readonly, onPromptVariablesChange }) => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])
   const { mode, dataSets } = useDebugConfigurationContext()
@@ -385,4 +384,4 @@ const ConfigVar: FC<IConfigVarProps> = ({ promptVariables, readonly, onPromptVar
     </>
   )
 }
-export default React.memo(ConfigVar)
+export default memo(ConfigVar)

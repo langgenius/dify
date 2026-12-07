@@ -1,4 +1,5 @@
-import * as React from 'react'
+import type { ReactNode } from 'react'
+import { Fragment } from 'react'
 import { Zendesk } from '@/app/components/base/zendesk'
 import MainNavLayout from '@/app/components/main-nav/server'
 import { CommonLayoutGlobalMounts } from './global-mounts'
@@ -8,11 +9,11 @@ export default async function Layout({
   children,
   detailSidebar,
 }: {
-  children: React.ReactNode
-  detailSidebar: React.ReactNode
+  children: ReactNode
+  detailSidebar: ReactNode
 }) {
   return (
-    <React.Fragment>
+    <Fragment>
       <ConsoleRuntimeProviders>
         <div className="flex h-dvh flex-col overflow-hidden">
           <ConsoleContextProviders>
@@ -22,6 +23,6 @@ export default async function Layout({
         </div>
       </ConsoleRuntimeProviders>
       <Zendesk />
-    </React.Fragment>
+    </Fragment>
   )
 }

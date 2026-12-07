@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -40,4 +39,4 @@ const InputHasSetMultipleValue: FC<Props> = ({ fieldId, onClear, readOnly }) => 
     </div>
   )
 }
-export default React.memo(InputHasSetMultipleValue)
+export default memo(InputHasSetMultipleValue)

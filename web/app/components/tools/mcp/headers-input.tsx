@@ -3,7 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 
@@ -127,4 +127,4 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
   )
 }
 
-export default React.memo(HeadersInput)
+export default memo(HeadersInput)

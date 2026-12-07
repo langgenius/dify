@@ -1,7 +1,7 @@
 import type { IPromptValuePanelProps } from '../index'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useState } from 'react'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { imageUpload } from '@/app/components/base/image-uploader/utils'
@@ -67,7 +67,7 @@ const renderPanel = (
   const props = { ...defaultProps, ...options.props }
   const featuresStore = createFeaturesStore()
   function ControlledPanel() {
-    const [inputs, setInputs] = React.useState(props.inputs)
+    const [inputs, setInputs] = useState(props.inputs)
     return (
       <ContextSelectorProvider
         context={ConfigContext}

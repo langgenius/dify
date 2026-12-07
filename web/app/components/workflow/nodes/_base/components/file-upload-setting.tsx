@@ -7,8 +7,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigField from '@/app/components/app/configuration/config-var/config-modal/field'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
@@ -270,4 +269,4 @@ const FileUploadSetting: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(FileUploadSetting)
+export default memo(FileUploadSetting)

@@ -6,8 +6,7 @@ import type { ToolActionPreviewCardHandle } from './action-item'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 import { useGetLanguage } from '@/context/i18n'
@@ -62,9 +61,9 @@ function Tool({
   const isFlatView = viewType === ViewType.flat
   const notShowProvider = payload.type === CollectionType.workflow
   const actions = payload.tools
-  const panelId = React.useId()
-  const [open, setOpen] = React.useState(hasSearchText)
-  const [previousHasSearchText, setPreviousHasSearchText] = React.useState(hasSearchText)
+  const panelId = useId()
+  const [open, setOpen] = useState(hasSearchText)
+  const [previousHasSearchText, setPreviousHasSearchText] = useState(hasSearchText)
   const isMCPTool = payload.type === CollectionType.mcp
   const isShowCanNotChooseMCPTip = !isMCPToolAllowed && isMCPTool
   const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
@@ -293,4 +292,4 @@ function Tool({
     </Collapsible>
   )
 }
-export default React.memo(Tool)
+export default memo(Tool)

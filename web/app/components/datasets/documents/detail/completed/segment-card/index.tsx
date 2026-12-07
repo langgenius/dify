@@ -17,8 +17,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import ImageList from '@/app/components/datasets/common/image-list'
@@ -342,4 +341,4 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 }
 
-export default React.memo(SegmentCard)
+export default memo(SegmentCard)

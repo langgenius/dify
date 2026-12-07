@@ -2,7 +2,7 @@
 
 import type { FC } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import Annotation from '@/app/components/app/annotation'
 import Log from '@/app/components/app/log'
 import WorkflowLog from '@/app/components/app/workflow-log'
@@ -35,4 +35,4 @@ const LogAnnotation: FC<Props> = ({ appId, pageType }) => {
     </div>
   )
 }
-export default React.memo(LogAnnotation)
+export default memo(LogAnnotation)

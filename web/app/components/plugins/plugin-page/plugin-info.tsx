@@ -6,7 +6,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from '../base/key-value-item'
 import { convertRepoToUrl } from '../install-plugin/utils'
@@ -54,4 +54,4 @@ const PluginInfoContent: FC<Props> = ({ repository, release, packageName }) => {
     </>
   )
 }
-export default React.memo(PluginInfoContent)
+export default memo(PluginInfoContent)

@@ -10,7 +10,6 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import * as React from 'react'
 import MCPDetailContent from './content'
 
 type Props = Readonly<{

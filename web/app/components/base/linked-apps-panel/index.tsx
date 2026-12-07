@@ -3,7 +3,7 @@
 import type { RelatedAppResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import AppIcon from '@/app/components/base/app-icon'
 import Link from '@/next/link'
 
@@ -65,4 +65,4 @@ const LinkedAppsPanel: FC<Props> = ({ relatedApps, compact }) => {
     </div>
   )
 }
-export default React.memo(LinkedAppsPanel)
+export default memo(LinkedAppsPanel)

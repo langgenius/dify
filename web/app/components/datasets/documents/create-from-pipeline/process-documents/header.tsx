@@ -1,5 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type HeaderProps = {
@@ -28,4 +28,4 @@ const Header = ({ onReset, resetDisabled, previewDisabled, onPreview }: HeaderPr
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

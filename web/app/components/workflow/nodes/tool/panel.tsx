@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import type { ToolNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -38,7 +38,7 @@ const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
     currTool,
   } = useConfig(id, data)
 
-  const [collapsed, setCollapsed] = React.useState(false)
+  const [collapsed, setCollapsed] = useState(false)
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
   const { schemaTypeDefinitions } = useMatchSchemaType()
@@ -148,4 +148,4 @@ const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

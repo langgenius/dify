@@ -4,8 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import * as React from 'react'
-import { useCallback, useId, useRef } from 'react'
+import { memo, useCallback, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
@@ -195,4 +194,4 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   )
 }
 
-export default React.memo(RunMode)
+export default memo(RunMode)

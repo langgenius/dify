@@ -1,6 +1,5 @@
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import CreateFromDSLModal from './create-options/create-from-dsl-modal'
@@ -51,4 +50,4 @@ const Footer = () => {
   )
 }
 
-export default React.memo(Footer)
+export default memo(Footer)

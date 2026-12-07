@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -64,4 +64,4 @@ const Operation: FC<Props> = ({
     </Menu>
   )
 }
-export default React.memo(Operation)
+export default memo(Operation)

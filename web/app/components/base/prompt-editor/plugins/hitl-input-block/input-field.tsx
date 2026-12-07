@@ -1,4 +1,5 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
+import type { FC } from 'react'
 import type { Item as TypeSelectItem } from '@/app/components/app/configuration/config-var/config-modal/type-select'
 import type {
   FormInputItem,
@@ -12,8 +13,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TypeSelector from '@/app/components/app/configuration/config-var/config-modal/type-select'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
@@ -47,7 +47,7 @@ type InputFieldProps = {
   onChange: (newPayload: FormInputItem) => void
   onCancel: () => void
 }
-const InputField: React.FC<InputFieldProps> = ({
+const InputField: FC<InputFieldProps> = ({
   nodeId,
   isEdit,
   payload,
@@ -57,8 +57,8 @@ const InputField: React.FC<InputFieldProps> = ({
 }) => {
   const formatForDisplay = useFormatForDisplay()
   const rootRef = useRef<HTMLFormElement>(null)
-  const outputVariableNameInputId = React.useId()
-  const optionsErrorId = React.useId()
+  const outputVariableNameInputId = useId()
+  const optionsErrorId = useId()
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowHumanInput'])
   const [tempPayload, setTempPayload] = useState<FormInputItem>(
     () => payload || createDefaultParagraphFormInput(),

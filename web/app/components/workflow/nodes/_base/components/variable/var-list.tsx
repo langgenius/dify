@@ -1,13 +1,12 @@
 'use client'
-import type { FC } from 'react'
+import type { ChangeEvent, FC } from 'react'
 import type { ValueSelector, Var, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useDebounceFn } from 'ahooks'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -80,7 +79,7 @@ const VarList: FC<Props> = ({
 
   const handleVarNameChange = useCallback(
     (index: number) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
+      return (e: ChangeEvent<HTMLInputElement>) => {
         replaceSpaceWithUnderscoreInVarNameInput(e.target)
 
         const newKey = e.target.value
@@ -217,4 +216,4 @@ const VarList: FC<Props> = ({
     </>
   )
 }
-export default React.memo(VarList)
+export default memo(VarList)

@@ -5,7 +5,7 @@ import type { ConfigurationAppMode } from '@/app/components/app/configuration/ho
 import type { PromptItem, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
-import * as React from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AdvancedMessageInput from '@/app/components/app/configuration/config-prompt/advanced-prompt-input'
 import { MAX_PROMPT_MESSAGE_LENGTH } from '@/config'
@@ -101,7 +101,7 @@ const Prompt: FC<IPromptProps> = ({
   }
 
   const isContextMissing = dataSets.length > 0 && !hasSetBlockStatus.context
-  const [isHideContextMissTip, setIsHideContextMissTip] = React.useState(false)
+  const [isHideContextMissTip, setIsHideContextMissTip] = useState(false)
 
   if (!isAdvancedMode) {
     return (
@@ -166,4 +166,4 @@ const Prompt: FC<IPromptProps> = ({
   )
 }
 
-export default React.memo(Prompt)
+export default memo(Prompt)

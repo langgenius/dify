@@ -1,7 +1,6 @@
 'use client'
 import type { CustomFile as File } from '@/models/datasets'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'

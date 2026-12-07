@@ -3,15 +3,14 @@ import type { FC } from 'react'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
 const ConfigDocument: FC = () => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   const { t } = useTranslation(['fileUpload'])
   const file = useFeatures((s) => s.features.file)
@@ -74,4 +73,4 @@ const ConfigDocument: FC = () => {
     </div>
   )
 }
-export default React.memo(ConfigDocument)
+export default memo(ConfigDocument)

@@ -2,7 +2,7 @@
 
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState } from 'lexical'
-import type { FC } from 'react'
+import type { AriaAttributes, ComponentType, CSSProperties, FC, ReactNode } from 'react'
 import type {
   ShortcutPopupDisplayMode,
   ShortcutPopupInsertHandler,
@@ -27,7 +27,6 @@ import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer'
 import { $getRoot, defineExtension, TextNode } from 'lexical'
-import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
@@ -91,7 +90,7 @@ const EditableSyncPlugin: FC<{ editable: boolean }> = ({ editable }) => {
 }
 
 type PromptEditorAriaProps = Pick<
-  React.AriaAttributes,
+  AriaAttributes,
   | 'aria-controls'
   | 'aria-haspopup'
   | 'aria-label'
@@ -105,13 +104,13 @@ type PromptEditorAriaProps = Pick<
 type PromptEditorProps = PromptEditorAriaProps & {
   id?: string
   instanceId?: string
-  children?: React.ReactNode
+  children?: ReactNode
   compact?: boolean
   wrapperClassName?: string
   className?: string
-  placeholder?: string | React.ReactNode
+  placeholder?: string | ReactNode
   placeholderClassName?: string
-  style?: React.CSSProperties
+  style?: CSSProperties
   value?: string
   editable?: boolean
   onChange?: (text: string) => void
@@ -136,7 +135,7 @@ type PromptEditorProps = PromptEditorAriaProps & {
   shortcutPopups?: Array<{
     hotkey: HotkeyChord
     displayMode?: ShortcutPopupDisplayMode
-    Popup: React.ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
+    Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
   }>
 }
 

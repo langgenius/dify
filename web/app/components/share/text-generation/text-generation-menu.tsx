@@ -17,8 +17,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Fragment, memo, useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
@@ -134,7 +133,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
             </MenuGroupLabel>
             <div className="flex items-center rounded-[10px] bg-components-segmented-control-bg-normal p-0.5">
               {themeOptions.map((option, index) => (
-                <React.Fragment key={option.value}>
+                <Fragment key={option.value}>
                   {index > 0 && (
                     <div
                       aria-hidden
@@ -154,7 +153,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
                       <span className={`${option.iconClassName} size-4`} />
                     </span>
                   </MenuRadioItem>
-                </React.Fragment>
+                </Fragment>
               ))}
             </div>
           </MenuRadioGroup>
@@ -196,4 +195,4 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
     </>
   )
 }
-export default React.memo(TextGenerationMenu)
+export default memo(TextGenerationMenu)

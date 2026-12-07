@@ -1,7 +1,7 @@
+import type { ReactNode } from 'react'
 import type { MockedFunction } from 'vite-plus/test'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { useLocale } from '#i18n'
 import { useSearchParams } from '@/next/navigation'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -18,7 +18,7 @@ vi.mock('@/next/link', () => ({
     target,
     rel,
   }: {
-    children: React.ReactNode
+    children: ReactNode
     href: string
     className?: string
     target?: string

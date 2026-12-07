@@ -14,7 +14,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
@@ -169,4 +169,4 @@ const BatchAction: FC<IBatchActionProps> = ({
   )
 }
 
-export default React.memo(BatchAction)
+export default memo(BatchAction)

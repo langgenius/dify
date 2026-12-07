@@ -1,11 +1,10 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, JSX } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useHover } from 'ahooks'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigVarModal from '@/app/components/app/configuration/config-var/config-modal'
 import Badge from '@/app/components/base/badge'
@@ -17,7 +16,7 @@ type Props = Readonly<{
   payload: InputVar
   onChange?: (item: InputVar, moreInfo?: MoreInfo) => boolean
   onRemove?: () => void
-  rightContent?: React.JSX.Element
+  rightContent?: JSX.Element
   varKeys?: string[]
   showLegacyBadge?: boolean
   canDrag?: boolean
@@ -148,4 +147,4 @@ const VarItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarItem)
+export default memo(VarItem)

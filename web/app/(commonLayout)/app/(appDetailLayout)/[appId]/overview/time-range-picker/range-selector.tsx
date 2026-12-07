@@ -15,8 +15,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import dayjs from 'dayjs'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TimePeriodName = I18nKeysByPrefix<'appLog', 'filter.period.'>
@@ -104,4 +103,4 @@ const RangeSelector: FC<Props> = ({ isCustomRange, ranges, onSelect }) => {
     </Select>
   )
 }
-export default React.memo(RangeSelector)
+export default memo(RangeSelector)

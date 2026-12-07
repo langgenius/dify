@@ -11,8 +11,7 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SUB_VARIABLES } from '../../constants'
 
@@ -106,4 +105,4 @@ const SubVariablePicker: FC<Props> = ({ value, onChange, className, disabled }) 
     </div>
   )
 }
-export default React.memo(SubVariablePicker)
+export default memo(SubVariablePicker)

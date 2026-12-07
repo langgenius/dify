@@ -1,5 +1,6 @@
 'use client'
 
+import type { FC } from 'react'
 import type { PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field } from '@langgenius/dify-ui/field'
@@ -12,7 +13,7 @@ import {
   SelectLabel,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import { handleUpload } from '../../hooks'
@@ -38,7 +39,7 @@ type SelectPackageProps = {
   onBack: () => void
 }
 
-const SelectPackage: React.FC<SelectPackageProps> = ({
+const SelectPackage: FC<SelectPackageProps> = ({
   updatePayload,
   repoUrl,
   selectedVersion,
@@ -53,7 +54,7 @@ const SelectPackage: React.FC<SelectPackageProps> = ({
 }) => {
   const { t } = useTranslation(['plugin'])
   const isEdit = Boolean(updatePayload)
-  const [isUploading, setIsUploading] = React.useState(false)
+  const [isUploading, setIsUploading] = useState(false)
   const selectedVersionOption = versions.find((item) => item.value === selectedVersion) ?? null
   const selectedPackageOption = packages.find((item) => item.value === selectedPackage) ?? null
 

@@ -1,5 +1,6 @@
 'use client'
 
+import type { FC } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -12,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import {
@@ -35,11 +36,7 @@ type Props = {
 
 const i18nPrefix = 'notice'
 
-const ExpireNoticeModalContent: React.FC<Omit<Props, 'open'>> = ({
-  expireAt,
-  expired,
-  onClose,
-}) => {
+const ExpireNoticeModalContent: FC<Omit<Props, 'open'>> = ({ expireAt, expired, onClose }) => {
   const { t } = useTranslation(['common', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -137,7 +134,7 @@ const ExpireNoticeModalContent: React.FC<Omit<Props, 'open'>> = ({
   )
 }
 
-const ExpireNoticeModal: React.FC<Props> = ({ open = true, expireAt, expired, onClose }) => {
+const ExpireNoticeModal: FC<Props> = ({ open = true, expireAt, expired, onClose }) => {
   return (
     <Dialog
       open={open}
@@ -152,4 +149,4 @@ const ExpireNoticeModal: React.FC<Props> = ({ open = true, expireAt, expired, on
   )
 }
 
-export default React.memo(ExpireNoticeModal)
+export default memo(ExpireNoticeModal)

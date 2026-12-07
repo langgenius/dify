@@ -1,10 +1,10 @@
 'use client'
+import type { FC } from 'react'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateSubscriptionButton } from './create'
 import { CreateButtonType } from './create/types'
@@ -16,11 +16,11 @@ type SubscriptionSelectorProps = {
   onSelect?: ({ id, name }: { id: string; name: string }) => void
 }
 
-export const SubscriptionSelectorView: React.FC<SubscriptionSelectorProps> = ({
+export const SubscriptionSelectorView: FC<SubscriptionSelectorProps> = ({
   selectedId,
   onSelect,
 }) => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   const { t } = useTranslation(['common', 'pluginTrigger'])
   const { subscriptions } = useSubscriptionList()

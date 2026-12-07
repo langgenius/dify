@@ -21,8 +21,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { AuthType } from '@/app/components/tools/types'
@@ -84,9 +83,7 @@ function TestApiContent({
   const locale = useLocale()
   const language = getPluginLanguage(locale)
   const [credentialsModalShow, setCredentialsModalShow] = useState(false)
-  const [tempCredential, setTempCredential] = React.useState<Credential>(
-    customCollection.credentials,
-  )
+  const [tempCredential, setTempCredential] = useState<Credential>(customCollection.credentials)
   const [result, setResult] = useState<string>('')
   const { operation_id: toolName, parameters } = tool
   const [parametersValue, setParametersValue] = useState<Record<string, string>>({})
@@ -238,4 +235,4 @@ function TestApiContent({
     </>
   )
 }
-export default React.memo(TestApi)
+export default memo(TestApi)

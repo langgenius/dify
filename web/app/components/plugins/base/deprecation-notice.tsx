@@ -1,8 +1,7 @@
 import type { FC } from 'react'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { camelCase } from 'es-toolkit/string'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { Trans } from 'react-i18next'
 import { useTranslation } from '#i18n'
 import Link from '@/next/link'
@@ -93,4 +92,4 @@ const DeprecationNotice: FC<DeprecationNoticeProps> = ({
   )
 }
 
-export default React.memo(DeprecationNotice)
+export default memo(DeprecationNotice)

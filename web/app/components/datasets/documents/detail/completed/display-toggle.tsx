@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type DisplayToggleProps = {
@@ -43,4 +43,4 @@ const DisplayToggle: FC<DisplayToggleProps> = ({ isCollapsed, toggleCollapsed })
   )
 }
 
-export default React.memo(DisplayToggle)
+export default memo(DisplayToggle)

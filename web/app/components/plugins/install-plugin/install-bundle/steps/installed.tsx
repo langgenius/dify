@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import type { InstallStatus, Plugin, VersionProps } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge/index'
 import Card from '@/app/components/plugins/card'
@@ -74,4 +74,4 @@ const Installed: FC<Props> = ({ list, installStatus, versionInfo, onCancel, isHi
   )
 }
 
-export default React.memo(Installed)
+export default memo(Installed)

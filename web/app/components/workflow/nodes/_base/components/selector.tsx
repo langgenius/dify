@@ -1,9 +1,8 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useClickAway } from 'ahooks'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useRef, useState } from 'react'
 
 type Item = {
   value: string
@@ -11,7 +10,7 @@ type Item = {
 }
 type Props = Readonly<{
   className?: string
-  trigger?: React.JSX.Element
+  trigger?: JSX.Element
   dropdownIconClassName?: string
   noLeft?: boolean
   options: Item[]
@@ -49,7 +48,7 @@ const TypeSelector: FC<Props> = ({
     ? allOptions.find((item) => item.value === value)
     : list.find((item) => item.value === value)
   const [showOption, setShowOption] = useState(false)
-  const ref = React.useRef(null)
+  const ref = useRef(null)
   useClickAway(() => {
     setShowOption(false)
   }, ref)
@@ -126,4 +125,4 @@ const TypeSelector: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(TypeSelector)
+export default memo(TypeSelector)

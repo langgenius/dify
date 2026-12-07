@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 import BoolValue from './bool-value'
@@ -65,4 +64,4 @@ const ArrayValueList: FC<Props> = ({ className, list, onChange }) => {
     </div>
   )
 }
-export default React.memo(ArrayValueList)
+export default memo(ArrayValueList)

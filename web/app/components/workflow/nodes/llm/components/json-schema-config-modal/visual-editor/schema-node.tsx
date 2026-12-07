@@ -3,8 +3,7 @@ import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
 import { getFieldType, getHasChildren } from '../../../utils'
@@ -197,4 +196,4 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   )
 }
 
-export default React.memo(SchemaNode)
+export default memo(SchemaNode)

@@ -1,8 +1,7 @@
 import type { FC } from 'react'
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getValidationErrorMessage, validateSchemaAgainstDraft7 } from '../../../utils'
@@ -118,4 +117,4 @@ const GeneratedResult: FC<GeneratedResultProps> = ({
   )
 }
 
-export default React.memo(GeneratedResult)
+export default memo(GeneratedResult)

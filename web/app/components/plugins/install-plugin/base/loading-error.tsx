@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/plugins/card/base/placeholder'
 
@@ -40,4 +40,4 @@ const LoadingError: FC = () => {
     </div>
   )
 }
-export default React.memo(LoadingError)
+export default memo(LoadingError)

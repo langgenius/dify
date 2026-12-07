@@ -1,5 +1,5 @@
 'use client'
-import type { FC } from 'react'
+import type { ComponentProps, FC } from 'react'
 import type { Condition } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -10,8 +10,7 @@ import {
   SelectItemText,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -24,7 +23,7 @@ import { ComparisonOperator } from '../../if-else/types'
 import { comparisonOperatorNotRequireValue, getOperators } from '../../if-else/utils'
 import SubVariablePicker from './sub-variable-picker'
 
-type VariableInputProps = React.ComponentProps<typeof Input>
+type VariableInputProps = ComponentProps<typeof Input>
 
 const optionNameI18NPrefix = 'nodes.ifElse.optionName'
 
@@ -305,4 +304,4 @@ const FilterCondition: FC<Props> = ({
   )
 }
 
-export default React.memo(FilterCondition)
+export default memo(FilterCondition)
