@@ -4,7 +4,7 @@ import type { RenderResult } from 'vitest-browser-react'
 import axe from 'axe-core'
 import { userEvent } from 'vite-plus/test/browser'
 import { cleanup, render } from 'vitest-browser-react'
-import { cn } from '../cn'
+import { cn } from '../src/cn'
 
 type A11yTheme = 'light' | 'dark'
 

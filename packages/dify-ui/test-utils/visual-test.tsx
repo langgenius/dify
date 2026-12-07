@@ -4,7 +4,7 @@ import type { RenderResult } from 'vitest-browser-react'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { cleanup, render } from 'vitest-browser-react'
-import { cn } from '../cn'
+import { cn } from '../src/cn'
 
 export type VisualTheme = 'light' | 'dark'
 
