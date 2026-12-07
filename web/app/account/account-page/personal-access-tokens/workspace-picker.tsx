@@ -1,7 +1,7 @@
 import type { PersonalAccessTokenWorkspaceResponse } from '@dify/contracts/api/console/account/types.gen'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -18,7 +18,7 @@ export default function WorkspacePicker({
 }) {
   const { t } = useTranslation(['accountSettings', 'common', 'navigation'])
   const [search, setSearch] = useState('')
-  const keyword = useDebounce(search.trim(), { wait: 200 })
+  const keyword = useDebouncedValue(search.trim(), 200)
   const query = useInfiniteQuery(
     consoleQuery.account.personalAccessTokenWorkspaces.get.infiniteOptions({
       meta: { errorToast: false },

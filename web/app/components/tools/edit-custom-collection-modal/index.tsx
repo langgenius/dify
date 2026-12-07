@@ -15,7 +15,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { produce } from 'immer'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -150,7 +150,7 @@ function EditCustomCollectionModalContent({
     setCustomCollection(newCollection)
   }
   const schema = customCollection.schema
-  const debouncedSchema = useDebounce(schema, { wait: 500 })
+  const debouncedSchema = useDebouncedValue(schema, 500)
   const setSchema = (schema: any) => {
     const newCollection = produce(customCollection, (draft) => {
       draft.schema = schema

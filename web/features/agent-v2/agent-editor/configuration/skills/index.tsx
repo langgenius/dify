@@ -13,8 +13,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
 import { noop } from 'es-toolkit/function'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -196,7 +196,7 @@ function WorkspaceSkillSelector({
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const [previewSkillId, setPreviewSkillId] = useState<string | undefined>(undefined)
   const selectorRef = useRef<HTMLDivElement>(null)
-  const debouncedKeyword = useDebounce(keyword.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(keyword.trim(), 300)
   const { data: tagList = [] } = useQuery(
     consoleQuery.tags.get.queryOptions({
       input: {

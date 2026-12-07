@@ -4,8 +4,8 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -68,15 +68,15 @@ const ModelListItem = ({
     [disableModel, enableModel, model.model, model.model_type, onChange, provider.provider],
   )
 
-  const { run: debouncedToggleModelEnablingStatus } = useDebounceFn(toggleModelEnablingStatus, {
-    wait: 500,
-  })
+  const toggleTimeout = useTimeout()
 
   const onEnablingStateChange = useCallback(
-    async (value: boolean) => {
-      debouncedToggleModelEnablingStatus(value)
+    (value: boolean) => {
+      toggleTimeout.start(500, () => {
+        void toggleModelEnablingStatus(value)
+      })
     },
-    [debouncedToggleModelEnablingStatus],
+    [toggleModelEnablingStatus, toggleTimeout],
   )
 
   return (

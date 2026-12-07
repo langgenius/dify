@@ -29,7 +29,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -90,7 +90,7 @@ const RecipientsContent = ({
   const describeRequestError = useRequestErrorDescriber()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const keyword = useDebounce(query.trim(), { wait: 300 })
+  const keyword = useDebouncedValue(query.trim(), 300)
   const isDebouncing = keyword !== query.trim()
   const [source, setSource] = useState<SourceFilter>('all')
   const [emailError, setEmailError] = useState(false)

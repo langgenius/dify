@@ -27,7 +27,7 @@ import {
 } from '@langgenius/dify-ui/combobox'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityKey, MAX_LOG_IDENTITIES_PER_SOURCE } from './log-identity'
@@ -78,7 +78,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [search, setSearch] = useState('')
   const searchTerm = search.trim()
-  const keyword = useDebounce(searchTerm, { wait: 300 })
+  const keyword = useDebouncedValue(searchTerm, 300)
   const canSearch = searchTerm !== '' && searchTerm === keyword
 
   const searchQuery = useQuery(
