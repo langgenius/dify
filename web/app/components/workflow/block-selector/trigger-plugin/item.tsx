@@ -13,7 +13,6 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -67,8 +66,6 @@ const TriggerPluginItem: FC<Props> = ({
     setIsFoldHasSearchText(hasSearchText)
     setIsFold(!hasSearchText)
   }
-
-  const FoldIcon = isFold ? RiArrowRightSLine : RiArrowDownSLine
 
   const groupName = useMemo(() => {
     if (payload.type === CollectionType.builtIn) return payload.author
@@ -155,10 +152,13 @@ const TriggerPluginItem: FC<Props> = ({
 
           <div className="ms-2 flex items-center">
             {hasAction && (
-              <FoldIcon
+              <span
+                aria-hidden="true"
                 className={cn(
                   'size-4 shrink-0 text-text-tertiary group-hover/item:text-text-tertiary',
-                  isFold && 'text-text-quaternary',
+                  isFold
+                    ? 'i-ri-arrow-right-s-line text-text-quaternary'
+                    : 'i-ri-arrow-down-s-line',
                 )}
               />
             )}

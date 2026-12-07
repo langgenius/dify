@@ -1,6 +1,5 @@
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
-import { RiLoader2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -105,7 +104,7 @@ const List = ({
               aria-live="polite"
               aria-label={t(($) => $.loading, { ns: 'appApi' })}
             >
-              <RiLoader2Line className="size-4 text-text-tertiary" />
+              <span aria-hidden="true" className="i-ri-loader-2-line size-4 text-text-tertiary" />
             </div>
           )}
           <div ref={anchorRef} className="h-0" />

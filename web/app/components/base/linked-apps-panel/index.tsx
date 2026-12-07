@@ -3,7 +3,6 @@
 import type { RelatedAppResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowRightUpLine } from '@remixicon/react'
 import * as React from 'react'
 import AppIcon from '@/app/components/base/app-icon'
 import Link from '@/next/link'
@@ -44,7 +43,10 @@ const LikedItem = ({ detail, compact }: ILikedItemProps) => {
       <div className="shrink-0 system-2xs-medium-uppercase text-text-tertiary group-hover/link-item:hidden">
         {appTypeMap[detail.mode]}
       </div>
-      <RiArrowRightUpLine className="hidden size-4 text-text-tertiary group-hover/link-item:block" />
+      <span
+        aria-hidden="true"
+        className="i-ri-arrow-right-up-line hidden size-4 text-text-tertiary group-hover/link-item:block"
+      />
     </Link>
   )
 }

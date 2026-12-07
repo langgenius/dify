@@ -10,7 +10,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEqualizer2Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import * as React from 'react'
@@ -312,7 +311,7 @@ const AgentTools: FC = () => {
                       onMouseLeave={() => setIsDeleting(-1)}
                       onBlur={() => setIsDeleting(-1)}
                     >
-                      <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                     </button>
                   </div>
                 )}
@@ -333,7 +332,10 @@ const AgentTools: FC = () => {
                                 setIsShowSettingTool(true)
                               }}
                             >
-                              <RiEqualizer2Line className="size-4 text-text-tertiary" />
+                              <span
+                                aria-hidden="true"
+                                className="i-ri-equalizer-2-line size-4 text-text-tertiary"
+                              />
                             </button>
                           }
                         />
@@ -358,7 +360,7 @@ const AgentTools: FC = () => {
                       onMouseLeave={() => setIsDeleting(-1)}
                       onBlur={() => setIsDeleting(-1)}
                     >
-                      <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                     </button>
                   </div>
                 )}

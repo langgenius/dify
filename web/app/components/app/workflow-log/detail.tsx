@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiCloseLine, RiPlayLargeLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import Run from '@/app/components/workflow/run'
@@ -30,7 +29,7 @@ const DetailPanel: FC<ILogDetail> = ({ appId, runID, onClose, canReplay = false 
         className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={onClose}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       <div className="flex items-center bg-components-panel-bg">
         <h1 className="shrink-0 px-4 py-1 system-xl-semibold text-text-primary">
@@ -46,7 +45,10 @@ const DetailPanel: FC<ILogDetail> = ({ appId, runID, onClose, canReplay = false 
                   aria-label={t(($) => $['runDetail.testWithParams'], { ns: 'appLog' })}
                   onClick={handleReplay}
                 >
-                  <RiPlayLargeLine className="size-4 text-text-tertiary" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-play-large-line size-4 text-text-tertiary"
+                  />
                 </button>
               }
             />

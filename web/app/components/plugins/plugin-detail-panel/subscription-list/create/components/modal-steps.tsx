@@ -4,7 +4,6 @@ import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
-import { RiLoader2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import BaseForm from '@/app/components/base/form/components/base/base-form'
@@ -248,7 +247,7 @@ const ManualPropertiesSection = ({
 
         <div className="mb-1 flex items-center justify-center gap-1 rounded-lg bg-background-section p-3">
           <div className="size-3.5">
-            <RiLoader2Line className="size-full animate-spin" />
+            <span aria-hidden="true" className="i-ri-loader-2-line size-full animate-spin" />
           </div>
           <div className="system-xs-regular text-text-tertiary">
             {t(($) => $['modal.manual.logs.loading'], { ns: 'pluginTrigger', pluginName })}

@@ -17,13 +17,6 @@ import {
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import {
-  RiArrowDownSLine,
-  RiCloseLine,
-  RiErrorWarningFill,
-  RiLoader4Line,
-  RiMoreLine,
-} from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
@@ -167,7 +160,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
           )}
           {isShowAPart && (
             <div className="flex items-center">
-              <RiMoreLine className="size-3 text-text-secondary" />
+              <span aria-hidden="true" className="i-ri-more-line size-3 text-text-secondary" />
               <span
                 aria-hidden
                 className="me-0.5 i-custom-public-common-line-3 h-3 w-1.25 text-divider-deep"
@@ -175,7 +168,12 @@ const VarReferencePickerTrigger: FC<Props> = ({
             </div>
           )}
           <div className="flex items-center text-text-accent">
-            {isLoading && <RiLoader4Line className="size-3.5 animate-spin text-text-secondary" />}
+            {isLoading && (
+              <span
+                aria-hidden="true"
+                className="i-ri-loader-4-line size-3.5 animate-spin text-text-secondary motion-reduce:animate-none"
+              />
+            )}
             <VariableIconWithColor
               variables={value as ValueSelector}
               variableCategory={variableCategory}
@@ -200,9 +198,9 @@ const VarReferencePickerTrigger: FC<Props> = ({
             {type}
           </div>
           {showErrorIcon && (
-            <RiErrorWarningFill
-              data-testid="var-reference-picker-error-icon"
-              className="ms-0.5 size-3 text-text-destructive"
+            <span
+              aria-hidden="true"
+              className="ms-0.5 i-ri-error-warning-fill size-3 text-text-destructive"
             />
           )}
         </>
@@ -212,7 +210,10 @@ const VarReferencePickerTrigger: FC<Props> = ({
         >
           {isLoading ? (
             <div className="flex items-center">
-              <RiLoader4Line className="me-1 size-3.5 animate-spin text-text-secondary" />
+              <span
+                aria-hidden="true"
+                className="me-1 i-ri-loader-4-line size-3.5 animate-spin text-text-secondary motion-reduce:animate-none"
+              />
               <span>{placeholder}</span>
             </div>
           ) : (
@@ -325,7 +326,10 @@ const VarReferencePickerTrigger: FC<Props> = ({
                       <div className="me-1 system-sm-regular text-components-input-text-filled">
                         {varKindTypes.find((item) => item.value === varKindType)?.label}
                       </div>
-                      <RiArrowDownSLine className="size-4 text-text-quaternary" />
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-arrow-down-s-line size-4 text-text-quaternary"
+                      />
                     </div>
                   }
                   popupClassName="top-8"
@@ -373,9 +377,9 @@ const VarReferencePickerTrigger: FC<Props> = ({
                 className="group invisible absolute inset-e-1 top-[50%] h-5 translate-y-[-50%] rounded-md border-none bg-transparent p-1 group-hover/wrap:visible hover:bg-state-base-hover"
                 onClick={handleClearVar}
               >
-                <RiCloseLine
-                  className="size-3.5 text-text-tertiary group-hover:text-text-secondary"
+                <span
                   aria-hidden="true"
+                  className="i-ri-close-line size-3.5 text-text-tertiary group-hover:text-text-secondary"
                 />
               </button>
             )}

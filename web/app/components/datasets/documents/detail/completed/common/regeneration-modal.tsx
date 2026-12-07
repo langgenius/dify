@@ -6,7 +6,6 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
 import { useCountDown } from 'ahooks'
 import * as React from 'react'
 import { useState } from 'react'
@@ -58,7 +57,10 @@ const RegeneratingContent: FC = React.memo(() => {
       </div>
       <div className="flex justify-end pt-6">
         <Button variant="primary" tone="destructive" disabled className="inline-flex items-center">
-          <RiLoader2Line className="size-4 animate-spin text-components-button-destructive-primary-text-disabled" />
+          <span
+            aria-hidden="true"
+            className="i-ri-loader-2-line size-4 animate-spin text-components-button-destructive-primary-text-disabled"
+          />
           <span>{t(($) => $['operation.regenerate'], { ns: 'common' })}</span>
         </Button>
       </div>

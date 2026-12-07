@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiInformation2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -64,7 +63,10 @@ const ModelInfo: FC<Props> = ({ model }) => {
                     'group-data-popup-open:bg-components-button-tertiary-bg-hover',
                   )}
                 >
-                  <RiInformation2Line className="size-4 text-text-tertiary" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-information-2-line size-4 text-text-tertiary"
+                  />
                 </div>
               </button>
             }

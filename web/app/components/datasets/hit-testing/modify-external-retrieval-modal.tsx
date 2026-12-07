@@ -1,6 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiCloseLine } from '@remixicon/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import RetrievalSettings from '../external-knowledge-base/create/RetrievalSettings'
@@ -60,7 +59,7 @@ const ModifyExternalRetrievalModal: React.FC<ModifyExternalRetrievalModalProps> 
           className="ms-auto"
           onClick={onClose}
         >
-          <RiCloseLine aria-hidden className="size-4 shrink-0" />
+          <span aria-hidden="true" className="i-ri-close-line size-4 shrink-0" />
         </IconButton>
       </div>
       <div className="flex flex-col items-start justify-center gap-4 self-stretch p-4 pt-2">

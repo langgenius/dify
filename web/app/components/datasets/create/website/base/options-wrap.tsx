@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useEffect } from 'react'
@@ -31,7 +30,10 @@ const OptionsWrap: FC<Props> = ({ className = '', children, controlFoldOptions }
         onClick={foldToggle}
       >
         <div className="flex grow items-center">
-          <RiEqualizer2Line className="me-1 size-4 text-text-secondary" />
+          <span
+            aria-hidden="true"
+            className="me-1 i-ri-equalizer-2-line size-4 text-text-secondary"
+          />
           <span className="text-[13px] leading-4 font-semibold text-text-secondary uppercase">
             {t(($) => $[`${I18N_PREFIX}.options`], { ns: 'datasetCreation' })}
           </span>

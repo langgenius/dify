@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import type { PluginCategoryEnum } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
@@ -98,7 +97,7 @@ const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCate
       <ToolPicker
         trigger={
           <Button className="h-6 w-full" size="small" variant="secondary-accent">
-            <RiAddLine className="size-3.5" />
+            <span aria-hidden="true" className="i-ri-add-line size-3.5" />
             {t(($) => $[`${i18nPrefix}.operation.select`], { ns: 'plugin' })}
           </Button>
         }

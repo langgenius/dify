@@ -1,7 +1,6 @@
 import type { FC } from 'react'
 import type { LoopNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { RiAddLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -52,7 +51,7 @@ const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
               className="me-4 flex size-5 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={handleAddLoopVariable}
             >
-              <RiAddLine className="size-4 text-text-tertiary" aria-hidden />
+              <span aria-hidden="true" className="i-ri-add-line size-4 text-text-tertiary" />
             </button>
           }
         >

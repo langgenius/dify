@@ -2,7 +2,6 @@
 import type { ErrorInfo, ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiAlertLine, RiBugLine } from '@remixicon/react'
 import { QueryErrorResetBoundary, useQueryErrorResetBoundary } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
@@ -130,7 +129,7 @@ class ErrorBoundaryInner extends React.Component<
           )}
         >
           <div className="mb-4 flex items-center gap-2">
-            <RiAlertLine className="size-8 text-text-destructive" />
+            <span aria-hidden="true" className="i-ri-alert-line size-8 text-text-destructive" />
             <h2 className="text-xl font-semibold text-text-primary">{customTitle || copy.title}</h2>
           </div>
 
@@ -140,7 +139,7 @@ class ErrorBoundaryInner extends React.Component<
             <details className="mb-6 w-full max-w-2xl">
               <summary className="mb-2 cursor-pointer text-sm font-medium text-text-tertiary hover:text-text-secondary">
                 <span className="inline-flex items-center gap-1">
-                  <RiBugLine className="size-4" />
+                  <span aria-hidden="true" className="i-ri-bug-line size-4" />
                   {copy.details}
                 </span>
               </summary>

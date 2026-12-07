@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDropDownLine } from '@remixicon/react'
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -78,7 +77,10 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
                 )}
                 onClick={() => setFold((isFolded) => !isFolded)}
               >
-                <RiArrowDropDownLine className={cn('size-4', fold && 'rotate-270')} aria-hidden />
+                <span
+                  aria-hidden="true"
+                  className={cn('i-ri-arrow-drop-down-line size-4', fold && 'rotate-270')}
+                />
               </button>
             )}
             <div

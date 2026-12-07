@@ -17,7 +17,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEditLine } from '@remixicon/react'
 import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -227,7 +226,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 onClickEdit?.()
                               }}
                             >
-                              <RiEditLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-edit-line size-4" />
                             </IconButton>
                           }
                         />
@@ -247,7 +246,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 setShowModal(true)
                               }}
                             >
-                              <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                             </IconButton>
                           }
                         />

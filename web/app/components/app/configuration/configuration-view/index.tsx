@@ -3,7 +3,6 @@
 import type { FC } from 'react'
 import type { ConfigurationViewModel } from '../hooks/configuration-view-model'
 import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
-import { CodeBracketIcon } from '@heroicons/react/20/solid'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -162,7 +161,10 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
                         onClick={onOpenDebugPanel}
                       >
                         <span>{t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}</span>
-                        <CodeBracketIcon className="size-4 text-text-tertiary" />
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-code-s-slash-line size-4 text-text-tertiary"
+                        />
                       </Button>
                     )}
                     <AppPublisher {...appPublisherProps} />

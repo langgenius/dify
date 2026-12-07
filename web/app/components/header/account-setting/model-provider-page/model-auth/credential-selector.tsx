@@ -1,7 +1,6 @@
 import type { Credential } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { RiAddLine, RiArrowDownSLine } from '@remixicon/react'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CredentialItem from './authorized/credential-item'
@@ -71,7 +70,7 @@ const CredentialSelector = ({
             {t(($) => $['modelProvider.auth.selectModelCredential'], { ns: 'modelProvider' })}
           </span>
         )}
-        <RiArrowDownSLine className="size-4 text-text-quaternary" />
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-quaternary" />
       </PopoverTrigger>
       <PopoverContent
         sideOffset={0}
@@ -100,7 +99,7 @@ const CredentialSelector = ({
             className="flex h-10 w-full items-center border-t border-t-divider-subtle px-7 text-start system-xs-medium text-text-accent-light-mode-only focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
             onClick={handleAddNewCredential}
           >
-            <RiAddLine className="me-1 size-4" />
+            <span aria-hidden="true" className="me-1 i-ri-add-line size-4" />
             {t(($) => $['modelProvider.auth.addNewModelCredential'], { ns: 'modelProvider' })}
           </button>
         )}

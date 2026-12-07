@@ -18,7 +18,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiArrowDownSLine, RiArrowRightSLine, RiPlayLargeFill } from '@remixicon/react'
 import * as React from 'react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -152,10 +151,16 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
               {t(($) => $['inputs.userInputField'], { ns: 'appDebug' })}
             </div>
             {userInputFieldCollapse && (
-              <RiArrowRightSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-s-line size-4 text-text-secondary"
+              />
             )}
             {!userInputFieldCollapse && (
-              <RiArrowDownSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-down-s-line size-4 text-text-secondary"
+              />
             )}
           </button>
           {!userInputFieldCollapse && (
@@ -305,7 +310,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       onClick={() => onSend?.()}
                       className="w-24"
                     >
-                      <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                       {t(($) => $['inputs.run'], { ns: 'appDebug' })}
                     </Button>
                   }
@@ -322,7 +327,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                 onClick={() => onSend?.()}
                 className="w-24"
               >
-                <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                 {t(($) => $['inputs.run'], { ns: 'appDebug' })}
               </Button>
             )}

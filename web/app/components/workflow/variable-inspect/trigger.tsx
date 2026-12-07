@@ -4,7 +4,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiLoader2Line, RiStopCircleFill } from '@remixicon/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
@@ -135,7 +134,7 @@ const VariableInspectTrigger: FC = () => {
             className="flex h-6 shrink-0 items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-xs-medium text-text-accent shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent"
             onClick={() => setShowVariableInspectPanel(true)}
           >
-            <RiLoader2Line aria-hidden="true" className="size-4 shrink-0 animate-spin" />
+            <span aria-hidden="true" className="i-ri-loader-2-line size-4 shrink-0 animate-spin" />
             <span className="text-text-accent">
               {t(($) => $['debug.variableInspect.trigger.running'], { ns: 'workflowDebug' })}
             </span>
@@ -151,9 +150,9 @@ const VariableInspectTrigger: FC = () => {
                     className="flex h-6 shrink-0 items-center rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-1 shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent"
                     onClick={handleStop}
                   >
-                    <RiStopCircleFill
+                    <span
                       aria-hidden="true"
-                      className="size-4 shrink-0 text-text-accent"
+                      className="i-ri-stop-circle-fill size-4 shrink-0 text-text-accent"
                     />
                   </IconButton>
                 }

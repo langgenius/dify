@@ -1,6 +1,5 @@
 'use client'
 import type { NotionPage } from '@/models/common'
-import { RiCloseLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import * as React from 'react'
 import { useEffect, useState } from 'react'
@@ -90,7 +89,7 @@ const OnlineDocumentPreview = ({
           className="flex size-8 shrink-0 items-center justify-center"
           onClick={hidePreview}
         >
-          <RiCloseLine className="size-4.5" />
+          <span aria-hidden="true" className="i-ri-close-line size-4.5" />
         </button>
       </div>
       {isPending && (

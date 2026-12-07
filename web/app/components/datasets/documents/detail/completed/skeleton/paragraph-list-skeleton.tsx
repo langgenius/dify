@@ -1,6 +1,5 @@
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowRightSLine } from '@remixicon/react'
 import * as React from 'react'
 import {
   SkeletonContainer,
@@ -37,7 +36,10 @@ const CardSkelton = React.memo(() => {
       <SkeletonContainer className="p-1 pb-2">
         <SkeletonRow>
           <SkeletonRow className="h-7 gap-x-0.5 rounded-lg bg-dataset-child-chunk-expand-btn-bg ps-1 pe-3">
-            <RiArrowRightSLine className="size-4 text-text-secondary opacity-20" />
+            <span
+              aria-hidden="true"
+              className="i-ri-arrow-right-s-line size-4 text-text-secondary opacity-20"
+            />
             <SkeletonRectangle className="w-32 bg-text-quaternary" />
           </SkeletonRow>
         </SkeletonRow>

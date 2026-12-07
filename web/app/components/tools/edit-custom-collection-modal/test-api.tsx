@@ -20,7 +20,6 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiSettings2Line } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import * as React from 'react'
 import { useId, useState } from 'react'
@@ -154,7 +153,10 @@ function TestApiContent({
                   ns: 'tools',
                 })}
               </span>
-              <RiSettings2Line aria-hidden className="size-4 text-text-secondary" />
+              <span
+                aria-hidden="true"
+                className="i-ri-settings-2-line size-4 text-text-secondary"
+              />
             </button>
           </div>
 

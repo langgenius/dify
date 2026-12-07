@@ -113,6 +113,11 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
         'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
     },
     {
+      group: ['@heroicons/react', '@heroicons/react/*'],
+      message:
+        'Do not import @heroicons/react. Use Remixicon Tailwind CSS icon classes (i-ri-*) instead.',
+    },
+    {
       group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],
       message:
         'Do not import legacy service/base fetch helpers. Use generated service clients or feature-specific service modules instead.',

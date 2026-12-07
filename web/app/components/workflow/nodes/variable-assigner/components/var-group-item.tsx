@@ -2,7 +2,6 @@
 import type { ChangeEvent, FC } from 'react'
 import type { VarGroupItem as VarGroupItemType } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -154,7 +153,7 @@ const VarGroupItem: FC<Props> = ({
                 className="ms-0.5 hidden rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={onRemove}
               >
-                <RiDeleteBinLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
               </button>
             )}
           </div>

@@ -3,13 +3,6 @@ import type { FC } from 'react'
 import type { PluginDetail } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  RiArrowRightUpLine,
-  RiBugLine,
-  RiErrorWarningLine,
-  RiHardDrive3Line,
-  RiLoginCircleLine,
-} from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useMemo } from 'react'
@@ -155,7 +148,10 @@ const PluginItem: FC<Props> = ({
                     })}
                     className="relative z-20 ms-0.5 inline-flex size-4 shrink-0 border-0 bg-transparent p-0"
                   >
-                    <RiErrorWarningLine color="red" className="size-4 text-text-accent" />
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-error-warning-line size-4 text-text-destructive"
+                    />
                   </PopoverTrigger>
                   <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
                     {t(($) => $.difyVersionNotCompatible, {
@@ -210,7 +206,7 @@ const PluginItem: FC<Props> = ({
             <>
               <div className="mx-2 system-xs-regular text-text-quaternary">·</div>
               <div className="flex items-center gap-x-1 overflow-hidden system-xs-regular text-text-tertiary">
-                <RiLoginCircleLine className="size-3 shrink-0" />
+                <span aria-hidden="true" className="i-ri-login-circle-line size-3 shrink-0" />
                 <span
                   className="truncate"
                   title={t(($) => $.endpointsEnabled, { ns: 'plugin', num: endpointCount })}
@@ -236,7 +232,7 @@ const PluginItem: FC<Props> = ({
                 <div className="flex items-center space-x-0.5 text-text-secondary">
                   <span aria-hidden className="i-custom-public-common-github size-3" />
                   <div className="system-2xs-semibold-uppercase">GitHub</div>
-                  <RiArrowRightUpLine className="size-3" />
+                  <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
                 </div>
               </a>
             </>
@@ -252,14 +248,20 @@ const PluginItem: FC<Props> = ({
                   {t(($) => $.from, { ns: 'plugin' })}{' '}
                   <span className="text-text-secondary">marketplace</span>
                 </div>
-                <RiArrowRightUpLine className="size-3 text-text-secondary" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-arrow-right-up-line size-3 text-text-secondary"
+                />
               </a>
             </>
           )}
           {source === PluginSource.local && (
             <>
               <div className="flex items-center gap-1">
-                <RiHardDrive3Line className="size-3 text-text-tertiary" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-hard-drive-3-line size-3 text-text-tertiary"
+                />
                 <div className="system-2xs-medium-uppercase text-text-tertiary">Local Plugin</div>
               </div>
             </>
@@ -267,7 +269,7 @@ const PluginItem: FC<Props> = ({
           {source === PluginSource.debugging && (
             <>
               <div className="flex items-center gap-1">
-                <RiBugLine className="size-3 text-text-warning" />
+                <span aria-hidden="true" className="i-ri-bug-line size-3 text-text-warning" />
                 <div className="system-2xs-medium-uppercase text-text-warning">
                   Debugging Plugin
                 </div>

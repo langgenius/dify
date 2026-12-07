@@ -7,7 +7,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { RiResetLeftLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useEffect } from 'react'
@@ -77,7 +76,7 @@ const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
                       aria-label={t(($) => $['chat.resetChat'], { ns: 'share' })}
                       onClick={handleNewConversation}
                     >
-                      <RiResetLeftLine className="h-4.5 w-4.5" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-reset-left-line h-4.5 w-4.5" />
                     </IconButton>
                   }
                 />

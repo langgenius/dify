@@ -1,6 +1,5 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiEqualizer2Line, RiImage2Fill } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
@@ -48,7 +47,10 @@ const FileUpload = ({ disabled, onChange }: Props) => {
     <FeatureCard
       icon={
         <div className="shrink-0 rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-indigo-indigo-600 p-1 shadow-xs">
-          <RiImage2Fill className="size-4 text-text-primary-on-surface" />
+          <span
+            aria-hidden="true"
+            className="i-ri-image-2-fill size-4 text-text-primary-on-surface"
+          />
         </div>
       }
       title={
@@ -102,7 +104,7 @@ const FileUpload = ({ disabled, onChange }: Props) => {
                 onChange={onChange}
               >
                 <Button className="w-full" disabled={disabled}>
-                  <RiEqualizer2Line className="size-4" />
+                  <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                   {t(($) => $['operation.settings'], { ns: 'common' })}
                 </Button>
               </SettingModal>
