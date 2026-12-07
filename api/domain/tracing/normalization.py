@@ -20,19 +20,29 @@ _SECRET_KEYS = frozenset(
         "password",
         "access_token",
         "refresh_token",
+        "credential",
         "credentials",
         "x_api_key",
         "x_inner_api_key",
+        "private_key",
         "client_secret",
         "dispatch_token",
         "cookie",
         "set_cookie",
         "bearer",
         "token",
+        "signature",
+        "ticket",
     }
 )
+_SECRET_ALIASES = frozenset(key.replace("_", "") for key in _SECRET_KEYS)
 _BEARER = re.compile(r"(?i)\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/%=-]+")
-_KEY_VALUE = re.compile(r"(?i)(\b(?:api[-_]?key|access[-_]?token|password|signature|ticket)=)[^\s&#<>]+")
+_SECRET_LABEL = "|".join(key.replace("_", "[-_]?") for key in sorted(_SECRET_KEYS, key=lambda key: (-len(key), key)))
+_KEY_VALUE = re.compile(
+    rf"""(?i)(?P<label>\b(?:{_SECRET_LABEL})(?:\\*["'])?\s*[:=]\s*)"""
+    r"""(?P<value>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?P<escaped>\\+["'])[^\r\n]*?(?P=escaped)|"""
+    r"""\[redacted\]|[^\s&#,;{}<>"']+)"""
+)
 
 _CONTENT_ATTRIBUTES = frozenset(
     {
@@ -53,28 +63,40 @@ _CONTENT_ATTRIBUTES = frozenset(
 )
 
 
+def _redact_assignment(match: re.Match[str]) -> str:
+    value = match.group("value")
+    quote = match.group("escaped") or (value[0] if value[0] in "\"'" else "")
+    return f"{match.group('label')}{quote}[redacted]{quote}"
+
+
+def _safe_text(value: str) -> str:
+    """Mask credential assignments even when payload JSON is embedded in conversational prose."""
+    result = _KEY_VALUE.sub(_redact_assignment, _BEARER.sub(r"\1 [redacted]", value))
+    return result[:MAX_VALUE_CHARS] + ("[truncated]" if len(result) > MAX_VALUE_CHARS else "")
+
+
 def sanitize(value: Any, *, depth: int = 0) -> Any:
     if depth > 12:
         return "[truncated]"
     if isinstance(value, Mapping):
         return {
-            str(k): "[redacted]" if str(k).lower().replace("-", "_") in _SECRET_KEYS else sanitize(v, depth=depth + 1)
+            _safe_text(str(k)): "[redacted]"
+            if str(k).casefold().replace("-", "").replace("_", "") in _SECRET_ALIASES
+            else sanitize(v, depth=depth + 1)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
         return [sanitize(item, depth=depth + 1) for item in value[:256]]
     if isinstance(value, str):
-        if value.lstrip().startswith(("{", "[")):
+        if len(value) <= MAX_VALUE_CHARS and value.lstrip().startswith(("{", "[")):
             try:
                 decoded = json.loads(value)
-            except ValueError:
+            except (ValueError, RecursionError):
                 pass
             else:
                 if isinstance(decoded, (dict, list)):
                     return sanitize(decoded, depth=depth + 1)
-        bounded = value[:MAX_VALUE_CHARS]
-        result = _KEY_VALUE.sub(r"\1[redacted]", _BEARER.sub(r"\1 [redacted]", bounded))
-        return result + ("[truncated]" if len(value) > MAX_VALUE_CHARS else "")
+        return _safe_text(value)
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
     if value is None or isinstance(value, (int, float, bool)):
@@ -220,8 +242,8 @@ def normalize_agent_span(data: Mapping[str, Any], *, capture_content: bool) -> S
             if value is not None:
                 metadata[f"aggregate_{key}"] = value
     error = str(data.get("status_message") or "Agent operation failed") if data.get("status") == "error" else None
-    if error and not capture_content:
-        error = "Agent operation failed"
+    if error:
+        error = _safe_text(error) if capture_content else "Agent operation failed"
     inputs = (
         _first(
             attributes,
@@ -255,7 +277,7 @@ def normalize_agent_span(data: Mapping[str, Any], *, capture_content: bool) -> S
     return Span(
         span_id=str(data["span_id"]),
         parent_span_id=data.get("parent_span_id"),
-        name=str(data["name"]),
+        name=_safe_text(str(data["name"])),
         kind=kind,
         start_time=datetime.fromtimestamp(int(data["start_time_ns"]) / 1e9, UTC),
         end_time=datetime.fromtimestamp(int(data["end_time_ns"]) / 1e9, UTC),
@@ -323,10 +345,10 @@ def remap_outer_trace(
                     "inputs": sanitize(original.inputs) if capture_content else None,
                     "outputs": sanitize(original.outputs) if capture_content else None,
                     "attributes": sanitize(attributes),
-                    "name": sanitize(original.name),
-                    "error": sanitize(original.error)
-                    if capture_content or not original.error
-                    else "Application execution failed",
+                    "name": _safe_text(original.name),
+                    "error": (_safe_text(original.error) if capture_content else "Application execution failed")
+                    if original.error
+                    else None,
                 }
             )
         )
@@ -353,12 +375,12 @@ def legacy_outer_trace(data: Mapping[str, Any]) -> Trace:
             Span(
                 span_id=raw["id"],
                 parent_span_id=raw["parent_id"],
-                name=raw["name"],
+                name=_safe_text(raw["name"]),
                 kind=SpanKind(raw["kind"]),
                 start_time=raw["start_time"],
                 end_time=raw["end_time"] or raw["start_time"],
                 status=SpanStatus(raw["status"]),
-                error=raw.get("error"),
+                error=_safe_text(error) if isinstance(error := raw.get("error"), str) else None,
                 inputs=sanitize(raw.get("inputs")),
                 outputs=sanitize(raw.get("outputs")),
                 model_name=metadata.get("model_name") if llm else None,

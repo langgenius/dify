@@ -262,22 +262,19 @@ def _call_usage(scope: ParentScope, call_id: str, kind: TargetKind) -> AgentCall
 def _usage_summary(context: RequestContext, scopes: tuple[ParentScope, ...]) -> AgentCallUsageSummary:
     """Aggregate the admitted branch once per execution, without traversing hidden children."""
     services = application_services()
-    pending = [scopes] if scopes else []
+    pending: list[tuple[tuple[ParentScope, ...], str | None]] = [(scopes, None)] if scopes else []
     visited: set[str] = set()
     reported: dict[str, AgentCallUsageView] = {}
     unknown: set[str] = set()
     unconfirmed = 0
     while pending:
-        owners = pending.pop()
-        page = services.agent_call_logs.list_direct_scopes(owners, limit=100, historical=False)
-        tail = (
-            services.agent_call_logs.list_direct_scopes(
-                owners, limit=100, after_call_id=page.next_call_id, historical=False
-            ).items
-            if page.next_call_id is not None
-            else []
+        owners, after_call_id = pending.pop()
+        page = services.agent_call_logs.list_direct_scopes(
+            owners, limit=100, after_call_id=after_call_id, historical=False
         )
-        for call in (*page.items, *tail):
+        if page.next_call_id is not None:
+            pending.append((owners, page.next_call_id))
+        for call in page.items:
             if call.call_id not in visited:
                 visited.add(call.call_id)
                 scope = services.agent_call_log_sources.call_owner(owners, call.call_id)
@@ -291,7 +288,7 @@ def _usage_summary(context: RequestContext, scopes: tuple[ParentScope, ...]) -> 
                 if call.target_kind == TargetKind.DIFY:
                     nested = _usage_child_scope(context, call.target_id, call.call_id)
                     if nested is not None:
-                        pending.append((nested,))
+                        pending.append(((nested,), None))
     native = [fact for fact in reported.values() if fact.source != TargetKind.EXTERNAL]
     external = [fact for fact in reported.values() if fact.source == TargetKind.EXTERNAL]
     costs: dict[str, Decimal] = {}

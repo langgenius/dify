@@ -487,10 +487,11 @@ class TraceRunAgg:
     ) -> bool:
         """Lease a complete run for one export attempt that ``token`` fences; ``False`` when it is not exportable now.
 
-        A run is complete once its terminal is captured and every invocation is
-        finalized; ``collection_timeout`` seconds after the terminal an
-        incomplete run fails. An export whose last heartbeat is older than
-        ``lease_seconds`` becomes uncertain, and a run whose app is gone fails.
+        Once the terminal is captured, allow ``collection_timeout`` seconds
+        for remaining invocations. The run fails if a required invocation is
+        still pending at that point. Delegated Calls can be omitted from the
+        export. A stale export heartbeat becomes uncertain after ``lease_seconds``,
+        and a run whose app is gone fails.
         """
         if self.state in _SETTLED_STATES:
             return False
@@ -589,9 +590,9 @@ class TraceRunAgg:
             raise TraceRunConflictError("tracing_already_accepted")
         if self.state not in {TraceRunState.FAILED, TraceRunState.UNCERTAIN} or self.outer_trace is None:
             raise TraceRunConflictError("tracing_retry_not_allowed")
-        if any(not invocation.finalized for invocation in self.invocations.values()) or (
-            self.error_code or ""
-        ).startswith("tracing_"):
+        if any(
+            invocation.agent_call_id is None and not invocation.finalized for invocation in self.invocations.values()
+        ) or (self.error_code or "").startswith("tracing_"):
             raise TraceRunConflictError("tracing_retry_not_allowed")
         if self.state is TraceRunState.UNCERTAIN and not acknowledge_possible_duplicates:
             raise TraceRunConflictError("tracing_duplicate_acknowledgement_required")
@@ -614,21 +615,18 @@ class TraceRunAgg:
         stored = self.outer_trace
         outer = legacy_outer_trace(stored) if "root_span_id" in stored else Trace.model_validate(stored)
         spans = list(outer.spans)
-        internal_by_invocation: dict[str, dict[str, Span]] = {invocation_id: {} for invocation_id in self.invocations}
+        raw_by_invocation: dict[str, list[Mapping[str, Any]]] = {
+            invocation_id: [] for invocation_id in self.invocations
+        }
         for batch in batches:
-            if batch.invocation_id not in self.invocations:
+            if batch.invocation_id not in raw_by_invocation:
                 raise TraceRunError("tracing_invocation_not_found")
-            for data in batch.spans:
-                span = normalize_agent_span(data, capture_content=self.capture_content)
-                current = internal_by_invocation[batch.invocation_id].get(span.span_id)
-                if current is not None and current != span:
-                    raise TraceRunError("tracing_span_conflict")
-                internal_by_invocation[batch.invocation_id][span.span_id] = span
+            raw_by_invocation[batch.invocation_id].extend(batch.spans)
         missing = {
             invocation.span_id
             for invocation in self.invocations.values()
             if invocation.agent_call_id is not None
-            and (not invocation.finalized or not internal_by_invocation[invocation.id])
+            and (not invocation.finalized or not raw_by_invocation[invocation.id])
         }
         previous_count = -1
         while previous_count != len(missing):
@@ -637,7 +635,14 @@ class TraceRunAgg:
                 invocation.span_id for invocation in self.invocations.values() if invocation.parent_span_id in missing
             )
         for invocation in (item for item in self.invocations.values() if item.span_id not in missing):
-            children = list(internal_by_invocation[invocation.id].values())
+            by_id: dict[str, Span] = {}
+            for data in raw_by_invocation[invocation.id]:
+                span = normalize_agent_span(data, capture_content=self.capture_content)
+                current = by_id.get(span.span_id)
+                if current is not None and current != span:
+                    raise TraceRunError("tracing_span_conflict")
+                by_id[span.span_id] = span
+            children = list(by_id.values())
             if not children:
                 raise TraceRunError("tracing_invocation_empty")
             valid_ids = {child.span_id for child in children}

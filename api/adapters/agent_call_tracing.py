@@ -18,6 +18,7 @@ from services.external_agents.traceability import ExternalTraceStep
 from services.tracing.service import ApplicationTracingService
 
 logger = logging.getLogger(__name__)
+_EXTERNAL_STEP_STATUSES = frozenset({"ok", "success", "succeeded", "completed", "error", "failed"})
 
 
 def _nanoseconds(value: datetime) -> int:
@@ -36,9 +37,10 @@ def _ordered_steps(steps: tuple[ExternalTraceStep, ...]) -> tuple[ExternalTraceS
             for step in steps
             if step.key not in selected
             and step.duration_seconds is not None
+            and (step.status in _EXTERNAL_STEP_STATUSES or bool(step.error))
             and (
                 step.resolved_parent_key in selected
-                or (step.parent_step_id is None and step.resolved_parent_key is None and len(step.trace_path) <= 1)
+                or (step.parent_step_id is None and step.resolved_parent_key is None and not step.trace_path)
             )
         )
     return tuple(selected.values())
