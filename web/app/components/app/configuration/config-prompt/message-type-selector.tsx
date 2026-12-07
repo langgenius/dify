@@ -33,14 +33,14 @@ const MessageTypeSelector = ({ value, onChange }: Props) => {
         }
       />
       <MenuContent align="start" sideOffset={2} className="min-w-11">
-        <MenuRadioGroup
+        <MenuRadioGroup<PromptRole>
           value={value}
           onValueChange={(nextValue) => {
-            onChange(nextValue as PromptRole)
+            onChange(nextValue)
           }}
         >
           {allTypes.map((type) => (
-            <MenuRadioItem
+            <MenuRadioItem<PromptRole>
               key={type}
               value={type}
               closeOnClick

@@ -1,24 +1,44 @@
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { Dialog, DialogPopup, DialogPortal, DialogTitle } from '@langgenius/dify-ui/dialog'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import Card from './card'
 
 type PromptLogModalProps = {
+  open?: boolean
   currentLogItem?: IChatItem
   width: number
   onCancel: () => void
 }
-const PromptLogModal = ({ currentLogItem, width, onCancel }: PromptLogModalProps) => {
+const PromptLogModal = ({ open, currentLogItem, width, onCancel }: PromptLogModalProps) => {
   const { t } = useTranslation(['common'])
-  const log = currentLogItem?.log
+  const hasLog = Boolean(currentLogItem?.log)
+  const isDialogOpen = open ?? hasLog
+  const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
+    isDialogOpen && hasLog ? currentLogItem : undefined,
+  )
+
+  if (
+    isDialogOpen &&
+    hasLog &&
+    currentLogItem &&
+    (currentLogItem.id !== retainedLogItem?.id || currentLogItem.log !== retainedLogItem?.log)
+  ) {
+    setRetainedLogItem(currentLogItem)
+  }
+
+  const activeLog = retainedLogItem?.log
 
   return (
     <Dialog
-      open={Boolean(log)}
+      open={isDialogOpen && Boolean(activeLog)}
       modal={false}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onCancel()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetainedLogItem(undefined)
       }}
     >
       <DialogPortal>
@@ -36,9 +56,9 @@ const PromptLogModal = ({ currentLogItem, width, onCancel }: PromptLogModalProps
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
             <DialogTitle>PROMPT LOG</DialogTitle>
             <div className="flex items-center">
-              {log?.length === 1 && (
+              {activeLog?.length === 1 && (
                 <>
-                  <CopyFeedback content={log[0]!.text} />
+                  <CopyFeedback content={activeLog[0]!.text} />
                   <div className="mx-2.5 h-3.5 w-px bg-divider-regular" />
                 </>
               )}
@@ -52,7 +72,7 @@ const PromptLogModal = ({ currentLogItem, width, onCancel }: PromptLogModalProps
               </button>
             </div>
           </div>
-          <div className="grow overflow-y-auto p-2">{log && <Card log={log} />}</div>
+          <div className="grow overflow-y-auto p-2">{activeLog && <Card log={activeLog} />}</div>
         </DialogPopup>
       </DialogPortal>
     </Dialog>

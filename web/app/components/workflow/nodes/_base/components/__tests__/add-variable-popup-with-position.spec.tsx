@@ -94,7 +94,7 @@ const renderPopup = ({ holdAddVariablePopup = false } = {}) => {
   return renderWorkflowFlowComponent(
     <>
       <input aria-label="Outside" />
-      <AddVariablePopupWithPosition nodeId="source" nodeData={sourceData} />
+      <AddVariablePopupWithPosition nodeId="source" />
       <CanvasStateProbe />
     </>,
     {

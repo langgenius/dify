@@ -19,42 +19,47 @@ import AddVariablePopup from './add-variable-popup'
 
 type AddVariablePopupWithPositionProps = {
   nodeId: string
-  nodeData: any
 }
 const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionProps) => {
   const [anchorElement, setAnchorElement] = useState<HTMLDivElement | null>(null)
   const canvasElement = useReactFlowStore((state) => state.domNode)
   const showAssignVariablePopup = useStore((s) => s.showAssignVariablePopup)
   const setShowAssignVariablePopup = useStore((s) => s.setShowAssignVariablePopup)
+  const [retainedPopup, setRetainedPopup] = useState(() => showAssignVariablePopup)
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const { handleAddVariableInAddVariablePopupWithPosition } = useVariableAssigner()
   const isChatflow = useAtomValue(isChatflowAtom)
   const { getBeforeNodesInSameBranch } = useWorkflow()
   const { getNodeAvailableVars } = useWorkflowVariables()
 
+  if (showAssignVariablePopup && showAssignVariablePopup !== retainedPopup) {
+    setRetainedPopup(showAssignVariablePopup)
+  }
+
+  const activePopup = showAssignVariablePopup ?? retainedPopup
+
   const outputType = useMemo(() => {
-    if (!showAssignVariablePopup) return ''
+    if (!activePopup) return ''
 
-    const groupEnabled =
-      showAssignVariablePopup.variableAssignerNodeData.advanced_settings?.group_enabled
+    const groupEnabled = activePopup.variableAssignerNodeData.advanced_settings?.group_enabled
 
-    if (!groupEnabled) return showAssignVariablePopup.variableAssignerNodeData.output_type
+    if (!groupEnabled) return activePopup.variableAssignerNodeData.output_type
 
-    const group = showAssignVariablePopup.variableAssignerNodeData.advanced_settings?.groups.find(
-      (group) => group.groupId === showAssignVariablePopup.variableAssignerNodeHandleId,
+    const group = activePopup.variableAssignerNodeData.advanced_settings?.groups.find(
+      (group) => group.groupId === activePopup.variableAssignerNodeHandleId,
     )
     return group?.output_type || ''
-  }, [showAssignVariablePopup])
+  }, [activePopup])
   const availableVars = useMemo(() => {
-    if (!showAssignVariablePopup) return []
+    if (!activePopup) return []
 
     return getNodeAvailableVars({
-      parentNode: showAssignVariablePopup.parentNode,
+      parentNode: activePopup.parentNode,
       beforeNodes: [
-        ...getBeforeNodesInSameBranch(showAssignVariablePopup.nodeId),
+        ...getBeforeNodesInSameBranch(activePopup.nodeId),
         {
-          id: showAssignVariablePopup.nodeId,
-          data: showAssignVariablePopup.nodeData,
+          id: activePopup.nodeId,
+          data: activePopup.nodeData,
         } as any,
       ],
       hideEnv: true,
@@ -69,15 +74,20 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
           : node.vars,
       }))
       .filter((item) => item.vars.length > 0)
-  }, [
-    showAssignVariablePopup,
-    getNodeAvailableVars,
-    getBeforeNodesInSameBranch,
-    isChatflow,
-    outputType,
-  ])
+  }, [activePopup, getNodeAvailableVars, getBeforeNodesInSameBranch, isChatflow, outputType])
 
   const handleDismiss = useCallback(() => {
+    handleNodeDataUpdate({
+      id: nodeId,
+      data: {
+        _holdAddVariablePopup: false,
+      },
+    })
+    setShowAssignVariablePopup(undefined)
+  }, [handleNodeDataUpdate, nodeId, setShowAssignVariablePopup])
+
+  const handleCloseComplete = useCallback(() => {
+    setRetainedPopup(undefined)
     handleNodeDataUpdate({
       id: nodeId,
       data: {
@@ -85,8 +95,7 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
         _holdAddVariablePopup: false,
       },
     })
-    setShowAssignVariablePopup(undefined)
-  }, [handleNodeDataUpdate, nodeId, setShowAssignVariablePopup])
+  }, [handleNodeDataUpdate, nodeId])
 
   const handleAddVariable = useCallback(
     (value: ValueSelector, varDetail: Var) => {
@@ -105,13 +114,13 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
 
   return (
     <>
-      {showAssignVariablePopup && (
+      {activePopup && (
         <div
           ref={setAnchorElement}
           className="pointer-events-none absolute"
           style={{
-            left: showAssignVariablePopup.x,
-            top: showAssignVariablePopup.y,
+            left: activePopup.x,
+            top: activePopup.y,
           }}
         />
       )}
@@ -120,6 +129,9 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
         modal={false}
         onOpenChange={(nextOpen, details) => {
           if (!nextOpen && details.reason !== 'focus-out') handleDismiss()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) handleCloseComplete()
         }}
       >
         {anchorElement && (

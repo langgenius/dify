@@ -58,12 +58,10 @@ const TypeSelector = ({
   return (
     <Menu disabled={readonly}>
       <MenuTrigger
-        disabled={readonly}
         render={
           trigger ? (
             <button
               type="button"
-              disabled={readonly}
               className={cn('relative block text-start select-none', className)}
             >
               {trigger}
@@ -71,7 +69,6 @@ const TypeSelector = ({
           ) : (
             <button
               type="button"
-              disabled={readonly}
               className={cn(
                 !noLeft && '-inset-s-2',
                 'relative flex h-5 items-center rounded-md ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary select-none hover:bg-state-base-hover data-popup-open:bg-state-base-hover',

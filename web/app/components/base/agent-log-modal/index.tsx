@@ -28,7 +28,7 @@ const AgentLogModal = ({
 }: AgentLogModalProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   const hasLog = Boolean(currentLogItem?.conversationId)
-  const isDialogOpen = Boolean(floating) && (open ?? hasLog)
+  const isDialogOpen = open ?? hasLog
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
     isDialogOpen && hasLog ? currentLogItem : undefined,
   )
@@ -43,8 +43,9 @@ const AgentLogModal = ({
     setRetainedLogItem(currentLogItem)
   }
 
+  const activeLogItem = retainedLogItem?.conversationId ? retainedLogItem : undefined
+
   if (floating) {
-    const activeLogItem = retainedLogItem?.conversationId ? retainedLogItem : undefined
     return (
       <Dialog
         open={isDialogOpen && Boolean(activeLogItem)}
@@ -85,10 +86,13 @@ const AgentLogModal = ({
 
   return (
     <Dialog
-      open={hasLog}
+      open={isDialogOpen && Boolean(activeLogItem)}
       modal={false}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onCancel()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetainedLogItem(undefined)
       }}
     >
       <DialogPortal>
@@ -114,12 +118,12 @@ const AgentLogModal = ({
           >
             <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
-          {currentLogItem?.conversationId && (
+          {activeLogItem?.conversationId && (
             <AgentLogDetail
               appId={appId}
-              conversationID={currentLogItem.conversationId}
-              messageID={currentLogItem.id}
-              log={currentLogItem}
+              conversationID={activeLogItem.conversationId}
+              messageID={activeLogItem.id}
+              log={activeLogItem}
             />
           )}
         </DialogPopup>

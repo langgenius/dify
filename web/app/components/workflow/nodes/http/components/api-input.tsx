@@ -63,7 +63,7 @@ const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }
             )}
           </div>
         }
-        popupClassName="w-[108px]"
+        popupClassName="w-27"
         showChecked
         readonly={readonly}
       />

@@ -36,7 +36,7 @@ const MessageLogModal = ({
   const { t } = useTranslation(['appLog', 'common'])
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null)
   const hasLog = Boolean(currentLogItem?.workflow_run_id)
-  const isDialogOpen = !fixedWidth && (open ?? hasLog)
+  const isDialogOpen = open ?? hasLog
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
     isDialogOpen && hasLog ? currentLogItem : undefined,
   )
@@ -51,10 +51,10 @@ const MessageLogModal = ({
     setRetainedLogItem(currentLogItem)
   }
 
+  const activeLogItem = retainedLogItem?.workflow_run_id ? retainedLogItem : undefined
   const activeTab = isRunActiveTab(defaultTab) ? defaultTab : 'DETAIL'
 
   if (!fixedWidth) {
-    const activeLogItem = retainedLogItem?.workflow_run_id ? retainedLogItem : undefined
     return (
       <Dialog
         open={isDialogOpen && Boolean(activeLogItem)}
@@ -99,10 +99,13 @@ const MessageLogModal = ({
   return (
     <div ref={setPortalContainer} className="contents">
       <Dialog
-        open={hasLog}
+        open={isDialogOpen && Boolean(activeLogItem)}
         modal={false}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) onCancel()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setRetainedLogItem(undefined)
         }}
       >
         {portalContainer && (
@@ -115,7 +118,7 @@ const MessageLogModal = ({
                 marginRight: 8,
               }}
             >
-              {currentLogItem?.workflow_run_id && (
+              {activeLogItem?.workflow_run_id && (
                 <>
                   <div className="shrink-0 px-4 py-1">
                     <DialogTitle>{t(($) => $['runDetail.title'], { ns: 'appLog' })}</DialogTitle>
@@ -136,7 +139,7 @@ const MessageLogModal = ({
                     hideResult
                     activeTab={activeTab}
                     runOwner={{ kind: 'app', appId }}
-                    runId={currentLogItem.workflow_run_id}
+                    runId={activeLogItem.workflow_run_id}
                   />
                 </>
               )}
