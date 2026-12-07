@@ -29,7 +29,7 @@ Deleting an existing configuration, disabling tracing, or reading an unconfigure
 
 ### Requirement: Store and enforce application tracing policy
 
-An application's tracing policy SHALL store `enabled` (default `false`), `tracing_provider` (default `null`), `capture_content` (default `false`), and `capture_agent` (default `true`). Enabling tracing SHALL require a supported, installed provider with an active, readable configuration stored for that application. Unreadable or corrupted stored tracing policies SHALL fail closed as disabled.
+An application's tracing policy SHALL store `enabled` (default `false`), `tracing_provider` (default `null`), `capture_content` (default `false`), and `capture_agent` (default `true`). Enabling tracing SHALL require a supported, installed provider with an active, readable configuration stored for that application. Unreadable or corrupted stored tracing policies SHALL fail closed as disabled when read by the trace pipeline or execution collection.
 
 #### Scenario: Enabling tracing requires an active readable provider configuration
 
@@ -121,7 +121,7 @@ On update, omitting a secret field, submitting an empty string, or echoing its l
 
 ### Requirement: Contain verification failures and tolerate unreadable configurations
 
-Provider verification failures SHALL store nothing and SHALL NOT expose credentials or vendor response details. Historical configurations that no longer validate SHALL remain readable with `project_url` set to `null` and preserved secret presence; unreadable configurations SHALL remain replaceable by re-entering their secrets.
+Provider verification failures SHALL store nothing and SHALL NOT expose credentials or vendor response details. Reads never decrypt secrets: stored rows satisfying current schema validation SHALL return non-secret fields, `configured_secrets`, and `project_url` even when ciphertext is undecryptable; rows failing validation SHALL return only non-secret string fields, `configured_secrets` presence, and `project_url` `null`. Unreadable rows SHALL remain replaceable by re-entering secrets.
 
 #### Scenario: Verification failure persists nothing and leaks no secrets
 
@@ -131,9 +131,10 @@ Provider verification failures SHALL store nothing and SHALL NOT expose credenti
 
 #### Scenario: Historical or unreadable configuration remains readable and replaceable
 
-- **GIVEN** a stored provider configuration whose secrets can no longer be decrypted or whose fields no longer satisfy current schema validation
+- **GIVEN** a stored provider configuration whose secret ciphertext can no longer be decrypted but whose row still satisfies current schema validation
 - **WHEN** an authorized user reads the configuration
-- **THEN** non-secret string fields and `configured_secrets` presence are still returned with `project_url` set to `null`
+- **THEN** non-secret fields, `configured_secrets`, and the computed `project_url` are still returned
+- **AND** when the stored row fails schema validation, the response falls back to non-secret string fields, `configured_secrets` presence, and `project_url` set to `null`
 - **AND** an editor can replace the unreadable configuration by submitting a valid configuration with re-entered secrets
 
 ### Requirement: Authorize tracing policy and configuration operations
@@ -149,7 +150,7 @@ Reading and editing tracing policies and provider configurations SHALL enforce w
 #### Scenario: EE - RBAC permissions gate application and Agent tracing operations
 
 - **GIVEN** a workspace with Enterprise RBAC enabled
-- **WHEN** a user without the required application tracing, application monitoring, Agent monitoring, or Agent editing permission accesses the corresponding tracing operation
+- **WHEN** a user without the required application layout view, application tracing, application monitoring, Agent monitoring, or Agent editing permission accesses the corresponding tracing operation
 - **THEN** the system rejects the request as forbidden
 
 ### Requirement: Report provider capabilities without probing

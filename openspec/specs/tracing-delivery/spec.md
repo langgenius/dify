@@ -114,7 +114,7 @@ Before sending a trace to an application's provider — on initial export and on
 
 ### Requirement: Retry transient provider failures with bounded backoff
 
-Transient failures (unreachable destination, request timeout, rate limiting, or temporary server errors other than unimplemented endpoints) SHALL persist only the built canonical trace and retry with exponential backoff up to the configured maximum export attempts (default 6).
+Transient failures (unreachable destination, pre-send timeout or HTTP 408 response, rate limiting, or temporary server errors other than unimplemented endpoints) SHALL persist only the built canonical trace and retry with exponential backoff up to the configured maximum export attempts (default 6).
 
 #### Scenario: Retryable provider failure persists only the canonical trace and retries with backoff
 
@@ -124,7 +124,7 @@ Transient failures (unreachable destination, request timeout, rate limiting, or 
 
 ### Requirement: Drop permanent or unknown-outcome deliveries without leaking details
 
-Permanent rejections (invalid endpoints, egress-blocked destinations, client rejection responses, or unimplemented endpoints) and unknown outcomes (transport failures after the request was sent) SHALL drop the trace without retrying. Provider error diagnostics SHALL never contain credentials, request bodies, or vendor response bodies.
+Permanent rejections (invalid endpoints, egress-blocked destinations, client rejection responses, or unimplemented endpoints) and unknown outcomes (transport failures or timeouts after the request was sent) SHALL drop the trace without retrying. Provider error diagnostics SHALL never contain credentials, request bodies, or vendor response bodies.
 
 #### Scenario: Rejected or unknown-outcome export does not retry
 

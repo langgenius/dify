@@ -150,7 +150,7 @@ Recovery SHALL keep paused non-stopped messages pending, fail with `agent_trace_
 - **GIVEN** an Agent app message run whose invocations finalized but no committed final answer or explicit error exists when the collection timeout elapses
 - **WHEN** terminal recovery evaluates the run after the timeout (default 180 seconds)
 - **THEN** the run transitions to `failed` with `business_terminal_not_persisted`
-- **AND** an errored or stop-requested message that exceeds the timeout fails with `agent_trace_collection_incomplete`
+- **AND** an errored or stop-requested message with unfinalized invocations that exceeds the timeout fails with `agent_trace_collection_incomplete`, while a stop-requested message fails with `business_terminal_not_persisted` once its invocations have finalized
 
 ### Requirement: Gate export claims on terminal capture and finalized invocations
 
