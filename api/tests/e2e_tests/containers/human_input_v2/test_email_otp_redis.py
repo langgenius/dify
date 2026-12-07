@@ -227,6 +227,7 @@ class OtpCase:
 
 @pytest.fixture(params=["email", "external_contact"])
 def otp_case(db_session_with_containers: Session, request: pytest.FixtureRequest) -> Iterator[OtpCase]:
+    """Provide an OTP delivery backed by Postgres and clean up its logical Redis keys afterward."""
     engine = db_session_with_containers.get_bind()
     assert isinstance(engine, Engine)
     sessions = sessionmaker(engine, expire_on_commit=False)
@@ -288,7 +289,7 @@ def otp_case(db_session_with_containers: Session, request: pytest.FixtureRequest
         yield OtpCase(sessions, form, delivery, token, limiter, [])
     finally:
         # Remove all test-issued challenges without adding a production list API.
-        pattern = serialize_redis_name(f"hitl:otp:challenge:{{{delivery.id}:*")
+        pattern = f"hitl:otp:challenge:{{{delivery.id}:*"
         for key in redis_client.scan_iter(match=pattern):
             redis_client.delete(key)
         redis_client.delete(f"{limiter.prefix}:{delivery.id}")
@@ -355,6 +356,7 @@ def test_verified_challenges_accept_one_form_on_postgres(otp_case: OtpCase) -> N
 
 
 def test_lost_response_and_failed_resend_preserve_earlier_proof_and_budget(otp_case: OtpCase) -> None:
+    """Keep earlier challenges usable when a resend fails, without retaining its Redis entries."""
     service = otp_case.service()
     first = service.request_access(otp_case.token)
     first_code = otp_case.sent[0][1]
@@ -378,7 +380,7 @@ def test_lost_response_and_failed_resend_preserve_earlier_proof_and_budget(otp_c
     assert error.value.retry_after > 0
     service.verify(otp_case.token, challenge_token=first.challenge_token, otp_code=first_code, ip_address=None)
     assert redis_client.zcard(f"{otp_case.limiter.prefix}:{otp_case.delivery.id}") == 3
-    pattern = serialize_redis_name(f"hitl:otp:challenge:{{{otp_case.delivery.id}:*")
+    pattern = f"hitl:otp:challenge:{{{otp_case.delivery.id}:*"
     assert len(list(redis_client.scan_iter(match=pattern))) == 4
 
 

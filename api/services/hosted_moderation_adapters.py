@@ -24,7 +24,6 @@ from redis import RedisError
 from core.helper.ssrf_proxy import MaxRetriesExceededError, ResponseLimitError, buffer_response
 from core.tools.errors import ToolSSRFError
 from extensions.ext_redis import RedisClientWrapper
-from extensions.redis_names import serialize_redis_name
 from services.hosted_moderation_service import HostedModerationCheckTimeoutError, HostedModerationUnavailableError
 from services.moderation_tracing import extract_flagged_scores, get_moderation_tracer, serialize_flagged_segments
 
@@ -301,12 +300,9 @@ class RedisHostedModerationVerdictCache:
         self._hash_key = hash_key
 
     def _keys(self, tenant_id: str, texts: Sequence[str]) -> list[str]:
-        """Derive physical keys from exact UTF-8 text within the admitted tenant and classifier scope."""
+        """Derive logical keys from exact UTF-8 text within the admitted tenant and classifier scope."""
         tenant_key = hmac.digest(self._hash_key, tenant_id.encode(), "sha256")
-        return [
-            serialize_redis_name(f"{_CACHE_NAMESPACE}:{hmac.digest(tenant_key, text.encode(), 'sha256').hex()}")
-            for text in texts
-        ]
+        return [f"{_CACHE_NAMESPACE}:{hmac.digest(tenant_key, text.encode(), 'sha256').hex()}" for text in texts]
 
     def lookup(self, tenant_id: str, texts: Sequence[str]) -> dict[str, bool]:
         """Read known verdict values in bounded pipelines. Unrecognized values and read failures are misses."""

@@ -1,4 +1,10 @@
+import re
+
 from configs import dify_config
+
+type RedisKeyArg = str | bytes | bytearray | memoryview
+
+_REDIS_GLOB_SPECIAL_RE = re.compile(r"([\\*?\[\]])")
 
 
 def normalize_redis_key_prefix(prefix: str | None) -> str:
@@ -21,12 +27,47 @@ def serialize_redis_name(name: str, prefix: str | None = None) -> str:
     return f"{normalized_prefix}:{name}"
 
 
-def serialize_redis_name_arg(name: str | bytes, prefix: str | None = None) -> str | bytes:
-    """Prefix string Redis names while preserving bytes inputs unchanged."""
-    if isinstance(name, bytes):
+def _prepend_redis_prefix(name: RedisKeyArg, prefix: str) -> str | bytes:
+    """Prepend a nonempty prefix and separator, preserving text and binary key semantics."""
+    if isinstance(name, str):
+        return f"{prefix}:{name}"
+    return f"{prefix}:".encode() + (name if isinstance(name, bytes) else bytes(name))
+
+
+def serialize_redis_name_arg(name: RedisKeyArg, prefix: str | None = None) -> RedisKeyArg:
+    """Use config for None; an empty prefix preserves name, while prefixed binary keys become bytes."""
+    normalized_prefix = get_redis_key_prefix() if prefix is None else normalize_redis_key_prefix(prefix)
+    return _prepend_redis_prefix(name, normalized_prefix) if normalized_prefix else name
+
+
+def serialize_redis_name_args(names: tuple[RedisKeyArg, ...], prefix: str | None = None) -> tuple[RedisKeyArg, ...]:
+    """Map logical keys to physical names in order, or return the tuple unchanged without a prefix."""
+    normalized_prefix = get_redis_key_prefix() if prefix is None else normalize_redis_key_prefix(prefix)
+    if not normalized_prefix:
+        return names
+    return tuple(_prepend_redis_prefix(name, normalized_prefix) for name in names)
+
+
+def deserialize_redis_name_arg(name: str | bytes, prefix: str | None = None) -> str | bytes:
+    """Remove at most one configured namespace from a Redis result, preserving str or bytes."""
+    normalized_prefix = get_redis_key_prefix() if prefix is None else normalize_redis_key_prefix(prefix)
+    if not normalized_prefix:
         return name
-    return serialize_redis_name(name, prefix)
+    namespace = f"{normalized_prefix}:"
+    return name.removeprefix(namespace) if isinstance(name, str) else name.removeprefix(namespace.encode())
 
 
-def serialize_redis_name_args(names: tuple[str | bytes, ...], prefix: str | None = None) -> tuple[str | bytes, ...]:
-    return tuple(serialize_redis_name_arg(name, prefix) for name in names)
+def _escape_redis_glob(value: str) -> str:
+    """Escape Redis glob metacharacters so matching treats the input as literal text."""
+    return _REDIS_GLOB_SPECIAL_RE.sub(r"\\\1", value)
+
+
+def serialize_redis_match_pattern(match: RedisKeyArg | None, prefix: str | None = None) -> RedisKeyArg | None:
+    """Match within the literal prefix (None matches all); without a prefix return match unchanged.
+
+    Prefixes on shared Redis must be distinct and never start with another prefix followed by ':'.
+    """
+    normalized_prefix = get_redis_key_prefix() if prefix is None else normalize_redis_key_prefix(prefix)
+    if not normalized_prefix:
+        return match
+    return _prepend_redis_prefix("*" if match is None else match, _escape_redis_glob(normalized_prefix))

@@ -4001,7 +4001,8 @@ def public_form_approval(
     pipeline = Redis().pipeline()
 
     def store_challenge(key: str, value: str | int, **_kwargs: object) -> Pipeline[bytes]:
-        cache[key] = str(value).encode()
+        """Persist the value under the physical name for the supplied logical pipeline key."""
+        cache[serialize_redis_name(key)] = str(value).encode()
         return pipeline
 
     monkeypatch.setattr(pipeline, "set", store_challenge)
