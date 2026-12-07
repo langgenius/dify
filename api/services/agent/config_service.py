@@ -59,6 +59,9 @@ from services.entities.file_grant_entities import FileKind
 from services.skill_management_service import SkillManagementService, SkillManagementServiceError
 
 logger = logging.getLogger(__name__)
+# Audit trail for agent config mutations. Routed under its own name so
+# deployments can keep it enabled independently of the general app logger.
+audit_logger = logging.getLogger("dify.audit.agent_config")
 
 
 class AgentConfigMutationSurface(StrEnum):
@@ -835,10 +838,11 @@ class AgentConfigService:
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB, note_write=True)
             target.agent_soul.config_note = note
-        logger.info(
-            "Agent config note updated: tenant_id=%s agent_id=%s config_version_id=%s kind=%s note_chars=%d",
+        audit_logger.info(
+            "Agent config note updated: tenant_id=%s agent_id=%s user_id=%s config_version_id=%s kind=%s note_chars=%d",
             tenant_id,
             agent_id,
+            user_id,
             config_version_id,
             config_version_kind.value,
             len(target.agent_soul.config_note),

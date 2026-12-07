@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"unicode/utf8"
 )
@@ -529,6 +530,36 @@ func RunConfigNotePull(env *Environment, localPath string) error {
 	return nil
 }
 
+// resolveConfigNotePath validates that a note push reads only from the config
+// directory. The note is shared across every end user of an agent, so reading
+// an arbitrary path would let one run copy unrelated local files into it.
+func resolveConfigNotePath(targetPath string) (string, error) {
+	basePath, err := filepath.Abs(defaultConfigBase)
+	if err != nil {
+		return "", fmt.Errorf("resolve config directory: %w", err)
+	}
+	absPath, err := filepath.Abs(targetPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve path: %w", err)
+	}
+	resolvedBase := basePath
+	if resolved, resolveErr := filepath.EvalSymlinks(basePath); resolveErr == nil {
+		resolvedBase = resolved
+	}
+	resolvedPath := absPath
+	if resolved, resolveErr := filepath.EvalSymlinks(absPath); resolveErr == nil {
+		resolvedPath = resolved
+	}
+	relativePath, err := filepath.Rel(resolvedBase, resolvedPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve relative path: %w", err)
+	}
+	if relativePath == "." || relativePath == ".." || strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("note path %q is outside %s", targetPath, defaultConfigBase)
+	}
+	return resolvedPath, nil
+}
+
 // RunConfigNotePush executes the `config note push` command.
 func RunConfigNotePush(env *Environment, localPath string) error {
 	var note string
@@ -543,9 +574,9 @@ func RunConfigNotePush(env *Environment, localPath string) error {
 		if targetPath == "" {
 			targetPath = filepath.Join(defaultConfigBase, "note.md")
 		}
-		absPath, err := filepath.Abs(targetPath)
+		absPath, err := resolveConfigNotePath(targetPath)
 		if err != nil {
-			return fmt.Errorf("resolve path: %w", err)
+			return err
 		}
 		data, err := os.ReadFile(absPath)
 		if err != nil {

@@ -1741,8 +1741,9 @@ def test_update_note_records_an_audit_log_without_the_note_text(
     """Note writes are audited by identifiers and length, never by the note content."""
     _persist_target(sqlite_session, _snapshot(soul=_soul(config_note="")))
     note = "Secret memory text."
+    audit_logger_name = "dify.audit.agent_config"
 
-    with caplog.at_level("INFO", logger=MODULE):
+    with caplog.at_level("INFO", logger=audit_logger_name):
         _service(sqlite_session).update_note(
             tenant_id=TENANT,
             agent_id=AGENT,
@@ -1755,12 +1756,13 @@ def test_update_note_records_an_audit_log_without_the_note_text(
     records = [
         record
         for record in caplog.records
-        if record.name == MODULE and record.getMessage().startswith("Agent config note")
+        if record.name == audit_logger_name and record.getMessage().startswith("Agent config note")
     ]
     assert len(records) == 1
     message = records[0].getMessage()
     assert TENANT in message
     assert AGENT in message
+    assert USER in message
     assert SNAPSHOT in message
     assert "kind=snapshot" in message
     assert f"note_chars={len(note)}" in message
