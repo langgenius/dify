@@ -107,4 +107,5 @@
 - 后续（三次评审 I1/S1/S2）：minimal 档在 `expose_cli_help=False` 且 `note_writable=True` 时补一行最小提示（`_NOTE_PUSH_HINT`，不展开完整 CLI 参考），使 minimal 正常 run 能发现写 note；`note_writable` 加入 `_CONFIG_CONTEXT_EXCLUDE` 不再混入 manifest JSON；新增 minimal 提示出现/只读时不出现、manifest 排除 `note_writable` 的测试。验证：dify-agent layers.config+runtime.receipt **34 passed**；ruff 全绿；typecheck 0 errors
 - 后续（三次评审 S3）：新增 `test_update_note_records_an_audit_log_without_the_note_text`，断言 note 写入审计日志记录 tenant/agent/version/kind/note 长度且**不包含** note 原文。验证：`test_config_service.py` **80 passed**；ruff 全绿
 - 后续（评审规格项 I1，方案 B）：note 暴露改为 Agent App 正常 run（任意 profile），workflow 仍关闭；standard 正常 run 恢复读写 `config_note`，与 SPEC 成功标准 4 对齐。同步更新 `test_config_layer_exposes_note_for_every_agent_app_run` 与 build-draft 期望。验证：agent_app+workflow request builder **129 passed**；ruff 全绿
+- 后续（四次评审 I1/S1/S2）：`_NOTE_PUSH_HINT` 语法修正为文件/stdin 形式（`config note push <path>` 或 `config note push -`），不再误导模型把文本当路径；minimal 分支注释改为「唯一允许的 mutation 给一行提示」，不再自相矛盾；审计日志测试改用 `record.getMessage()` 过滤已渲染消息。验证：dify-agent layers.config+runtime.receipt **34 passed**；`test_config_service.py` **80 passed**；ruff 全绿；typecheck 0 errors
 - [ ] 人工评审后合并

@@ -1752,7 +1752,9 @@ def test_update_note_records_an_audit_log_without_the_note_text(
         )
 
     records = [
-        record for record in caplog.records if record.name == MODULE and record.message.startswith("Agent config note")
+        record
+        for record in caplog.records
+        if record.name == MODULE and record.getMessage().startswith("Agent config note")
     ]
     assert len(records) == 1
     message = records[0].getMessage()

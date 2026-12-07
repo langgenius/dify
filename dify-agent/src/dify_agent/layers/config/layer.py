@@ -58,7 +58,10 @@ _CONFIG_CLI_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
     "dify-agent config prompt pull --help": ("config", "prompt", "pull"),
 }
 _NOTE_PUSH_HELP = "dify-agent config note push --help"
-_NOTE_PUSH_HINT = "Maintain your own memory with `dify-agent config note push <text>`."
+_NOTE_PUSH_HINT = (
+    "Maintain your own memory by writing a file and running "
+    "`dify-agent config note push <path>` (or `dify-agent config note push -` from stdin)."
+)
 _CONFIG_CLI_MUTATION_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
     _NOTE_PUSH_HELP: ("config", "note", "push"),
     "dify-agent config prompt push --help": ("config", "prompt", "push"),
@@ -206,9 +209,9 @@ class _ConfigContext:
         if note_section:
             sections.append(note_section)
         if not self.config.expose_cli_help:
-            # Minimal harness: manifest data only; no CLI guidance is injected.
-            # The note is the agent's own memory, so minimal runs still get a
-            # single hint for the one mutation they are allowed to perform.
+            # Minimal harness: no general CLI reference is injected. The note is
+            # the agent's own memory, so the one mutation it may perform gets a
+            # single hint instead.
             if self.config.note_writable:
                 sections.append(_NOTE_PUSH_HINT)
             return "\n\n".join(section for section in sections if section)

@@ -406,6 +406,7 @@ async def test_minimal_config_exposes_only_a_note_push_hint():
         instructions = capability._instructions(ctx)
 
     assert config_module._NOTE_PUSH_HINT in instructions
+    assert "<text>" not in instructions
     assert "Agent config CLI reference" not in instructions
     assert "dify-agent config note pull --help" not in instructions
 
