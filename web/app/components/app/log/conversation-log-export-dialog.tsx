@@ -6,9 +6,12 @@ import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
 import { zConversationLogExportCreatePayload } from '@dify/contracts/api/console/apps/zod.gen'
-import { useState } from 'react'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LogExportDialog, LogExportSession } from '@/features/log-export/session'
+import { LogExportTrigger } from '@/features/log-export/dialog'
+import { LogExportSession } from '@/features/log-export/session'
+import { useLogExportOpen } from '@/features/log-export/use-log-export'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { LogSelectField } from '@/features/logs/filters/log-select-field'
@@ -154,12 +157,22 @@ function ConversationLogExportSession({
 }
 
 export function ConversationLogExportDialog(props: ConversationLogExportDialogProps) {
+  const dialog = useLogExportOpen(exportsApi.post.mutationKey())
+  const lastSubmissionRef = useRef<LogExportSubmission<CreateInput> | null>(null)
+
   return (
-    <LogExportDialog<CreateInput>
-      createMutationKey={exportsApi.post.mutationKey()}
-      planState={props.planState}
-    >
-      {(session) => <ConversationLogExportSession {...props} {...session} />}
-    </LogExportDialog>
+    <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
+      <LogExportTrigger disabled={props.planState === 'pending'} />
+      <DialogContent>
+        {props.planState !== 'pending' && (
+          <ConversationLogExportSession
+            {...props}
+            open={dialog.open}
+            onCanceled={dialog.close}
+            lastSubmissionRef={lastSubmissionRef}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

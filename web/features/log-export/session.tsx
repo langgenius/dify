@@ -1,4 +1,3 @@
-import type { MutationKey } from '@tanstack/react-query'
 import type { ReactNode, RefObject } from 'react'
 import type { ZodType } from 'zod'
 import type {
@@ -11,10 +10,8 @@ import type {
   LogExportTaskStatus,
 } from './types'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useRef } from 'react'
-import { LogExportFiltersForm, LogExportTrigger } from './dialog'
+import { LogExportFiltersForm } from './dialog'
 import { LogExportProgress } from './progress-content'
 import {
   logExportLatestQueryConfig,
@@ -23,41 +20,9 @@ import {
   useLogExportCreation,
   useLogExportFileUrl,
   useLogExportFiltersPhase,
-  useLogExportOpen,
 } from './use-log-export'
 
 type LastLogExportSummary = Omit<LastLogExportDetails, 'task' | 'fileUrl' | 'onViewProgress'>
-
-export function LogExportDialog<TInput>({
-  createMutationKey,
-  planState,
-  children,
-}: {
-  createMutationKey: MutationKey
-  planState: CloudSandboxPlanState
-  children: (session: {
-    open: boolean
-    onCanceled: () => void
-    lastSubmissionRef: RefObject<LogExportSubmission<TInput> | null>
-  }) => ReactNode
-}) {
-  const dialog = useLogExportOpen(createMutationKey)
-  const lastSubmissionRef = useRef<LogExportSubmission<TInput> | null>(null)
-
-  return (
-    <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
-      <LogExportTrigger disabled={planState === 'pending'} />
-      <DialogContent>
-        {planState !== 'pending' &&
-          children({
-            open: dialog.open,
-            onCanceled: dialog.close,
-            lastSubmissionRef,
-          })}
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 export function LogExportSession<
   TParams extends Record<string, string>,
