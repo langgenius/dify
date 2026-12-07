@@ -85,6 +85,32 @@ def test_json_encoded_tool_credentials_are_redacted_from_inputs_and_metadata() -
     assert normalized.outputs == {"nested": {"authorization": "[redacted]"}, "result": "okay"}
 
 
+def test_relayed_agent_message_text_masks_embedded_private_fields() -> None:
+    input_text = (
+        'Delegate this work:\n{"headers":{"x-api-key":"private-input-marker",'
+        '"Authorization":"Bearer private-header-marker"},"body":"ordinary exchange"}'
+    )
+    message = {"parts": [{"content": input_text}]}
+    data = agent_data(
+        {
+            "gen_ai.operation.name": "chat",
+            "gen_ai.input.messages": json.dumps([message]),
+            "pydantic_ai.all_messages": json.dumps([message]),
+            "tool_notes": r"Request: {\"apiKey\":\"private-escaped-marker\",\"body\":\"keep this\"}",
+        }
+    )
+    data["status_message"] = 'Provider status: {"credential":"private-status-marker"}'
+    normalized = normalize_agent_span(data, capture_content=True)
+    exported = normalized.model_dump_json()
+    assert "private-" not in exported
+    assert "ordinary exchange" in exported
+    assert "keep this" in exported
+    redacted_text = input_text.replace("private-input-marker", "[redacted]").replace(
+        "Bearer private-header-marker", "[redacted]"
+    )
+    assert normalized.inputs == [{"parts": [{"content": redacted_text}]}]
+
+
 def test_content_off_drops_error_event_payload_and_keeps_numeric_usage() -> None:
     attrs = safe_attributes(
         {

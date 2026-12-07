@@ -4,14 +4,17 @@ import json
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from decimal import Decimal
 from typing import override
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from dify_agent.client import Client
+from dify_agent.layers.execution_context import ApplicationTracingContext
 from dify_agent.layers.history import State as HistoryState
 from dify_agent.protocol import (
+    AgentRunUsage,
     CreateExecutionBindingRequest,
     CreateExecutionBindingResponse,
     CreateRunRequest,
@@ -577,25 +580,76 @@ def test_malformed_material_id_rolls_back_child_workspace_without_submitting(nat
     assert native.calls.get_call(native.scope, attempt.permit.call_id).execution_ref is None
 
 
-def test_terminal_from_different_native_run_cannot_write_history_or_close_child(native: _Native) -> None:
+@pytest.mark.parametrize("usage_reported", [False, True])
+def test_terminal_from_different_native_run_cannot_write_history_or_close_child(
+    native: _Native, monkeypatch: pytest.MonkeyPatch, usage_reported: bool
+) -> None:
+    facts: list[tuple[str, str, AgentRunUsage | None]] = []
+
+    def record(attempt: DispatchInput, run_id: str, usage: AgentRunUsage | None) -> None:
+        with native.sessions() as session:
+            assert session.get_one(Message, attempt.permit.call_id).answer == "correct"
+        facts.append((attempt.permit.call_id, run_id, usage))
+
+    monkeypatch.setattr(native.adapter, "_record_native_usage", record)
     run, attempt = native.start(native.attempt())
     unrelated = RunSucceededEvent(
         id="1-0", run_id=uuid4().hex, data=RunSucceededEventData(output="wrong", session_snapshot=_history("wrong"))
     )
     with pytest.raises(NativeObservationUnavailableError):
         native.adapter.record_terminal(attempt, unrelated)
+    assert facts == []
     with native.sessions() as session:
         assert session.get(Message, attempt.permit.call_id) is None
         conversation = session.get_one(Conversation, attempt.permit.context_id)
         assert conversation.agent_workspace_binding_id is not None
         assert session.get_one(AgentWorkspaceBinding, conversation.agent_workspace_binding_id).session_snapshot is None
     assert native.calls.get_call(native.scope, attempt.permit.call_id).status == CallStatus.RUNNING
+    usage = (
+        AgentRunUsage(prompt_tokens=4, completion_tokens=2, total_price=Decimal("0.015")) if usage_reported else None
+    )
     correct = RunSucceededEvent(
-        id="1-0", run_id=run, data=RunSucceededEventData(output="correct", session_snapshot=_history("correct"))
+        id="1-0",
+        run_id=run,
+        data=RunSucceededEventData(output="correct", session_snapshot=_history("correct"), usage=usage),
     )
     native.adapter.record_terminal(attempt, correct)
+    native.adapter.record_terminal(attempt, correct)
+    assert facts == [(attempt.permit.call_id, str(UUID(run)), usage)] * 2
     with native.sessions() as session:
         assert session.get_one(Message, attempt.permit.call_id).answer == "correct"
+
+
+@pytest.mark.parametrize("availability", ["collected", "disabled", "unavailable"])
+def test_child_requests_use_only_frozen_root_trace_and_allow_collection_failure(
+    native: _Native, monkeypatch: pytest.MonkeyPatch, availability: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    started = native.attempt()
+    frozen = ApplicationTracingContext(
+        run_id=uuid4(),
+        invocation_id=uuid4(),
+        trace_id=uuid4().hex,
+        parent_span_id=uuid4().hex[:16],
+        session_id="root application session",
+        capture_content=False,
+    )
+
+    def prepare(attempt: DispatchInput) -> ApplicationTracingContext | None:
+        assert attempt == started
+        if availability == "unavailable":
+            raise RuntimeError("private tracing provider failure")
+        return frozen if availability == "collected" else None
+
+    monkeypatch.setattr(native.adapter, "_prepare_native_trace", prepare)
+    native.start(started)
+    (context,) = native.builder.contexts
+    assert len(native.wire_runs) == 1
+    expected = frozen if availability == "collected" else None
+    assert context.child_tracing == expected
+    assert context.dify_context.trace_session_id == (frozen.session_id if expected else None)
+    assert "private tracing provider failure" not in caplog.text
+    if availability == "unavailable":
+        assert "Could not prepare child tracing" in caplog.text
 
 
 @pytest.mark.parametrize("unavailable", ["snapshot_deleted", "model_removed"])

@@ -13,7 +13,7 @@ from dify_agent.layers.config import (
     DifyConfigVersionConfig,
 )
 from dify_agent.layers.dify_plugin import DifyPluginToolsLayerConfig
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from dify_agent.layers.execution_context import ApplicationTracingContext, DifyExecutionContextLayerConfig
 from dify_agent.layers.shell import DifyShellLayerConfig
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy.orm import Session, sessionmaker
@@ -315,10 +315,12 @@ def resolved(planned: _Case, monkeypatch: pytest.MonkeyPatch) -> _Resolved:
     return state
 
 
+@pytest.mark.parametrize("traced", [False, True])
 def test_runtime_reauthorizes_selected_credential_and_builds_only_scoped_explicit_request(
     planned: _Case,
     resolved: _Resolved,
     sqlite_session_factory: sessionmaker[Session],
+    traced: bool,
 ) -> None:
     with sqlite_session_factory.begin() as session:
         upload = make_upload_file(
@@ -342,6 +344,18 @@ def test_runtime_reauthorizes_selected_credential_and_builds_only_scoped_explici
         )
     attempt = planned.attempt((upload_id,))
     history = SessionSnapshot(layers={"history": {"messages": []}})
+    tracing = (
+        ApplicationTracingContext(
+            run_id=uuid4(),
+            invocation_id=uuid4(),
+            trace_id=uuid4().hex,
+            parent_span_id=uuid4().hex[:16],
+            session_id="parent session",
+            capture_content=False,
+        )
+        if traced
+        else None
+    )
     request = prepare_temporary_run(
         attempt,
         binding_id=_id(),
@@ -350,6 +364,7 @@ def test_runtime_reauthorizes_selected_credential_and_builds_only_scoped_explici
         output_directory=f"outputs/{attempt.permit.context_id}",
         files=(selected,),
         secret=_KEY,
+        tracing=tracing,
     )
     layers = {layer.name: layer.config for layer in request.composition.layers}
     assert set(layers) == {
@@ -374,6 +389,8 @@ def test_runtime_reauthorizes_selected_credential_and_builds_only_scoped_explici
     assert execution.conversation_id == attempt.permit.context_id != planned.scope.conversation_id
     assert execution.workflow_run_id == planned.scope.workflow_run_id
     assert execution.node_execution_id == planned.scope.parent_node_execution_id
+    assert execution.tracing == tracing
+    assert execution.trace_id == (tracing.session_id if tracing is not None else None)
     assert execution.agent_config_version_id is None
     assert execution.agent_config_version_kind is None
     assert execution.temporary_call is not None

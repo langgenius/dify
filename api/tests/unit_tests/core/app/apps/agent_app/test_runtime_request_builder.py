@@ -145,7 +145,8 @@ class TestBuildForAgentApp:
         assert [layer.name for layer in request.composition.layers][0] == "agent_app_user_prompt"
 
 
-def test_builder_carries_application_trace_context_but_redacts_it_from_request_logs():
+@pytest.mark.parametrize("source", ["app", "child_inherited", "child_disabled"])
+def test_builder_carries_only_authorized_application_trace_context(source: str) -> None:
     from uuid import uuid4
 
     from dify_agent.layers.execution_context import ApplicationTracingContext
@@ -158,8 +159,16 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
         session_id="private-session",
         capture_content=False,
     )
-    context = _ctx(_soul_with_model())
     hooks = RecordingTracingHooks(tracing)
+    inherited = tracing.model_copy(update={"invocation_id": uuid4()})
+    context = _ctx(_soul_with_model())
+    if source != "app":
+        context = replace(
+            context,
+            prepare_child_delegation=lambda _capture: None,
+            child_tracing=inherited if source == "child_inherited" else None,
+        )
+    expected = tracing if source == "app" else context.child_tracing
     app = Flask(__name__)
     bind_tracing(
         app,
@@ -170,12 +179,12 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
     with app.app_context():
         result = AgentAppRuntimeRequestBuilder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
     layer = next(item for item in result.request.composition.layers if item.name == "execution_context")
-    assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == tracing
+    assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == expected
     redacted = next(
         item for item in result.redacted_request["composition"]["layers"] if item["name"] == "execution_context"
     )
-    assert redacted["config"]["tracing"] == "[REDACTED]"
-    assert hooks.agent_apps == [context]
+    assert redacted["config"].get("tracing") == ("[REDACTED]" if expected else None)
+    assert hooks.agent_apps == ([context] if source == "app" else [])
 
 
 class _NoToolsBuilder:

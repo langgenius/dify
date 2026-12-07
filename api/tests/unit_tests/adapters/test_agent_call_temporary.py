@@ -5,13 +5,15 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import override
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from dify_agent.client import Client
+from dify_agent.layers.execution_context import ApplicationTracingContext
 from dify_agent.layers.history import State as HistoryState
 from dify_agent.protocol import (
+    AgentRunUsage,
     CreateExecutionBindingRequest,
     CreateExecutionBindingResponse,
     CreateRunRequest,
@@ -107,6 +109,7 @@ class _Prepared:
     session_snapshot: SessionSnapshot | None
     output_directory: str
     files: tuple[File, ...]
+    tracing: ApplicationTracingContext | None
 
 
 class _Prepare(TemporaryRunPreparer):
@@ -127,9 +130,10 @@ class _Prepare(TemporaryRunPreparer):
         session_snapshot: SessionSnapshot | None,
         output_directory: str,
         files: tuple[File, ...],
+        tracing: ApplicationTracingContext | None = None,
     ) -> CreateRunRequest:
         self.inputs.append(
-            _Prepared(attempt, binding_id, backend_binding_ref, session_snapshot, output_directory, files)
+            _Prepared(attempt, binding_id, backend_binding_ref, session_snapshot, output_directory, files, tracing)
         )
         if self.before_return is not None:
             self.before_return()
@@ -525,17 +529,46 @@ def test_temporary_owner_must_exist_in_the_exact_source_scope(temporary: _Tempor
     assert temporary.requests == []
 
 
-def test_closed_owner_retirement_does_not_discard_actual_late_terminal(temporary: _Temporary) -> None:
+def test_closed_owner_retirement_does_not_discard_actual_late_terminal(
+    temporary: _Temporary, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    frozen = ApplicationTracingContext(
+        run_id=uuid4(),
+        invocation_id=uuid4(),
+        trace_id=uuid4().hex,
+        parent_span_id=uuid4().hex[:16],
+        session_id="frozen parent session",
+        capture_content=False,
+    )
+    facts: list[tuple[str, AgentRunUsage | None]] = []
+
+    def record(attempt: DispatchInput, native_run_id: str, usage: AgentRunUsage | None) -> None:
+        assert attempt.permit.context_id is not None
+        with temporary.sessions() as session:
+            context = session.get_one(AgentCallContext, attempt.permit.context_id)
+            assert context.last_checkpoint_call_id == attempt.permit.call_id
+        facts.append((native_run_id, usage))
+        raise RuntimeError("private usage persistence failure")
+
+    monkeypatch.setattr(temporary.adapter, "_prepare_native_trace", lambda _: frozen)
+    monkeypatch.setattr(temporary.adapter, "_record_native_usage", record)
     native_id, attempt = temporary.start(temporary.attempt())
+    assert temporary.prepare.inputs[0].tracing == frozen
     temporary.calls.close_parent(temporary.scope)
     _retire_source(temporary)
+    usage = AgentRunUsage()
     archive = RunFailedEvent(
         id="2-0",
         run_id=native_id,
-        data=RunFailedEventData(error="failed", session_snapshot=_history("the closed workspace has retired")),
+        data=RunFailedEventData(
+            error="failed", session_snapshot=_history("the closed workspace has retired"), usage=usage
+        ),
     )
     temporary.adapter.record_terminal(attempt, archive)
     temporary.adapter.record_terminal(attempt, archive)
+    assert facts == [(str(UUID(native_id)), usage)] * 2
+    assert "Could not retain native child usage" in caplog.text
+    assert "private usage persistence failure" not in caplog.text
     temporary.calls.finish_call(
         temporary.scope,
         attempt.permit.call_id,

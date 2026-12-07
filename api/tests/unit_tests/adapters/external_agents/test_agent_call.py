@@ -21,6 +21,7 @@ from adapters.external_agents.gateway import A2AGateway
 from adapters.external_agents.transport import BoundedTransport
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
+from models.agent_call import AgentCallParentRun
 from models.external_agent import (
     ExternalAgentCommand,
     ExternalAgentConnectionRevision,
@@ -90,17 +91,18 @@ def _id() -> str:
 @dataclass
 class _Policy:
     revision: str
+    allow_native: bool = False
 
     def check_admission(
         self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
     ) -> PolicyDecision:
         assert scope.tenant_id
-        assert request.target.kind == TargetKind.EXTERNAL
+        assert request.target.kind == TargetKind.EXTERNAL or self.allow_native
         return PolicyDecision(True, snapshot_id=pinned_snapshot_id)
 
     def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
         assert scope.tenant_id
-        assert queued.target.kind == TargetKind.EXTERNAL
+        assert queued.target.kind == TargetKind.EXTERNAL or self.allow_native
         return PolicyDecision(True, snapshot_id=self.revision)
 
 
@@ -1064,7 +1066,12 @@ class _TraceHarness:
 
 
 def _trace_harness(
-    harness: _Harness, *, enabled: bool = True, capture_agent: bool = True, capture_content: bool = True
+    harness: _Harness,
+    *,
+    enabled: bool = True,
+    capture_agent: bool = True,
+    capture_content: bool = True,
+    file_writer: _FileWriter | None = None,
 ) -> _TraceHarness:
     with harness.sessions.begin() as session:
         session.add(
@@ -1095,6 +1102,7 @@ def _trace_harness(
         io_timeout_seconds=10,
         sse_window_seconds=20,
         observations=observations,
+        call_files=file_writer,
     )
     return _TraceHarness(
         adapter,
@@ -1390,3 +1398,229 @@ def test_supplement_trace_is_observational_when_unparseable_or_after_tracking_ex
     assert page.steps == ()
     assert page.received_steps == 0
     assert [method for method, _, _ in harness.requester.requests] == ["POST", "POST", "GET"]
+
+
+def _bind_external(harness: _Harness, attempt: DispatchInput) -> None:
+    permit = attempt.permit
+    harness.calls.record_external_started(attempt.scope, permit.call_id, permit.dispatch_token, permit.call_id)
+
+
+def test_proved_zero_usage_is_atomic_with_direct_receipt_even_if_file_handoff_is_interrupted(harness: _Harness) -> None:
+    writer = _FileWriter(harness.sessions, interrupt=True)
+    tracing = _trace_harness(harness, enabled=False, file_writer=writer)
+    attempt = harness.prepare()
+    call_id = attempt.permit.call_id
+    receipt = _part_message("confirmed peer reply")
+    receipt["metadata"] = {"usage": {"totalTokens": 0, "scope": "message", "promptTokens": 12}}
+    receipt["parts"] = [*_part_list_for_test(receipt), _PDF_RAW]
+    harness.requester.responses.append(response({"message": receipt}))
+
+    with pytest.raises(OSError, match="fixture interrupted file storage"):
+        tracing.adapter.submit(attempt)
+
+    assert tracing.store.call_execution_facts(attempt.scope, call_id, now=datetime.now(UTC)) is None
+    _bind_external(harness, attempt)
+    original = tracing.store.call_execution_facts(attempt.scope, call_id, now=datetime.now(UTC))
+    assert original is not None
+    assert original.execution_id == call_id
+    assert original.reported_total_tokens == 0
+    assert original.steps == ()
+    assert not original.capture_enabled
+    assert tracing.adapter.submit(attempt).output == "confirmed peer reply"
+    assert tracing.store.call_execution_facts(attempt.scope, call_id, now=datetime.now(UTC)) == original
+    assert [method for method, _, _ in harness.requester.requests] == ["POST"]
+    with harness.sessions() as session:
+        rows = tuple(session.scalars(select(ExternalAgentTraceUsageSummary)))
+        assert len(rows) == 1
+        assert rows[0].invocation_id == call_id
+        assert rows[0].total_tokens == 0
+
+
+def test_reported_total_deduplicates_supplement_and_terminal_query_without_blocking_the_result(
+    harness: _Harness,
+) -> None:
+    tracing = _trace_harness(harness, enabled=False)
+    attempt = harness.prepare()
+    call_id = attempt.permit.call_id
+    harness.requester.responses.extend(
+        (
+            response({"task": {**_input_required(), "metadata": {"usage": {"totalTokens": 123}}}}),
+            response({"task": task("TASK_STATE_COMPLETED", metadata={"usage": {"totalTokens": 21}})}),
+            response(
+                _completed_with_files(metadata={"usage": {"totalTokens": 99, "scope": "task"}}),
+            ),
+        )
+    )
+
+    assert tracing.adapter.submit(attempt).state == ExternalCallState.INPUT_REQUIRED
+    _bind_external(harness, attempt)
+    collecting = tracing.store.call_execution_facts(attempt.scope, call_id, now=datetime.now(UTC))
+    assert collecting is not None
+    assert collecting.reported_total_tokens is None
+
+    assert tracing.adapter.supplement(attempt, 1, "approved") == tracing.adapter.supplement(attempt, 1, "duplicate")
+    first = tracing.store.call_execution_facts(attempt.scope, call_id, now=datetime.now(UTC))
+    assert first is not None
+    assert first.reported_total_tokens == 21
+
+    completed = tracing.adapter.query(attempt)
+    assert completed.state == ExternalCallState.SUCCEEDED
+    assert completed.output == "safe result"
+    settled = tracing.store.call_execution_facts(attempt.scope, call_id, now=datetime.now(UTC))
+    assert settled is not None
+    assert settled.ended_at is not None
+    assert settled.reported_total_tokens == first.reported_total_tokens
+    assert [method for method, _, _ in harness.requester.requests] == ["POST", "POST", "GET"]
+    with harness.sessions() as session:
+        stored = session.get_one(ExternalAgentTraceUsageSummary, call_id)
+        assert stored.total_tokens == 21
+        assert stored.revision == 1
+
+
+def test_bound_external_execution_facts_keep_reported_steps_and_no_inferred_total_or_child_export(
+    harness: _Harness,
+) -> None:
+    tracing = _trace_harness(harness, capture_content=False)
+    first, unowned = harness.prepare(), harness.prepare()
+    artifact = {
+        "artifactId": "trace",
+        "extensions": [TRACEABILITY_URI],
+        "parts": [
+            {
+                "data": {
+                    "trace_id": "remote",
+                    "steps": [
+                        {"step_id": "reported-root", "name": "root", "total_tokens": 40},
+                        {
+                            "step_id": "reported-child",
+                            "parent_step_id": "reported-root",
+                            "name": "known child",
+                            "total_tokens": 60,
+                        },
+                        {
+                            "step_id": "orphan",
+                            "parent_step_id": "missing",
+                            "name": "unresolved child",
+                            "total_tokens": 300,
+                        },
+                    ],
+                }
+            }
+        ],
+    }
+    harness.requester.responses.extend(
+        (
+            response({"task": task("TASK_STATE_COMPLETED", artifacts=[artifact])}),
+            response({"task": task("TASK_STATE_COMPLETED", metadata={"usage": {"totalTokens": 900}})}),
+        )
+    )
+
+    assert tracing.adapter.submit(first).state == ExternalCallState.SUCCEEDED
+    assert tracing.adapter.submit(unowned).reason == "task_correlation_failed"
+    _bind_external(harness, first)
+    _bind_external(harness, unowned)
+
+    now = datetime.now(UTC)
+    facts = tracing.store.call_execution_facts(first.scope, first.permit.call_id, now=now)
+    assert facts is not None
+    assert facts.capture_enabled
+    assert not facts.capture_content
+    assert facts.reported_total_tokens is None
+    steps = {step.step_id: step for step in facts.steps}
+    assert steps["reported-child"].resolved_parent_key == steps["reported-root"].key
+    assert steps["orphan"].parent_step_id == "missing"
+    assert steps["orphan"].resolved_parent_key is None
+    assert all(step.raw_data == {} for step in steps.values())
+    denied = tracing.store.call_execution_facts(unowned.scope, unowned.permit.call_id, now=now)
+    assert denied is not None
+    assert denied.reported_total_tokens is None
+    assert denied.steps == ()
+    assert (
+        tracing.store.call_execution_facts(replace(first.scope, parent_run_id=_id()), first.permit.call_id, now=now)
+        is None
+    )
+    assert (
+        tracing.store.freeze_targets(tenant_id=first.scope.tenant_id, invocation_id=first.permit.call_id, now=now) == ()
+    )
+    assert tracing.store.pending_export_sources(now=now, limit=100) == ()
+    with pytest.raises(ObservationAccessDeniedError, match="agent_call_uses_root_trace"):
+        tracing.store.export_source(tenant_id=first.scope.tenant_id, invocation_id=first.permit.call_id, now=now)
+
+
+@pytest.mark.parametrize(
+    ("capture_agent", "capture_content", "current_app_enabled"),
+    [(False, True, True), (True, False, True), (True, True, False)],
+)
+def test_external_call_uses_frozen_parent_capture_flags_before_current_app_policy(
+    harness: _Harness, capture_agent: bool, capture_content: bool, current_app_enabled: bool
+) -> None:
+    tracing = _trace_harness(harness, enabled=current_app_enabled)
+    attempt = harness.prepare()
+    call_id = attempt.permit.call_id
+    with harness.sessions.begin() as session:
+        parent = session.get_one(AgentCallParentRun, attempt.scope.parent_run_id)
+        parent.trace_capture_agent = capture_agent
+        parent.trace_capture_content = capture_content
+    harness.requester.responses.append(response({"task": _task_with_internal_trace("TASK_STATE_COMPLETED")}))
+
+    assert tracing.adapter.submit(attempt).state == ExternalCallState.SUCCEEDED
+    _bind_external(harness, attempt)
+
+    facts = tracing.store.call_execution_facts(attempt.scope, call_id, now=datetime.now(UTC))
+    assert facts is not None
+    assert facts.capture_enabled is capture_agent
+    assert facts.capture_content is (capture_agent and capture_content)
+    assert bool(facts.steps) is capture_agent
+    assert ("A2A-Extensions" in harness.requester.requests[0][2]["headers"]) is capture_agent
+    if capture_agent:
+        assert bool(facts.steps[0].raw_data) is capture_content
+
+
+def test_nested_external_uses_the_verified_call_root_flags_across_apps(harness: _Harness) -> None:
+    tracing = _trace_harness(harness, enabled=False)
+    harness.policy.allow_native = True
+    root = harness.scope
+    native = Target(TargetKind.DIFY, _id())
+    started = harness.calls.admit(root, AdmissionRequest(_id(), native, {"task": "nested delegate"}))
+    native_permit = harness.calls.dispatch(root, started.call_id)
+    assert native_permit is not None
+    native_run_id = _id()
+    harness.calls.record_started(root, started.call_id, native_permit.dispatch_token, native_run_id)
+    nested_app = _id()
+    with harness.sessions.begin() as session:
+        root_row = session.get_one(AgentCallParentRun, root.parent_run_id)
+        root_row.trace_capture_agent = True
+        root_row.trace_capture_content = False
+        session.add(
+            App(
+                id=nested_app,
+                tenant_id=root.tenant_id,
+                name="Called Agent App",
+                mode=AppMode.AGENT,
+                enable_site=False,
+                enable_api=False,
+                tracing=json.dumps({"enabled": False, "capture_content": True}),
+            )
+        )
+
+    nested = replace(
+        root,
+        app_id=nested_app,
+        parent_run_id=native_run_id,
+        parent_call_id=started.call_id,
+        parent_agent_id=native.id,
+        conversation_id=_id(),
+    )
+    harness.calls.register_parent(ParentRegistration(nested, naive_utc_now() + timedelta(seconds=45)))
+    attempt = replace(harness, scope=nested).prepare()
+    harness.requester.responses.append(response({"task": _task_with_internal_trace("TASK_STATE_COMPLETED")}))
+    assert tracing.adapter.submit(attempt).state == ExternalCallState.SUCCEEDED
+    _bind_external(harness, attempt)
+
+    facts = tracing.store.call_execution_facts(nested, attempt.permit.call_id, now=datetime.now(UTC))
+    assert facts is not None
+    assert facts.capture_enabled
+    assert not facts.capture_content
+    assert len(facts.steps) == 1
+    assert facts.steps[0].raw_data == {}
+    assert harness.requester.requests[0][2]["headers"]["A2A-Extensions"] == TRACEABILITY_URI

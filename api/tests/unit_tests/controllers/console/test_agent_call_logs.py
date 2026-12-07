@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from datetime import timedelta
+from decimal import Decimal
 from http import HTTPStatus
 from itertools import starmap
 from pathlib import Path
@@ -20,7 +21,7 @@ from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models.agent import Agent
-from models.agent_call import AgentCall, AgentCallContext, AgentCallFile, AgentCallParentRun
+from models.agent_call import AgentCall, AgentCallContext, AgentCallExecutionUsage, AgentCallFile, AgentCallParentRun
 from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceStep
@@ -350,7 +351,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     agent_b, app_b = harness.create_agent(name="Delegate B")
     agent_c, _ = harness.create_agent(name="Delegate C")
     conversation_a, conversation_b = _conversation(harness, app_a), _conversation(harness, app_b)
-    message_a, old_message_a, native_b = _id(), _id(), _id()
+    message_a, old_message_a, native_b, native_c = _id(), _id(), _id(), _id()
     root_a, old_root_a = (agent_app_call_root_id(app_a, message_id) for message_id in (message_a, old_message_a))
     parent_a, old_parent = (
         _parent(
@@ -381,6 +382,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
         native_run_id=native_b,
     )
     handoff_bc = _call(parent_b, target_id=agent_c, result="Private B to C exchange")
+    handoff_bc.execution_ref = native_c
     log_b = _message(harness, app_b, conversation_b.id, handoff_ab.id)
     log_b.message_metadata = json.dumps(
         {
@@ -433,6 +435,26 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
                 handoff_bc,
                 file,
                 attachment,
+                AgentCallExecutionUsage(
+                    tenant_id=harness.tenant_id,
+                    execution_id=native_b,
+                    call_id=handoff_ab.id,
+                    prompt_tokens=20,
+                    completion_tokens=3,
+                    total_tokens=23,
+                    cost=Decimal("0.25"),
+                    currency="USD",
+                ),
+                AgentCallExecutionUsage(
+                    tenant_id=harness.tenant_id,
+                    execution_id=native_c,
+                    call_id=handoff_bc.id,
+                    prompt_tokens=25,
+                    completion_tokens=6,
+                    total_tokens=31,
+                    cost=Decimal("0.125"),
+                    currency="USD",
+                ),
                 _context(parent_a, handoff_ab),
                 _context(parent_b, handoff_bc),
             ]
@@ -442,6 +464,12 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     a_path = f"/console/api/agent/{agent_a}/logs/{conversation_a.id}/messages/{message_a}/agent-calls"
     b_path = f"/console/api/agent/{agent_b}/logs/agent-calls/{handoff_ab.id}"
     nested_file = f"{b_path}/children/{handoff_bc.id}/files/{file.id}"
+
+    def usage_summary() -> dict[str, JsonValue]:
+        response = harness.client.get(a_path, query_string={"view": "usage_summary"}, headers=harness.headers)
+        assert response.status_code == HTTPStatus.OK
+        return response.get_json()["usage_summary"]
+
     list_response = harness.client.get(a_path, headers=harness.headers)
     assert list_response.status_code == HTTPStatus.OK
     assert [item["call_id"] for item in list_response.get_json()["page"]["items"]] == [handoff_ab.id]
@@ -449,6 +477,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert detail_response.status_code == HTTPStatus.OK
     detail = detail_response.get_json()["detail"]
     assert detail["output"] == "A and B exchanged this"
+    assert detail["usage"]["total_tokens"] == 23
     assert "target_execution" not in detail
     assert detail["previous_location"]["call_id"] == first_ab.id
     assert detail["previous_location"]["message_id"] == old_message_a
@@ -458,6 +487,9 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert harness.client.get(b_path, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
     assert harness.client.get(nested_file, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
     assert harness.client.get(f"{a_path}/{handoff_bc.id}/files/{file.id}", headers=harness.headers).status_code == 403
+    parent_usage = usage_summary()
+    assert parent_usage["reported_executions"] == 1
+    assert parent_usage["native_tokens"] == 23
 
     grant_log_permissions.add(("agent_log_manage", agent_b))
     detail = harness.client.get(a_path, query_string={"call_id": handoff_ab.id}, headers=harness.headers).get_json()[
@@ -467,14 +499,24 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert detail["target_execution"]["execution_id"] == native_b
     target = harness.client.get(b_path, headers=harness.headers).get_json()
     assert target["target_execution"] == detail["target_execution"]
+    assert target["target_execution"]["usage"] == detail["usage"]
     assert [item["call_id"] for item in target["page"]["items"]] == [handoff_bc.id]
     descendant = harness.client.get(b_path, query_string={"call_id": handoff_bc.id}, headers=harness.headers).get_json()
     assert descendant["detail"]["output"] == "Private B to C exchange"
     assert harness.client.get(nested_file, headers=harness.headers).get_data() == b"only"
+    branch_usage = usage_summary()
+    assert branch_usage["reported_executions"] == 2
+    assert branch_usage["native_tokens"] == 54
+    assert branch_usage["external_reported_tokens"] is None
+    costs = branch_usage["native_cost_by_currency"]
+    assert isinstance(costs, dict)
+    assert isinstance(costs["USD"], str)
+    assert Decimal(costs["USD"]) == Decimal("0.375")
 
     grant_log_permissions.remove(("agent_log_manage", agent_b))
     assert harness.client.get(b_path, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
     assert harness.client.get(nested_file, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+    assert usage_summary() == parent_usage
 
 
 def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_own_permission(
