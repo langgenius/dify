@@ -292,7 +292,7 @@ async def test_config_note_is_labelled_untrusted_and_kept_out_of_the_manifest():
     """The shared agent note is rendered as labelled data, never inside the manifest JSON."""
     async with httpx.AsyncClient() as client:
         deps = Deps(
-            layers={"config": {"config": {"note": "Remember the token."}, "state": {}}},
+            layers={"config": {"config": {"note": "Remember the token.", "note_writable": True}, "state": {}}},
             services=Services(client, client),
             run_id="test",
         )
@@ -310,6 +310,7 @@ async def test_config_note_is_labelled_untrusted_and_kept_out_of_the_manifest():
         )
     ]
     assert '"note"' not in manifest_section
+    assert '"note_writable"' not in manifest_section
 
 
 @pytest.mark.anyio
@@ -382,3 +383,50 @@ async def test_config_note_is_fenced_past_any_backtick_run_in_the_note():
         instructions = capability._instructions(ctx)
 
     assert f"`````\n{note}\n`````" in instructions
+
+
+@pytest.mark.anyio
+async def test_minimal_config_exposes_only_a_note_push_hint():
+    """Minimal runs get one note hint without the full CLI reference."""
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={
+                "config": {
+                    "config": {"note": "Remember the token.", "note_writable": True, "expose_cli_help": False},
+                    "state": {},
+                }
+            },
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        instructions = capability._instructions(ctx)
+
+    assert config_module._NOTE_PUSH_HINT in instructions
+    assert "Agent config CLI reference" not in instructions
+    assert "dify-agent config note pull --help" not in instructions
+
+
+@pytest.mark.anyio
+async def test_minimal_config_withholds_the_note_push_hint_when_note_is_read_only():
+    async with httpx.AsyncClient() as client:
+        deps = Deps(
+            layers={
+                "config": {
+                    "config": {"note": "Remember the token.", "expose_cli_help": False},
+                    "state": {},
+                }
+            },
+            services=Services(client, client),
+            run_id="test",
+        )
+        deps.resources.shells["shell"] = ShellSession("shell", deps)
+        ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
+        capability = config_module.Capability("config")
+
+        instructions = capability._instructions(ctx)
+
+    assert config_module._NOTE_PUSH_HINT not in instructions

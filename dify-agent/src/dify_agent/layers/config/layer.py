@@ -58,6 +58,7 @@ _CONFIG_CLI_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
     "dify-agent config prompt pull --help": ("config", "prompt", "pull"),
 }
 _NOTE_PUSH_HELP = "dify-agent config note push --help"
+_NOTE_PUSH_HINT = "Maintain your own memory with `dify-agent config note push <text>`."
 _CONFIG_CLI_MUTATION_HELP_COMMANDS: dict[str, tuple[str, ...]] = {
     _NOTE_PUSH_HELP: ("config", "note", "push"),
     "dify-agent config prompt push --help": ("config", "prompt", "push"),
@@ -76,7 +77,13 @@ _READ_SKILL_TOOL_PROMPT = (
     "Use read_config_skill_md(name) to read a configured skill's full SKILL.md. "
     "Shell output can omit the middle of a large SKILL.md."
 )
-_CONFIG_CONTEXT_EXCLUDE = {"mentioned_skill_names": True, "mentioned_file_names": True, "shell": True, "note": True}
+_CONFIG_CONTEXT_EXCLUDE = {
+    "mentioned_skill_names": True,
+    "mentioned_file_names": True,
+    "shell": True,
+    "note": True,
+    "note_writable": True,
+}
 
 
 class DifyConfigLayerError(RuntimeError):
@@ -200,6 +207,10 @@ class _ConfigContext:
             sections.append(note_section)
         if not self.config.expose_cli_help:
             # Minimal harness: manifest data only; no CLI guidance is injected.
+            # The note is the agent's own memory, so minimal runs still get a
+            # single hint for the one mutation they are allowed to perform.
+            if self.config.note_writable:
+                sections.append(_NOTE_PUSH_HINT)
             return "\n\n".join(section for section in sections if section)
         usage_lines = [_CONFIG_CLI_USAGE_PROMPT]
         if self.config.skills:
