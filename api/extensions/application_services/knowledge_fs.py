@@ -7,12 +7,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
+from services.knowledge_fs.space_settings.adapters import RemoteSpaceSettingsGateway
+from services.knowledge_fs.space_settings.application import SpaceSettingsService
 from services.knowledge_fs.tidy.adapters import RemoteTidyGateway
 from services.knowledge_fs.tidy.application import TidyService
 
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
+    space_settings: SpaceSettingsService
     tidy: TidyService
 
 
@@ -25,5 +28,8 @@ def build_knowledge_fs_services(*, database_client: sessionmaker[Session]) -> Kn
     space_access = CapabilitySpaceAccess(load_issuer=lambda: get_knowledge_fs_runtime(database_client).broker)
     remote = KnowledgeFSRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote)
     return KnowledgeFSServices(
+        space_settings=SpaceSettingsService(
+            space_access=space_access, gateway=RemoteSpaceSettingsGateway(remote=remote)
+        ),
         tidy=TidyService(space_access=space_access, gateway=RemoteTidyGateway(remote=remote)),
     )

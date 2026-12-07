@@ -21,7 +21,6 @@ from pydantic import JsonValue, ValidationError
 from controllers.console import flask_admission, wraps
 from controllers.console.knowledge_fs import knowledge_fs_admission, tidy
 from enums import DeploymentEdition
-from extensions.application_services.knowledge_fs import KnowledgeFSServices
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
@@ -335,8 +334,15 @@ class TidyConsole:
 
 
 @dataclass(frozen=True)
+class _KnowledgeFS:
+    """The one use-case group these routes reach in the composition root."""
+
+    tidy: TidyService
+
+
+@dataclass(frozen=True)
 class _Services:
-    knowledge_fs: KnowledgeFSServices
+    knowledge_fs: _KnowledgeFS
 
 
 @pytest.fixture
@@ -353,7 +359,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
     monkeypatch.setattr(wraps, "current_account_with_tenant", current_account)
     issuer, remote = RecordingCapabilityIssuer(), RecordingRemote()
     services = _Services(
-        knowledge_fs=KnowledgeFSServices(
+        knowledge_fs=_KnowledgeFS(
             tidy=TidyService(
                 space_access=CapabilitySpaceAccess(load_issuer=lambda: issuer),
                 gateway=RemoteTidyGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: remote)),

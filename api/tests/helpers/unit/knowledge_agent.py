@@ -22,7 +22,6 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from typing_extensions import TypedDict
 
 from enums.account import TenantAccountRole
-from extensions.application_services.knowledge_fs import KnowledgeFSServices
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
@@ -359,15 +358,22 @@ class FakeKnowledgeRuntime:
 
 
 @dataclass(frozen=True)
+class FakeKnowledgeFSServices:
+    """The one KnowledgeFS use-case group the Agent Knowledge Base transports reach."""
+
+    tidy: FakeKnowledgeTidy
+
+
+@dataclass(frozen=True)
 class FakeKnowledgeApplicationServices:
     """The part of the application services the Agent Knowledge Base transports read."""
 
-    knowledge_fs: KnowledgeFSServices
+    knowledge_fs: FakeKnowledgeFSServices
 
 
 def knowledge_application_services(facade: FakeKnowledgeFacade) -> FakeKnowledgeApplicationServices:
     """Application services whose Tidy use cases answer from the fake facade's prepared answers."""
-    return FakeKnowledgeApplicationServices(knowledge_fs=KnowledgeFSServices(tidy=FakeKnowledgeTidy(facade)))
+    return FakeKnowledgeApplicationServices(knowledge_fs=FakeKnowledgeFSServices(tidy=FakeKnowledgeTidy(facade)))
 
 
 def knowledge_fs_features(*, enabled: bool) -> KnowledgeFSFeatures:

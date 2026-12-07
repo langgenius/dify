@@ -10,7 +10,11 @@ from typing import Protocol
 from pydantic import JsonValue
 
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRequestRejectedError
-from services.knowledge_fs.operations import KnowledgeFSResourceKind, KnowledgeFSTransport
+from services.knowledge_fs.operation_specs import (
+    KNOWLEDGE_FS_OPERATION_SPECS,
+    KnowledgeFSResourceKind,
+    KnowledgeFSTransport,
+)
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteJSONRequest
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
@@ -34,7 +38,7 @@ class KnowledgeFSRemoteCalls:
     ) -> JsonValue:
         """Run the granted operation as one buffered JSON request and return the decoded reply."""
         operation = grant.operation
-        spec = operation.spec
+        spec = KNOWLEDGE_FS_OPERATION_SPECS[operation]
         if spec.transport is not KnowledgeFSTransport.JSON:
             raise KnowledgeFSOperationUnavailableError(
                 f"KnowledgeFS operation does not allow the buffered JSON BFF: {operation}"

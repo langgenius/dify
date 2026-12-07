@@ -2214,22 +2214,6 @@ _CONSOLE_DELEGATION_CASES = (
         },
     ),
     (
-        console_resources.KnowledgeFSSpaceSettingsApi,
-        console_resources.KnowledgeFSSpaceSettingsApi.get,
-        ("space-1",),
-        "facade",
-        "get_settings",
-        {"control_space_id": "space-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSettingsApi,
-        console_resources.KnowledgeFSSpaceSettingsApi.patch,
-        ("space-1",),
-        "facade",
-        "update_settings",
-        {"control_space_id": "space-1"},
-    ),
-    (
         console_resources.KnowledgeFSSpaceOverviewQueryOutcomesApi,
         console_resources.KnowledgeFSSpaceOverviewQueryOutcomesApi.get,
         ("space-1",),

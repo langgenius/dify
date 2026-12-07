@@ -33875,6 +33875,12 @@ JSON serialization preserves its public economy or high_quality value.
 | ---- | ---- | ----------- | -------- |
 | documents | [ [KnowledgeFSBulkLogicalDocumentDeleteItemPayload](#knowledgefsbulklogicaldocumentdeleteitempayload) ] |  | Yes |
 
+#### KnowledgeFSConfigurationState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSConfigurationState | string |  |  |
+
 #### KnowledgeFSControlSpacePermissionRole
 
 | Name | Type | Description | Required |
@@ -35016,7 +35022,7 @@ granted when the caller holds the dataset permission it maps to (see
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| defaultMode | string, <br>**Available values:** "deep", "fast", "research" | *Enum:* `"deep"`, `"fast"`, `"research"` | Yes |
+| defaultMode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | Yes |
 | reasoningModel | [KnowledgeFSProfileModelSelection](#knowledgefsprofilemodelselection) |  | Yes |
 | rerank | [KnowledgeFSProductRerankProfile](#knowledgefsproductrerankprofile) |  | Yes |
 | scoreThreshold | [KnowledgeFSProductScoreThreshold](#knowledgefsproductscorethreshold) |  | Yes |
@@ -35027,25 +35033,49 @@ granted when the caller holds the dataset permission it maps to (see
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | enabled | boolean |  | Yes |
-| stage | string, <br>**Available values:** "mode-final", "rerank", <br>**Default:** mode-final | *Enum:* `"mode-final"`, `"rerank"` | No |
+| stage | [KnowledgeFSScoreThresholdStage](#knowledgefsscorethresholdstage) |  | No |
 | value | number |  | No |
+
+#### KnowledgeFSProfileKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileKind | string |  |  |
+
+#### KnowledgeFSProfileMigrationCheckpoint
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileMigrationCheckpoint | string |  |  |
+
+#### KnowledgeFSProfileMigrationRebuildScope
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileMigrationRebuildScope | string |  |  |
 
 #### KnowledgeFSProfileMigrationResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | candidate_publication_fingerprint | string |  | No |
-| changed_kind | string, <br>**Available values:** "embedding", "retrieval" | *Enum:* `"embedding"`, `"retrieval"` | Yes |
-| checkpoint | string, <br>**Available values:** "activated", "candidate-built", "evaluated", "queued" | *Enum:* `"activated"`, `"candidate-built"`, `"evaluated"`, `"queued"` | Yes |
+| changed_kind | [KnowledgeFSProfileKind](#knowledgefsprofilekind) |  | Yes |
+| checkpoint | [KnowledgeFSProfileMigrationCheckpoint](#knowledgefsprofilemigrationcheckpoint) |  | Yes |
 | completed_at | string |  | No |
 | created_at | dateTime |  | Yes |
 | error_code | string |  | No |
 | evaluation_summary | object |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| rebuild_scope | string, <br>**Available values:** "clone-publication", "full-page-index-summary-outline", "full-vector-space" | *Enum:* `"clone-publication"`, `"full-page-index-summary-outline"`, `"full-vector-space"` | Yes |
-| run_state | string, <br>**Available values:** "canceled", "failed", "queued", "running", "succeeded" | *Enum:* `"canceled"`, `"failed"`, `"queued"`, `"running"`, `"succeeded"` | Yes |
+| rebuild_scope | [KnowledgeFSProfileMigrationRebuildScope](#knowledgefsprofilemigrationrebuildscope) |  | Yes |
+| run_state | [KnowledgeFSProfileMigrationRunState](#knowledgefsprofilemigrationrunstate) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSProfileMigrationRunState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileMigrationRunState | string |  |  |
 
 #### KnowledgeFSProfileModelSelection
 
@@ -35295,9 +35325,21 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| code | string, <br>**Available values:** "binding_missing", "incompatible", "missing", "unavailable", "validation_failed" | *Enum:* `"binding_missing"`, `"incompatible"`, `"missing"`, `"unavailable"`, `"validation_failed"` | Yes |
-| field | string, <br>**Available values:** "embedding", "publication", "reasoning", "rerank" | *Enum:* `"embedding"`, `"publication"`, `"reasoning"`, `"rerank"` | Yes |
+| code | [KnowledgeFSReadinessIssueCode](#knowledgefsreadinessissuecode) |  | Yes |
+| field | [KnowledgeFSReadinessIssueField](#knowledgefsreadinessissuefield) |  | Yes |
 | retryable | boolean |  | Yes |
+
+#### KnowledgeFSReadinessIssueCode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSReadinessIssueCode | string |  |  |
+
+#### KnowledgeFSReadinessIssueField
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSReadinessIssueField | string |  |  |
 
 #### KnowledgeFSRerankIntent
 
@@ -35439,6 +35481,12 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | document_id | string |  | Yes |
 | revision | integer |  | Yes |
 
+#### KnowledgeFSRetrievalMode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSRetrievalMode | string |  |  |
+
 #### KnowledgeFSRetrievalProfileIntent
 
 | Name | Type | Description | Required |
@@ -35453,7 +35501,7 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| default_mode | string, <br>**Available values:** "deep", "fast", "research" | *Enum:* `"deep"`, `"fast"`, `"research"` | Yes |
+| default_mode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | Yes |
 | reasoning_model | [KnowledgeFSEmbeddingSettingsResponse](#knowledgefsembeddingsettingsresponse) |  | Yes |
 | rerank | [KnowledgeFSProductRerankProfile](#knowledgefsproductrerankprofile) |  | Yes |
 | revision | integer |  | No |
@@ -35467,6 +35515,12 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | enabled | boolean |  | Yes |
 | stage | string, <br>**Available values:** "mode-final", "rerank", <br>**Default:** mode-final | *Enum:* `"mode-final"`, `"rerank"` | No |
 | value | number |  | No |
+
+#### KnowledgeFSScoreThresholdStage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSScoreThresholdStage | string |  |  |
 
 #### KnowledgeFSSemanticEnrichmentResponse
 
@@ -35497,7 +35551,7 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | active_profile_available | boolean |  | Yes |
 | active_profile_revisions | [KnowledgeFSActiveProfileRevisions](#knowledgefsactiveprofilerevisions) |  | Yes |
 | capabilities | [KnowledgeFSReadinessCapabilities](#knowledgefsreadinesscapabilities) |  | Yes |
-| configuration_state | string, <br>**Available values:** "active", "pending-validation", "setup-required", "validation-failed" | *Enum:* `"active"`, `"pending-validation"`, `"setup-required"`, `"validation-failed"` | Yes |
+| configuration_state | [KnowledgeFSConfigurationState](#knowledgefsconfigurationstate) |  | Yes |
 | embedding | [KnowledgeFSEmbeddingSettingsResponse](#knowledgefsembeddingsettingsresponse) |  | Yes |
 | issues | [ [KnowledgeFSReadinessIssue](#knowledgefsreadinessissue) ] |  | Yes |
 | retrieval | [KnowledgeFSRetrievalSettingsResponse](#knowledgefsretrievalsettingsresponse) |  | Yes |

@@ -1,12 +1,12 @@
 """Tidy use cases: each asks for exactly its own operation, as the caller, and forwards under that grant."""
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 import pytest
 
 from machinery.context import RequestContext
 from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError
+from services.knowledge_fs.operation_specs import KNOWLEDGE_FS_OPERATION_SPECS
 from services.knowledge_fs.operations import KnowledgeFSOperation, KnowledgeFSProductPermission
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.tidy.application import TidyService
@@ -28,6 +28,7 @@ from services.knowledge_fs.tidy.contracts import (
     TidySettingsChange,
     TidySummary,
 )
+from tests.helpers.unit.knowledge_fs_space_access import RecordingSpaceAccess
 
 CONTEXT = RequestContext(request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="ws-1")
 SPACE = "space-1"
@@ -55,42 +56,6 @@ FINDING = TidyFinding(
 FINDINGS = TidyFindingPage(items=(FINDING,), next_cursor=None)
 SCANS = TidyScanPage(items=(), next_cursor=None)
 RETRY = TidyRetryResult(resumed=2)
-
-
-@dataclass
-class RecordingSpaceAccess:
-    refusal: Exception | None = None
-    asked: list[dict[str, object]] = field(default_factory=list)
-
-    def authorize(
-        self,
-        *,
-        workspace_id: str,
-        account_id: str,
-        control_space_id: str,
-        operation: KnowledgeFSOperation,
-        resource_id: str | None = None,
-    ) -> SpaceGrant:
-        self.asked.append(
-            {
-                "workspace_id": workspace_id,
-                "account_id": account_id,
-                "control_space_id": control_space_id,
-                "operation": operation,
-                "resource_id": resource_id,
-            }
-        )
-        if self.refusal is not None:
-            raise self.refusal
-        return SpaceGrant(
-            operation=operation,
-            workspace_id=workspace_id,
-            knowledge_space_id="ks-1",
-            knowledge_space_revision=1,
-            capability_token="token",
-            trace_id="trace-1",
-            expires_at=datetime(2030, 1, 1, tzinfo=UTC),
-        )
 
 
 @dataclass
@@ -186,7 +151,7 @@ def test_a_refused_grant_stops_the_use_case_before_anything_is_forwarded() -> No
     ],
 )
 def test_tidy_mutations_require_space_edit_permission(operation: KnowledgeFSOperation) -> None:
-    assert operation.spec.permission == KnowledgeFSProductPermission.EDIT
+    assert KNOWLEDGE_FS_OPERATION_SPECS[operation].permission == KnowledgeFSProductPermission.EDIT
 
 
 @pytest.mark.parametrize(
@@ -199,4 +164,4 @@ def test_tidy_mutations_require_space_edit_permission(operation: KnowledgeFSOper
     ],
 )
 def test_tidy_evidence_requires_space_read_permission(operation: KnowledgeFSOperation) -> None:
-    assert operation.spec.permission == KnowledgeFSProductPermission.READ
+    assert KNOWLEDGE_FS_OPERATION_SPECS[operation].permission == KnowledgeFSProductPermission.READ

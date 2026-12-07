@@ -12,23 +12,23 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
-from services.knowledge_fs.operations import (
-    RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
-    KnowledgeFSOperation,
+from services.knowledge_fs.operation_specs import (
+    KNOWLEDGE_FS_OPERATION_SPECS,
     KnowledgeFSProductOperation,
     KnowledgeFSTransport,
 )
+from services.knowledge_fs.operations import RBAC_PERMISSION_BY_PRODUCT_PERMISSION, KnowledgeFSOperation
 from services.knowledge_fs_capability import KNOWLEDGE_FS_CAPABILITY_OPERATIONS
 
 # String-keyed view for callers that have not moved to the enum yet.
 KNOWLEDGE_FS_PRODUCT_OPERATIONS: Final[Mapping[str, KnowledgeFSProductOperation]] = MappingProxyType(
-    {operation.value: operation.spec for operation in KnowledgeFSOperation}
+    {operation.value: spec for operation, spec in KNOWLEDGE_FS_OPERATION_SPECS.items()}
 )
 
 
 def is_operation_registered(operation: KnowledgeFSOperation) -> bool:
     """Whether the Capability registry holds exactly this method, path, action and resource."""
-    spec = operation.spec
+    spec = KNOWLEDGE_FS_OPERATION_SPECS[operation]
     if spec.capability_operation_id is None or spec.kfs_path is None:
         return False
     capability = KNOWLEDGE_FS_CAPABILITY_OPERATIONS.get(spec.capability_operation_id)
@@ -44,7 +44,9 @@ def is_operation_registered(operation: KnowledgeFSOperation) -> bool:
 
 def is_operation_ready(operation: KnowledgeFSOperation) -> bool:
     """Whether the operation has an executable transport and a registered capability."""
-    return operation.spec.transport != KnowledgeFSTransport.UNAVAILABLE and is_operation_registered(operation)
+    return KNOWLEDGE_FS_OPERATION_SPECS[
+        operation
+    ].transport != KnowledgeFSTransport.UNAVAILABLE and is_operation_registered(operation)
 
 
 def capability_action(spec: KnowledgeFSProductOperation) -> str | None:

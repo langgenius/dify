@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from services.knowledge_fs.buffered_upload_admission import (
     DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION,
@@ -95,7 +95,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOverviewQueryOutcomesResponse,
     KnowledgeFSPresignedUploadResponse,
     KnowledgeFSProfileMigrationResponse,
-    KnowledgeFSPublicFailureResponse,
     KnowledgeFSQualityReplayListResponse,
     KnowledgeFSQualityReplayPayload,
     KnowledgeFSQualityReplayResponse,
@@ -178,8 +177,22 @@ from services.knowledge_fs.retrieval_contracts import (
 )
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.service_query_image_upload import validate_service_query_image_references
+from services.knowledge_fs.space_settings.change_rule import (
+    DraftEdit,
+    EmbeddingProfileReplacement,
+    RetrievalProfileReplacement,
+    plan_settings_change,
+)
+from services.knowledge_fs.space_settings.contracts import ActiveProfileRevisions, SpaceSettingsChange
+from services.knowledge_fs.space_settings.errors import (
+    SpaceSettingsChangeRejectedError,
+    SpaceSettingsRetrievalProfileUnavailableError,
+    SpaceSettingsRevisionConflictError,
+)
+from services.knowledge_fs.space_settings.public_failures import settings_revision_conflict_failure
 
 _BUFFERED_UPLOAD_CAPABILITY_MIN_REMAINING = timedelta(seconds=15)
+_SETTINGS_CHANGE = TypeAdapter(SpaceSettingsChange)
 
 
 def _utc_now() -> datetime:
@@ -312,15 +325,6 @@ class KnowledgeFSDataFacade:
                 query=query,
             )
         )
-
-    def get_settings(self, *, tenant_id: str, account_id: str, control_space_id: str) -> KnowledgeFSSettingsResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getSettings",
-        )
-        return KnowledgeFSSettingsResponse.model_validate(raw)
 
     def list_knowledge_fs(
         self,
@@ -637,25 +641,6 @@ class KnowledgeFSDataFacade:
             payload=payload,
         )
 
-    def update_settings(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSSettingsPayload,
-    ) -> KnowledgeFSSettingsUpdateResponse:
-        def execute(operation_id: str, body: BaseModel | None) -> JsonValue:
-            return self._interactive(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                operation_id=operation_id,
-                payload=body,
-            )
-
-        return _update_managed_settings(payload=payload, execute=execute)
-
     def update_service_settings(
         self, *, profile: KnowledgeFSServiceApiProfile, payload: KnowledgeFSSettingsPayload
     ) -> KnowledgeFSSettingsUpdateResponse:
@@ -668,23 +653,6 @@ class KnowledgeFSDataFacade:
             return _update_managed_settings(payload=payload, execute=execute)
         except ValidationError as exc:
             raise KnowledgeFSProductRemoteError("KnowledgeFS returned an invalid settings response") from exc
-
-    def get_profile_migration(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        migration_id: str,
-    ) -> KnowledgeFSProfileMigrationResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getProfileMigration",
-            path_parameters=(("migrationId", migration_id),),
-        )
-        return KnowledgeFSProfileMigrationResponse.model_validate(raw)
 
     def list_documents(
         self,
@@ -2792,48 +2760,47 @@ def _update_managed_settings(
     payload: KnowledgeFSSettingsPayload,
     execute: Callable[[str, BaseModel | None], JsonValue],
 ) -> KnowledgeFSSettingsUpdateResponse:
-    """Draft edits and active profile migrations share validation across Console and Service API."""
+    """Apply a Service API settings change by the rule every transport follows."""
     current = KnowledgeFSSettingsResponse.model_validate(execute("getSettings", None))
-    has_existing_profile = (
-        current.active_profile_revisions.embedding is not None or current.active_profile_revisions.retrieval is not None
-    )
-    if not has_existing_profile:
-        return KnowledgeFSSettingsUpdateResponse(
-            settings=KnowledgeFSSettingsResponse.model_validate(execute("updateSettings", payload))
-        )
-    if current.revision != payload.expected_revision:
-        raise KnowledgeFSProductRequestRejectedError(
-            status_code=409,
-            failure=KnowledgeFSPublicFailureResponse(
-                code="KNOWLEDGE_SPACE_SETTINGS_REVISION_CONFLICT",
-                category="conflict",
-                message="Knowledge space settings have changed.",
-                retry_policy="manual",
-                action="retry",
+    try:
+        step = plan_settings_change(
+            revision=current.revision,
+            active=ActiveProfileRevisions(
+                embedding=current.active_profile_revisions.embedding,
+                retrieval=current.active_profile_revisions.retrieval,
             ),
+            change=_SETTINGS_CHANGE.validate_python(payload.model_dump(by_alias=False)),
         )
-    if payload.embedding is not None and payload.retrieval is not None:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
-    if payload.embedding is not None:
-        migration_raw = execute("updateEmbeddingProfile", payload.embedding)
-    elif payload.retrieval is not None:
-        revision = current.active_profile_revisions.retrieval
-        if revision is None:
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS active retrieval profile revision is unavailable")
-        migration_raw = execute(
-            "updateRetrievalProfile",
-            KnowledgeFSRetrievalProfileUpdatePayload(expectedRevision=revision, profile=payload.retrieval),
-        )
-    else:
-        raise KnowledgeFSProductRequestRejectedError(status_code=422)
+    except SpaceSettingsRevisionConflictError as error:
+        raise KnowledgeFSProductRequestRejectedError(
+            status_code=409, failure=settings_revision_conflict_failure()
+        ) from error
+    except SpaceSettingsChangeRejectedError as error:
+        raise KnowledgeFSProductRequestRejectedError(status_code=422) from error
+    except SpaceSettingsRetrievalProfileUnavailableError as error:
+        raise KnowledgeFSOperationUnavailableError(str(error)) from error
+    applied: type[BaseModel]
+    match step:
+        case DraftEdit():
+            return KnowledgeFSSettingsUpdateResponse(
+                settings=KnowledgeFSSettingsResponse.model_validate(execute("updateSettings", payload))
+            )
+        case EmbeddingProfileReplacement():
+            migration_raw = execute("updateEmbeddingProfile", payload.embedding)
+            applied = KnowledgeFSEmbeddingSettingsResponse
+        case RetrievalProfileReplacement(expected_revision=expected_revision):
+            migration_raw = execute(
+                "updateRetrievalProfile",
+                KnowledgeFSRetrievalProfileUpdatePayload.model_validate(
+                    {"expected_revision": expected_revision, "profile": payload.retrieval}
+                ),
+            )
+            applied = KnowledgeFSRetrievalSettingsResponse
     if isinstance(migration_raw, dict) and ("runState" in migration_raw or "run_state" in migration_raw):
         return KnowledgeFSSettingsUpdateResponse(
             migration=KnowledgeFSProfileMigrationResponse.model_validate(migration_raw), settings=current
         )
-    if payload.embedding is not None:
-        KnowledgeFSEmbeddingSettingsResponse.model_validate(migration_raw)
-    else:
-        KnowledgeFSRetrievalSettingsResponse.model_validate(migration_raw)
+    applied.model_validate(migration_raw)
     return KnowledgeFSSettingsUpdateResponse(
         settings=KnowledgeFSSettingsResponse.model_validate(execute("getSettings", None))
     )

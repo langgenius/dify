@@ -2461,6 +2461,7 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+    services.knowledge_fs.operation_specs
     services.knowledge_fs.product_operations
     services.knowledge_fs.remote_calls
     services.knowledge_fs.space_access.adapters
@@ -2486,6 +2487,57 @@ forbidden_modules =
     services.knowledge_fs.space_access
     services.knowledge_fs.tidy.adapters
     services.knowledge_fs.tidy.application
+# The composition root (extensions.ext_application_services) wires the adapters,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-fs-space-settings-application-boundary]
+name = KnowledgeFS Space settings use cases, rule and contracts are framework, persistence and wire-format neutral
+type = forbidden
+source_modules =
+    services.knowledge_fs.space_settings.application
+    services.knowledge_fs.space_settings.change_rule
+    services.knowledge_fs.space_settings.contracts
+    services.knowledge_fs.space_settings.errors
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    pydantic
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+    services.knowledge_fs.operation_specs
+    services.knowledge_fs.product_operations
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.public_failures
+
+[importlinter:contract:console-knowledge-fs-space-settings-controller-boundary]
+name = Console Space settings handlers reach KnowledgeFS only through the Space settings contracts and the composition root
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.space_settings
+forbidden_modules =
+    core.db
+    domain
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.runtime
+    services.knowledge_fs.space_access
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.application
+    services.knowledge_fs.space_settings.change_rule
 # The composition root (extensions.ext_application_services) wires the adapters,
 # so only direct imports are checked here.
 allow_indirect_imports = True

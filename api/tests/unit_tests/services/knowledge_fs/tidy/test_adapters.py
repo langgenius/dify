@@ -1,14 +1,11 @@
 """The Tidy gateway: what it sends KnowledgeFS and how it reads the replies."""
 
-from datetime import UTC, datetime
-
 import pytest
 from pydantic import JsonValue
 
 from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.tidy.adapters import RemoteTidyGateway
 from services.knowledge_fs.tidy.contracts import (
     TidyAction,
@@ -27,6 +24,7 @@ from services.knowledge_fs.tidy.contracts import (
     TidySettingsError,
 )
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
+from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
 FINDING_ID = "f" * 64
 SETTINGS_REPLY: JsonValue = {
@@ -66,18 +64,6 @@ FINDING_REPLY: JsonValue = {
 }
 
 
-def _grant(operation: KnowledgeFSOperation) -> SpaceGrant:
-    return SpaceGrant(
-        operation=operation,
-        workspace_id="ws-1",
-        knowledge_space_id="ks-1",
-        knowledge_space_revision=9,
-        capability_token="capability-token",
-        trace_id="trace-1",
-        expires_at=datetime(2030, 1, 1, tzinfo=UTC),
-    )
-
-
 def _gateway(reply: JsonValue) -> tuple[RemoteTidyGateway, RecordingRemote]:
     remote = RecordingRemote(reply=reply)
     return RemoteTidyGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: remote)), remote
@@ -86,14 +72,14 @@ def _gateway(reply: JsonValue) -> tuple[RemoteTidyGateway, RecordingRemote]:
 def test_settings_are_read_and_changed_with_only_the_fields_the_caller_set() -> None:
     gateway, remote = _gateway(SETTINGS_REPLY)
 
-    settings = gateway.get_settings(grant=_grant(KnowledgeFSOperation.GET_TIDY_SETTINGS))
+    settings = gateway.get_settings(grant=space_grant(KnowledgeFSOperation.GET_TIDY_SETTINGS))
     # Text-only scanning makes no model calls, so it needs no token acknowledgment.
     gateway.update_settings(
-        grant=_grant(KnowledgeFSOperation.UPDATE_TIDY_SETTINGS),
+        grant=space_grant(KnowledgeFSOperation.UPDATE_TIDY_SETTINGS),
         change=TidySettingsChange(enabled=True, conflicts=False, expected_revision=0, acknowledge_token_usage=False),
     )
     gateway.update_settings(
-        grant=_grant(KnowledgeFSOperation.UPDATE_TIDY_SETTINGS),
+        grant=space_grant(KnowledgeFSOperation.UPDATE_TIDY_SETTINGS),
         change=TidySettingsChange(enabled=False, conflicts=None, expected_revision=1, acknowledge_token_usage=False),
     )
 
@@ -134,7 +120,7 @@ def test_the_summary_reports_counts_progress_and_the_document_being_scanned() ->
         }
     )
 
-    summary = gateway.get_summary(grant=_grant(KnowledgeFSOperation.GET_TIDY_SUMMARY))
+    summary = gateway.get_summary(grant=space_grant(KnowledgeFSOperation.GET_TIDY_SUMMARY))
 
     assert summary.documents.failed == 1
     assert (summary.findings[0].kind, summary.findings[0].status, summary.findings[0].count) == (
@@ -153,19 +139,19 @@ def test_an_idle_scanner_has_no_current_document() -> None:
         {"findings": [], "documents": {"pending": 0, "scanning": 0, "complete": 0, "failed": 0}, "modelCalls": 0}
     )
 
-    assert gateway.get_summary(grant=_grant(KnowledgeFSOperation.GET_TIDY_SUMMARY)).current is None
+    assert gateway.get_summary(grant=space_grant(KnowledgeFSOperation.GET_TIDY_SUMMARY)).current is None
 
 
 def test_list_filters_become_query_parameters_in_a_stable_order() -> None:
     gateway, remote = _gateway({"items": [], "nextCursor": None})
 
     gateway.list_findings(
-        grant=_grant(KnowledgeFSOperation.LIST_TIDY_FINDINGS),
+        grant=space_grant(KnowledgeFSOperation.LIST_TIDY_FINDINGS),
         filters=TidyFindingFilter(cursor="a" * 64, status=TidyFindingStatus.OPEN, kind=TidyFindingKind.SIMILAR),
     )
-    gateway.list_findings(grant=_grant(KnowledgeFSOperation.LIST_TIDY_FINDINGS), filters=TidyFindingFilter())
+    gateway.list_findings(grant=space_grant(KnowledgeFSOperation.LIST_TIDY_FINDINGS), filters=TidyFindingFilter())
     gateway.list_scans(
-        grant=_grant(KnowledgeFSOperation.LIST_TIDY_SCANS), filters=TidyScanFilter(state=TidyScanState.FAILED)
+        grant=space_grant(KnowledgeFSOperation.LIST_TIDY_SCANS), filters=TidyScanFilter(state=TidyScanState.FAILED)
     )
 
     assert [request["query"] for request in remote.requests] == [
@@ -185,7 +171,7 @@ def test_finding_pages_carry_document_cards_and_tolerate_older_knowledge_fs() ->
     }
     gateway, _ = _gateway({"items": [FINDING_REPLY], "nextCursor": "c" * 64, "documents": {"doc-1": card}})
     older, _ = _gateway({"items": [], "nextCursor": None})
-    grant = _grant(KnowledgeFSOperation.LIST_TIDY_FINDINGS)
+    grant = space_grant(KnowledgeFSOperation.LIST_TIDY_FINDINGS)
 
     page = gateway.list_findings(grant=grant, filters=TidyFindingFilter())
 
@@ -207,7 +193,7 @@ def test_an_action_names_the_finding_in_the_path_and_sends_further_actions_witho
     gateway, remote = _gateway(FINDING_REPLY)
 
     finding = gateway.act_on_finding(
-        grant=_grant(KnowledgeFSOperation.ACT_ON_TIDY_FINDING),
+        grant=space_grant(KnowledgeFSOperation.ACT_ON_TIDY_FINDING),
         finding_id=FINDING_ID,
         action=TidyAction(
             expected_revision=1,
@@ -230,7 +216,7 @@ def test_an_action_names_the_finding_in_the_path_and_sends_further_actions_witho
 def test_retry_reports_how_many_scans_were_resumed() -> None:
     gateway, remote = _gateway({"resumed": 1})
 
-    assert gateway.retry_scans(grant=_grant(KnowledgeFSOperation.RETRY_TIDY_SCANS)) == TidyRetryResult(resumed=1)
+    assert gateway.retry_scans(grant=space_grant(KnowledgeFSOperation.RETRY_TIDY_SCANS)) == TidyRetryResult(resumed=1)
     assert (remote.requests[0]["method"], remote.requests[0]["path"]) == ("POST", "/knowledge-spaces/ks-1/tidy/retry")
 
 
@@ -242,4 +228,4 @@ def test_a_reply_outside_the_contract_is_reported_as_an_invalid_remote_reply(rep
     gateway, _ = _gateway(reply)
 
     with pytest.raises(KnowledgeFSRemoteReplyInvalidError):
-        gateway.get_settings(grant=_grant(KnowledgeFSOperation.GET_TIDY_SETTINGS))
+        gateway.get_settings(grant=space_grant(KnowledgeFSOperation.GET_TIDY_SETTINGS))

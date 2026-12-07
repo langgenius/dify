@@ -156,6 +156,20 @@ class ServiceBroker(UnexpectedCapabilityIssuer):
         )
 
 
+SERVICE_PROFILE = KnowledgeFSServiceApiProfile(
+    tenant_id="tenant-1",
+    control_space_id="control-1",
+    api_token_id="api-token-1",
+    principal_id="api-token-1",
+    knowledge_space_id="space-1",
+    knowledge_space_revision=9,
+    membership_epoch=1,
+    space_acl_epoch=1,
+    external_access_epoch=1,
+    content_policy_revision=1,
+)
+
+
 def _offline_facade() -> KnowledgeFSDataFacade:
     """Facade whose broker and remote fail loudly; tests patch the delegation seam instead."""
     return KnowledgeFSDataFacade(broker=UnexpectedCapabilityIssuer(), remote=FailingRemote())
@@ -848,20 +862,20 @@ def test_facade_propagates_remote_io_failure() -> None:
         remote=RecordingRemote(),
     )
 
-    result = facade.get_settings(
+    result = facade.list_sources(
         tenant_id="tenant-1",
         account_id="account-1",
         control_space_id="control-1",
     )
 
-    assert result.revision == 2
+    assert len(result.data) == 1
 
     failing = KnowledgeFSDataFacade(  # type: ignore[arg-type]
         broker=RecordingBroker(),
         remote=FailingRemote(),
     )
     with pytest.raises(AssertionError, match="manifest gaps"):
-        failing.get_settings(
+        failing.list_sources(
             tenant_id="tenant-1",
             account_id="account-1",
             control_space_id="control-1",
@@ -1391,24 +1405,6 @@ def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes(
     broker = RecordingBroker()
     facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
 
-    settings = facade.get_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-    )
-    updated = facade.update_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        payload=KnowledgeFSSettingsPayload(
-            embedding=KnowledgeFSProfileModelSelection(
-                model="embed-v1",
-                plugin_id="plugin-1",
-                provider="provider-1",
-            ),
-            expected_revision=1,
-        ),
-    )
     sources = facade.list_sources(
         tenant_id="tenant-1",
         account_id="account-1",
@@ -1440,9 +1436,6 @@ def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes(
         cursor="trace-cursor",
     )
 
-    assert settings.revision == 2
-    assert updated.settings.embedding is not None
-    assert updated.settings.embedding.plugin_id == "plugin-1"
     assert len(sources.data) == 1
     assert sources.data[0].sync_workflow is not None
     assert sources.data[0].sync_workflow.id == "workflow-1"
@@ -1454,37 +1447,27 @@ def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes(
     assert tasks.data == []
     assert traces.data == []
     assert [request.operation_id for request in remote.requests] == [
-        "getSettings",
-        "getSettings",
-        "updateSettings",
         "listSources",
         "createSource",
         "listResearchTasks",
         "listTraces",
     ]
     assert [request.path for request in remote.requests] == [
-        "/knowledge-spaces/space-1/product-settings",
-        "/knowledge-spaces/space-1/product-settings",
-        "/knowledge-spaces/space-1/product-settings",
         "/knowledge-spaces/space-1/sources",
         "/knowledge-spaces/space-1/sources",
         "/knowledge-spaces/space-1/research-tasks",
         "/knowledge-spaces/space-1/quality/traces",
     ]
-    assert remote.requests[2].payload == {
-        "embedding": {"model": "embed-v1", "pluginId": "plugin-1", "provider": "provider-1"},
-        "expectedRevision": 1,
-    }
-    assert remote.requests[3].query == (("cursor", "source-cursor"), ("limit", "25"))
-    assert remote.requests[4].payload == {
+    assert remote.requests[0].query == (("cursor", "source-cursor"), ("limit", "25"))
+    assert remote.requests[1].payload == {
         "metadata": {"team": "search"},
         "name": "Docs",
         "permissionScope": [],
         "type": "web",
         "uri": "https://example.test/docs",
     }
-    assert remote.requests[5].query == (("cursor", "task-cursor"),)
-    assert remote.requests[6].query == (("cursor", "trace-cursor"),)
+    assert remote.requests[2].query == (("cursor", "task-cursor"),)
+    assert remote.requests[3].query == (("cursor", "trace-cursor"),)
     assert {call["control_space_id"] for call in broker.calls} == {"control-1"}
 
 
@@ -1544,12 +1527,10 @@ def test_metadata_field_facade_uses_catalog_routes_and_row_version_cas() -> None
 
 def test_active_settings_revision_conflict_is_actionable_without_remote_mutation() -> None:
     remote = ActiveSettingsRemote()
-    facade = KnowledgeFSDataFacade(broker=RecordingBroker(), remote=remote)  # type: ignore[arg-type]
+    facade = KnowledgeFSDataFacade(broker=ServiceBroker(), remote=remote)  # type: ignore[arg-type]
     with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
-        facade.update_settings(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
+        facade.update_service_settings(
+            profile=SERVICE_PROFILE,
             payload=KnowledgeFSSettingsPayload(
                 expected_revision=8,
                 embedding=KnowledgeFSProfileModelSelection(
@@ -1567,14 +1548,12 @@ def test_active_settings_revision_conflict_is_actionable_without_remote_mutation
 def test_active_settings_use_durable_profile_migration_routes() -> None:
     embedding_remote = ActiveSettingsRemote()
     embedding_facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
+        broker=ServiceBroker(),
         remote=embedding_remote,
     )  # type: ignore[arg-type]
 
-    embedding_result = embedding_facade.update_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
+    embedding_result = embedding_facade.update_service_settings(
+        profile=SERVICE_PROFILE,
         payload=KnowledgeFSSettingsPayload(
             embedding=KnowledgeFSProfileModelSelection(
                 model="embed-v2",
@@ -1601,7 +1580,7 @@ def test_active_settings_use_durable_profile_migration_routes() -> None:
 
     retrieval_remote = ActiveSettingsRemote()
     retrieval_facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
+        broker=ServiceBroker(),
         remote=retrieval_remote,
     )  # type: ignore[arg-type]
     retrieval_profile = KnowledgeFSProductRetrievalProfile(
@@ -1627,10 +1606,8 @@ def test_active_settings_use_durable_profile_migration_routes() -> None:
         top_k=6,
     )
 
-    retrieval_facade.update_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
+    retrieval_facade.update_service_settings(
+        profile=SERVICE_PROFILE,
         payload=KnowledgeFSSettingsPayload(
             expected_revision=9,
             retrieval=retrieval_profile,
@@ -1698,14 +1675,12 @@ def test_active_settings_accept_direct_unpublished_profile_activation() -> None:
 
     remote = DirectActivationRemote()
     facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
+        broker=ServiceBroker(),
         remote=remote,
     )  # type: ignore[arg-type]
 
-    result = facade.update_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
+    result = facade.update_service_settings(
+        profile=SERVICE_PROFILE,
         payload=KnowledgeFSSettingsPayload(
             expected_revision=9,
             retrieval=KnowledgeFSProductRetrievalProfile(
@@ -1748,14 +1723,12 @@ def test_setup_required_settings_without_active_profile_use_product_settings_rou
         rerank_enabled=False,
     )
     facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
+        broker=ServiceBroker(),
         remote=remote,
     )  # type: ignore[arg-type]
 
-    result = facade.update_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
+    result = facade.update_service_settings(
+        profile=SERVICE_PROFILE,
         payload=KnowledgeFSSettingsPayload(
             expected_revision=9,
             retrieval=KnowledgeFSProductRetrievalProfile(
@@ -1820,14 +1793,12 @@ def test_setup_required_settings_with_existing_profiles_use_migration_route() ->
         rerank_enabled=False,
     )
     facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
+        broker=ServiceBroker(),
         remote=remote,
     )  # type: ignore[arg-type]
 
-    result = facade.update_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
+    result = facade.update_service_settings(
+        profile=SERVICE_PROFILE,
         payload=KnowledgeFSSettingsPayload(
             expected_revision=9,
             retrieval=KnowledgeFSProductRetrievalProfile(
@@ -1871,14 +1842,12 @@ def test_failed_candidate_with_active_profiles_uses_the_migration_route() -> Non
         configuration_state="validation-failed",
     )
     facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
+        broker=ServiceBroker(),
         remote=remote,
     )  # type: ignore[arg-type]
 
-    result = facade.update_settings(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
+    result = facade.update_service_settings(
+        profile=SERVICE_PROFILE,
         payload=KnowledgeFSSettingsPayload(
             embedding=KnowledgeFSProfileModelSelection(
                 model="embed-v2",
@@ -1899,36 +1868,16 @@ def test_failed_candidate_with_active_profiles_uses_the_migration_route() -> Non
     ]
 
 
-def test_get_profile_migration_uses_the_durable_migration_route() -> None:
-    remote = ActiveSettingsRemote()
-    facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
-        remote=remote,
-    )  # type: ignore[arg-type]
-
-    result = facade.get_profile_migration(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        migration_id="migration-1",
-    )
-
-    assert result.run_state == "succeeded"
-    assert remote.requests[0].path == ("/knowledge-spaces/space-1/profile-migrations/migration-1")
-
-
 def test_active_settings_reject_concurrent_profile_migrations() -> None:
     remote = ActiveSettingsRemote()
     facade = KnowledgeFSDataFacade(
-        broker=RecordingBroker(),
+        broker=ServiceBroker(),
         remote=remote,
     )  # type: ignore[arg-type]
 
     with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
-        facade.update_settings(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
+        facade.update_service_settings(
+            profile=SERVICE_PROFILE,
             payload=KnowledgeFSSettingsPayload(
                 embedding=KnowledgeFSProfileModelSelection(
                     model="embed-v2",
@@ -2911,18 +2860,7 @@ def test_list_source_pages_forwards_tree_branch_without_changing_flat_default() 
 
 
 def test_service_settings_migration_preserves_service_identity_on_every_operation() -> None:
-    profile = KnowledgeFSServiceApiProfile(
-        tenant_id="tenant-1",
-        control_space_id="control-1",
-        api_token_id="api-token-1",
-        principal_id="api-token-1",
-        knowledge_space_id="space-1",
-        knowledge_space_revision=9,
-        membership_epoch=1,
-        space_acl_epoch=1,
-        external_access_epoch=1,
-        content_policy_revision=1,
-    )
+    profile = SERVICE_PROFILE
     remote = ActiveSettingsRemote()
     broker = ServiceBroker()
     facade = KnowledgeFSDataFacade(broker=broker, remote=remote)

@@ -409,30 +409,6 @@ export const zKnowledgeFsQueryStreamCapabilityResponse = z.object({
 })
 
 /**
- * KnowledgeFSProfileMigrationResponse
- */
-export const zKnowledgeFsProfileMigrationResponse = z.object({
-  candidate_publication_fingerprint: z.string().nullish(),
-  changed_kind: z.enum(['embedding', 'retrieval']),
-  checkpoint: z.enum(['activated', 'candidate-built', 'evaluated', 'queued']),
-  completed_at: z.iso.datetime().nullish(),
-  created_at: z.iso.datetime(),
-  error_code: z.string().nullish(),
-  evaluation_summary: z
-    .record(z.string(), z.union([z.boolean(), z.number(), z.int(), z.string()]))
-    .nullish(),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  rebuild_scope: z.enum([
-    'clone-publication',
-    'full-page-index-summary-outline',
-    'full-vector-space',
-  ]),
-  run_state: z.enum(['canceled', 'failed', 'queued', 'running', 'succeeded']),
-  updated_at: z.iso.datetime(),
-})
-
-/**
  * KnowledgeFSSourceConnectionCreatePayload
  */
 export const zKnowledgeFsSourceConnectionCreatePayload = z.object({
@@ -2289,6 +2265,16 @@ export const zKnowledgeFsReadinessCapabilities = z.object({
 })
 
 /**
+ * KnowledgeFSConfigurationState
+ */
+export const zKnowledgeFsConfigurationState = z.enum([
+  'active',
+  'pending-validation',
+  'setup-required',
+  'validation-failed',
+])
+
+/**
  * KnowledgeFSEmbeddingSettingsResponse
  */
 export const zKnowledgeFsEmbeddingSettingsResponse = z.object({
@@ -2301,21 +2287,67 @@ export const zKnowledgeFsEmbeddingSettingsResponse = z.object({
 })
 
 /**
- * KnowledgeFSReadinessIssue
- */
-export const zKnowledgeFsReadinessIssue = z.object({
-  code: z.enum(['binding_missing', 'incompatible', 'missing', 'unavailable', 'validation_failed']),
-  field: z.enum(['embedding', 'publication', 'reasoning', 'rerank']),
-  retryable: z.boolean(),
-})
-
-/**
  * KnowledgeFSProfileModelSelection
  */
 export const zKnowledgeFsProfileModelSelection = z.object({
   model: z.string().min(1).max(256),
   pluginId: z.string().min(1).max(256),
   provider: z.string().min(1).max(256),
+})
+
+/**
+ * KnowledgeFSProfileKind
+ */
+export const zKnowledgeFsProfileKind = z.enum(['embedding', 'retrieval'])
+
+/**
+ * KnowledgeFSProfileMigrationCheckpoint
+ */
+export const zKnowledgeFsProfileMigrationCheckpoint = z.enum([
+  'activated',
+  'candidate-built',
+  'evaluated',
+  'queued',
+])
+
+/**
+ * KnowledgeFSProfileMigrationRebuildScope
+ */
+export const zKnowledgeFsProfileMigrationRebuildScope = z.enum([
+  'clone-publication',
+  'full-page-index-summary-outline',
+  'full-vector-space',
+])
+
+/**
+ * KnowledgeFSProfileMigrationRunState
+ */
+export const zKnowledgeFsProfileMigrationRunState = z.enum([
+  'canceled',
+  'failed',
+  'queued',
+  'running',
+  'succeeded',
+])
+
+/**
+ * KnowledgeFSProfileMigrationResponse
+ */
+export const zKnowledgeFsProfileMigrationResponse = z.object({
+  candidate_publication_fingerprint: z.string().nullish(),
+  changed_kind: zKnowledgeFsProfileKind,
+  checkpoint: zKnowledgeFsProfileMigrationCheckpoint,
+  completed_at: z.iso.datetime().nullish(),
+  created_at: z.iso.datetime(),
+  error_code: z.string().nullish(),
+  evaluation_summary: z
+    .record(z.string(), z.union([z.boolean(), z.number(), z.int(), z.string()]))
+    .nullish(),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  rebuild_scope: zKnowledgeFsProfileMigrationRebuildScope,
+  run_state: zKnowledgeFsProfileMigrationRunState,
+  updated_at: z.iso.datetime(),
 })
 
 /**
@@ -3448,79 +3480,46 @@ export const zKnowledgeFsQualityReplayProvenance = z.object({
 })
 
 /**
+ * KnowledgeFSReadinessIssueCode
+ */
+export const zKnowledgeFsReadinessIssueCode = z.enum([
+  'binding_missing',
+  'incompatible',
+  'missing',
+  'unavailable',
+  'validation_failed',
+])
+
+/**
+ * KnowledgeFSReadinessIssueField
+ */
+export const zKnowledgeFsReadinessIssueField = z.enum([
+  'embedding',
+  'publication',
+  'reasoning',
+  'rerank',
+])
+
+/**
+ * KnowledgeFSReadinessIssue
+ */
+export const zKnowledgeFsReadinessIssue = z.object({
+  code: zKnowledgeFsReadinessIssueCode,
+  field: zKnowledgeFsReadinessIssueField,
+  retryable: z.boolean(),
+})
+
+/**
+ * KnowledgeFSRetrievalMode
+ */
+export const zKnowledgeFsRetrievalMode = z.enum(['deep', 'fast', 'research'])
+
+/**
  * KnowledgeFSProductRerankProfile
  */
 export const zKnowledgeFsProductRerankProfile = z.object({
   enabled: z.boolean(),
   model: zKnowledgeFsProfileModelSelection.nullish(),
-})
-
-/**
- * KnowledgeFSProductScoreThreshold
- */
-export const zKnowledgeFsProductScoreThreshold = z.object({
-  enabled: z.boolean(),
-  stage: z.enum(['mode-final', 'rerank']).optional().default('mode-final'),
-  value: z.number().gte(0).lte(1).nullish(),
-})
-
-/**
- * KnowledgeFSRetrievalSettingsResponse
- */
-export const zKnowledgeFsRetrievalSettingsResponse = z.object({
-  default_mode: z.enum(['deep', 'fast', 'research']),
-  reasoning_model: zKnowledgeFsEmbeddingSettingsResponse,
-  rerank: zKnowledgeFsProductRerankProfile,
-  revision: z.int().gte(1).nullish(),
-  score_threshold: zKnowledgeFsProductScoreThreshold,
-  top_k: z.int().gte(1).lte(100),
-})
-
-/**
- * KnowledgeFSSettingsResponse
- */
-export const zKnowledgeFsSettingsResponse = z.object({
-  active_profile_available: z.boolean(),
-  active_profile_revisions: zKnowledgeFsActiveProfileRevisions,
-  capabilities: zKnowledgeFsReadinessCapabilities,
-  configuration_state: z.enum([
-    'active',
-    'pending-validation',
-    'setup-required',
-    'validation-failed',
-  ]),
-  embedding: zKnowledgeFsEmbeddingSettingsResponse.nullable(),
-  issues: z.array(zKnowledgeFsReadinessIssue),
-  retrieval: zKnowledgeFsRetrievalSettingsResponse.nullable(),
-  revision: z.int().gte(1),
-})
-
-/**
- * KnowledgeFSSettingsUpdateResponse
- */
-export const zKnowledgeFsSettingsUpdateResponse = z.object({
-  migration: zKnowledgeFsProfileMigrationResponse.nullish(),
-  settings: zKnowledgeFsSettingsResponse,
-})
-
-/**
- * KnowledgeFSProductRetrievalProfile
- */
-export const zKnowledgeFsProductRetrievalProfile = z.object({
-  defaultMode: z.enum(['deep', 'fast', 'research']),
-  reasoningModel: zKnowledgeFsProfileModelSelection,
-  rerank: zKnowledgeFsProductRerankProfile,
-  scoreThreshold: zKnowledgeFsProductScoreThreshold,
-  topK: z.int().gte(1).lte(100),
-})
-
-/**
- * KnowledgeFSSettingsPayload
- */
-export const zKnowledgeFsSettingsPayload = z.object({
-  embedding: zKnowledgeFsProfileModelSelection.nullish(),
-  expectedRevision: z.int().gte(1),
-  retrieval: zKnowledgeFsProductRetrievalProfile.nullish(),
 })
 
 /**
@@ -3796,6 +3795,74 @@ export const zKnowledgeFsQualityReplayMetrics = z.object({
   score_threshold_filtered_candidates: z.int().gte(0).nullish(),
   summary_candidates: z.int().gte(0).nullish(),
   total_ms: z.number().gte(0).nullish(),
+})
+
+/**
+ * KnowledgeFSScoreThresholdStage
+ */
+export const zKnowledgeFsScoreThresholdStage = z.enum(['mode-final', 'rerank'])
+
+/**
+ * KnowledgeFSProductScoreThreshold
+ */
+export const zKnowledgeFsProductScoreThreshold = z.object({
+  enabled: z.boolean(),
+  stage: zKnowledgeFsScoreThresholdStage.optional().default('mode-final'),
+  value: z.number().gte(0).lte(1).nullish(),
+})
+
+/**
+ * KnowledgeFSRetrievalSettingsResponse
+ */
+export const zKnowledgeFsRetrievalSettingsResponse = z.object({
+  default_mode: zKnowledgeFsRetrievalMode,
+  reasoning_model: zKnowledgeFsEmbeddingSettingsResponse,
+  rerank: zKnowledgeFsProductRerankProfile,
+  revision: z.int().gte(1).nullish(),
+  score_threshold: zKnowledgeFsProductScoreThreshold,
+  top_k: z.int().gte(1).lte(100),
+})
+
+/**
+ * KnowledgeFSSettingsResponse
+ */
+export const zKnowledgeFsSettingsResponse = z.object({
+  active_profile_available: z.boolean(),
+  active_profile_revisions: zKnowledgeFsActiveProfileRevisions,
+  capabilities: zKnowledgeFsReadinessCapabilities,
+  configuration_state: zKnowledgeFsConfigurationState,
+  embedding: zKnowledgeFsEmbeddingSettingsResponse.nullable(),
+  issues: z.array(zKnowledgeFsReadinessIssue),
+  retrieval: zKnowledgeFsRetrievalSettingsResponse.nullable(),
+  revision: z.int().gte(1),
+})
+
+/**
+ * KnowledgeFSSettingsUpdateResponse
+ */
+export const zKnowledgeFsSettingsUpdateResponse = z.object({
+  migration: zKnowledgeFsProfileMigrationResponse.nullish(),
+  settings: zKnowledgeFsSettingsResponse,
+})
+
+/**
+ * KnowledgeFSProductRetrievalProfile
+ */
+export const zKnowledgeFsProductRetrievalProfile = z.object({
+  defaultMode: zKnowledgeFsRetrievalMode,
+  reasoningModel: zKnowledgeFsProfileModelSelection,
+  rerank: zKnowledgeFsProductRerankProfile,
+  scoreThreshold: zKnowledgeFsProductScoreThreshold,
+  topK: z.int().gte(1).lte(100),
+})
+
+/**
+ * KnowledgeFSSettingsPayload
+ */
+export const zKnowledgeFsSettingsPayload = z.object({
+  embedding: zKnowledgeFsProfileModelSelection.nullish(),
+  expectedRevision: z.int().gte(1),
+  retrieval: zKnowledgeFsProductRetrievalProfile.nullish(),
 })
 
 /**

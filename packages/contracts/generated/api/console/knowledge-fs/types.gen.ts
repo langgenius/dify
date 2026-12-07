@@ -910,7 +910,7 @@ export type KnowledgeFsSettingsResponse = {
   active_profile_available: boolean
   active_profile_revisions: KnowledgeFsActiveProfileRevisions
   capabilities: KnowledgeFsReadinessCapabilities
-  configuration_state: 'active' | 'pending-validation' | 'setup-required' | 'validation-failed'
+  configuration_state: KnowledgeFsConfigurationState
   embedding: KnowledgeFsEmbeddingSettingsResponse | null
   issues: Array<KnowledgeFsReadinessIssue>
   retrieval: KnowledgeFsRetrievalSettingsResponse | null
@@ -930,8 +930,8 @@ export type KnowledgeFsSettingsUpdateResponse = {
 
 export type KnowledgeFsProfileMigrationResponse = {
   candidate_publication_fingerprint?: string | null
-  changed_kind: 'embedding' | 'retrieval'
-  checkpoint: 'activated' | 'candidate-built' | 'evaluated' | 'queued'
+  changed_kind: KnowledgeFsProfileKind
+  checkpoint: KnowledgeFsProfileMigrationCheckpoint
   completed_at?: string | null
   created_at: string
   error_code?: string | null
@@ -940,8 +940,8 @@ export type KnowledgeFsProfileMigrationResponse = {
   } | null
   id: string
   knowledge_space_id: string
-  rebuild_scope: 'clone-publication' | 'full-page-index-summary-outline' | 'full-vector-space'
-  run_state: 'canceled' | 'failed' | 'queued' | 'running' | 'succeeded'
+  rebuild_scope: KnowledgeFsProfileMigrationRebuildScope
+  run_state: KnowledgeFsProfileMigrationRunState
   updated_at: string
 }
 
@@ -2257,6 +2257,12 @@ export type KnowledgeFsReadinessCapabilities = {
   source_sync: boolean
 }
 
+export type KnowledgeFsConfigurationState =
+  | 'active'
+  | 'pending-validation'
+  | 'setup-required'
+  | 'validation-failed'
+
 export type KnowledgeFsEmbeddingSettingsResponse = {
   dimension?: number | null
   model: string
@@ -2267,13 +2273,13 @@ export type KnowledgeFsEmbeddingSettingsResponse = {
 }
 
 export type KnowledgeFsReadinessIssue = {
-  code: 'binding_missing' | 'incompatible' | 'missing' | 'unavailable' | 'validation_failed'
-  field: 'embedding' | 'publication' | 'reasoning' | 'rerank'
+  code: KnowledgeFsReadinessIssueCode
+  field: KnowledgeFsReadinessIssueField
   retryable: boolean
 }
 
 export type KnowledgeFsRetrievalSettingsResponse = {
-  default_mode: 'deep' | 'fast' | 'research'
+  default_mode: KnowledgeFsRetrievalMode
   reasoning_model: KnowledgeFsEmbeddingSettingsResponse
   rerank: KnowledgeFsProductRerankProfile
   revision?: number | null
@@ -2288,12 +2294,32 @@ export type KnowledgeFsProfileModelSelection = {
 }
 
 export type KnowledgeFsProductRetrievalProfile = {
-  defaultMode: 'deep' | 'fast' | 'research'
+  defaultMode: KnowledgeFsRetrievalMode
   reasoningModel: KnowledgeFsProfileModelSelection
   rerank: KnowledgeFsProductRerankProfile
   scoreThreshold: KnowledgeFsProductScoreThreshold
   topK: number
 }
+
+export type KnowledgeFsProfileKind = 'embedding' | 'retrieval'
+
+export type KnowledgeFsProfileMigrationCheckpoint =
+  | 'activated'
+  | 'candidate-built'
+  | 'evaluated'
+  | 'queued'
+
+export type KnowledgeFsProfileMigrationRebuildScope =
+  | 'clone-publication'
+  | 'full-page-index-summary-outline'
+  | 'full-vector-space'
+
+export type KnowledgeFsProfileMigrationRunState =
+  | 'canceled'
+  | 'failed'
+  | 'queued'
+  | 'running'
+  | 'succeeded'
 
 export type KnowledgeFsSourceProviderResponse = {
   auth_kinds: Array<'api-key' | 'endpoint' | 'oauth2'>
@@ -2805,6 +2831,17 @@ export type KnowledgeFsQualityReplayRetrievalProvenance = {
   rerank_model?: string | null
 }
 
+export type KnowledgeFsReadinessIssueCode =
+  | 'binding_missing'
+  | 'incompatible'
+  | 'missing'
+  | 'unavailable'
+  | 'validation_failed'
+
+export type KnowledgeFsReadinessIssueField = 'embedding' | 'publication' | 'reasoning' | 'rerank'
+
+export type KnowledgeFsRetrievalMode = 'deep' | 'fast' | 'research'
+
 export type KnowledgeFsProductRerankProfile = {
   enabled: boolean
   model?: KnowledgeFsProfileModelSelection | null
@@ -2812,7 +2849,7 @@ export type KnowledgeFsProductRerankProfile = {
 
 export type KnowledgeFsProductScoreThreshold = {
   enabled: boolean
-  stage?: 'mode-final' | 'rerank'
+  stage?: KnowledgeFsScoreThresholdStage
   value?: number | null
 }
 
@@ -2893,6 +2930,8 @@ export type KnowledgeFsQualityReplayMetrics = {
   summary_candidates?: number | null
   total_ms?: number | null
 }
+
+export type KnowledgeFsScoreThresholdStage = 'mode-final' | 'rerank'
 
 export type KnowledgeFsQualityReplayEvidenceItem = {
   available: boolean

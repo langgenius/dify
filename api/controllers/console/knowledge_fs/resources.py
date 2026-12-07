@@ -189,7 +189,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSOverviewWindowQuery,
     KnowledgeFSPermissionListResponse,
     KnowledgeFSPresignedUploadResponse,
-    KnowledgeFSProfileMigrationResponse,
     KnowledgeFSQualityListQuery,
     KnowledgeFSQualityReplayDetailQuery,
     KnowledgeFSQualityReplayListQuery,
@@ -209,9 +208,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSResearchTaskResponse,
     KnowledgeFSResearchTaskStreamQuery,
     KnowledgeFSResolvedDocumentReferenceResponse,
-    KnowledgeFSSettingsPayload,
-    KnowledgeFSSettingsResponse,
-    KnowledgeFSSettingsUpdateResponse,
     KnowledgeFSSmallFileUploadResponse,
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceConnectionListQuery,
@@ -334,7 +330,6 @@ register_schema_models(
     KnowledgeFSResearchTaskStreamQuery,
     KnowledgeFSResearchTaskPlanPayload,
     KnowledgeFSResearchTaskCreatePayload,
-    KnowledgeFSSettingsPayload,
     KnowledgeFSSourceCreatePayload,
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceConnectionListQuery,
@@ -412,9 +407,6 @@ register_response_schema_models(
     KnowledgeFSResearchTaskPartialListResponse,
     KnowledgeFSResearchTaskPlanResponse,
     KnowledgeFSResearchTaskListResponse,
-    KnowledgeFSSettingsResponse,
-    KnowledgeFSSettingsUpdateResponse,
-    KnowledgeFSProfileMigrationResponse,
     KnowledgeFSSmallFileUploadResponse,
     KnowledgeFSCrawlPreviewPageListResponse,
     KnowledgeFSSourceConnectionListResponse,
@@ -1447,78 +1439,6 @@ class KnowledgeFSSpaceAppBindingApi(Resource):
             caller_kind=parsed_caller_kind,
         )
         return "", HTTPStatus.NO_CONTENT
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/settings")
-class KnowledgeFSSpaceSettingsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base settings",
-        console_ns.models[KnowledgeFSSettingsResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_settings(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-        )
-        return dump_response(KnowledgeFSSettingsResponse, result)
-
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRequestRejectedHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSSettingsPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base settings updated",
-        console_ns.models[KnowledgeFSSettingsUpdateResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.update_settings(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSSettingsPayload),
-        )
-        return dump_response(KnowledgeFSSettingsUpdateResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/settings/migrations/<string:migration_id>")
-class KnowledgeFSSpaceSettingsMigrationApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base settings migration",
-        console_ns.models[KnowledgeFSProfileMigrationResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, migration_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_profile_migration(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            migration_id=migration_id,
-        )
-        return dump_response(KnowledgeFSProfileMigrationResponse, result)
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/overview/stats")

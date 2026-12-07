@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from machinery.context import RequestContext
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError
+from services.knowledge_fs.space_settings.application import SpaceSettingsService
 from services.knowledge_fs.tidy.application import TidyService
 
 
@@ -20,6 +21,9 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
 
     assert isinstance(services, KnowledgeFSServices)
     assert isinstance(services.tidy, TidyService)
+    assert isinstance(services.space_settings, SpaceSettingsService)
     context = RequestContext(request_id="r", trace_id=None, account_id="account-1", active_workspace_id="ws-1")
     with pytest.raises(KnowledgeFSOperationUnavailableError, match="not configured"):
         services.tidy.get_settings(context=context, control_space_id="space-1")
+    with pytest.raises(KnowledgeFSOperationUnavailableError, match="not configured"):
+        services.space_settings.get_settings(context=context, control_space_id="space-1")

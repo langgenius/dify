@@ -5,7 +5,12 @@ from datetime import UTC, datetime
 import pytest
 
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRequestRejectedError
-from services.knowledge_fs.operations import KnowledgeFSOperation, KnowledgeFSResourceKind, KnowledgeFSTransport
+from services.knowledge_fs.operation_specs import (
+    KNOWLEDGE_FS_OPERATION_SPECS,
+    KnowledgeFSResourceKind,
+    KnowledgeFSTransport,
+)
+from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, path_segment, resolve_product_path
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
@@ -55,7 +60,9 @@ def test_an_operation_with_another_transport_is_not_sent_as_json() -> None:
     remote = RecordingRemote()
     calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
     streamed = next(
-        operation for operation in KnowledgeFSOperation if operation.spec.transport is KnowledgeFSTransport.SSE
+        operation
+        for operation in KnowledgeFSOperation
+        if KNOWLEDGE_FS_OPERATION_SPECS[operation].transport is KnowledgeFSTransport.SSE
     )
 
     with pytest.raises(KnowledgeFSOperationUnavailableError, match="buffered JSON"):
