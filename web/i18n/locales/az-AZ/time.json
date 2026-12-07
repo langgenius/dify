@@ -8,6 +8,7 @@
   "operation.pickDate": "Tarix seç",
   "picker.chooseMonthAndYear": "Ay və il seçin",
   "picker.endDate": "Bitmə tarixi",
+  "picker.from": "Başlanğıc",
   "picker.hour": "Saat",
   "picker.minute": "Dəqiqə",
   "picker.month": "Ay",
@@ -17,6 +18,7 @@
   "picker.required": "Dəyər seçin.",
   "picker.requiredLabel": "Tələb olunur",
   "picker.startDate": "Başlanğıc tarixi",
+  "picker.to": "Son",
   "picker.unavailable": "Bu tarix və ya vaxt əlçatan deyil.",
   "picker.year": "İl",
   "title.pickTime": "Vaxt seçimi"
