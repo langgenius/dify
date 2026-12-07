@@ -58,13 +58,13 @@ const readCanvasEdges = () =>
   ) as CanvasEdge[]
 const readNodeData = (id: string) => readCanvasNodes().find((node) => node.id === id)!.data
 
-const renderPopup = () => {
+const renderPopup = ({ holdAddVariablePopup = false } = {}) => {
   const sourceData = {
     title: 'Source',
     desc: '',
     type: BlockEnum.TemplateTransform,
     _showAddVariablePopup: true,
-    _holdAddVariablePopup: false,
+    _holdAddVariablePopup: holdAddVariablePopup,
   }
   const assignerData: VariableAssignerNodeType = {
     title: 'Assigner',
@@ -168,15 +168,33 @@ it('selects a connection variable by mouse and updates the real canvas state', a
   ).not.toBeInTheDocument()
 })
 
-it('clears the popup and source-node flag when clicking away', async () => {
+it('clears the popup and source-node flags on a single outside click even when held', async () => {
   const user = userEvent.setup()
-  const { store } = renderPopup()
+  const { store } = renderPopup({ holdAddVariablePopup: true })
 
   await user.click(screen.getByRole('textbox', { name: 'Outside' }))
 
   await waitFor(() => {
-    expect(readNodeData('source')).toMatchObject({ _showAddVariablePopup: false })
+    expect(readNodeData('source')).toMatchObject({
+      _showAddVariablePopup: false,
+      _holdAddVariablePopup: false,
+    })
   })
   expect(readNodeData('assigner')).toMatchObject({ variables: [] })
+  expect(store.getState().showAssignVariablePopup).toBeUndefined()
+})
+
+it('dismisses the popup on Escape even when held', async () => {
+  const user = userEvent.setup()
+  const { store } = renderPopup({ holdAddVariablePopup: true })
+
+  await user.keyboard('{Escape}')
+
+  await waitFor(() => {
+    expect(readNodeData('source')).toMatchObject({
+      _showAddVariablePopup: false,
+      _holdAddVariablePopup: false,
+    })
+  })
   expect(store.getState().showAssignVariablePopup).toBeUndefined()
 })

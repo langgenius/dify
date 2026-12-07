@@ -5,7 +5,8 @@ import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean, useSessionStorageState } from 'ahooks'
+import { useBoolean } from 'ahooks'
+import { useSessionStorage } from 'foxact/use-session-storage'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -84,7 +85,7 @@ export const GetCodeGeneratorResModal = ({
     }
   }, [defaultModel, modelMode, selectedModel, storedModel])
   const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useSessionStorageState<string>(`improve-instruction-${flowId}-${nodeId}`)
+    useSessionStorage<string>(`improve-instruction-${flowId}-${nodeId}`)
 
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 

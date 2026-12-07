@@ -332,7 +332,6 @@ const VarReferencePickerTrigger = ({
                       />
                     </div>
                   }
-                  popupClassName="top-8"
                   readonly={readonly}
                   value={varKindType}
                   options={varKindTypes}

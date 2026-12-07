@@ -1,7 +1,12 @@
 'use client'
-import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean, useClickAway } from 'ahooks'
-import { memo, useRef } from 'react'
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { memo } from 'react'
 import { PromptRole } from '@/models/debug'
 
 type Props = {
@@ -11,45 +16,42 @@ type Props = {
 
 const allTypes = [PromptRole.system, PromptRole.user, PromptRole.assistant]
 const MessageTypeSelector = ({ value, onChange }: Props) => {
-  const [showOption, { setFalse: setHide, toggle: toggleShow }] = useBoolean(false)
-  const ref = useRef(null)
-  useClickAway(() => {
-    setHide()
-  }, ref)
   return (
-    <div className="relative -inset-s-2" ref={ref}>
-      <button
-        type="button"
-        onClick={toggleShow}
-        className={cn(
-          showOption && 'bg-indigo-100',
-          'flex h-7 w-full items-center space-x-0.5 rounded-lg ps-1.5 pe-1 text-start text-indigo-800 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-        )}
-      >
-        <div className="text-sm font-semibold uppercase">{value}</div>
-        <span
-          aria-hidden
-          className="i-custom-vender-line-arrows-chevron-selector-vertical size-3"
-        />
-      </button>
-      {showOption && (
-        <div className="absolute top-7.5 z-10 rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg">
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            className="relative -inset-s-2 flex h-7 items-center space-x-0.5 rounded-lg ps-1.5 pe-1 text-start text-indigo-800 data-popup-open:bg-indigo-100"
+          >
+            <span className="text-sm font-semibold uppercase">{value}</span>
+            <span
+              aria-hidden
+              className="i-custom-vender-line-arrows-chevron-selector-vertical size-3"
+            />
+          </button>
+        }
+      />
+      <MenuContent align="start" sideOffset={2} className="min-w-11">
+        <MenuRadioGroup
+          value={value}
+          onValueChange={(nextValue) => {
+            onChange(nextValue as PromptRole)
+          }}
+        >
           {allTypes.map((type) => (
-            <button
-              type="button"
+            <MenuRadioItem
               key={type}
-              onClick={() => {
-                setHide()
-                onChange(type)
-              }}
-              className="flex h-9 w-full min-w-11 items-center rounded-lg px-3 text-start text-sm font-medium text-text-secondary uppercase hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              value={type}
+              closeOnClick
+              className="h-9 px-3 text-sm font-medium text-text-secondary uppercase"
             >
               {type}
-            </button>
+            </MenuRadioItem>
           ))}
-        </div>
-      )}
-    </div>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 export default memo(MessageTypeSelector)

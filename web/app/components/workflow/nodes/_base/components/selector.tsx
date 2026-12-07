@@ -1,8 +1,15 @@
 'use client'
 import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useClickAway } from 'ahooks'
-import { memo, useRef, useState } from 'react'
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { memo } from 'react'
 
 type Item = {
   value: string
@@ -47,82 +54,75 @@ const TypeSelector = ({
   const item = allOptions
     ? allOptions.find((item) => item.value === value)
     : list.find((item) => item.value === value)
-  const [showOption, setShowOption] = useState(false)
-  const ref = useRef(null)
-  useClickAway(() => {
-    setShowOption(false)
-  }, ref)
-  return (
-    <div
-      className={cn(!trigger && !noLeft && '-inset-s-2', 'relative select-none', className)}
-      ref={ref}
-    >
-      {trigger ? (
-        <button
-          type="button"
-          disabled={readonly}
-          onClick={() => setShowOption((isShown) => !isShown)}
-          className="block w-full text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-        >
-          {trigger}
-        </button>
-      ) : (
-        <button
-          type="button"
-          disabled={readonly}
-          onClick={() => setShowOption((isShown) => !isShown)}
-          className={cn(
-            showOption && 'bg-state-base-hover',
-            'flex h-5 w-full items-center rounded-md ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-          )}
-        >
-          <div
-            className={cn(
-              'text-sm font-semibold',
-              uppercase && 'uppercase',
-              noValue && 'text-text-tertiary',
-              triggerClassName,
-            )}
-          >
-            {!noValue ? item?.label : placeholder}
-          </div>
-          {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
-        </button>
-      )}
 
-      {showOption && !readonly && (
-        <div
-          className={cn(
-            'absolute top-6 z-10 w-30 rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg select-none',
-            popupClassName,
-          )}
-        >
-          {list.map((item) => (
+  return (
+    <Menu disabled={readonly}>
+      <MenuTrigger
+        disabled={readonly}
+        render={
+          trigger ? (
             <button
               type="button"
-              key={item.value}
-              onClick={() => {
-                setShowOption(false)
-                onChange(item.value)
-              }}
+              disabled={readonly}
+              className={cn('relative block text-start select-none', className)}
+            >
+              {trigger}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={readonly}
               className={cn(
-                itemClassName,
-                uppercase && 'uppercase',
-                'flex h-7.5 w-full min-w-11 items-center justify-between rounded-lg px-3 text-start text-[13px] font-medium text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                !noLeft && '-inset-s-2',
+                'relative flex h-5 items-center rounded-md ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary select-none hover:bg-state-base-hover data-popup-open:bg-state-base-hover',
+                className,
               )}
             >
-              <div>{item.label}</div>
-              {showChecked && item.value === value && (
-                <span
-                  aria-hidden
-                  className="i-custom-vender-line-general-check size-4 text-text-primary"
-                />
-              )}
+              <div
+                className={cn(
+                  'text-sm font-semibold',
+                  uppercase && 'uppercase',
+                  noValue && 'text-text-tertiary',
+                  triggerClassName,
+                )}
+              >
+                {!noValue ? item?.label : placeholder}
+              </div>
+              {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
             </button>
+          )
+        }
+      />
+
+      <MenuContent
+        align="start"
+        sideOffset={4}
+        className={cn('w-30 min-w-0 select-none', popupClassName)}
+      >
+        <MenuRadioGroup
+          value={value}
+          onValueChange={(nextValue) => {
+            onChange(nextValue)
+          }}
+        >
+          {list.map((option) => (
+            <MenuRadioItem
+              key={option.value}
+              value={option.value}
+              closeOnClick
+              className={cn(
+                'h-7.5 min-w-11 justify-between px-3 text-[13px] font-medium text-text-secondary',
+                itemClassName,
+                uppercase && 'uppercase',
+              )}
+            >
+              <div>{option.label}</div>
+              {showChecked && <MenuRadioItemIndicator className="text-text-primary" />}
+            </MenuRadioItem>
           ))}
-        </div>
-      )}
-    </div>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 export default memo(TypeSelector)

@@ -1,7 +1,7 @@
 'use client'
 import type { WorkflowGeneratorMode } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSessionStorageState } from 'ahooks'
+import { useSessionStorage } from 'foxact/use-session-storage'
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
@@ -12,6 +12,7 @@ type Props = {
 }
 
 const SUGGESTION_COUNT = 4
+const EMPTY_SUGGESTIONS: string[] = []
 // Placeholder pill widths (px) while suggestions stream in — varied so the
 // skeleton reads like a row of chips rather than a progress bar.
 const SKELETONS = [
@@ -53,10 +54,11 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
 
   // Cached AI suggestions keyed per mode so Workflow / Chatflow don't clobber each
   // other and reopening with the same mode skips the refetch.
-  const [cached, setCached] = useSessionStorageState<string[]>(`workflow-gen-suggestions-${mode}`, {
-    defaultValue: [],
-  })
-  const [isLoading, setIsLoading] = useState(() => !cached || cached.length === 0)
+  const [cached, setCached] = useSessionStorage<string[]>(
+    `workflow-gen-suggestions-${mode}`,
+    EMPTY_SUGGESTIONS,
+  )
+  const [isLoading, setIsLoading] = useState(() => cached.length === 0)
   const abortRef = useRef<AbortController | null>(null)
   const requestIdRef = useRef(0)
 
@@ -92,7 +94,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
   }, [runFetch])
 
   const autoFetchIfUncached = useEffectEvent(() => {
-    if (!cached || cached.length === 0) void runFetch()
+    if (cached.length === 0) void runFetch()
   })
 
   // Auto-fetch once on open when nothing is cached for this mode yet.
@@ -105,8 +107,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
     }
   }, [])
 
-  const aiPrompts = cached ?? []
-  const prompts = aiPrompts.length ? aiPrompts : staticPrompts
+  const prompts = cached.length ? cached : staticPrompts
 
   return (
     <div className="mt-3">

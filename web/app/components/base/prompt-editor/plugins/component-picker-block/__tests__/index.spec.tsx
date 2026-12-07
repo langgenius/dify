@@ -427,8 +427,8 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       const row = (label as HTMLElement).parentElement?.parentElement
       expect(row).not.toBeNull()
 
-      // `ahooks/useHover` listens for native `mouseenter` / `mouseleave`. `user.hover` triggers
-      // a realistic event sequence that reliably hits those listeners in JSDOM.
+      // Hovering the row opens the nested field popover via React `onMouseEnter` / `onMouseLeave`.
+      // `user.hover` triggers a realistic event sequence that reliably hits those handlers.
       await user.hover(row as HTMLElement)
       const field = await screen.findByText(fieldName)
       fireEvent.mouseDown(field)
