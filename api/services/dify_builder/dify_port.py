@@ -991,6 +991,8 @@ class WorkflowServiceDifyPort:
         One saved input elects at most one launch. The first observed Workflow
         run ID is recorded before forwarding events, so a retry can read that
         run without reissuing a command that may already have caused effects.
+        An admitted launch holds the workspace and app rate-limit slots until
+        the debugger stream ends or closes.
         """
         from services.dify_builder.task_controls import lock_execution
 
@@ -1068,12 +1070,12 @@ class WorkflowServiceDifyPort:
                         raise BuilderExecutionPolicyError("revision_changed")
                     response = AppGenerateService._run_with_guardrails(
                         app_model=app,
+                        session=session,
                         streaming=True,
-                        action=lambda rate_limit, request_id: rate_limit.generate(
+                        action=lambda lease: lease.generate(
                             self._start_draft_debugger(
                                 app=app, account=account, draft=current, args=args, session=session
                             ),
-                            request_id,
                         ),
                     )
                 if isinstance(response, Mapping):

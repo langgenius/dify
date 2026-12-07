@@ -18,6 +18,8 @@ from tests.helpers.builder_migration import (
     FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
     MIGRATIONS_DIR,
+    WORKSPACE_LIMITS_BUILDER_MERGE_REVISION,
+    WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION,
 )
 
 _RETIRED_REVISIONS = (
@@ -47,8 +49,8 @@ def _scripts() -> ScriptDirectory:
     return ScriptDirectory(str(MIGRATIONS_DIR))
 
 
-def _upgrade_steps(directory: ScriptDirectory, starting: str, target: str) -> list[RevisionStep]:
-    """Return Alembic's ordered upgrade steps between the supplied checkpoints."""
+def _upgrade_steps(directory: ScriptDirectory, starting: str | tuple[str, ...], target: str) -> list[RevisionStep]:
+    """Return the ordered steps from one or more applied checkpoints to a target revision."""
     revisions = directory.iterate_revisions(target, starting, implicit_base=True)
     return [
         RevisionStep.upgrade_from_script(directory.revision_map, revision) for revision in reversed(list(revisions))
@@ -87,16 +89,40 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
         ),
     ],
 )
-def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
+def test_builder_and_file_transfer_checkpoints_upgrade_to_their_merge(starting: str, pending: list[str]) -> None:
+    """Keep the upgrade steps from each historical checkpoint to the Builder and file transfer merge."""
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
-    steps = _upgrade_steps(scripts, starting, "head")
+    steps = _upgrade_steps(scripts, starting, FINAL_MERGE_REVISION)
     assert [step.revision.revision for step in steps] == pending
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))
     for step in steps:
         maintainer.update_to_step(step)
     assert maintainer.heads == {FINAL_MERGE_REVISION}
+
+
+@pytest.mark.parametrize(
+    "starting",
+    [
+        (FINAL_MERGE_REVISION,),
+        (WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION,),
+        (FINAL_MERGE_REVISION, WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION),
+    ],
+)
+def test_workspace_limits_and_builder_checkpoints_upgrade_to_single_head(starting: tuple[str, ...]) -> None:
+    """Apply each missing parent before recording the single current head."""
+    scripts = _scripts()
+    assert scripts.get_heads() == [WORKSPACE_LIMITS_BUILDER_MERGE_REVISION]
+    steps = _upgrade_steps(scripts, starting, "head")
+    assert steps[-1].revision.revision == WORKSPACE_LIMITS_BUILDER_MERGE_REVISION
+    parents = {FINAL_MERGE_REVISION, WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION}
+    assert {step.revision.revision for step in steps} & parents == parents.difference(starting)
+
+    context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
+    maintainer = HeadMaintainer(context, starting)
+    for step in steps:
+        maintainer.update_to_step(step)
+    assert maintainer.heads == {WORKSPACE_LIMITS_BUILDER_MERGE_REVISION}
 
 
 @pytest.mark.parametrize("revision", _RETIRED_REVISIONS)
