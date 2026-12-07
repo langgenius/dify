@@ -112,4 +112,3 @@ function ReleaseList({ releases = [], children }: ReleaseListProps) {
 }
 
 export { ReleaseItem, ReleaseList }
-export type { ReleaseItemProps, ReleaseListProps }
