@@ -5,7 +5,7 @@ import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean, useSessionStorageState } from 'ahooks'
+import { useBoolean } from 'ahooks'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -25,6 +25,7 @@ import Result from '../automatic/result'
 import s from '../automatic/style.module.css'
 import { GeneratorType } from '../automatic/types'
 import useGenData from '../automatic/use-gen-data'
+import { useImproveInstructionStorage } from '../improve-instruction-storage'
 
 const i18nPrefix = 'generate'
 const defaultCompletionParams = {
@@ -84,7 +85,7 @@ export const GetCodeGeneratorResModal = ({
     }
   }, [defaultModel, modelMode, selectedModel, storedModel])
   const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useSessionStorageState<string>(`improve-instruction-${flowId}-${nodeId}`)
+    useImproveInstructionStorage({ flowId, nodeId })
 
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 

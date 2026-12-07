@@ -75,7 +75,11 @@ const ConstantField = ({
           onValueChange={(nextValue) => nextValue && handleSelectChange(nextValue)}
           onOpenChange={onOpenChange}
         >
-          <SelectTrigger className="h-8 w-full" disabled={readonly || isLoading}>
+          <SelectTrigger
+            aria-label={selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+            className="h-8 w-full"
+            disabled={readonly || isLoading}
+          >
             {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
           </SelectTrigger>
           <SelectContent>

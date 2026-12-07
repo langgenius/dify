@@ -7,7 +7,7 @@ import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean, useSessionStorageState } from 'ahooks'
+import { useBoolean } from 'ahooks'
 import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
@@ -19,6 +19,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateBasicAppFirstTimeRule, generateRule } from '@/service/debug'
 import { useAutoGenModel } from '../auto-gen-model-storage'
+import { useImproveInstructionStorage } from '../improve-instruction-storage'
 import IdeaOutput from './idea-output'
 import InstructionEditorInBasic from './instruction-editor'
 import InstructionEditorInWorkflow from './instruction-editor-in-workflow'
@@ -132,9 +133,7 @@ const GetAutomaticRes = ({
   ] as const
 
   const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useSessionStorageState<string>(
-      `improve-instruction-${flowId}${isBasicMode ? '' : `-${nodeId}${editorId ? `-${editorId}` : ''}`}`,
-    )
+    useImproveInstructionStorage({ flowId, nodeId, editorId, isBasicMode })
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 
   type TemplateKey = (typeof tryList)[number]['key']

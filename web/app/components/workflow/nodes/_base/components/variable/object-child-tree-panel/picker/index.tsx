@@ -2,8 +2,7 @@
 import type { StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useHover } from 'ahooks'
-import { memo, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import Field from './field'
 
 type Props = {
@@ -23,22 +22,33 @@ export const PickerPanelMain = ({
   onHovering,
   onSelect,
 }: Props) => {
-  const ref = useRef<HTMLDivElement>(null)
-  useHover(ref, {
-    onChange: (hovering) => {
-      if (hovering) {
-        onHovering?.(true)
-      } else {
-        setTimeout(() => {
-          onHovering?.(false)
-        }, 100)
-      }
-    },
-  })
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current)
+    }
+  }, [])
+
+  const handleMouseEnter = () => {
+    if (leaveTimerRef.current !== null) {
+      clearTimeout(leaveTimerRef.current)
+      leaveTimerRef.current = null
+    }
+    onHovering?.(true)
+  }
+
+  const handleMouseLeave = () => {
+    if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current)
+    leaveTimerRef.current = setTimeout(() => {
+      leaveTimerRef.current = null
+      onHovering?.(false)
+    }, 100)
+  }
   const schema = payload.schema
   const fieldNames = Object.keys(schema.properties)
   return (
-    <div className={cn(className)} ref={ref}>
+    <div className={cn(className)} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
       {/* Root info */}
       <div className="flex items-center justify-between px-2 py-1">
         <div className="flex">

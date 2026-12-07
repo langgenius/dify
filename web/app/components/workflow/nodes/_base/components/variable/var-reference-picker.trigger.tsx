@@ -315,24 +315,22 @@ const VarReferencePickerTrigger = ({
                 onClick={(e) => {
                   e.stopPropagation()
                   setOpen(false)
-                  setControlFocus(Date.now())
                 }}
                 className="me-1 flex h-full items-center space-x-1"
               >
                 <TypeSelector
                   noLeft
                   trigger={
-                    <div className="flex h-8 items-center rounded-lg bg-components-input-bg-normal px-2">
-                      <div className="me-1 system-sm-regular text-components-input-text-filled">
+                    <span className="flex h-8 items-center rounded-lg bg-components-input-bg-normal px-2">
+                      <span className="me-1 system-sm-regular text-components-input-text-filled">
                         {varKindTypes.find((item) => item.value === varKindType)?.label}
-                      </div>
+                      </span>
                       <span
                         aria-hidden="true"
                         className="i-ri-arrow-down-s-line size-4 text-text-quaternary"
                       />
-                    </div>
+                    </span>
                   }
-                  popupClassName="top-8"
                   readonly={readonly}
                   value={varKindType}
                   options={varKindTypes}

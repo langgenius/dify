@@ -36,7 +36,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useHover } from 'ahooks'
 import { memo, useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateMetadataModal } from '@/app/components/datasets/metadata/metadata-dataset/create-metadata-modal'
@@ -73,8 +72,6 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
     onRename?.()
   }, [onRename])
 
-  const deleteBtnRef = useRef<HTMLButtonElement>(null)
-  const isDeleteHovering = useHover(deleteBtnRef)
   const deleteActionsRef = useRef<AlertDialogActions>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const handleDelete = useCallback(async () => {
@@ -94,9 +91,10 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
     <div
       key={payload.name}
       className={cn(
-        !readonly && !disabled && 'group/item cursor-pointer hover:shadow-xs',
+        !readonly &&
+          !disabled &&
+          'group/item cursor-pointer hover:shadow-xs has-[[data-delete-trigger]:focus-visible]:border-state-destructive-border has-[[data-delete-trigger]:focus-visible]:bg-state-destructive-hover has-[[data-delete-trigger]:hover]:border-state-destructive-border has-[[data-delete-trigger]:hover]:bg-state-destructive-hover',
         'rounded-md border border-components-panel-border-subtle bg-components-panel-on-panel-item-bg',
-        isDeleteHovering && 'border border-state-destructive-border bg-state-destructive-hover',
       )}
     >
       <div
@@ -135,9 +133,9 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
               }}
             >
               <AlertDialogTrigger
-                ref={deleteBtnRef}
                 render={
                   <IconButton
+                    data-delete-trigger=""
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                     size="sm"
                     tone="destructive"

@@ -622,21 +622,19 @@ const Debug = ({
           )}
         </div>
       )}
-      {selectedLogItem &&
-        (selectedLogItem.agent_thoughts?.length ? (
-          <AgentLogModal
-            appId={appId}
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ) : (
-          <PromptLogModal
-            width={logModalWidth}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        ))}
+      <AgentLogModal
+        open={Boolean(selectedLogItem?.agent_thoughts?.length)}
+        appId={appId}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={Boolean(selectedLogItem && !selectedLogItem.agent_thoughts?.length)}
+        width={logModalWidth}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
       {formattingChanged && <FormattingChanged onConfirm={handleConfirm} onCancel={handleCancel} />}
     </>
   )
