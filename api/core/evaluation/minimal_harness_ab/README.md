@@ -24,12 +24,26 @@ context peak, per profile and model.
 
 From the repository root:
 
+Run from the `api/` directory so the `core` package is importable (the
+`example` paths are then relative to `api/`):
+
 ```bash
-uv run --project api python -m core.evaluation.minimal_harness_ab \
-  --taskset api/core/evaluation/minimal_harness_ab/examples/tasks.json \
-  --runs api/core/evaluation/minimal_harness_ab/examples/runs.json \
+cd api
+
+uv run --project . python -m core.evaluation.minimal_harness_ab \
+  --taskset core/evaluation/minimal_harness_ab/examples/tasks.json \
+  --runs core/evaluation/minimal_harness_ab/examples/runs.json \
   --out /tmp/minimal_harness_report.md \
   --json-out /tmp/minimal_harness_report.json
+```
+
+From the repository root, set `PYTHONPATH` instead:
+
+```bash
+PYTHONPATH=api uv run --project api python -m core.evaluation.minimal_harness_ab \
+  --taskset api/core/evaluation/minimal_harness_ab/examples/tasks.json \
+  --runs api/core/evaluation/minimal_harness_ab/examples/runs.json \
+  --out /tmp/minimal_harness_report.md
 ```
 
 The examples use a `frontier-model` and a `weak-model` and pass the guard.
