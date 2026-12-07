@@ -55,6 +55,7 @@ from graphon.runtime import VariablePool
 from graphon.variables.variables import Variable, VariableBase
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from libs.login import resolve_account_fallback, resolve_tenant_id_fallback
+from machinery.context import RequestContext
 from models import Account
 from models.dataset import (  # type: ignore
     Dataset,
@@ -98,7 +99,6 @@ from services.knowledge.datasets.contracts import (
 from services.knowledge.datasets.model_configuration import KnowledgeModelConfigurationGateway
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.rag_pipeline.pipeline_template.pipeline_template_factory import PipelineTemplateRetrievalFactory
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from services.workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader
 from services.workflow_node_execution_trace_service import (
@@ -110,6 +110,18 @@ from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 from services.workflow_run_agg import WorkflowRunAgg
 
 logger = logging.getLogger(__name__)
+
+
+class PipelineDslExporter(Protocol):
+    """What publishing a customized template needs from the pipeline DSL slice: a pipeline as a document."""
+
+    def export(self, context: RequestContext, pipeline_id: str, *, include_secret: bool) -> str:
+        """Return the pipeline as YAML.
+
+        Raises the DSL slice's ``PipelineNotFoundError`` and ``PipelineExportError``.
+        """
+        ...
+
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -1374,8 +1386,14 @@ class RagPipelineService:
         current_user: Account,
         *,
         session: Session,
+        context: RequestContext,
+        dsl_export: PipelineDslExporter,
     ) -> None:
-        """Publish a customized template from a caller-validated pipeline and dataset."""
+        """Publish a customized template from a caller-validated pipeline and dataset.
+
+        The template stores the pipeline's draft as ``dsl_export`` renders it for ``context``, secrets
+        included. Raises ``PipelineExportError`` when the pipeline cannot be exported.
+        """
         if not pipeline.workflow_id:
             raise RagPipelineResourceNotFoundError("Pipeline workflow not found")
         workflow = session.scalar(
@@ -1415,8 +1433,7 @@ class RagPipelineService:
             )
         )
 
-        rag_pipeline_dsl_service = RagPipelineDslService(session)
-        dsl = rag_pipeline_dsl_service.export_rag_pipeline_dsl(pipeline=pipeline, include_secret=True)
+        dsl = dsl_export.export(context, pipeline.id, include_secret=True)
         icon_info = args["icon_info"]
         lock_and_validate_owned_upload_files_in_session(
             session,
