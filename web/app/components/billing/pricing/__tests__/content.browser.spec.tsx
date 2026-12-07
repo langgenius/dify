@@ -46,7 +46,11 @@ it('keeps prices and interval selection available while purchases wait for featu
   const screen = await setup()
   await expect.element(screen.getByRole('status')).toHaveTextContent('appApi.loading')
   await expect
-    .element(screen.getByRole('link', { name: 'billing.plansCommon.comparePlanAndFeatures' }))
+    .element(
+      screen.getByRole('link', {
+        name: 'billing.plansCommon.comparePlanAndFeatures common.operation.opensInNewTab',
+      }),
+    )
     .toBeVisible()
   const purchase = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
   await expect.element(purchase).toBeDisabled()

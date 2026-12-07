@@ -45,7 +45,7 @@ export function PricingDialogContent() {
           <ScrollAreaScrollbar orientation="horizontal">
             <ScrollAreaThumb />
           </ScrollAreaScrollbar>
-          <ScrollAreaCorner className="bg-saas-background" />
+          <ScrollAreaCorner />
         </ScrollArea>
       </DialogPopup>
     </>

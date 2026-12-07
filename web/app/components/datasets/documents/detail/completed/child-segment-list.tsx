@@ -153,7 +153,8 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
         </FormattedText>
       )
     }
-    if (inputValue !== '') {
+    // An empty result kept from the previous search says nothing about the next one.
+    if (inputValue !== '' && !isPlaceholderData) {
       return (
         <div className="size-full">
           <Empty onClearFilter={onClearFilter!} />
@@ -190,7 +191,7 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
             <button
               type="button"
               aria-expanded={!collapsed}
-              className="flex items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={(event) => {
                 event.stopPropagation()
                 toggleCollapse()

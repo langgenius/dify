@@ -2796,7 +2796,7 @@ describe('DocumentsPage', () => {
     const preview = await screen.findByRole('img', { name: 'PDF preview' })
     expect(preview).toHaveAttribute('data-url', 'blob:handbook')
     expect(createObjectUrl).toHaveBeenCalledWith(expect.any(Blob))
-    expect((createObjectUrl.mock.calls[0]?.[0] as Blob).size).toBe(file.size)
+    expect((createObjectUrl.mock.calls[0]?.[0] as Blob | undefined)?.size).toBe(file.size)
     expect(open).not.toHaveBeenCalled()
     expect(uploadMutation.mutateAsync).not.toHaveBeenCalled()
 
@@ -6509,6 +6509,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'forbidden-stream' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await streamGate
+      yield* []
     })
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -6689,8 +6690,10 @@ describe('DocumentsPage', () => {
     let streamCount = 0
     streamProcessingTaskEvents.mockImplementation(async function* () {
       streamCount += 1
-      if (streamCount === 1) throw createHttpError(new Response(null, { status: 403 }))
+      if (streamCount === 1)
+        await Promise.reject(createHttpError(new Response(null, { status: 403 })))
       await new Promise<void>(() => {})
+      yield* []
     })
 
     await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -6812,7 +6815,8 @@ describe('DocumentsPage', () => {
       .mockImplementationOnce(() => new Promise(() => {}))
     tasksQuery.data = { pages: [{ items: [task({ id: 'retry-document-denial' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
-      throw createHttpError(new Response(null, { status: 403 }))
+      await Promise.reject(createHttpError(new Response(null, { status: 403 })))
+      yield* []
     })
 
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
@@ -7583,6 +7587,7 @@ describe('DocumentsPage', () => {
       await new Promise<void>((resolve) => {
         releaseStream = resolve
       })
+      yield* []
     })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = { pages: [{ items: [task({ id: 'streaming' })] }] }
@@ -7698,6 +7703,7 @@ describe('DocumentsPage', () => {
     tasksQuery.data = { pages: [{ items: [task({ id: 'external-terminal' })] }] }
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
     const { rerender } = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
     await user.click(
@@ -7912,6 +7918,7 @@ describe('DocumentsPage', () => {
     vi.useFakeTimers()
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
     documentsQuery.data = { pages: [{ items: [document()] }] }
     tasksQuery.data = {
@@ -8615,6 +8622,7 @@ describe('DocumentsPage', () => {
     getTaskSnapshot.mockRejectedValueOnce(createHttpError(new Response(null, { status: 403 })))
     streamProcessingTaskEvents.mockImplementation(async function* () {
       await new Promise<void>(() => {})
+      yield* []
     })
 
     const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)

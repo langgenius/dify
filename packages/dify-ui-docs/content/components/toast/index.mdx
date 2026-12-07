@@ -1,0 +1,98 @@
+---
+title: Toast
+description: Transient notifications sent from anywhere in the app through a shared manager.
+---
+
+import { ToastActionDemo } from './demos/action'
+import { ToastHeroDemo } from './demos/hero'
+import { ToastPromiseDemo } from './demos/promise'
+import { ToastTypesDemo } from './demos/types'
+import { ToastUpdateDemo } from './demos/update'
+
+<Demo preview={<ToastHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use a toast for short-lived feedback on something the user just did or that just happened in the background, such as a save, an export or a failed request with no other place on the page. A status that stays true while the user works on the page is an `Alert`, and a decision the user must answer is an `AlertDialog`.
+- Do not use a toast for a form rejection. A field error goes to that field through `Form` `errors`, and a rejection that belongs to no field stays inside the form as an `Alert`.
+- Create one manager in a module with `createToastManager()` and export `createToast(manager)` from it. The returned `toast` is a plain function, so event handlers, mutation callbacks and code outside React all call it the same way.
+- Render one `Toaster` for that manager near the application root, inside the isolated root element. `Toaster` includes the provider and portals its viewport to `document.body`, so the app needs no other wrapper. It sets the default `timeout` (5000 ms) and the visible stack `limit` (3).
+- Create another manager with its own `Toaster` only when a part of the app needs a separate stack, for example a test or an embedded surface. Toasts never cross between managers.
+- The title is the message and names the notification for assistive technology; add a `description` only for detail. Every toast has a type that sets its icon and halo.
+- A toast closes on its own, so its action must not be the only way to reach that outcome. Use `timeout: 0` for a toast that stays until the user or the code closes it.
+
+## Anatomy
+
+```tsx
+import { createToast, createToastManager, Toaster } from '@langgenius/dify-ui/toast'
+```
+
+```tsx
+// notifications.ts
+export const manager = createToastManager()
+export const toast = createToast(manager)
+
+// Application root, rendered once
+<div className="isolate">
+  <Toaster toastManager={manager} />
+  {children}
+</div>
+
+// Anywhere in the app
+toast.success('Workflow published', { description: 'The new version is live.' })
+```
+
+`Toaster` renders the cards itself: icon, title, description, an optional action button and a close button. Call sites pass content through the `toast` API rather than composing parts.
+
+> [!NOTE]
+> The demos on this page share one manager from a `notifications.ts` module like the one above. The hero demo renders its `Toaster`, standing in for the application root, and the other demos only call `toast`.
+
+## Examples
+
+### Types
+
+`toast.success`, `toast.info`, `toast.warning` and `toast.error` fix the type. The callable form `toast(title, { type })` takes it as an option.
+
+<Demo preview={<ToastTypesDemo />}>
+  <include meta='title="types.tsx"'>./demos/types.tsx</include>
+</Demo>
+
+### Action
+
+`actionProps` renders one `Button` in the card and accepts its `variant`. The caller closes the original toast when the action completes.
+
+<Demo preview={<ToastActionDemo />}>
+  <include meta='title="action.tsx"'>./demos/action.tsx</include>
+</Demo>
+
+### Promise
+
+`toast.promise` shows a loading toast and updates the same card to success or error when the promise settles. Each state takes a title string or an options object, and the result states can derive it from the resolved value or the error. It returns the original promise, so handle its rejection, and keep the trigger in `loading` until it settles so the action cannot start twice.
+
+<Demo preview={<ToastPromiseDemo />}>
+  <include meta='title="promise.tsx"'>./demos/promise.tsx</include>
+</Demo>
+
+### Updating and dismissing
+
+Every call returns the toast ID. Pass it to `toast.update` to change the card in place, or to `toast.dismiss` to close it; `toast.dismiss()` without an ID closes every toast of the manager. A call with an existing `id` option also updates that card instead of adding another. The queued toast below uses `timeout: 0` and stays; the update passes a `timeout` so the finished card closes on its own.
+
+<Demo preview={<ToastUpdateDemo />}>
+  <include meta='title="update.tsx"'>./demos/update.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| `F6`             | Moves focus to the notifications region while a toast is shown.                            |
+| `Tab`            | Moves focus from the region into the front toast, then to its action and close buttons.    |
+| `Shift` + `Tab`  | Returns focus from the region to the element that was focused before `F6`.                 |
+| `Enter`, `Space` | Activates the focused action or close button.                                              |
+| `Escape`         | Closes the toast that contains focus and returns focus to the element focused before `F6`. |
+
+## API reference
+
+<ApiReference module="toast" />

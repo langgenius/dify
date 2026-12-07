@@ -18,6 +18,8 @@ it.each<[Locale, string]>([
 ])('links to the current website comparison pages for %s', (language, prefix) => {
   locale = language
   render(<PricingFooter />)
-  const link = screen.getByRole('link', { name: 'billing.plansCommon.comparePlanAndFeatures' })
+  const link = screen.getByRole('link', {
+    name: 'billing.plansCommon.comparePlanAndFeatures common.operation.opensInNewTab',
+  })
   expect(link).toHaveAttribute('href', `https://dify.ai${prefix}/pricing/dify-cloud#compare`)
 })

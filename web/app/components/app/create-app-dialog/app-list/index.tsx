@@ -17,14 +17,14 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { AppMetadataForm } from '@/app/components/app/app-metadata'
-import DSLConfirmModal from '@/app/components/app/create-from-dsl-modal/dsl-confirm-modal'
 import AppTypeSelector from '@/app/components/app/type-selector'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getTemplateImportSource } from '@/app/components/explore/template-import'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useCanImportAgents } from '@/features/agent-v2/permissions'
-import { useImportDSL } from '@/hooks/use-import-dsl'
+import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
+import { useImportDSL } from '@/features/app-creation/use-import-dsl'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
@@ -252,7 +252,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
                 <IconButton
                   size="sm"
                   aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:ring-inset"
+                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:-outline-offset-2"
                   onClick={handleClearSearch}
                 >
                   <span aria-hidden className="i-ri-close-circle-fill size-3.5" />

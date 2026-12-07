@@ -46,7 +46,7 @@ const Placeholder = ({ disableVariableInsertion = false, hideBadge = false }: Pl
             <Kbd className="mx-0.5 text-text-placeholder">/</Kbd>
             <button
               type="button"
-              className="rounded-xs border-0 bg-transparent p-0 system-sm-regular text-components-input-text-placeholder underline decoration-dotted decoration-auto underline-offset-auto hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="rounded-xs border-0 bg-transparent p-0 system-sm-regular text-components-input-text-placeholder underline decoration-dotted decoration-auto underline-offset-auto hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onMouseDown={(e) => {
                 e.preventDefault()
                 e.stopPropagation()

@@ -51,6 +51,7 @@ jobs:
       mysql-transaction-changed: ${{ steps.changes.outputs.mysql-transaction }}
       sandbox-runtime-changed: ${{ steps.changes.outputs.sandbox-runtime }}
       dify-agent-changed: ${{ steps.changes.outputs.dify-agent }}
+      dify-ui-docs-changed: ${{ steps.changes.outputs.dify-ui-docs }}
       python-style-changed: ${{ steps.changes.outputs.python-style }}
       dify-agent-style-changed: ${{ steps.changes.outputs.dify-agent-style }}
       web-style-changed: ${{ steps.changes.outputs.web-style }}
@@ -170,6 +171,17 @@ jobs:
             dify-agent:
               - 'dify-agent/**'
               - '.github/workflows/dify-agent-tests.yml'
+            dify-ui-docs:
+              - 'packages/dify-ui/**'
+              - 'packages/dify-ui-docs/**'
+              - 'packages/tsconfig/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.github/actions/setup-web/**'
+              - '.github/workflows/main-ci.yml'
+              - '.github/workflows/dify-ui-docs-tests.yml'
             migration:
               - 'api/migrations/**'
               - 'api/.env.example'
@@ -307,7 +319,6 @@ jobs:
               - 'eslint.config.mjs'
               - 'knip.config.ts'
               - 'oxlint-suppressions.json'
-              - 'eslint-suppressions.json'
               - '.vscode/**'
               - '.github/**'
             superlinter:
@@ -817,6 +828,60 @@ jobs:
 
           if [[ "$TESTS_CHANGED" == 'false' && "$RUN_RESULT" == 'skipped' ]]; then
             echo "Dify agent tests were skipped because no dify-agent-related files changed."
+            exit 0
+          fi
+
+          echo "Unexpected test state: changed=$TESTS_CHANGED, result=$RUN_RESULT" >&2
+          exit 1
+
+  dify-ui-docs-tests-run:
+    name: Run Dify UI Docs Tests
+    needs:
+      - pre_job
+      - check-changes
+    if: needs.pre_job.outputs.should_skip != 'true' && needs.check-changes.outputs.dify-ui-docs-changed == 'true'
+    uses: ./.github/workflows/dify-ui-docs-tests.yml
+    secrets: inherit
+
+  dify-ui-docs-tests:
+    name: Dify UI Docs Tests
+    if: ${{ always() }}
+    needs:
+      - pre_job
+      - check-changes
+      - dify-ui-docs-tests-run
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - name: Finalize Dify UI Docs Tests status
+        env:
+          SHOULD_SKIP_WORKFLOW: ${{ needs.pre_job.outputs.should_skip }}
+          TESTS_CHANGED: ${{ needs.check-changes.outputs.dify-ui-docs-changed }}
+          RUN_RESULT: ${{ needs.dify-ui-docs-tests-run.result }}
+          PRE_JOB_RESULT: ${{ needs.pre_job.result }}
+          CHANGES_RESULT: ${{ needs.check-changes.result }}
+        run: |
+          if [[ "$SHOULD_SKIP_WORKFLOW" == 'true' ]]; then
+            echo "Dify UI docs tests were skipped because this workflow run duplicated a successful or newer run."
+            exit 0
+          fi
+
+          if [[ "$PRE_JOB_RESULT" != 'success' || "$CHANGES_RESULT" != 'success' ]]; then
+            echo "Cannot finalize tests: duplicate check=$PRE_JOB_RESULT, change detection=$CHANGES_RESULT" >&2
+            exit 1
+          fi
+
+          if [[ "$TESTS_CHANGED" == 'true' ]]; then
+            if [[ "$RUN_RESULT" == 'success' ]]; then
+              echo "Dify UI docs tests ran successfully."
+              exit 0
+            fi
+
+            echo "Dify UI docs tests were required but finished with result: $RUN_RESULT" >&2
+            exit 1
+          fi
+
+          if [[ "$TESTS_CHANGED" == 'false' && "$RUN_RESULT" == 'skipped' ]]; then
+            echo "Dify UI docs tests were skipped because no dify-ui-docs-related files changed."
             exit 0
           fi
 

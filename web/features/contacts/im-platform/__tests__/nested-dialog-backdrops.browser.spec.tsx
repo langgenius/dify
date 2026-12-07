@@ -203,7 +203,7 @@ it('dims Settings behind the nested Email configuration and removes the scrim wh
   })
   try {
     await expect
-      .element(popup.getByRole('link', { name: 'Learn more' }))
+      .element(popup.getByRole('link', { name: /^Learn more\b/ }))
       .toHaveAttribute(
         'href',
         'https://docs.dify.ai/en/self-host/use-dify/workspace/channels/overview',

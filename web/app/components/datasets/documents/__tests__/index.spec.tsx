@@ -193,6 +193,30 @@ it('shows the upload empty state and navigates to document creation from its act
   expect(api.push).toHaveBeenCalledWith('/datasets/dataset-1/documents/create')
 })
 
+it('waits for a search that follows an empty result instead of showing the empty state', async () => {
+  const { user } = await setupEmptyDocuments({ data_source_type: 'upload_file' })
+  let resolveSearch!: (value: ReturnType<typeof documentList>) => void
+  api.documents.mockImplementation(async ({ query }) =>
+    query?.keyword === 'Guide'
+      ? new Promise((resolve) => {
+          resolveSearch = resolve
+        })
+      : documentList({ data: [], total: 0 }),
+  )
+  await user.type(search(), 'Guide')
+  await waitFor(() =>
+    expect(api.documents).toHaveBeenLastCalledWith({
+      params: { dataset_id: 'dataset-1' },
+      query: expect.objectContaining({ keyword: 'Guide' }),
+    }),
+  )
+  expect(screen.queryByText('datasetDocuments.list.empty.upload.tip')).not.toBeInTheDocument()
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+
+  await act(async () => resolveSearch(documentList()))
+  expect(await screen.findByRole('checkbox', { name: 'Guide' })).toBeInTheDocument()
+})
+
 it('shows the sync empty state for notion_import datasets', async () => {
   await setupEmptyDocuments({ data_source_type: 'notion_import' })
   expect(screen.getByText('datasetDocuments.list.empty.sync.tip')).toBeInTheDocument()

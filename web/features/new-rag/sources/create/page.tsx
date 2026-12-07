@@ -24,6 +24,7 @@ import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -130,12 +131,14 @@ function websiteDatasourceConfiguration(
 }
 
 function findConnectionById(connections: Connection[], connectionId: string) {
-  return [...connections.filter((connection) => connection.id === connectionId)].sort(
-    (left, right) =>
-      right.version - left.version ||
-      right.updatedAt.localeCompare(left.updatedAt) ||
-      sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
-  )[0]
+  return connections
+    .filter((connection) => connection.id === connectionId)
+    .sort(
+      (left, right) =>
+        right.version - left.version ||
+        right.updatedAt.localeCompare(left.updatedAt) ||
+        sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
+    )[0]
 }
 
 function normalizeSourceType(value: string | null): SourceType {
@@ -227,23 +230,24 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </FieldLabel>
-          <Input
-            aria-describedby={descriptionId}
-            required={field.required}
-            value={value}
-            type={
-              field.secret
-                ? 'password'
-                : field.type === 'integer'
-                  ? 'number'
-                  : field.format === 'uri'
-                    ? 'url'
-                    : 'text'
-            }
-            inputMode={field.format === 'uri' ? 'url' : undefined}
-            autoComplete={field.secret ? 'new-password' : 'off'}
-            onValueChange={setValue}
-          />
+          {field.secret ? (
+            <SecretInput
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              onValueChange={setValue}
+            />
+          ) : (
+            <Input
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              type={field.type === 'integer' ? 'number' : field.format === 'uri' ? 'url' : 'text'}
+              inputMode={field.format === 'uri' ? 'url' : undefined}
+              autoComplete="off"
+              onValueChange={setValue}
+            />
+          )}
         </>
       )}
       {field.description && (
@@ -364,7 +368,7 @@ function ConnectionForm({
     <Form className="rounded-xl bg-background-section p-4" onFormSubmit={() => void handleSubmit()}>
       {supportedAuthKinds.length > 1 && (
         <Fieldset className="mb-4">
-          <FieldsetLegend className="mb-1.5 py-0 system-xs-medium">
+          <FieldsetLegend className="mb-1.5 system-xs-medium">
             {t(($) => $.authenticationMethod, { ns: 'knowledgeSources' })}
           </FieldsetLegend>
           <RadioGroup<ConnectionAuthKind>
