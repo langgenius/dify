@@ -175,7 +175,7 @@ export function CustomizeDialog({
               </span>
               <span
                 aria-hidden="true"
-                className="i-heroicons-arrow-top-right-on-square size-4 shrink-0 text-text-secondary"
+                className="i-ri-external-link-line size-4 shrink-0 text-text-secondary"
               />
             </a>
           </div>

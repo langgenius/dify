@@ -6,10 +6,10 @@ import { useTranslation } from 'react-i18next'
 import { FullScreenLoading } from '@/app/components/full-screen-loading'
 import { isUnauthorizedError } from '@/service/http-error'
 
-type Props = Readonly<{
+type Props = {
   error: Error & { digest?: string }
   retry: () => void
-}>
+}
 
 export default function CommonLayoutError({ error, retry }: Props) {
   const { t } = useTranslation(['common'])

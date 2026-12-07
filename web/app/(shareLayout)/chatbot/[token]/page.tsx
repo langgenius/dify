@@ -1,5 +1,5 @@
 'use client'
-import * as React from 'react'
+import { memo } from 'react'
 import EmbeddedChatbot from '@/app/components/base/chat/embedded-chatbot'
 import AuthenticatedLayout from '../../components/authenticated-layout'
 
@@ -11,4 +11,4 @@ const Chatbot = () => {
   )
 }
 
-export default React.memo(Chatbot)
+export default memo(Chatbot)

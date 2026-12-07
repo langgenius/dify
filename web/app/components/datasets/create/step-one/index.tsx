@@ -6,7 +6,6 @@ import type { DataSourceProvider, NotionPage } from '@/models/common'
 import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiFolder6Line } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
@@ -382,7 +381,10 @@ const StepOne = ({
                       type="button"
                       className="inline-flex items-center rounded-sm text-start text-[13px] leading-4 text-text-accent"
                     >
-                      <RiFolder6Line aria-hidden="true" className="me-1 size-4 shrink-0" />
+                      <span
+                        aria-hidden="true"
+                        className="me-1 i-ri-folder-6-line size-4 shrink-0"
+                      />
                       {t(($) => $['stepOne.emptyDatasetCreation'], { ns: 'datasetCreation' })}
                     </DialogTrigger>
                     <DialogContent className="w-130">

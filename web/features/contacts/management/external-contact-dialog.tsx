@@ -258,7 +258,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.name'])}</FieldLabel>
             <Input
-              autoComplete="name"
+              autoComplete="off"
               placeholder={t(($) => $['external.namePlaceholder'])}
               disabled={busy}
               value={name}
@@ -278,7 +278,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.email'])}</FieldLabel>
             <Input
-              autoComplete="email"
+              autoComplete="off"
               inputMode="email"
               placeholder={t(($) => $['external.email'])}
               disabled={busy}

@@ -370,6 +370,9 @@ const rule: TSESLint.RuleModule<string, [Options?]> = {
                       source: iconInfo.source,
                     },
                     fix(fixer) {
+                      const hasAriaHidden = node.attributes.some((attribute) =>
+                        isJsxAttributeNamed(attribute, 'aria-hidden'),
+                      )
                       const otherAttributes = node.attributes
                         .filter((attribute) => {
                           if (attribute === classNameAttribute) return false
@@ -378,9 +381,12 @@ const rule: TSESLint.RuleModule<string, [Options?]> = {
                         })
                         .map((attribute) => sourceCode.getText(attribute))
                         .join(' ')
-                      const attrsText = otherAttributes
-                        ? `className=${classValue} ${otherAttributes}`
-                        : `className=${classValue}`
+                      const attrsParts = [
+                        ...(hasAriaHidden ? [] : ['aria-hidden="true"']),
+                        `className=${classValue}`,
+                        ...(otherAttributes ? [otherAttributes] : []),
+                      ]
+                      const attrsText = attrsParts.join(' ')
                       if (node.selfClosing)
                         return fixer.replaceText(element, `<span ${attrsText} />`)
                       const fixes = [fixer.replaceText(node, `<span ${attrsText}>`)]

@@ -1,6 +1,5 @@
 import type { InputFieldConfiguration } from './types'
 import { useSelector } from '@tanstack/react-form'
-import * as React from 'react'
 import { withForm } from '../..'
 import { InputFieldType } from './types'
 

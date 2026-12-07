@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
@@ -7,8 +6,7 @@ import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   createDefaultParagraphFormInput,
@@ -37,7 +35,7 @@ type HITLInputComponentUIProps = {
   readonly?: boolean
 }
 
-const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
+const HITLInputComponentUI = ({
   nodeId,
   varName,
   formInput,
@@ -51,7 +49,7 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
   conversationVariables,
   ragVariables,
   readonly,
-}) => {
+}: HITLInputComponentUIProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowHumanInput'])
   const resolvedFormInput = formInput || createDefaultParagraphFormInput(varName)
   const paragraphDefault = isParagraphFormInput(resolvedFormInput)
@@ -204,4 +202,4 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
   )
 }
 
-export default React.memo(HITLInputComponentUI)
+export default memo(HITLInputComponentUI)

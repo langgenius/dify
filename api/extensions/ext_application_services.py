@@ -45,6 +45,7 @@ from extensions.application_services.data_sources import (
     build_data_source_services,
 )
 from extensions.application_services.datasets import build_dataset_dependencies
+from extensions.application_services.draft_variables import DraftVariableServices, build_draft_variable_services
 from extensions.application_services.end_user_connections import (
     build_end_user_connection_oauth,
     build_end_user_connection_preflight,
@@ -82,6 +83,7 @@ from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -147,7 +149,7 @@ from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
@@ -413,6 +415,7 @@ class ApplicationServices:
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
     snippets: SnippetService
+    draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
@@ -672,9 +675,9 @@ def build_application_services(
         trial_apps=trial_apps,
         trial_enabled=trial_app_enabled,
     )
-    recommended_app_packages = RecommendedAppPackageService(
-        sources=database_catalog, exporter=RosterAgentPackageExporter()
-    )
+    agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
+    agent_package_exporter = RosterAgentPackageExporter(storage_backend=storage, store=agent_roster_repository)
+    recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,
         workspace_roles=workspace_repository,
@@ -707,6 +710,8 @@ def build_application_services(
         database_client=database_client,
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
+        agent_packages=agent_package_exporter,
+        agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
         tracing_configs=tracing_configs,
@@ -724,6 +729,7 @@ def build_application_services(
         actor_credentials=datasource_credentials.actor,
         stored_credentials=datasource_credentials.stored,
         providers=datasource_credentials.providers,
+        website_sources=data_sources.website_sources,
         redis=redis,
         tags=tags,
         rbac_members=rbac.members,
@@ -963,6 +969,13 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         snippets=snippets,
+        draft_variables=build_draft_variable_services(
+            database_client=database_client,
+            app_owners=console_apps,
+            definition_apps=console_apps,
+            node_executions=workflow_node_execution_repository,
+            storage=storage,
+        ),
         snippet_generation=SnippetGenerateService(
             snippets=snippets,
             workflows=workflow_service,
@@ -1001,7 +1014,7 @@ def build_application_services(
         agent_resource_collection=build_agent_resource_collection_service(database_client=database_client),
         agent_versions=build_agent_version_service(database_client=database_client),
         agent_invite_options=build_agent_invite_options_service(
-            database_client=database_client, rbac_members=rbac.members
+            store=agent_roster_repository, rbac_members=rbac.members
         ),
         agent_observability=agent_observability,
         agent_log_exports=LogExportTaskService(

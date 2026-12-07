@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IterationNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -28,7 +27,7 @@ import {
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { ErrorHandleMode } from '@/app/components/workflow/types'
@@ -40,7 +39,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.iteration'
 
-const Panel: FC<NodePanelProps<IterationNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<IterationNodeType>) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowLogic'])
   const maxParallelismLabel = t(($) => $[`${i18nPrefix}.MaxParallelismTitle`], {
     ns: 'workflowLogic',
@@ -235,4 +234,4 @@ const Panel: FC<NodePanelProps<IterationNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

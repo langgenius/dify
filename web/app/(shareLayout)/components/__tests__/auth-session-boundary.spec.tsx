@@ -137,9 +137,11 @@ describe('Web App account session boundary', () => {
     expect(queryClient.getQueryData(otherAccessKey)).toEqual(['Console whitelist'])
     expect(queryClient.getQueryData(consoleKey)).toEqual({ name: 'Studio account' })
     expect(localStorage.getItem('session_id-app-code')).toBe('anonymous-history-session')
-    expect(fetch).toHaveBeenLastCalledWith(
-      '/auth-session-profile',
-      expect.objectContaining({ headers: { Authorization: 'Bearer B' } }),
+    await waitFor(() =>
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/auth-session-profile',
+        expect.objectContaining({ headers: { Authorization: 'Bearer B' } }),
+      ),
     )
 
     await act(async () => resolveNextAccount(new Response('Account B')))

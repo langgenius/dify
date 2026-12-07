@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { useClickAway } from 'ahooks'
 import { useEffect, useRef } from 'react'
@@ -11,7 +10,7 @@ type PromptLogModalProps = {
   width: number
   onCancel: () => void
 }
-const PromptLogModal: FC<PromptLogModalProps> = ({ currentLogItem, width, onCancel }) => {
+const PromptLogModal = ({ currentLogItem, width, onCancel }: PromptLogModalProps) => {
   const { t } = useTranslation(['common'])
   const ref = useRef(null)
   const mountedRef = useRef(false)

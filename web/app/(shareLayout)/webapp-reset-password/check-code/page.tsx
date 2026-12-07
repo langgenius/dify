@@ -1,7 +1,6 @@
 'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiArrowLeftLine, RiMailSendFill } from '@remixicon/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -69,7 +68,7 @@ export default function CheckCode() {
   return (
     <div className="flex flex-col gap-3">
       <div className="inline-flex size-14 items-center justify-center rounded-2xl border border-components-panel-border-subtle bg-background-default-dodge text-text-accent-light-mode-only shadow-lg">
-        <RiMailSendFill className="size-6 text-2xl" />
+        <span aria-hidden="true" className="i-ri-mail-send-fill size-6 text-2xl" />
       </div>
       <div className="pt-2 pb-4">
         <h1 className="title-4xl-semi-bold text-text-primary">{pageTitle}</h1>
@@ -115,7 +114,7 @@ export default function CheckCode() {
         className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="inline-block rounded-full p-1">
-          <RiArrowLeftLine aria-hidden size={12} />
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-3" />
         </span>
         <span className="ms-2 system-xs-regular">{t(($) => $.back, { ns: 'login' })}</span>
       </button>

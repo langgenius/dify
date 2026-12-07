@@ -2,7 +2,6 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -17,9 +16,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEditLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import ImageList from '@/app/components/datasets/common/image-list'
@@ -55,8 +52,8 @@ type ISegmentCardProps = {
   }
 }
 
-const SegmentCard: FC<ISegmentCardProps> = ({
-  detail = { status: '' },
+const SegmentCard = ({
+  detail,
   onClick,
   onChangeSwitch,
   onDelete,
@@ -69,7 +66,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   archived,
   embeddingAvailable,
   focused,
-}) => {
+}: ISegmentCardProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const {
     id,
@@ -86,7 +83,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
     created_at,
     updated_at,
     attachments = [],
-  } = detail as Required<ISegmentCardProps>['detail']
+  } = (detail ?? {}) as Required<ISegmentCardProps>['detail']
   const [showModal, setShowModal] = useState(false)
   const docForm = useDocumentContext((s) => s.docForm)
   const parentMode = useDocumentContext((s) => s.parentMode)
@@ -227,7 +224,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 onClickEdit?.()
                               }}
                             >
-                              <RiEditLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-edit-line size-4" />
                             </IconButton>
                           }
                         />
@@ -247,7 +244,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 setShowModal(true)
                               }}
                             >
-                              <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                             </IconButton>
                           }
                         />
@@ -343,4 +340,4 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 }
 
-export default React.memo(SegmentCard)
+export default memo(SegmentCard)

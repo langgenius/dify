@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
+from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
 from extensions.ext_storage import storage
 from models import WorkflowType
 from models.dataset import (
@@ -38,7 +39,6 @@ from models.model import Tag, TagBinding
 from models.workflow import Workflow
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.dataset_knowledge_fs_upgrade_file_lease import reserve_upgrade_file_cleanup
-from services.dataset_storage_cleanup_service import cleanup_dataset_crawl_cache
 from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.indexing.contracts import pending_upload_cleanup_ids
@@ -350,7 +350,9 @@ def clean_dataset_task(
     )
 
     try:
-        cleanup_dataset_crawl_cache(tenant_id, dataset_id)
+        build_website_crawl_retention_for_worker(database_client=session_factory.get_session_maker()).cleanup_dataset(
+            tenant_id, dataset_id
+        )
         if not index_cleanup_done:
             if indexing_technique:
                 with session_factory.create_session() as session:

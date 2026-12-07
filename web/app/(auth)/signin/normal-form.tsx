@@ -1,5 +1,4 @@
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
-import { RiContractLine, RiDoorLockLine, RiErrorWarningFill } from '@remixicon/react'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -167,8 +166,11 @@ function NormalForm() {
         <div className="relative">
           <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
             <div className="relative mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-              <RiContractLine className="size-5" />
-              <RiErrorWarningFill className="absolute -inset-e-1 -top-1 size-4 text-text-warning-secondary" />
+              <span aria-hidden="true" className="i-ri-contract-line size-5" />
+              <span
+                aria-hidden="true"
+                className="absolute -inset-e-1 -top-1 i-ri-error-warning-fill size-4 text-text-warning-secondary"
+              />
             </div>
             <p className="system-sm-medium text-text-primary">
               {t(($) => $.licenseLost, { ns: 'login' })}
@@ -187,8 +189,11 @@ function NormalForm() {
         <div className="relative">
           <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
             <div className="relative mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-              <RiContractLine className="size-5" />
-              <RiErrorWarningFill className="absolute -inset-e-1 -top-1 size-4 text-text-warning-secondary" />
+              <span aria-hidden="true" className="i-ri-contract-line size-5" />
+              <span
+                aria-hidden="true"
+                className="absolute -inset-e-1 -top-1 i-ri-error-warning-fill size-4 text-text-warning-secondary"
+              />
             </div>
             <p className="system-sm-medium text-text-primary">
               {t(($) => $.licenseExpired, { ns: 'login' })}
@@ -207,8 +212,11 @@ function NormalForm() {
         <div className="relative">
           <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
             <div className="relative mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-              <RiContractLine className="size-5" />
-              <RiErrorWarningFill className="absolute -inset-e-1 -top-1 size-4 text-text-warning-secondary" />
+              <span aria-hidden="true" className="i-ri-contract-line size-5" />
+              <span
+                aria-hidden="true"
+                className="absolute -inset-e-1 -top-1 i-ri-error-warning-fill size-4 text-text-warning-secondary"
+              />
             </div>
             <p className="system-sm-medium text-text-primary">
               {t(($) => $.licenseInactive, { ns: 'login' })}
@@ -313,7 +321,7 @@ function NormalForm() {
             <>
               <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
                 <div className="mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-                  <RiDoorLockLine className="size-5" />
+                  <span aria-hidden="true" className="i-ri-door-lock-line size-5" />
                 </div>
                 <p className="system-sm-medium text-text-primary">
                   {t(($) => $.noLoginMethod, { ns: 'login' })}

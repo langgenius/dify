@@ -2,7 +2,7 @@
 
 import { useSuspenseQueries } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { useMemo } from 'react'
 import { TracingConfiguration } from '@/app/components/app/tracing/configuration'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -25,7 +25,7 @@ const OverviewView = ({ appId }: OverviewViewProps) => {
   })
   const currentUserId = userProfile.profile.id
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const appACLCapabilities = React.useMemo(
+  const appACLCapabilities = useMemo(
     () =>
       getAppACLCapabilities(appDetail.permission_keys, {
         currentUserId,

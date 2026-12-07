@@ -10,7 +10,6 @@ import { render as renderUI, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import * as React from 'react'
 import AnnotationFull from '@/app/components/billing/annotation-full'
 import AnnotationFullModal from '@/app/components/billing/annotation-full/modal'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'

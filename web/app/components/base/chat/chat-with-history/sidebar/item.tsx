@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ConversationItem } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useHover } from 'ahooks'
@@ -12,13 +11,13 @@ type ItemProps = {
   onChangeConversation: (conversationId: string) => void
   currentConversationId: string
 }
-const Item: FC<ItemProps> = ({
+const Item = ({
   isPin,
   item,
   onOperate,
   onChangeConversation,
   currentConversationId,
-}) => {
+}: ItemProps) => {
   const ref = useRef(null)
   const isHovering = useHover(ref)
   const isSelected = currentConversationId === item.id

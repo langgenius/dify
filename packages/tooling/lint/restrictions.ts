@@ -70,9 +70,21 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message: 'Import Next APIs from the corresponding @/next module instead of next.',
     },
     {
+      name: 'react',
+      importNames: ['FC', 'FunctionComponent', 'VFC', 'SFC'],
+      message:
+        'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.',
+    },
+    {
       name: 'ahooks',
       importNames: ['useLocalStorageState'],
       message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
+    },
+    {
+      name: 'ahooks',
+      importNames: ['useInfiniteScroll'],
+      message:
+        'Do not use ahooks useInfiniteScroll. Use InfiniteScrollSentinel from @/app/components/base/infinite-scroll-sentinel instead.',
     },
   ],
   patterns: [
@@ -105,6 +117,11 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       group: ['@floating-ui/*'],
       message:
         'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
+    },
+    {
+      group: ['@heroicons/react', '@heroicons/react/*'],
+      message:
+        'Do not import @heroicons/react. Use Remixicon Tailwind CSS icon classes (i-ri-*) instead.',
     },
     {
       group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],
@@ -370,6 +387,7 @@ export const difyUiTestRestrictionsOverride = {
     'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui/test-utils/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',

@@ -10,10 +10,10 @@ import { useDocLink } from '@/context/i18n'
 import { createCustomCollection } from '@/service/tools'
 import CreateEntryCard from './create-entry-card'
 
-type Props = Readonly<{
+type Props = {
   onRefreshData: () => void
   stepByStepTourTarget?: string
-}>
+}
 
 function useCustomToolCreateAction({ onRefreshData }: Props) {
   const canManageTools = useCanManageTools()

@@ -1,13 +1,12 @@
 'use client'
 import type { AgentIterationLogResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import Iteration from './iteration'
 
-type TracingPanelProps = Readonly<{
+type TracingPanelProps = {
   list: AgentIterationLogResponse[]
-}>
+}
 
-const TracingPanel: FC<TracingPanelProps> = ({ list }) => {
+const TracingPanel = ({ list }: TracingPanelProps) => {
   return (
     <div className="bg-background-section">
       {list.map((iteration, index) => (

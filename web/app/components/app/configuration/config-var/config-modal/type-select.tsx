@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVarType } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -14,7 +13,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
 import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
@@ -24,7 +22,7 @@ export type Item = {
   name: string
 }
 
-type Props = Readonly<{
+type Props = {
   label: string
   labelClassName?: string
   value: string | number
@@ -34,8 +32,8 @@ type Props = Readonly<{
   popupInnerClassName?: string
   readonly?: boolean
   hideChecked?: boolean
-}>
-const TypeSelector: FC<Props> = ({
+}
+const TypeSelector = ({
   value,
   onSelect,
   items,
@@ -43,7 +41,7 @@ const TypeSelector: FC<Props> = ({
   readonly,
   label,
   labelClassName = 'system-sm-semibold leading-8!',
-}) => {
+}: Props) => {
   const selectedItem = value ? items.find((item) => item.value === value) : undefined
 
   return (

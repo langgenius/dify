@@ -1,12 +1,12 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import DownloadCount from './base/download-count'
 
-type Props = Readonly<{
+type Props = {
   downloadCount?: number
   tags: string[]
   variant?: 'default' | 'marketplace'
-}>
+}
 
 const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Props) => {
   if (variant === 'marketplace') {
@@ -54,6 +54,6 @@ const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Pro
 }
 
 // Memoize to prevent unnecessary re-renders when tags array hasn't changed
-const CardMoreInfo = React.memo(CardMoreInfoComponent)
+const CardMoreInfo = memo(CardMoreInfoComponent)
 
 export default CardMoreInfo
