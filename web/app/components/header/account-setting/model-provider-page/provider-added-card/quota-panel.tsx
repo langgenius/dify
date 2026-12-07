@@ -102,20 +102,16 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const [selectedPlugin, setSelectedPlugin] = useState<MarketplacePluginToInstall | null>(null)
   const [loadingPluginId, setLoadingPluginId] = useState<string | null>(null)
   const [installingPluginId, setInstallingPluginId] = useState<string | null>(null)
-  const [isShowInstallModal, setIsShowInstallModal] = useState(false)
+  const isShowInstallModal = installingPluginId !== null
   const hideInstallFromMarketplace = useCallback(() => {
-    setIsShowInstallModal(false)
     setInstallingPluginId(null)
   }, [])
   const { canInstallPlugin, canUpdatePlugin, currentDifyVersion } =
     useWorkspacePluginInstallPermission()
 
   const isInstallingPluginInstalled =
-    isShowInstallModal &&
-    installingPluginId !== null &&
-    providers.some((p) => p.provider.startsWith(installingPluginId))
+    installingPluginId !== null && providers.some((p) => p.provider.startsWith(installingPluginId))
   if (isInstallingPluginInstalled) {
-    setIsShowInstallModal(false)
     setInstallingPluginId(null)
   }
 
@@ -146,7 +142,6 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
             uniqueIdentifier,
           })
           setInstallingPluginId(pluginId)
-          setIsShowInstallModal(true)
         } catch (error) {
           // Keep the provider actionable so the user can retry the marketplace request.
           reportRequestError(error)
