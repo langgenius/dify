@@ -379,7 +379,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         result = self._agent_importer.import_package(
             source=source,
             tenant_id=context.active_workspace_id,
-            account=account,
+            account_id=account.id,
+            interface_language=account.interface_language,
         )
         return ImportedAppPackage(result.app_id, result.agent_id, result.warnings)
 
@@ -388,11 +389,13 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         assert params.template_id is not None
         assert params.version_id is not None
         source = self._recommended_packages.get_source(app_id=str(params.template_id), version_id=params.version_id)
+        account = self._import_actor(context)
         result = self._agent_importer.import_template(
             source=source,
             exporter=self._agent_packages,
             tenant_id=context.active_workspace_id,
-            account=self._import_actor(context),
+            account_id=account.id,
+            interface_language=account.interface_language,
             name=params.name,
             description=params.description,
             icon_type=params.icon_type,
@@ -404,10 +407,12 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     @override
     def import_agent_package_url(self, context: RequestContext, params: AppImportParams) -> ImportedAppPackage:
         assert params.package_url is not None
+        account = self._import_actor(context)
         result = self._agent_importer.import_package_url(
             url=params.package_url,
             tenant_id=context.active_workspace_id,
-            account=self._import_actor(context),
+            account_id=account.id,
+            interface_language=account.interface_language,
             name=params.name,
             description=params.description,
             icon_type=params.icon_type,

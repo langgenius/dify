@@ -14,7 +14,6 @@ from uuid import uuid4
 
 from configs import dify_config
 from constants import IMAGE_EXTENSIONS
-from extensions.ext_storage import storage
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.composer_validator import ComposerConfigValidator
@@ -77,7 +76,7 @@ class _FileSource:
 class AgentPackageResourceExporter:
     """Remap detached resource metadata, resolve workspace Skills, then stream the archive."""
 
-    def __init__(self, *, storage_backend: PackageStorageReader = storage) -> None:
+    def __init__(self, *, storage_backend: PackageStorageReader) -> None:
         self._storage = storage_backend
         self.sources: dict[str, tuple[list[_SkillSource], list[_FileSource]]] = {}
         self.icon_sources: dict[str, tuple[str, str]] = {}
@@ -603,7 +602,8 @@ class AgentPackageResourceImporter:
             )
 
         soul = AgentSoulConfig.model_validate(soul_data)
-        self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
+        if files:
+            self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
         # Localized Skills must not bind to same-named Skills in the target workspace.
         return agent_package.model_copy(update={"soul": soul, "workspace_skills": []}), warnings
 

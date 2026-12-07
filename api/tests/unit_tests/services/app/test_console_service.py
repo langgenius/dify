@@ -28,6 +28,7 @@ from extensions.application_services.agent import build_agent_app_repository
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
@@ -1626,7 +1627,7 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
     config_overrides(RBAC_ENABLED=True)
     rbac_domain.transport.response = {"allowed": allowed}
     agent_packages = RosterAgentPackageExporter(
-        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
     )
     gateway = AppTransferGateway(
         session_factory=sqlite_session_factory,

@@ -676,7 +676,7 @@ def build_application_services(
         trial_enabled=trial_app_enabled,
     )
     agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
-    agent_package_exporter = RosterAgentPackageExporter(store=agent_roster_repository)
+    agent_package_exporter = RosterAgentPackageExporter(storage_backend=storage, store=agent_roster_repository)
     recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,

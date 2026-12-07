@@ -414,7 +414,7 @@ class AppPackageService(RosterAgentPackageReader):
     def _prepare_export(
         *, app_model: App, include_secret: bool, workflow_id: str | None, preserve_agent_bindings: bool
     ) -> tuple[AppDslExportData, AgentPackageResourceExporter]:
-        resources = AgentPackageResourceExporter()
+        resources = AgentPackageResourceExporter(storage_backend=storage)
         with session_factory.create_session() as session:
             prepared = AppDslService.load_export_data(
                 app_model=app_model,

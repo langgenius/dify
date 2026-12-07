@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
 from extensions import ext_redis
+from extensions.ext_storage import storage
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.engine import db
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -449,7 +450,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis_client),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
         agent_packages=RosterAgentPackageExporter(
-            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
         ),
     )
 

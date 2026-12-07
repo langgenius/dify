@@ -353,10 +353,6 @@ class TestWorkflowPackageServiceCases:
     def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemoryStorage:
         backend = _MemoryStorage()
         monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
-        monkeypatch.setattr(
-            "services.app_package_service.AgentPackageResourceExporter",
-            lambda: AgentPackageResourceExporter(storage_backend=backend),
-        )
         monkeypatch.setattr("services.app_package_service.storage", backend)
         monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
         return backend

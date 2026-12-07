@@ -2144,6 +2144,7 @@ name = Agent roster persistence depends on contracts rather than application ser
 type = forbidden
 source_modules =
     repositories.agent.agent_roster_repository
+    repositories.agent.agent_roster_queries
     repositories.agent.agent_package_resources
     repositories.agent.agent_skill_bindings
 forbidden_modules =
@@ -2152,6 +2153,7 @@ forbidden_modules =
     services.agent.dsl_service
     services.agent.roster_package
     services.agent.package_resource
+    services.agent.package_soul
 allow_indirect_imports = True
 
 [importlinter:contract:agent-package-service-boundary]
@@ -2167,7 +2169,9 @@ forbidden_modules =
     core.db.session_factory
     extensions.ext_storage
     flask
+    models.account
     models.agent
+    models.dataset
     models.model
     models.skill
     models.tools
@@ -2177,11 +2181,19 @@ forbidden_modules =
     services.app_service
     services.app_dsl_service
 allow_indirect_imports = True
-ignore_imports =
-    # Preserve the exporters' existing default storage and the importer's IconType validation.
-    services.agent.package_resource -> extensions.ext_storage
-    services.agent.roster_package -> extensions.ext_storage
-    services.agent.roster_package -> models.model
+
+[importlinter:contract:agent-package-no-model-reexports]
+name = Agent package services cannot bypass persistence restrictions via model re-exports
+type = forbidden
+source_modules =
+    services.agent.package_store
+    services.agent.package_soul
+    services.agent.package_resource
+    services.agent.roster_package
+forbidden_modules =
+    models
+as_packages = False
+allow_indirect_imports = True
 
 [importlinter:contract:agent-invite-options-service-boundary]
 name = Agent invite options use case and contracts are framework and persistence neutral

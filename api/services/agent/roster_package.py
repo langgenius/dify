@@ -18,9 +18,7 @@ from pydantic import ValidationError
 
 from configs import dify_config
 from core.plugin.entities.plugin import PluginDependency
-from extensions.ext_storage import storage
-from models import Account
-from models.model import IconType
+from enums import IconType
 from services.agent.agent_app_contracts import AgentAppNameConflictError
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
@@ -78,7 +76,7 @@ class RosterAgentPackageExporter:
         self,
         *,
         store: RosterAgentPackageStore,
-        storage_backend: PackageStorageReader = storage,
+        storage_backend: PackageStorageReader,
         dependency_provider: Callable[[str, list[str]], list[PluginDependency]] | None = None,
     ) -> None:
         """Inject the source of export data and external dependency discovery."""
@@ -243,7 +241,8 @@ class RosterAgentPackageImporter:
         source: RecommendedAgentPackageSource,
         exporter: RosterAgentPackageExporter,
         tenant_id: str,
-        account: Account,
+        account_id: str,
+        interface_language: str | None,
         name: str | None = None,
         description: str | None = None,
         icon_type: str | None = None,
@@ -264,7 +263,8 @@ class RosterAgentPackageImporter:
             read_member=lambda path, _limit: payloads[path],
             invalid_skills={},
             tenant_id=tenant_id,
-            account=account,
+            account_id=account_id,
+            interface_language=interface_language,
             name=name,
             description=description,
             icon_type=icon_type,
@@ -277,7 +277,8 @@ class RosterAgentPackageImporter:
         *,
         url: str,
         tenant_id: str,
-        account: Account,
+        account_id: str,
+        interface_language: str | None,
         name: str | None = None,
         description: str | None = None,
         icon_type: str | None = None,
@@ -296,7 +297,8 @@ class RosterAgentPackageImporter:
             return self.import_package(
                 source=source,
                 tenant_id=tenant_id,
-                account=account,
+                account_id=account_id,
+                interface_language=interface_language,
                 name=name,
                 description=description,
                 icon_type=icon_type,
@@ -309,7 +311,8 @@ class RosterAgentPackageImporter:
         *,
         source: BinaryIO,
         tenant_id: str,
-        account: Account,
+        account_id: str,
+        interface_language: str | None,
         name: str | None = None,
         description: str | None = None,
         icon_type: str | None = None,
@@ -329,7 +332,8 @@ class RosterAgentPackageImporter:
                 ),
                 invalid_skills=package.invalid_skills,
                 tenant_id=tenant_id,
-                account=account,
+                account_id=account_id,
+                interface_language=interface_language,
                 name=name,
                 description=description,
                 icon_type=icon_type,
@@ -346,7 +350,8 @@ class RosterAgentPackageImporter:
         read_member: Callable[[str, int], bytes],
         invalid_skills: dict[str, str],
         tenant_id: str,
-        account: Account,
+        account_id: str,
+        interface_language: str | None,
         name: str | None = None,
         description: str | None = None,
         icon_type: str | None = None,
@@ -355,8 +360,10 @@ class RosterAgentPackageImporter:
     ) -> RosterAgentPackageImportResult:
         """Import validated resources, commit the new App and Agent, then run best-effort notifications.
 
-        Resource records retain their independent commit if Agent creation fails.
-        No notification runs before the App transaction commits.
+        The caller supplies the admitted workspace and account IDs. A missing
+        interface language uses the destination Site default. Resource records
+        retain their independent commit if Agent creation fails. No notification
+        runs before the App transaction commits.
         """
         if icon_type is not None:
             try:
@@ -381,7 +388,7 @@ class RosterAgentPackageImporter:
             # Resolve billing before uploading package members or opening the write transaction.
             allow_premium_site_settings = app_dsl.site is None or self._allow_premium_site_settings(tenant_id)
             materialized_icons = self._resources.materialize_icon_resources(
-                read_member=read_member, icons=icons, tenant_id=tenant_id, account_id=account.id
+                read_member=read_member, icons=icons, tenant_id=tenant_id, account_id=account_id
             )
             if agent_package.metadata.icon_type == "image" and agent_package.metadata.icon in materialized_icons:
                 agent_package.metadata.icon = materialized_icons[agent_package.metadata.icon]
@@ -412,7 +419,7 @@ class RosterAgentPackageImporter:
                 resources=resources,
                 agent_package=agent_package,
                 tenant_id=tenant_id,
-                account_id=account.id,
+                account_id=account_id,
             )
             facts = self._store.load_package_soul_facts(tenant_id=tenant_id, soul=materialized.soul)
             resolved_soul, warnings = resolve_package_soul(
@@ -423,8 +430,8 @@ class RosterAgentPackageImporter:
             warnings = [*skill_warnings, *warnings]
             app_id, agent_id = self._store.persist_import(
                 tenant_id=tenant_id,
-                account_id=account.id,
-                interface_language=account.interface_language,
+                account_id=account_id,
+                interface_language=interface_language,
                 metadata=agent_package.metadata,
                 app_metadata=app_metadata,
                 site_data=site_data,
@@ -447,7 +454,7 @@ class RosterAgentPackageImporter:
             raise RosterAgentPackageImportFailedError() from exc
 
         try:
-            self._notify_created(AppEvent(app_id, tenant_id, "agent"), account.id, agent_id)
+            self._notify_created(AppEvent(app_id, tenant_id, "agent"), account_id, agent_id)
         except Exception:
             logger.warning(
                 "Imported Agent App post-commit initialization failed: tenant_id=%s app_id=%s",

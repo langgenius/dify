@@ -23,6 +23,7 @@ from extensions.application_services.rbac import RBACServices
 from extensions.ext_application_services import _build_oauth_server_service
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs import login
 from libs.external_api import ExternalApi
@@ -186,7 +187,7 @@ def harness(
     )
     redis = RedisClientWrapper()
     agent_package_exporter = RosterAgentPackageExporter(
-        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
     )
     app_services = build_app_services(
         database_client=sqlite_session_factory,

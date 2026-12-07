@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from extensions.application_services.agent import build_agent_app_repository
 from extensions.storage.storage_type import StorageType
-from models import Account
 from models.account import Tenant
 from models.agent import (
     Agent,
@@ -131,14 +130,8 @@ def _dependency_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("services.app_dsl_service.redis_client", Cache())
 
 
-def _account() -> Account:
-    account = Account(
-        name="Agent Importer",
-        email="agent-importer@example.com",
-        interface_language="en-US",
-    )
-    account.id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-    return account
+_ACCOUNT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+_INTERFACE_LANGUAGE = "en-US"
 
 
 def _zip(members: dict[str, bytes]) -> bytes:
@@ -298,7 +291,10 @@ def test_damaged_skill_becomes_missing_with_warning(
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     storage = _MemoryStorage()
     result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-        source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
+        source=io.BytesIO(_zip(members)),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
     assert len(result.warnings) == 1
     warning = result.warnings[0]
@@ -327,7 +323,10 @@ def test_damaged_ordinary_file_still_rejects_package(sqlite_session_factory: ses
     storage = _MemoryStorage()
     with pytest.raises(InvalidRosterAgentPackageError):
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-            source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
+            source=io.BytesIO(_zip(members)),
+            tenant_id="tenant-1",
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
         )
     assert storage.save_count == 0
 
@@ -343,7 +342,8 @@ def test_template_url_imports_archive_and_overrides_metadata(
     result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package_url(
         url="https://example.com/agent.ifpkg",
         tenant_id="tenant-1",
-        account=_account(),
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
         name="My Template Agent",
         description="",
         icon_type="emoji",
@@ -389,7 +389,8 @@ def test_template_url_rejects_failed_or_unsafe_download_before_writes(
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package_url(
             url="https://example.com/agent.ifpkg",
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
         )
     assert storage.save_count == 0
     assert response.is_closed
@@ -406,7 +407,8 @@ def test_template_url_rejects_embedded_credentials(
         _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package_url(
             url="https://user:password@example.com/agent.ifpkg",
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
         )
 
 
@@ -418,11 +420,39 @@ def test_package_icon_override_rejects_foreign_file_before_staging(
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_package()),
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
             icon_type="image",
             icon="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         )
     assert storage.save_count == 0
+
+
+@pytest.mark.parametrize(
+    ("icon_type", "name", "message"),
+    [
+        ("unsupported", None, "Invalid icon type"),
+        (None, "", "Invalid Agent metadata overrides"),
+    ],
+)
+def test_package_import_rejects_invalid_overrides_before_writes(
+    sqlite_session_factory: sessionmaker[Session], icon_type: str | None, name: str | None, message: str
+) -> None:
+    """Invalid overrides are rejected before resource storage or App persistence."""
+    storage = _MemoryStorage()
+    with pytest.raises(InvalidRosterAgentPackageError, match=message):
+        _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
+            source=io.BytesIO(_package()),
+            tenant_id="tenant-1",
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
+            icon_type=icon_type,
+            name=name,
+        )
+    assert storage.save_count == 0
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(App)) == 0
+        assert session.scalar(select(func.count()).select_from(Agent)) == 0
 
 
 def test_local_template_copies_published_resources_without_outer_archive(
@@ -431,8 +461,12 @@ def test_local_template_copies_published_resources_without_outer_archive(
 ) -> None:
     storage = _MemoryStorage()
     importer = _make_importer(sqlite_session_factory, storage_backend=storage)
-    original = importer.import_package(source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account())
-    account = _account()
+    original = importer.import_package(
+        source=io.BytesIO(_package()),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
+    )
     target = Tenant(name="Target workspace")
     target.id = str(uuid4())
     with sqlite_session_factory() as session:
@@ -481,7 +515,8 @@ def test_local_template_copies_published_resources_without_outer_archive(
         source=RecommendedAgentPackageSource("tenant-1", original.agent_id, version_id),
         exporter=exporter,
         tenant_id=target.id,
-        account=account,
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
         name="Local copy",
     )
     assert result.warnings == []
@@ -519,7 +554,10 @@ def test_import_rejects_multiple_apps_before_writes(sqlite_session_factory: sess
     storage = _MemoryStorage()
     with pytest.raises(InvalidRosterAgentPackageError, match="exactly one Agent App"):
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-            source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
+            source=io.BytesIO(_zip(members)),
+            tenant_id="tenant-1",
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
         )
     assert storage.save_count == 0
 
@@ -532,7 +570,10 @@ def test_import_uses_indexed_app_path(sqlite_session_factory: sessionmaker[Sessi
     manifest["apps"][0]["path"] = "custom.yml"
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     result = _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package(
-        source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
+        source=io.BytesIO(_zip(members)),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
     with sqlite_session_factory() as session:
         app = session.get(App, result.app_id)
@@ -562,7 +603,10 @@ def test_invalid_utf8_skill_filename_is_recovered(
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     storage = _MemoryStorage()
     result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-        source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
+        source=io.BytesIO(_zip(members)),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
     assert result.warnings == []
     with sqlite_session_factory() as session:
@@ -591,7 +635,10 @@ def test_import_rejects_invalid_shell_environment_before_writes(
     storage = _MemoryStorage()
     with pytest.raises(InvalidRosterAgentPackageError, match="Soul is invalid"):
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-            source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
+            source=io.BytesIO(_zip(members)),
+            tenant_id="tenant-1",
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
         )
     assert storage.save_count == 0
     with sqlite_session_factory() as session:
@@ -624,7 +671,10 @@ def test_import_clears_source_credentials(sqlite_session_factory: sessionmaker[S
     manifest["apps"][0].update(size=len(members["app.yaml"]), sha256=hashlib.sha256(members["app.yaml"]).hexdigest())
     members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
     result = _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package(
-        source=io.BytesIO(_zip(members)), tenant_id="tenant-1", account=_account()
+        source=io.BytesIO(_zip(members)),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
     with sqlite_session_factory() as session:
         draft = session.scalar(select(AgentConfigDraft).where(AgentConfigDraft.agent_id == result.agent_id))
@@ -648,7 +698,10 @@ def test_plugin_dependencies_do_not_block_import(
     monkeypatch.setattr(DependenciesAnalysisService, "get_leaked_dependencies", lambda **kwargs: kwargs["dependencies"])
     storage = _MemoryStorage()
     result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-        source=io.BytesIO(_package(include_dependency=include_dependency)), tenant_id="tenant-1", account=_account()
+        source=io.BytesIO(_package(include_dependency=include_dependency)),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
     assert storage.save_count > 0
     with sqlite_session_factory() as session:
@@ -666,7 +719,10 @@ def test_dependency_cache_failure_does_not_fail_committed_import(
 
     monkeypatch.setattr("services.app_dsl_service.redis_client", UnavailableCache())
     result = _make_importer(sqlite_session_factory, storage_backend=_MemoryStorage()).import_package(
-        source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
+        source=io.BytesIO(_package()),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
     with sqlite_session_factory() as session:
         assert session.get(App, result.app_id) is not None
@@ -689,7 +745,8 @@ def test_import_materializes_agent_resources_and_unpublished_draft(
     ).import_package(
         source=io.BytesIO(_package()),
         tenant_id="tenant-1",
-        account=_account(),
+        account_id=_ACCOUNT_ID,
+        interface_language="ja-JP",
     )
 
     assert result.warnings == []
@@ -725,6 +782,9 @@ def test_import_materializes_agent_resources_and_unpublished_draft(
         assert _count(session, ToolFile) == 3
         assert _count(session, UploadFile) == 1
         assert _count(session, Site) == 1
+        site = session.scalar(select(Site).where(Site.app_id == app.id))
+        assert site is not None
+        assert site.default_language == "ja-JP"
         assert _count(session, InstalledApp) == 1
         assert _count(session, AgentDebugConversation) == 1
 
@@ -738,7 +798,8 @@ def test_import_ignores_unknown_resource_metadata(
     result = importer.import_package(
         source=io.BytesIO(_package(binary_dependency=True)),
         tenant_id="tenant-1",
-        account=_account(),
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
 
     assert len(storage.files) == 4
@@ -755,7 +816,8 @@ def test_import_marks_unavailable_knowledge_for_rebinding(
     result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
         source=io.BytesIO(_package(missing_knowledge=True)),
         tenant_id="tenant-1",
-        account=_account(),
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
 
     assert [warning.code for warning in result.warnings] == ["agent_knowledge_unresolved"]
@@ -780,7 +842,8 @@ def test_import_validates_all_file_limits_before_staging(
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_package()),
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
         )
 
     assert storage.files == {}
@@ -822,8 +885,8 @@ def test_import_uses_available_name_for_app_and_agent(
                     scope=AgentScope.ROSTER,
                     source=AgentSource.AGENT_APP,
                     status=AgentStatus.ACTIVE,
-                    created_by=_account().id,
-                    updated_by=_account().id,
+                    created_by=_ACCOUNT_ID,
+                    updated_by=_ACCOUNT_ID,
                 )
             )
     storage = _MemoryStorage()
@@ -831,7 +894,8 @@ def test_import_uses_available_name_for_app_and_agent(
     result = _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
         source=io.BytesIO(_package(name=requested)),
         tenant_id="tenant-1",
-        account=_account(),
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
     )
 
     with sqlite_session_factory() as session:
@@ -865,7 +929,8 @@ def test_import_does_not_create_records_when_storage_fails(
         _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
             source=io.BytesIO(_package()),
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
         )
 
     assert len(storage.files) == (2 if fail_after_write else 1)
@@ -893,7 +958,10 @@ def test_import_preserves_database_error_mapping(
     try:
         with pytest.raises(expected):
             _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-                source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
+                source=io.BytesIO(_package()),
+                tenant_id="tenant-1",
+                account_id=_ACCOUNT_ID,
+                interface_language=_INTERFACE_LANGUAGE,
             )
     finally:
         event.remove(sqlite_session_factory.class_, "after_flush", fail_after_flush)
@@ -919,7 +987,10 @@ def test_import_rolls_back_only_the_failed_transaction(
     try:
         with pytest.raises(RosterAgentPackageImportFailedError):
             _make_importer(sqlite_session_factory, storage_backend=storage).import_package(
-                source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account()
+                source=io.BytesIO(_package()),
+                tenant_id="tenant-1",
+                account_id=_ACCOUNT_ID,
+                interface_language=_INTERFACE_LANGUAGE,
             )
     finally:
         event.remove(sqlite_session_factory.class_, "after_flush", fail_after_flush)
@@ -968,7 +1039,7 @@ def test_uploads_do_not_hold_database_transactions(
 
     def notify_created(app: AppEvent, account_id: str, agent_id: str) -> None:
         assert not connections
-        assert account_id == _account().id
+        assert account_id == _ACCOUNT_ID
         with sqlite_session_factory() as session:
             assert session.get(App, app.id) is not None
             assert session.get(Agent, agent_id) is not None
@@ -980,7 +1051,12 @@ def test_uploads_do_not_hold_database_transactions(
         storage = ObservedStorage()
         result = _make_importer(
             sqlite_session_factory, storage_backend=storage, notify_created=notify_created
-        ).import_package(source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account())
+        ).import_package(
+            source=io.BytesIO(_package()),
+            tenant_id="tenant-1",
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
+        )
         assert storage.save_count == 4
         assert notifications == [AppEvent(result.app_id, "tenant-1", "agent")]
     finally:
@@ -999,7 +1075,12 @@ def test_import_succeeds_when_post_commit_initialization_fails(
 
     result = _make_importer(
         sqlite_session_factory, storage_backend=storage, notify_created=fail_notification
-    ).import_package(source=io.BytesIO(_package()), tenant_id="tenant-1", account=_account())
+    ).import_package(
+        source=io.BytesIO(_package()),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
+    )
     assert len(storage.files) == 4
     assert storage.deleted == []
     assert result.warnings == []
@@ -1067,8 +1148,18 @@ def test_import_restores_app_and_agent_image_icons(
     monkeypatch.setattr(FeatureService, "can_import_premium_site_settings", lambda _tenant_id: False)
     importer = _make_importer(sqlite_session_factory, storage_backend=storage)
     if duplicate_name:
-        importer.import_package(source=io.BytesIO(_zip(members)), tenant_id="destination", account=_account())
-    result = importer.import_package(source=io.BytesIO(_zip(members)), tenant_id="destination", account=_account())
+        importer.import_package(
+            source=io.BytesIO(_zip(members)),
+            tenant_id="destination",
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
+        )
+    result = importer.import_package(
+        source=io.BytesIO(_zip(members)),
+        tenant_id="destination",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
+    )
     with sqlite_session_factory() as session:
         imported_app = session.get(App, result.app_id)
         agent = session.get(Agent, result.agent_id)
@@ -1081,7 +1172,7 @@ def test_import_restores_app_and_agent_image_icons(
             upload = session.get(UploadFile, owner.icon)
             assert upload is not None
             assert upload.tenant_id == "destination"
-            assert upload.created_by == _account().id
+            assert upload.created_by == _ACCOUNT_ID
             assert storage.files[upload.key] == members[f"{original_id}.png"]
         assert imported_app.name == agent.name == ("Imported Agent import" if duplicate_name else "Imported Agent")
         assert (imported_app.icon == agent.icon) is shared_icon
