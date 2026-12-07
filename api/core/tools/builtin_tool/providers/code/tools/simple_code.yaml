@@ -5,11 +5,13 @@ identity:
     en_US: Code Interpreter
     zh_Hans: 代码解释器
     pt_BR: Interpretador de Código
+    fr_FR: Interpréteur de code
 description:
   human:
     en_US: Run code and get the result back. When you're using a lower quality model, please make sure there are some tips help LLM to understand how to write the code.
     zh_Hans: 运行一段代码并返回结果。当您使用较低质量的模型时，请确保有一些提示帮助 LLM 理解如何编写代码。
     pt_BR: Execute um trecho de código e obtenha o resultado de volta. quando você estiver usando um modelo de qualidade inferior, certifique-se de que existam algumas dicas para ajudar o LLM a entender como escrever o código.
+    fr_FR: Exécute du code et renvoie le résultat. Si vous utilisez un modèle moins performant, ajoutez des indications pour aider le LLM à comprendre comment écrire le code.
   llm: A tool for running code and getting the result back. Only native packages are allowed, network/IO operations are disabled. and you must use print() or console.log() to output the result or result will be empty.
 parameters:
   - name: language
@@ -19,10 +21,12 @@ parameters:
       en_US: Language
       zh_Hans: 语言
       pt_BR: Idioma
+      fr_FR: Langage
     human_description:
       en_US: The programming language of the code
       zh_Hans: 代码的编程语言
       pt_BR: A linguagem de programação do código
+      fr_FR: Le langage de programmation du code
     llm_description: language of the code, only "python3" and "javascript" are supported
     form: llm
     options:
@@ -31,11 +35,13 @@ parameters:
           en_US: Python3
           zh_Hans: Python3
           pt_BR: Python3
+          fr_FR: Python3
       - value: javascript
         label:
           en_US: JavaScript
           zh_Hans: JavaScript
           pt_BR: JavaScript
+          fr_FR: JavaScript
   - name: code
     type: string
     required: true
@@ -43,9 +49,11 @@ parameters:
       en_US: Code
       zh_Hans: 代码
       pt_BR: Código
+      fr_FR: Code
     human_description:
       en_US: The code to be executed
       zh_Hans: 要执行的代码
       pt_BR: O código a ser executado
+      fr_FR: Le code à exécuter
     llm_description: code to be executed, only native packages are allowed, network/IO operations are disabled.
     form: llm

@@ -15,6 +15,7 @@ const toFormLabel = (label: I18nObject): TypeWithI18N => ({
   zh_Hans: label.zh_Hans ?? label.en_US,
   ja_JP: label.ja_JP ?? label.en_US,
   pt_BR: label.pt_BR ?? label.en_US,
+  fr_FR: label.fr_FR ?? label.en_US,
 })
 
 export const datasourceParametersToFormSchemas = (

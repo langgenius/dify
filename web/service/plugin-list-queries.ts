@@ -58,6 +58,7 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
     zh_Hans: label.zh_Hans ?? label.en_US,
     ...(label.ja_JP != null && { ja_JP: label.ja_JP }),
     ...(label.pt_BR != null && { pt_BR: label.pt_BR }),
+    ...(label.fr_FR != null && { fr_FR: label.fr_FR }),
   },
   icon: icon ?? undefined,
   show_on: [],

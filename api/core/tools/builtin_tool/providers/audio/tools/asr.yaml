@@ -4,10 +4,12 @@ identity:
   label:
     en_US: Speech To Text
     zh_Hans: 语音转文本
+    fr_FR: "Reconnaissance vocale"
 description:
   human:
     en_US: Convert audio file to text.
     zh_Hans: 将音频文件转换为文本。
+    fr_FR: "Convertit un fichier audio en texte."
   llm: Convert audio file to text.
 parameters:
   - name: audio_file
@@ -16,8 +18,10 @@ parameters:
     label:
       en_US: Audio File
       zh_Hans: 音频文件
+      fr_FR: "Fichier audio"
     human_description:
       en_US: The audio file to be converted.
       zh_Hans: 要转换的音频文件。
+      fr_FR: "Le fichier audio à convertir."
     llm_description: The audio file to be converted.
     form: llm

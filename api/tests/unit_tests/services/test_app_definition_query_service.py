@@ -258,7 +258,7 @@ def test_get_site_configuration_rejects_missing_site() -> None:
         ("pt-BR", "Calendario"),
         ("zh-Hans", "Calendar (Chinese)"),
         ("ja-JP", "Calendar"),
-        ("fr-FR", "Calendar"),
+        ("fr-FR", "Calendrier"),
     ],
 )
 def test_web_parameters_include_version_and_requirements_without_changing_public_parameters(
@@ -294,7 +294,9 @@ def test_web_parameters_include_version_and_requirements_without_changing_public
     providers = (
         ConnectionProviderMetadata(
             provider="vendor/calendar/calendar",
-            provider_label=I18nObject(en_US="Calendar", pt_BR="Calendario", zh_Hans="Calendar (Chinese)"),
+            provider_label=I18nObject(
+                en_US="Calendar", pt_BR="Calendario", zh_Hans="Calendar (Chinese)", fr_FR="Calendrier"
+            ),
             plugin_unique_identifier="vendor/calendar:1.0.0@" + "a" * 64,
             icon="https://console.example/plugin/icon.svg",
             icon_dark="https://console.example/plugin/icon-dark.svg",

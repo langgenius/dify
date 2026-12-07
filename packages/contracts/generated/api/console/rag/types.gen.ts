@@ -721,6 +721,7 @@ export type McpConfiguration = {
 
 export type I18nObject = {
   en_US: string
+  fr_FR?: string | null
   ja_JP?: string | null
   pt_BR?: string | null
   zh_Hans?: string | null

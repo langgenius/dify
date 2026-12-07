@@ -271,6 +271,7 @@ def test_rag_pipeline_recommended_plugins_serializes_known_envelope(database_app
                     "zh_Hans": "Extract text",
                     "pt_BR": "Extract text",
                     "ja_JP": "Extract text",
+                    "fr_FR": "Extract text",
                 },
                 "icon": "/icon.svg",
                 "label": {
@@ -278,6 +279,7 @@ def test_rag_pipeline_recommended_plugins_serializes_known_envelope(database_app
                     "zh_Hans": "Dify Extractor",
                     "pt_BR": "Dify Extractor",
                     "ja_JP": "Dify Extractor",
+                    "fr_FR": "Dify Extractor",
                 },
                 "type": "builtin",
             }
