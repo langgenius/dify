@@ -14,7 +14,7 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useTranslation } from '#i18n'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import Verified from '@/app/components/plugins/base/badges/verified'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
@@ -35,6 +35,7 @@ import {
   trackMarketplaceSiteEvent,
 } from '@/utils/marketplace-site-track'
 import MarketplaceDetailDialog from '../detail-dialog'
+import PluginIdentityIcon from '../plugin-identity-icon'
 import TemplateDetailDialog from '../templates/template-detail-dialog'
 import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
@@ -159,7 +160,7 @@ const getCardHref = (card: BannerRecommendCard, isMarketplacePlatform: boolean) 
 
 const recommendCardClassName = cn(
   styles.card,
-  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
 )
 
 const getCardCreator = (card: BannerRecommendCard) => {
@@ -262,30 +263,42 @@ function RecommendCardFace({ card }: { card: BannerRecommendCard }) {
 
   return (
     <>
-      <div
-        className={cn(
-          styles.cardIcon,
-          'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
-        )}
-        style={{
-          backgroundColor: !iconURL ? card.icon_background : undefined,
-        }}
-      >
-        {iconURL ? (
-          <img
-            src={iconURL}
-            width={40}
-            height={40}
-            alt=""
-            aria-hidden
-            className="size-full object-contain object-center"
-          />
-        ) : card.icon ? (
-          <span className="text-xl leading-none">{resolveEmoji(card.icon)}</span>
-        ) : (
-          <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
-        )}
-      </div>
+      {card.item_type === 'plugin' ? (
+        <PluginIdentityIcon
+          size={40}
+          emojiSize={20}
+          src={
+            iconURL ||
+            (card.icon ? { content: card.icon, background: card.icon_background } : undefined)
+          }
+          className={styles.cardIcon}
+        />
+      ) : (
+        <div
+          className={cn(
+            styles.cardIcon,
+            'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
+          )}
+          style={{
+            backgroundColor: !iconURL ? card.icon_background : undefined,
+          }}
+        >
+          {iconURL ? (
+            <img
+              src={iconURL}
+              width={40}
+              height={40}
+              alt=""
+              aria-hidden
+              className="size-full object-contain object-center"
+            />
+          ) : card.icon ? (
+            <span className="text-xl leading-none">{resolveEmoji(card.icon)}</span>
+          ) : (
+            <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
+          )}
+        </div>
+      )}
 
       <div className={cn(styles.cardMeta, 'flex w-full items-end gap-1')}>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px]">
@@ -366,7 +379,7 @@ function CloudRecommendPluginCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-start')}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           setOpen(true)
@@ -380,7 +393,7 @@ function CloudRecommendPluginCard({
                 latest_package_identifier: info.latest_package_identifier,
                 latest_version: info.latest_version,
                 version: info.latest_version,
-                category: (info.category as Plugin['category']) ?? current.category,
+                category: info.category ?? current.category,
               }))
             })
             // The dialog stays open without an installable version, so the lookup failure is reported.
@@ -439,7 +452,7 @@ function CloudRecommendTemplateCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-start')}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           if (templateDetailRoute) templateDetailRoute.open(template)
@@ -611,7 +624,7 @@ function BlogBannerSlide({
         title: banner.content.blog_title,
       })}
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -727,7 +740,7 @@ function ImageBannerSlide({
       }}
       aria-label={banner.content.alt_text || banner.title}
       className={cn(
-        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.imageSlide,
       )}
     >

@@ -1,0 +1,82 @@
+'use client'
+
+import type { PropsWithChildren } from 'react'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import {
+  isWebAppSigninPath,
+  resolveWebAppLoginRedirect,
+} from '@/app/(webapp)/webapp-signin/login-redirect'
+import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { usePathname, useSearchParams } from '@/next/navigation'
+import { webAppAccessModeQueryOptions } from '@/service/share-queries'
+import { parseWebAppAddress } from '@/service/webapp-address'
+import { useWebAppStore } from './web-app-context'
+
+const getShareCodeFromRedirectUrl = (redirectUrl: string | null): string | null => {
+  const currentOrigin = typeof window === 'undefined' ? undefined : window.location.origin
+  return resolveWebAppLoginRedirect(redirectUrl, currentOrigin)?.address.code || null
+}
+const getShareCodeFromPathname = (pathname: string): string | null => {
+  return parseWebAppAddress(pathname)?.code || null
+}
+
+const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
+  useSuspenseQuery(systemFeaturesQueryOptions())
+  const updateWebAppAccessMode = useWebAppStore((state) => state.updateWebAppAccessMode)
+  const updateShareCode = useWebAppStore((state) => state.updateShareCode)
+  const updateEmbeddedUserId = useWebAppStore((state) => state.updateEmbeddedUserId)
+  const updateEmbeddedConversationId = useWebAppStore((state) => state.updateEmbeddedConversationId)
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const redirectUrlParam = searchParams.get('redirect_url')
+  const searchParamsString = searchParams.toString()
+
+  // Compute shareCode directly
+  const redirectShareCode = getShareCodeFromRedirectUrl(redirectUrlParam)
+  const shareCode =
+    redirectShareCode || (isWebAppSigninPath(pathname) ? null : getShareCodeFromPathname(pathname))
+  useEffect(() => {
+    updateShareCode(shareCode)
+  }, [shareCode, updateShareCode])
+
+  useEffect(() => {
+    let cancelled = false
+    const syncEmbeddedUserId = async () => {
+      try {
+        const { user_id, conversation_id } = await getProcessedSystemVariablesFromUrlParams()
+        if (!cancelled) {
+          updateEmbeddedUserId(user_id || null)
+          updateEmbeddedConversationId(conversation_id || null)
+        }
+      } catch {
+        if (!cancelled) {
+          updateEmbeddedUserId(null)
+          updateEmbeddedConversationId(null)
+        }
+      }
+    }
+    void syncEmbeddedUserId()
+    return () => {
+      cancelled = true
+    }
+  }, [searchParamsString, updateEmbeddedUserId, updateEmbeddedConversationId])
+
+  const { isLoading, data: accessModeResult } = useQuery(webAppAccessModeQueryOptions(shareCode))
+
+  useEffect(() => {
+    if (accessModeResult?.accessMode) updateWebAppAccessMode(accessModeResult.accessMode)
+  }, [accessModeResult, updateWebAppAccessMode, shareCode])
+
+  if (isLoading) {
+    return (
+      <div className="flex size-full items-center justify-center">
+        <LoadingPlaceholder />
+      </div>
+    )
+  }
+  return <>{children}</>
+}
+export default WebAppStoreProvider

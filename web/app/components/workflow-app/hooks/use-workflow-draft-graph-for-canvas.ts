@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { START_INITIAL_POSITION } from '@/app/components/workflow/constants'
 import startPlaceholderDefault from '@/app/components/workflow/nodes/start-placeholder/default'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { generateNewNode } from '@/app/components/workflow/utils'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 import { normalizeWorkflowNodes } from '@/app/components/workflow/utils/normalize-workflow-nodes'
 
 type HydrateWorkflowDraftGraphOptions = {

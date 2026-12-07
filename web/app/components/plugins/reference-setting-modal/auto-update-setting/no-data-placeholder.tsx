@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className: string
   noPlugins?: boolean
-}>
+}
 
-const NoDataPlaceholder: FC<Props> = ({ className, noPlugins }) => {
+const NoDataPlaceholder = ({ className, noPlugins }: Props) => {
   const { t } = useTranslation(['plugin'])
   const icon = noPlugins ? (
     <span aria-hidden className="i-custom-vender-other-group size-6 text-text-quaternary" />
@@ -33,4 +32,4 @@ const NoDataPlaceholder: FC<Props> = ({ className, noPlugins }) => {
   )
 }
 
-export default React.memo(NoDataPlaceholder)
+export default memo(NoDataPlaceholder)

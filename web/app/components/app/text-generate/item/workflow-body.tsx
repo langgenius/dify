@@ -1,10 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayList2Line } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import HumanInputFilledFormList from '@/app/components/base/chat/chat/answer/human-input-filled-form-list'
 import HumanInputFormList from '@/app/components/base/chat/chat/answer/human-input-form-list'
@@ -18,6 +16,7 @@ type WorkflowBodyProps = {
   depth: number
   hideProcessDetail?: boolean
   isError: boolean
+  humanInputFormDisabled?: boolean
   onSubmitHumanInputForm: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
   onSwitchTab: (tab: string) => void
   showResultTabs: boolean
@@ -26,19 +25,20 @@ type WorkflowBodyProps = {
   workflowProcessData?: WorkflowProcess
 }
 
-const WorkflowBody: FC<WorkflowBodyProps> = ({
+const WorkflowBody = ({
   content,
   currentTab,
   depth,
   hideProcessDetail,
   isError,
+  humanInputFormDisabled,
   onSubmitHumanInputForm,
   onSwitchTab,
   showResultTabs,
   siteInfo,
   taskId,
   workflowProcessData,
-}) => {
+}: WorkflowBodyProps) => {
   const { t } = useTranslation(['runLog', 'share'])
 
   if (!workflowProcessData) return null
@@ -53,7 +53,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
               isError && 'text-text-destructive',
             )}
           >
-            <RiPlayList2Line className="me-1 size-3" />
+            <span aria-hidden="true" className="me-1 i-ri-play-list-2-line size-3" />
             <span>{t(($) => $['generation.execution'], { ns: 'share' })}</span>
             <span className="px-1">·</span>
             <span>{getGenerationTaskLabel(taskId, depth)}</span>
@@ -70,26 +70,28 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
         )}
         {showResultTabs && (
           <div className="flex items-center space-x-6 px-1">
-            <div
+            <button
+              type="button"
               className={cn(
-                'cursor-pointer border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'RESULT' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
               onClick={() => onSwitchTab('RESULT')}
             >
               {t(($) => $.result, { ns: 'runLog' })}
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               className={cn(
-                'cursor-pointer border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'DETAIL' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
               onClick={() => onSwitchTab('DETAIL')}
             >
               {t(($) => $.detail, { ns: 'runLog' })}
-            </div>
+            </button>
           </div>
         )}
       </div>
@@ -101,6 +103,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
               <div className="px-4 pt-4">
                 <HumanInputFormList
                   humanInputFormDataList={workflowProcessData.humanInputFormDataList}
+                  disabled={humanInputFormDisabled}
                   onHumanInputFormSubmit={onSubmitHumanInputForm}
                 />
               </div>

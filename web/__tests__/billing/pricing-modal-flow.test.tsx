@@ -9,10 +9,10 @@
  * cloud / self-hosted categories and monthly / yearly plan ranges.
  */
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
+import type { ReactElement } from 'react'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
 import { ALL_PLANS } from '@/app/components/billing/config'
 import { Pricing } from '@/app/components/billing/pricing'
 import {
@@ -41,7 +41,7 @@ let mockEducationEnabled = false
 const navigateToCheckout = vi.fn()
 const mockGetSubscription = vi.hoisted(() => vi.fn())
 
-const render = async (ui: React.ReactElement) => {
+const render = async (ui: ReactElement) => {
   const { queryClient, wrapper } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
     accountProfile: mockConsoleState.userProfile as { email?: string },
@@ -181,10 +181,14 @@ describe('Pricing Modal Flow', () => {
     })
   })
 
-  it('tabs directly into the category controls and then the plan panel', async () => {
+  it('tabs through the update notice link into the category controls and then the plan panel', async () => {
     const user = userEvent.setup()
     await render(<Pricing />)
     screen.getByRole('button', { name: 'common.operation.close' }).focus()
+    await user.tab()
+    expect(
+      screen.getByRole('link', { name: 'billing.plansCommon.planUpdateNotice.cta' }),
+    ).toHaveFocus()
     await user.tab()
     expect(screen.getByRole('tab', { name: 'billing.plansCommon.cloud' })).toHaveFocus()
     await user.tab()

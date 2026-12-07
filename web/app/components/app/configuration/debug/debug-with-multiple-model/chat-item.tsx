@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig, OnSend } from '@/app/components/base/chat/types'
@@ -33,7 +32,7 @@ import { useDebugWithMultipleModelContext } from './context'
 type ChatItemProps = {
   modelAndParameter: ModelAndParameter
 }
-const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
+const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
   const { onOpenLog } = useDebugWithMultipleModelContext()
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -141,7 +140,7 @@ const ChatItem: FC<ChatItemProps> = ({ modelAndParameter }) => {
 
   const { eventEmitter } = useEventEmitterContextContext()
   eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) doSend(v.payload.message, v.payload.files)
+    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) void doSend(v.payload.message, v.payload.files)
     if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL_RESTART) handleRestart()
   })
 

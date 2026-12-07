@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Menu,
@@ -26,7 +25,7 @@ const ZoomType = {
 
 type ZoomType = (typeof ZoomType)[keyof typeof ZoomType]
 
-const ZoomInOut: FC = () => {
+const ZoomInOut = () => {
   const { t } = useTranslation(['workflow'])
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow()
   const { zoom } = useViewport()
@@ -93,7 +92,7 @@ const ZoomInOut: FC = () => {
             type="button"
             aria-label={t(($) => $['operator.zoomOut'], { ns: 'workflow' })}
             disabled={zoom <= 0.25}
-            className={`flex size-8 items-center justify-center rounded-lg ${zoom <= 0.25 ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-black/5'}`}
+            className={`flex size-8 items-center justify-center rounded-lg ${zoom <= 0.25 ? 'cursor-not-allowed' : 'hover:bg-black/5'}`}
             onClick={(e) => {
               if (zoom <= 0.25) return
 
@@ -155,7 +154,7 @@ const ZoomInOut: FC = () => {
             type="button"
             aria-label={t(($) => $['operator.zoomIn'], { ns: 'workflow' })}
             disabled={zoom >= 2}
-            className={`flex size-8 items-center justify-center rounded-lg ${zoom >= 2 ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-black/5'}`}
+            className={`flex size-8 items-center justify-center rounded-lg ${zoom >= 2 ? 'cursor-not-allowed' : 'hover:bg-black/5'}`}
             onClick={(e) => {
               if (zoom >= 2) return
 

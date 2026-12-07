@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -11,24 +10,23 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SUB_VARIABLES } from '../../constants'
 
-type Props = Readonly<{
+type Props = {
   value: string
   onChange: (value: string) => void
   disabled?: boolean
   className?: string
-}>
+}
 
 type SubVariableOption = {
   value: string
   name: string
 }
 
-const SubVariablePicker: FC<Props> = ({ value, onChange, className, disabled }) => {
+const SubVariablePicker = ({ value, onChange, className, disabled }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const subVarOptions = useMemo<SubVariableOption[]>(
     () =>
@@ -55,7 +53,7 @@ const SubVariablePicker: FC<Props> = ({ value, onChange, className, disabled }) 
         >
           <div className="group/sub-variable-picker flex h-8 items-center rounded-lg bg-components-input-bg-normal ps-1 hover:bg-state-base-hover-alt">
             {selectedOption ? (
-              <div className="flex cursor-pointer justify-start">
+              <div className="flex justify-start">
                 <div className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
                   <span
                     aria-hidden
@@ -106,4 +104,4 @@ const SubVariablePicker: FC<Props> = ({ value, onChange, className, disabled }) 
     </div>
   )
 }
-export default React.memo(SubVariablePicker)
+export default memo(SubVariablePicker)

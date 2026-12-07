@@ -2,7 +2,7 @@ import type { LabelProps } from '../label'
 import type { InputNumberWithSliderProps } from '@/app/components/workflow/nodes/_base/components/input-number-with-slider'
 import { cn } from '@langgenius/dify-ui/cn'
 import InputNumberWithSlider from '@/app/components/workflow/nodes/_base/components/input-number-with-slider'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
 type NumberSliderFieldProps = {

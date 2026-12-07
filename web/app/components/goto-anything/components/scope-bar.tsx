@@ -37,7 +37,7 @@ export function ScopeBar({ scopes, value, onValueChange }: ScopeBarProps) {
                 value={item.value}
                 nativeButton
                 render={<button type="button" />}
-                className="flex h-7 shrink-0 touch-manipulation items-center rounded-lg border-[0.5px] border-transparent px-2.5 system-sm-medium whitespace-nowrap text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid data-checked:border-components-segmented-control-item-active-border data-checked:bg-components-segmented-control-item-active-bg data-checked:text-text-accent-light-mode-only data-checked:shadow-xs data-checked:shadow-shadow-shadow-3"
+                className="flex h-7 shrink-0 touch-manipulation items-center rounded-lg border-[0.5px] border-transparent px-2.5 system-sm-medium whitespace-nowrap text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-segmented-control-item-active-border data-checked:bg-components-segmented-control-item-active-bg data-checked:text-text-accent-light-mode-only data-checked:shadow-xs data-checked:shadow-shadow-shadow-3"
               >
                 {item.title}
               </RadioItem>

@@ -2,6 +2,7 @@
 
 import type { ZendeskRuntime } from './runtime'
 import { useEffect, useSyncExternalStore } from 'react'
+import { getAppliedLocale } from './locale'
 import { zendeskRuntime } from './runtime'
 import { getAppliedTheme } from './theme'
 
@@ -34,10 +35,13 @@ export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: Ze
   useEffect(() => {
     if (status !== 'ready') return
 
-    const syncTheme = () => runtime.syncTheme(getAppliedTheme())
-    const observer = new MutationObserver(syncTheme)
-    observer.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    syncTheme()
+    const syncPresentation = () => {
+      runtime.syncTheme(getAppliedTheme())
+      runtime.syncLocale(getAppliedLocale())
+    }
+    const observer = new MutationObserver(syncPresentation)
+    observer.observe(document.documentElement, { attributeFilter: ['data-theme', 'lang'] })
+    syncPresentation()
     return () => observer.disconnect()
   }, [runtime, status])
 
@@ -57,7 +61,10 @@ export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: Ze
     let timeoutId: number
     const handleLoad = () => {
       window.clearTimeout(timeoutId)
-      runtime.markReady(getAppliedTheme())
+      runtime.markReady({
+        locale: getAppliedLocale(),
+        theme: getAppliedTheme(),
+      })
     }
     const handleError = () => {
       window.clearTimeout(timeoutId)

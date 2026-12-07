@@ -170,6 +170,6 @@
   "results.title": "テスト詳細",
   "title": "評価",
   "unavailableUntilPublished": "評価を設定するには、先に公開してください。",
-  "upgradePreview.description": "Professional または Team プランにアップグレードすると、指標を設定し、独自のデータでバッチテストを実行できます。",
-  "upgradePreview.title": "サンプルデータで評価をプレビューしています"
+  "upgradePreview.description": "複数の指標でバッチテストを実行し、パフォーマンスを評価・改善できます。",
+  "upgradePreview.title": "アップグレードして、アプリケーション、ナレッジベース、エージェントを評価しましょう"
 }

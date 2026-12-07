@@ -412,6 +412,144 @@ describe('WebAppAccessPointCard', () => {
     }
   })
 
+  it('allows cancel before confirming, holds the regenerate confirmation open while pending, and returns focus on success', async () => {
+    const user = userEvent.setup()
+    const request = createDeferredPromise<AppSiteResponse>()
+    mocks.resetSiteAccessToken.mockReturnValueOnce(request.promise)
+    renderCard('chat')
+
+    const regenerate = screen.getByRole('button', { name: /overview\.appInfo\.regenerate/ })
+    await user.click(regenerate)
+    await user.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+      ).getByRole('button', { name: 'common.operation.cancel' }),
+    )
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(mocks.resetSiteAccessToken).not.toHaveBeenCalled()
+
+    await user.click(regenerate)
+
+    const dialogElement = screen.getByRole('alertdialog', {
+      name: 'appOverview.overview.appInfo.regenerate',
+    })
+    const dialog = within(dialogElement)
+    const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
+    const cancel = dialog.getByRole('button', { name: 'common.operation.cancel' })
+
+    confirm.focus()
+    await act(async () => {
+      confirm.click()
+      confirm.click()
+    })
+
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'))
+    expect(mocks.resetSiteAccessToken).toHaveBeenCalledExactlyOnceWith({
+      params: { app_id: 'app-1' },
+    })
+    expect(confirm).toHaveFocus()
+    expect(cancel).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'common.operation.copy', hidden: true }),
+    ).toBeDisabled()
+
+    await user.keyboard('{Enter}{Escape}')
+    await user.click(cancel)
+    expect(
+      screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+    ).toBeInTheDocument()
+    expect(mocks.resetSiteAccessToken).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveFocus()
+
+    mocks.appInfo = {
+      ...mocks.appInfo!,
+      site: { ...mocks.appInfo!.site!, code: 'new-site-code', access_token: 'new-site-code' },
+    }
+    await act(async () =>
+      request.resolve({
+        app_id: 'app-1',
+        code: 'new-site-code',
+        customize_token_strategy: 'not_allow',
+        default_language: 'en-US',
+        prompt_public: false,
+        show_workflow_steps: false,
+        title: 'App',
+        use_icon_as_answer_icon: false,
+      }),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(regenerate).toHaveFocus())
+    expect(screen.getByRole('link', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(
+      'href',
+      `https://site.example.test${basePath}/chat/new-site-code`,
+    )
+  })
+
+  it('keeps the regenerate confirmation open on failure and closes after a successful retry', async () => {
+    const user = userEvent.setup()
+    const failed = createDeferredPromise<AppSiteResponse>()
+    const retry = createDeferredPromise<AppSiteResponse>()
+    mocks.resetSiteAccessToken
+      .mockReturnValueOnce(failed.promise)
+      .mockReturnValueOnce(retry.promise)
+    renderCard('chat')
+
+    const regenerate = screen.getByRole('button', { name: /overview\.appInfo\.regenerate/ })
+    await user.click(regenerate)
+
+    const dialog = within(
+      screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+    )
+    const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
+    const cancel = dialog.getByRole('button', { name: 'common.operation.cancel' })
+
+    await user.click(confirm)
+    await act(async () => failed.reject(new Error('Reset failed')))
+
+    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Reset failed')
+    expect(
+      screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+    ).toBeInTheDocument()
+    expect(cancel).toBeEnabled()
+    expect(confirm).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mocks.resetSiteAccessToken).toHaveBeenCalledTimes(2))
+    expect(mocks.resetSiteAccessToken.mock.calls[1]?.[0]).toEqual({
+      params: { app_id: 'app-1' },
+    })
+
+    mocks.appInfo = {
+      ...mocks.appInfo!,
+      site: {
+        ...mocks.appInfo!.site!,
+        code: 'retried-site-code',
+        access_token: 'retried-site-code',
+      },
+    }
+    await act(async () =>
+      retry.resolve({
+        app_id: 'app-1',
+        code: 'retried-site-code',
+        customize_token_strategy: 'not_allow',
+        default_language: 'en-US',
+        prompt_public: false,
+        show_workflow_steps: false,
+        title: 'App',
+        use_icon_as_answer_icon: false,
+      }),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(regenerate).toHaveFocus())
+    expect(screen.getByRole('link', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(
+      'href',
+      `https://site.example.test${basePath}/chat/retried-site-code`,
+    )
+  })
+
   it('keeps generated mutation failures inside the card owner', async () => {
     const user = userEvent.setup()
     const error = new Error('request failed')

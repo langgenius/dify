@@ -19,6 +19,57 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * WorkspaceActivationPayload
+ */
+export const zWorkspaceActivationPayload = z.object({
+  name: z.string().min(1).max(255),
+})
+
+/**
+ * WorkspaceActivationResponse
+ */
+export const zWorkspaceActivationResponse = z.object({
+  first_workspace_created_at: z.int().nullable(),
+  workspace_id: z.string(),
+})
+
+/**
+ * AccountNotFoundError
+ *
+ * Account not found.
+ */
+export const zAccountNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('account_not_found'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * LimitExceededError
+ *
+ * Unable to create account because the licensed seats limit was exceeded
+ */
+export const zLimitExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('limit_exceeded'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * NotAllowedCreateWorkspaceError
+ *
+ * Workspace not found, please contact system admin to invite you to join in a workspace.
+ */
+export const zNotAllowedCreateWorkspaceError = zErrorResponse.and(
+  z.object({
+    code: z.literal('not_allowed_create_workspace'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * AgentSkillBindingsPayload
  */
 export const zAgentSkillBindingsPayload = z.object({
@@ -82,6 +133,27 @@ export const zSnippetUseCountResponse = z.object({
 export const zSimpleResultResponse = z.object({
   result: z.string(),
 })
+
+/**
+ * DifyBuilderFeatureUnavailableResponse
+ *
+ * Builder is not enabled for the workspace (the shared ``dify_builder_required`` gate).
+ */
+export const zDifyBuilderFeatureUnavailableResponse = z.object({
+  code: z.literal('feature_unavailable'),
+})
+
+/**
+ * BuilderPolicyConflictError
+ *
+ * Workspace Builder policy changed; reload before saving.
+ */
+export const zBuilderPolicyConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_policy_conflict'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * EndpointCreatePayload
@@ -254,18 +326,6 @@ export const zMemberInviteErrorResponse = z.object({
 export const zInvalidRoleError = zErrorResponse.and(
   z.object({
     code: z.literal('invalid_role'),
-    status: z.literal(400),
-  }),
-)
-
-/**
- * LimitExceededError
- *
- * Unable to create account because the licensed seats limit was exceeded
- */
-export const zLimitExceededError = zErrorResponse.and(
-  z.object({
-    code: z.literal('limit_exceeded'),
     status: z.literal(400),
   }),
 )
@@ -1211,6 +1271,14 @@ export const zApiToolSchemaPayload = z.object({
 })
 
 /**
+ * BuiltinToolProviderCreateResponse
+ */
+export const zBuiltinToolProviderCreateResponse = z.object({
+  id: z.string(),
+  result: z.string(),
+})
+
+/**
  * BuiltinProviderDefaultCredentialPayload
  */
 export const zBuiltinProviderDefaultCredentialPayload = z.object({
@@ -1770,6 +1838,56 @@ export const zSnippetImportResponse = z.object({
   snippet_id: z.string().nullable(),
   status: zImportStatus,
   warnings: z.array(zDslImportWarning),
+})
+
+/**
+ * CognitionModelResponse
+ */
+export const zCognitionModelResponse = z.object({
+  completion_params: z.record(z.string(), z.unknown()),
+  health: z.enum(['configured', 'unavailable', 'unknown']),
+  id: z.string(),
+  mode: z.string(),
+  name: z.string(),
+  provider: z.string(),
+})
+
+/**
+ * DifyBuilderPolicyResponse
+ */
+export const zDifyBuilderPolicyResponse = z.object({
+  available: z.boolean(),
+  default_model_id: z.string().nullable(),
+  enabled: z.boolean(),
+  fallback_model_ids: z.array(z.string()),
+  models: z.array(zCognitionModelResponse),
+  reason_code: z
+    .enum(['builder_disabled', 'model_availability_unknown', 'model_unavailable'])
+    .nullable(),
+  revision: z.int(),
+  source: z.enum(['explicit', 'workspace_default']),
+})
+
+/**
+ * CognitionModelPayload
+ */
+export const zCognitionModelPayload = z.object({
+  completion_params: z.record(z.string(), z.unknown()).optional(),
+  id: z.string().min(1).max(255),
+  mode: z.enum(['chat', 'completion']),
+  name: z.string().min(1).max(255),
+  provider: z.string().min(1).max(255),
+})
+
+/**
+ * DifyBuilderPolicyPayload
+ */
+export const zDifyBuilderPolicyPayload = z.object({
+  default_model_id: z.string().min(1).max(255).nullable(),
+  enabled: z.boolean(),
+  expected_revision: z.int().gte(0),
+  fallback_model_ids: z.array(z.string().min(1).max(255)).max(19).optional(),
+  models: z.array(zCognitionModelPayload).max(20),
 })
 
 /**
@@ -3000,6 +3118,15 @@ export const zAccountWithRoleResponse = z.object({
  */
 export const zAccountWithRoleListResponse = z.object({
   accounts: z.array(zAccountWithRoleResponse),
+})
+
+/**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponse = z.object({
+  accounts: z.array(zAccountWithRoleResponse),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
 })
 
 /**
@@ -5132,10 +5259,12 @@ export const zEndpointListResponse = z.object({
  * DefaultValueType
  */
 export const zDefaultValueType = z.enum([
+  'array[boolean]',
   'array[file]',
   'array[number]',
   'array[object]',
   'array[string]',
+  'boolean',
   'number',
   'object',
   'string',
@@ -6273,6 +6402,15 @@ export const zAccountWithRoleListResponseWritable = z.object({
 })
 
 /**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponseWritable = z.object({
+  accounts: z.array(zAccountWithRoleResponseWritable),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
+})
+
+/**
  * ResendCredentials
  */
 export const zResendCredentialsWritable = z.object({
@@ -6506,6 +6644,13 @@ export const zInteractiveSurfaceDeliveryConfigWritable = z.record(z.string(), z.
  */
 export const zGetWorkspacesResponse = zTenantListResponse
 
+export const zPostWorkspacesActivateBody = zWorkspaceActivationPayload
+
+/**
+ * Workspace ready
+ */
+export const zPostWorkspacesActivateResponse = zWorkspaceActivationResponse
+
 export const zGetWorkspacesCurrentAgentProviderByProviderNamePath = z.object({
   provider_name: z.string(),
 })
@@ -6675,6 +6820,18 @@ export const zPostWorkspacesCurrentDefaultModelBody = zParserPostDefault
  * Success
  */
 export const zPostWorkspacesCurrentDefaultModelResponse = zSimpleResultResponse
+
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentDifyBuilderPolicyResponse = zDifyBuilderPolicyResponse
+
+export const zPutWorkspacesCurrentDifyBuilderPolicyBody = zDifyBuilderPolicyPayload
+
+/**
+ * Success
+ */
+export const zPutWorkspacesCurrentDifyBuilderPolicyResponse = zDifyBuilderPolicyResponse
 
 export const zPostWorkspacesCurrentEndpointsBody = zEndpointCreatePayload
 
@@ -7115,13 +7272,16 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
 
 export const zGetWorkspacesCurrentMembersQuery = z.object({
+  keyword: z.string().max(255).optional(),
   language: z.enum(['en', 'ja', 'zh']).optional(),
+  limit: z.int().gte(1).lte(100).optional(),
+  page: z.int().gte(1).lte(2147483647).optional(),
 })
 
 /**
  * Success
  */
-export const zGetWorkspacesCurrentMembersResponse = zAccountWithRoleListResponse
+export const zGetWorkspacesCurrentMembersResponse = zWorkspaceMemberListResponse
 
 export const zPostWorkspacesCurrentMembersInviteEmailBody = zMemberInvitePayload
 
@@ -8866,7 +9026,8 @@ export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddPath = z.obje
 /**
  * Builtin provider added successfully
  */
-export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse = zSimpleResultResponse
+export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse =
+  zBuiltinToolProviderCreateResponse
 
 export const zGetWorkspacesCurrentToolProviderBuiltinByProviderCredentialInfoPath = z.object({
   provider: z.string(),

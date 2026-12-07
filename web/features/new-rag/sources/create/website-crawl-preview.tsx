@@ -300,7 +300,7 @@ async function findProvisionalSource(knowledgeSpaceId: string, clientRequestId: 
     if (pageCount > MAX_CURSOR_PAGES) throw new Error('Source cursor limit exceeded')
     const response = await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.get({
       params: { control_space_id: knowledgeSpaceId },
-      query: { ...(cursor ? { cursor } : {}) },
+      query: cursor ? { cursor } : {},
     })
     const source = response.data
       .map((source) => sourceFromApi(source))

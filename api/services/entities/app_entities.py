@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from models.model import AppMode, IconType
+from services.entities.app_list_entities import AppListSortBy
 from services.entities.dsl_entities import DslImportWarning
 
 
@@ -35,7 +36,6 @@ class SupportedAppType(StrEnum):
 
 SUPPORTED_APP_TYPES: Final[tuple[AppMode, ...]] = tuple(AppMode(t.value) for t in SupportedAppType)
 
-AppListSortBy = Literal["last_modified", "recently_created", "earliest_created"]
 RecentAppMode = Literal[
     AppMode.COMPLETION,
     AppMode.WORKFLOW,
@@ -61,6 +61,7 @@ class AppListBaseParams(BaseModel):
     tag_ids: list[str] | None = None
     creator_ids: list[str] | None = None
     is_created_by_me: bool | None = None
+    published: bool | None = None
     accessible_app_ids: list[str] | None = None
     # Credential resource bindings are a strict scope; None means no binding restriction.
     resource_app_ids: list[str] | None = None

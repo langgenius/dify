@@ -1,5 +1,6 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ModelItem, ModelProvider } from '../declarations'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -8,12 +9,11 @@ import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { canConfigureModelsAtom } from '../atoms'
 import { ModelStatusEnum } from '../declarations'
-import { ConfigModel } from '../model-auth'
+import ConfigModel from '../model-auth/config-model'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 
@@ -105,11 +105,14 @@ const ModelListItem = ({
           !model.deprecated &&
           model.load_balancing_enabled &&
           !model.has_invalid_load_balancing_configs && (
-            <Badge className="me-1 h-4.5 w-4.5 items-center justify-center border-text-accent-secondary p-0">
+            <Badge tone="accent" className="me-1">
               <span
-                aria-hidden
-                className="i-custom-vender-line-financeAndECommerce-balance size-3 text-text-accent-secondary"
+                aria-hidden="true"
+                className="i-custom-vender-line-financeAndECommerce-balance size-3"
               />
+              <span className="sr-only">
+                {t(($) => $['modelProvider.loadBalancing'], { ns: 'modelProvider' })}
+              </span>
             </Badge>
           )}
         {canConfigureModels &&

@@ -1,46 +1,54 @@
 'use client'
-import type { FC } from 'react'
 import type { StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useHover } from 'ahooks'
-import * as React from 'react'
-import { useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import Field from './field'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   root: { nodeId?: string; nodeName?: string; attrName: string; attrAlias?: string }
   payload: StructuredOutput
   readonly?: boolean
   onSelect?: (valueSelector: ValueSelector) => void
   onHovering?: (value: boolean) => void
-}>
+}
 
-export const PickerPanelMain: FC<Props> = ({
+export const PickerPanelMain = ({
   className,
   root,
   payload,
   readonly,
   onHovering,
   onSelect,
-}) => {
-  const ref = useRef<HTMLDivElement>(null)
-  useHover(ref, {
-    onChange: (hovering) => {
-      if (hovering) {
-        onHovering?.(true)
-      } else {
-        setTimeout(() => {
-          onHovering?.(false)
-        }, 100)
-      }
-    },
-  })
+}: Props) => {
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current)
+    }
+  }, [])
+
+  const handleMouseEnter = () => {
+    if (leaveTimerRef.current !== null) {
+      clearTimeout(leaveTimerRef.current)
+      leaveTimerRef.current = null
+    }
+    onHovering?.(true)
+  }
+
+  const handleMouseLeave = () => {
+    if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current)
+    leaveTimerRef.current = setTimeout(() => {
+      leaveTimerRef.current = null
+      onHovering?.(false)
+    }, 100)
+  }
   const schema = payload.schema
   const fieldNames = Object.keys(schema.properties)
   return (
-    <div className={cn(className)} ref={ref}>
+    <div className={cn(className)} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
       {/* Root info */}
       <div className="flex items-center justify-between px-2 py-1">
         <div className="flex">
@@ -75,7 +83,7 @@ export const PickerPanelMain: FC<Props> = ({
   )
 }
 
-const PickerPanel: FC<Props> = ({ className, ...props }) => {
+const PickerPanel = ({ className, ...props }: Props) => {
   return (
     <div
       className={cn(
@@ -87,4 +95,4 @@ const PickerPanel: FC<Props> = ({ className, ...props }) => {
     </div>
   )
 }
-export default React.memo(PickerPanel)
+export default memo(PickerPanel)

@@ -1,4 +1,3 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -69,7 +68,7 @@ vi.mock('@/utils/download', () => ({
 const renderDSL = (canEdit: boolean) =>
   renderWorkflowCanvasHook(() => useDSLByCanEdit(canEdit), {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     initialStoreState: { knowledgeName: 'Test Knowledge Base' },
   })
 

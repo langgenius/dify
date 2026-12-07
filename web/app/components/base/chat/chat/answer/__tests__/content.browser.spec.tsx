@@ -41,6 +41,17 @@ it('replaces the visible answer with saved annotations, including an intentional
   await expect.element(page.getByText('Original answer')).not.toBeInTheDocument()
 })
 
+it('tells the user why an answer failed, falling back to a generic reason', async () => {
+  const item = chatItem({ content: '', isError: true, errorMessage: 'Provider is not installed.' })
+  const screen = await renderChatOwner(<Answer item={item} question="Question" index={0} />)
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Provider is not installed.')
+
+  await screen.rerender(
+    <Answer item={{ ...item, errorMessage: undefined }} question="Question" index={0} />,
+  )
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Action failed')
+})
+
 it.each(['\\\\server\\share\\file.txt', '`\\\\server\\share\\file.txt`', '\\not-a-unc'])(
   'preserves readable backslashes in the actual answer: %s',
   async (content) => {

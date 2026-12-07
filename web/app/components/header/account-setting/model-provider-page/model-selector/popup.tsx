@@ -7,6 +7,7 @@ import type {
   ModelSelectorValue,
 } from './types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
+import { Badge } from '@langgenius/dify-ui/badge'
 import {
   createPreviewCardHandle,
   PreviewCard,
@@ -27,7 +28,6 @@ import { consoleQuery } from '@/service/console'
 import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { CustomConfigurationStatusEnum, ModelFeatureEnum, ModelTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import ModelBadge from '../model-badge'
 import ModelIcon from '../model-icon'
 import CreditsExhaustedAlert from '../provider-added-card/model-auth-dropdown/credits-exhausted-alert'
 import { useTrialCredits } from '../provider-added-card/use-trial-credits'
@@ -378,16 +378,12 @@ function ModelSelectorPreviewCard({
           </div>
         </div>
         <div className="flex flex-wrap gap-1">
-          {!!modelItem.model_type && (
-            <ModelBadge>{modelTypeFormat(modelItem.model_type)}</ModelBadge>
-          )}
+          {!!modelItem.model_type && <Badge>{modelTypeFormat(modelItem.model_type)}</Badge>}
           {!!modelItem.model_properties.mode && (
-            <ModelBadge>
-              {(modelItem.model_properties.mode as string).toLocaleUpperCase()}
-            </ModelBadge>
+            <Badge>{(modelItem.model_properties.mode as string).toLocaleUpperCase()}</Badge>
           )}
           {!!modelItem.model_properties.context_size && (
-            <ModelBadge>{sizeFormat(modelItem.model_properties.context_size as number)}</ModelBadge>
+            <Badge>{sizeFormat(modelItem.model_properties.context_size as number)}</Badge>
           )}
         </div>
         {modelTypesWithCapabilities.includes(modelItem.model_type as ModelTypeEnum) &&

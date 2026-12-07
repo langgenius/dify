@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 from dify_agent.adapters.shell.protocols import ShellCommandResult, ShellCommandStatus, ShellExecutionMode
+from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.shell import DifyShellLayerConfig
 from dify_agent.layers.shell.layer import ShellSession, State
@@ -19,6 +20,7 @@ class RunCall:
     env: Mapping[str, str] | None
     timeout: float
     mode: ShellExecutionMode = "pty"
+    tunnel_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -79,8 +81,9 @@ class FakeCommands:
         env: dict[str, str] | None = None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
-        self.run_calls.append(RunCall(script=script, cwd=cwd, env=env, timeout=timeout, mode=mode))
+        self.run_calls.append(RunCall(script=script, cwd=cwd, env=env, timeout=timeout, mode=mode, tunnel_id=tunnel_id))
         if self.run_handler is None:
             raise AssertionError("Unexpected run() call")
         return self.run_handler(script, cwd, env, timeout)
@@ -125,6 +128,7 @@ class FakeCommands:
 class _ShellLease:
     commands: FakeCommands
     layout: RuntimeLayout
+    agent_stub_tunnel_target: AgentStubTunnelTarget | None = None
 
 
 def completed_shell_command(output: str, *, exit_code: int = 0) -> ShellCommandResult:

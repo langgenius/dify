@@ -1,10 +1,8 @@
-import type { FC } from 'react'
 import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
 import { getFieldType, getHasChildren } from '../../../utils'
@@ -52,7 +50,7 @@ const indentLeft: Record<number, string> = {
   10: 'left-[200px]',
 }
 
-const SchemaNode: FC<SchemaNodeProps> = ({
+const SchemaNode = ({
   name,
   required,
   schema,
@@ -60,7 +58,7 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   parentPath,
   depth,
   readOnly,
-}) => {
+}: SchemaNodeProps) => {
   const [isExpanded, setIsExpanded] = useState(true)
   const hoveringProperty = useVisualEditorStore((state) => state.hoveringProperty)
   const setHoveringProperty = useVisualEditorStore((state) => state.setHoveringProperty)
@@ -109,7 +107,7 @@ const SchemaNode: FC<SchemaNodeProps> = ({
               onClick={handleExpand}
               aria-label={name}
               aria-expanded={isExpanded}
-              className="rounded-sm py-0.5 text-text-tertiary hover:text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="rounded-sm py-0.5 text-text-tertiary hover:text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             >
               {isExpanded ? (
                 <span aria-hidden className="i-ri-arrow-drop-down-line size-4" />
@@ -197,4 +195,4 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   )
 }
 
-export default React.memo(SchemaNode)
+export default memo(SchemaNode)
