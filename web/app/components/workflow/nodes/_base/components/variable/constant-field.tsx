@@ -1,5 +1,5 @@
 'use client'
-import type { FC } from 'react'
+import type { ChangeEvent, FC } from 'react'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaNumberInput,
@@ -14,8 +14,7 @@ import {
   SelectItemText,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -53,7 +52,7 @@ const ConstantField: FC<Props> = ({
     return selectOptions.find((option) => option.value === String(value)) ?? null
   }, [selectOptions, value])
   const handleStaticChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    (e: ChangeEvent<HTMLInputElement>) => {
       const value = e.target.value === '' ? '' : Number.parseFloat(e.target.value)
       onChange(value, VarKindType.constant)
     },
@@ -104,4 +103,4 @@ const ConstantField: FC<Props> = ({
     </>
   )
 }
-export default React.memo(ConstantField)
+export default memo(ConstantField)

@@ -13,8 +13,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
@@ -270,4 +269,4 @@ const ConfigModal: FC<IConfigModalProps> = ({
     </Dialog>
   )
 }
-export default React.memo(ConfigModal)
+export default memo(ConfigModal)

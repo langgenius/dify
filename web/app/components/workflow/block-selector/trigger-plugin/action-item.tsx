@@ -5,7 +5,7 @@ import type { TriggerDefaultValue, TriggerWithProvider } from '../types'
 import type { Event } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGetLanguage } from '@/context/i18n'
 import BlockIcon from '../../block-icon'
@@ -40,7 +40,7 @@ const TriggerPluginActionItem: FC<Props> = ({
 }) => {
   const { t } = useTranslation(['tools'])
   const language = useGetLanguage()
-  const previewDescriptionId = React.useId()
+  const previewDescriptionId = useId()
   const previewDescription = payload.description[language]
 
   const row = (
@@ -133,4 +133,4 @@ export function TriggerPluginActionPreviewCard({ payload }: TriggerPluginActionP
   )
 }
 
-export default React.memo(TriggerPluginActionItem)
+export default memo(TriggerPluginActionItem)

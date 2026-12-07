@@ -1,11 +1,11 @@
 'use client'
+import type { ReactNode, Ref } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
@@ -15,7 +15,7 @@ import { SwitchPluginVersion } from '@/app/components/workflow/nodes/_base/compo
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 
 type Props = Readonly<{
-  triggerRef?: React.Ref<HTMLButtonElement>
+  triggerRef?: Ref<HTMLButtonElement>
   triggerLabel?: string
   icon?: string | { content?: string; background?: string }
   darkIcon?: string | { content?: string; background?: string }
@@ -29,7 +29,7 @@ type Props = Readonly<{
   onDelete?: () => void
   noAuth?: boolean
   isError?: boolean
-  errorTip?: React.ReactNode
+  errorTip?: ReactNode
   uninstalled?: boolean
   installInfo?: string
   onInstall?: () => void

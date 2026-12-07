@@ -3,7 +3,6 @@
 import type { TFunction } from 'i18next'
 import type { FC } from 'react'
 import type { TriggerMetadata } from '@/models/log'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'

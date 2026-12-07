@@ -6,8 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
-import { useCallback, useId, useMemo } from 'react'
+import { memo, useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import WeightedScore from '@/app/components/app/configuration/dataset-config/params-config/weighted-score'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
@@ -347,4 +346,4 @@ const RetrievalParamConfig: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(RetrievalParamConfig)
+export default memo(RetrievalParamConfig)

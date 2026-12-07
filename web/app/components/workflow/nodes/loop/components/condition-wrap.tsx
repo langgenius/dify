@@ -25,8 +25,7 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../../types'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
@@ -178,7 +177,7 @@ const ConditionWrap: FC<Props> = ({
   )
 }
 
-const MemoConditionWrap = React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
 
 function renderConditionWrap(props: ConditionWrapProps) {
   return <MemoConditionWrap {...props} />

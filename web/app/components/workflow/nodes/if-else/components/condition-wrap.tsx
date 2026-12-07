@@ -26,8 +26,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -273,7 +272,7 @@ const ConditionWrap: FC<Props> = ({
     </>
   )
 }
-const MemoConditionWrap = React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
 
 function renderConditionWrap(props: ConditionWrapProps) {
   return <MemoConditionWrap {...props} />

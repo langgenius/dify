@@ -1,8 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import type { PluginCategoryEnum, PluginDeclaration } from '../../types'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { InstallStep } from '../../types'
 import Installed from '../base/installed'
 import useRefreshPluginList from '../hooks/use-refresh-plugin-list'
@@ -84,4 +83,4 @@ const ReadyToInstall: FC<Props> = ({
     </>
   )
 }
-export default React.memo(ReadyToInstall)
+export default memo(ReadyToInstall)

@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import type { EndNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -52,4 +52,4 @@ const Node: FC<NodeProps<EndNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

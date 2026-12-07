@@ -5,8 +5,7 @@ import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
@@ -155,4 +154,4 @@ const ModifyRetrievalModal: FC<Props> = ({ indexMethod, value, isShow, onHide, o
     </form>
   )
 }
-export default React.memo(ModifyRetrievalModal)
+export default memo(ModifyRetrievalModal)

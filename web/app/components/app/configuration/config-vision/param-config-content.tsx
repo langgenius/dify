@@ -6,8 +6,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import ParamItem from '@/app/components/base/param-item'
@@ -18,7 +17,7 @@ const MAX = 6
 const optionClassName =
   'flex h-8 w-full cursor-default items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary data-unchecked:cursor-pointer data-unchecked:hover:border-components-option-card-option-border-hover data-unchecked:hover:bg-components-option-card-option-bg-hover data-unchecked:hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-state-accent-solid data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:system-sm-medium data-checked:shadow-xs'
 const ParamConfigContent: FC = () => {
-  const resolutionLabelId = React.useId()
+  const resolutionLabelId = useId()
 
   const { t } = useTranslation(['fileUpload'])
   const file = useFeatures((s) => s.features.file)
@@ -189,4 +188,4 @@ const ParamConfigContent: FC = () => {
   )
 }
 
-export default React.memo(ParamConfigContent)
+export default memo(ParamConfigContent)

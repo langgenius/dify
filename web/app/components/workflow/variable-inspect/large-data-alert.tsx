@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 
@@ -32,4 +32,4 @@ const LargeDataAlert: FC<Props> = ({ textHasNoExport, downloadUrl, className }) 
     </Alert>
   )
 }
-export default React.memo(LargeDataAlert)
+export default memo(LargeDataAlert)

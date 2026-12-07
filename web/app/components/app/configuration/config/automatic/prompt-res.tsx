@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import type { WorkflowVariableBlockType } from '@/app/components/base/prompt-editor/types'
-import * as React from 'react'
+import { memo } from 'react'
 import PromptEditor from '@/app/components/base/prompt-editor'
 
 type Props = Readonly<{
@@ -20,4 +20,4 @@ const PromptRes: FC<Props> = ({ value, workflowVariableBlock }) => {
     />
   )
 }
-export default React.memo(PromptRes)
+export default memo(PromptRes)

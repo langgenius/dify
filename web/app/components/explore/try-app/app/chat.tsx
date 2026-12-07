@@ -8,8 +8,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { memo, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import ChatWrapper from '@/app/components/base/chat/embedded-chatbot/chat-wrapper'
@@ -104,4 +103,4 @@ const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
     </ContextSelectorProvider>
   )
 }
-export default React.memo(TryApp)
+export default memo(TryApp)

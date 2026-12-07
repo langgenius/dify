@@ -12,8 +12,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
@@ -36,8 +35,8 @@ import SettingBuiltInTool from './setting-built-in-tool'
 
 type AgentToolWithMoreInfo = (AgentTool & { icon: any; collection?: Collection }) | null
 const AgentTools: FC = () => {
-  const toolNameLabelId = React.useId()
-  const toolsLabelId = React.useId()
+  const toolNameLabelId = useId()
+  const toolsLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common', 'tools'])
   const [isShowChooseTool, setIsShowChooseTool] = useState(false)
@@ -411,4 +410,4 @@ const AgentTools: FC = () => {
     </>
   )
 }
-export default React.memo(AgentTools)
+export default memo(AgentTools)

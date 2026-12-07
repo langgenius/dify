@@ -5,8 +5,7 @@ import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useId, useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import usePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
@@ -129,6 +128,6 @@ const ProviderCardComponent: FC<Props> = ({ className, marketplace, payload }) =
 }
 
 // Memoize the component to prevent unnecessary re-renders when props haven't changed
-const ProviderCard = React.memo(ProviderCardComponent)
+const ProviderCard = memo(ProviderCardComponent)
 
 export default ProviderCard

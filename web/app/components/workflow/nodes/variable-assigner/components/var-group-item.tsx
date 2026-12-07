@@ -3,8 +3,7 @@ import type { ChangeEvent, FC } from 'react'
 import type { VarGroupItem as VarGroupItemType } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -194,4 +193,4 @@ const VarGroupItem: FC<Props> = ({
     </Field>
   )
 }
-export default React.memo(VarGroupItem)
+export default memo(VarGroupItem)

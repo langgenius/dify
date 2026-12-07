@@ -1,4 +1,5 @@
 'use client'
+import type { FC } from 'react'
 import type { Dependency, PluginCategoryEnum, PluginDeclaration } from '../../types'
 import {
   Dialog,
@@ -7,8 +8,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import { InstallStep } from '../../types'
@@ -27,7 +27,7 @@ type InstallFromLocalPackageProps = {
   onClose: () => void
 }
 
-const InstallFromLocalPackage: React.FC<InstallFromLocalPackageProps> = ({
+const InstallFromLocalPackage: FC<InstallFromLocalPackageProps> = ({
   open = true,
   file,
   installContextCategory,
@@ -81,7 +81,7 @@ function InstallFromLocalPackageContent({
   const isBundle = file.name.endsWith('.difybndl')
   const [dependencies, setDependencies] = useState<Dependency[]>([])
 
-  React.useEffect(() => () => setIsInstalling(false), [setIsInstalling])
+  useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
   const getTitle = useCallback(() => {
     if (step === InstallStep.uploadFailed)

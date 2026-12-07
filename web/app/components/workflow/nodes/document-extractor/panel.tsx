@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import type { DocExtractorNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
@@ -83,4 +83,4 @@ const Panel: FC<NodePanelProps<DocExtractorNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

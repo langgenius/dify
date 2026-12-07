@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import type { Props as EditorProps } from '.'
 import type { NodeOutPutVar, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
@@ -173,4 +172,4 @@ const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProp
     </div>
   )
 }
-export default React.memo(CodeEditor)
+export default memo(CodeEditor)

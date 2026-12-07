@@ -1,8 +1,7 @@
 import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { Condition, IfElseNodeType } from '@/app/components/workflow/nodes/if-else/types'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConditionFilesListValue from '@/app/components/workflow/nodes/if-else/components/condition-files-list-value'
 import ConditionValue from '@/app/components/workflow/nodes/if-else/components/condition-value'
@@ -100,4 +99,4 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
   )
 }
 
-export default React.memo(IfElseNode)
+export default memo(IfElseNode)

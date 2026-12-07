@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '../upgrade-btn'
@@ -32,4 +32,4 @@ const AnnotationFull: FC = () => {
     </GridMask>
   )
 }
-export default React.memo(AnnotationFull)
+export default memo(AnnotationFull)

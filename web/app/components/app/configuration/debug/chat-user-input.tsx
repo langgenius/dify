@@ -11,7 +11,6 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { useEffect, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'

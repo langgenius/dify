@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Node } from 'reactflow'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
@@ -7,7 +8,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ToolSelector from '@/app/components/plugins/plugin-detail-panel/tool-selector'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -19,7 +20,7 @@ type Props = Readonly<{
   value: ToolValue[]
   label: string
   required?: boolean
-  tooltip?: React.ReactNode
+  tooltip?: ReactNode
   supportCollapse?: boolean
   scope?: string
   onChange: (value: ToolValue[]) => void
@@ -43,24 +44,24 @@ const MultipleToolSelector = ({
   availableNodes,
   nodeId,
 }: Props) => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   const { t } = useTranslation(['appDebug', 'plugin'])
   const { allowed: isMCPToolAllowed } = useMCPToolAvailability()
   const { data: mcpTools } = useQuery(
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
-  const addToolButtonRef = React.useRef<HTMLButtonElement>(null)
+  const addToolButtonRef = useRef<HTMLButtonElement>(null)
   const toolItemTriggerByKeyRef = useRefWithInit(() => new Map<string, HTMLButtonElement>())
-  const pendingFocusTargetRef = React.useRef<{ toolKey?: string } | null>(null)
+  const pendingFocusTargetRef = useRef<{ toolKey?: string } | null>(null)
   const enabledCount = value.filter((item) => {
     const isMCPTool = mcpTools?.find((tool) => tool.id === item.provider_name)
     if (isMCPTool) return item.enabled && isMCPToolAllowed
     return item.enabled
   }).length
-  const [toolsOpen, setToolsOpen] = React.useState(true)
+  const [toolsOpen, setToolsOpen] = useState(true)
 
-  React.useLayoutEffect(() => {
+  useLayoutEffect(() => {
     const pendingFocusTarget = pendingFocusTargetRef.current
     if (!pendingFocusTarget) return
 
@@ -74,8 +75,8 @@ const MultipleToolSelector = ({
   }, [value, toolItemTriggerByKeyRef])
 
   // add tool
-  const [selectorOpen, setSelectorOpen] = React.useState(false)
-  const [panelShowState, setPanelShowState] = React.useState(true)
+  const [selectorOpen, setSelectorOpen] = useState(false)
+  const [panelShowState, setPanelShowState] = useState(true)
   const handleAdd = (val: ToolValue) => {
     const newValue = [...value, val]
     // deduplication

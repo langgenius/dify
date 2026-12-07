@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import MemoryConfig from '../../_base/components/memory-config'
@@ -40,7 +40,7 @@ const AdvancedSetting: FC<Props> = ({
   nodesOutputVars,
   availableNodes,
 }) => {
-  const instructionLabelId = React.useId()
+  const instructionLabelId = useId()
 
   const { t } = useTranslation(['workflowModels'])
 
@@ -82,4 +82,4 @@ const AdvancedSetting: FC<Props> = ({
     </>
   )
 }
-export default React.memo(AdvancedSetting)
+export default memo(AdvancedSetting)

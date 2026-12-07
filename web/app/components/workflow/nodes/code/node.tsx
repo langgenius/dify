@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { CodeNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 
 const Node: FC<NodeProps<CodeNodeType>> = () => {
   return (
@@ -10,4 +10,4 @@ const Node: FC<NodeProps<CodeNodeType>> = () => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

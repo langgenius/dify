@@ -1,6 +1,6 @@
 'use client'
 import type { FC, ReactNode } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 
 type Props = Readonly<{
   title: string
@@ -17,4 +17,4 @@ const InfoPanel: FC<Props> = ({ title, content }) => {
     </div>
   )
 }
-export default React.memo(InfoPanel)
+export default memo(InfoPanel)

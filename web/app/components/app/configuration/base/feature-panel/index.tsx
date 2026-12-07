@@ -1,7 +1,7 @@
 'use client'
 import type { FC, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type IFeaturePanelProps = {
   className?: string
@@ -54,4 +54,4 @@ const FeaturePanel: FC<IFeaturePanelProps> = ({
     </div>
   )
 }
-export default React.memo(FeaturePanel)
+export default memo(FeaturePanel)

@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { formatNumber } from '@/utils/format'
@@ -34,7 +33,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
   onCancel,
   docForm,
 }) => {
-  const editorRef = React.useRef<HTMLDivElement>(null)
+  const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const canEdit = useDocumentContext((s) => s.canEdit)
   const [content, setContent] = useState(childChunkInfo?.content || '')
@@ -173,4 +172,4 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
   )
 }
 
-export default React.memo(ChildSegmentDetail)
+export default memo(ChildSegmentDetail)

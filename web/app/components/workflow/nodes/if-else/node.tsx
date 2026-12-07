@@ -1,8 +1,7 @@
 import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { Condition, IfElseNodeType } from './types'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../types'
 import { NodeSourceHandle } from '../_base/components/node-handle'
@@ -108,4 +107,4 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
   )
 }
 
-export default React.memo(IfElseNode)
+export default memo(IfElseNode)

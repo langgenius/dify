@@ -3,7 +3,7 @@ import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -21,7 +21,7 @@ type DetailsProps = {
 }
 
 const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
-  const structureLabelId = React.useId()
+  const structureLabelId = useId()
 
   const { t } = useTranslation(['datasetPipeline', 'common'])
   const { data: pipelineTemplateInfo } = useQuery(
@@ -116,4 +116,4 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
   )
 }
 
-export default React.memo(Details)
+export default memo(Details)

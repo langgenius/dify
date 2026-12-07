@@ -1,13 +1,14 @@
 'use client'
+import type { ReactNode } from 'react'
 import type { Props as CreateContentProps } from './create-content'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
+import { isValidElement } from 'react'
 import { CreateContent } from './create-content'
 
 type Props = Readonly<{
   open: boolean
   setOpen: (open: boolean) => void
-  trigger: React.ReactNode
+  trigger: ReactNode
   popupLeft?: number
 }> &
   CreateContentProps
@@ -19,7 +20,7 @@ export function CreateMetadataModal({
   popupLeft = 20,
   ...createContentProps
 }: Props) {
-  const triggerElement = React.isValidElement(trigger) ? (
+  const triggerElement = isValidElement(trigger) ? (
     trigger
   ) : (
     <button type="button">{trigger}</button>

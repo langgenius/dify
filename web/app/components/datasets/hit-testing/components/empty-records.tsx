@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const EmptyRecords = () => {
@@ -15,4 +15,4 @@ const EmptyRecords = () => {
   )
 }
 
-export default React.memo(EmptyRecords)
+export default memo(EmptyRecords)

@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type FilterSwitchProps = {
@@ -28,4 +28,4 @@ const FilterSwitch: FC<FilterSwitchProps> = ({ enabled, handleSwitch }) => {
   )
 }
 
-export default React.memo(FilterSwitch)
+export default memo(FilterSwitch)

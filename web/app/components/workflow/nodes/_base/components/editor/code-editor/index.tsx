@@ -1,11 +1,10 @@
 'use client'
 import type { OnMount } from '@monaco-editor/react'
-import type { FC } from 'react'
+import type { FC, JSX, ReactNode } from 'react'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import Base from '../base'
@@ -18,11 +17,11 @@ const CODE_EDITOR_LINE_HEIGHT = 18
 export type Props = Readonly<{
   nodeId?: string
   value?: string | object
-  placeholder?: React.JSX.Element | string
+  placeholder?: JSX.Element | string
   onChange?: (value: string) => void
-  title?: string | React.JSX.Element
+  title?: string | JSX.Element
   language: CodeLanguage
-  headerRight?: React.JSX.Element
+  headerRight?: JSX.Element
   readOnly?: boolean
   isJSONStringifyBeauty?: boolean
   height?: number
@@ -34,8 +33,8 @@ export type Props = Readonly<{
   onGenerated?: (value: string) => void
   showCodeGenerator?: boolean
   className?: string
-  tip?: React.JSX.Element
-  footer?: React.ReactNode
+  tip?: JSX.Element
+  footer?: ReactNode
 }>
 
 const CodeEditor: FC<Props> = ({
@@ -60,8 +59,8 @@ const CodeEditor: FC<Props> = ({
   tip,
   footer,
 }) => {
-  const [isFocus, setIsFocus] = React.useState(false)
-  const [isMounted, setIsMounted] = React.useState(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const [isMounted, setIsMounted] = useState(false)
   const minHeight = height || 200
   const [editorContentHeight, setEditorContentHeight] = useState(56)
   const appTheme = useResolvedTheme()
@@ -198,4 +197,4 @@ const CodeEditor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(CodeEditor)
+export default memo(CodeEditor)

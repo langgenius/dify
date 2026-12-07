@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { EffectColor } from '../../settings/chunk-structure/types'
@@ -48,4 +48,4 @@ const EconomicalRetrievalMethodConfig: FC<Props> = ({ disabled = false, value, o
     </RadioGroup>
   )
 }
-export default React.memo(EconomicalRetrievalMethodConfig)
+export default memo(EconomicalRetrievalMethodConfig)

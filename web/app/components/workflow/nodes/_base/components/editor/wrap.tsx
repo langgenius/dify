@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, FC, ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '@/app/components/workflow/store/workflow'
 
 type Props = Readonly<{
   isInNode?: boolean
   isExpand: boolean
   className: string
-  style: React.CSSProperties
-  children: React.ReactNode
+  style: CSSProperties
+  children: ReactNode
 }>
 
 type ExpandedAreaRect = {
@@ -81,7 +80,7 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
   }, [isExpand, panelWidth])
 
   const activeAreaRect = isExpand ? areaRect : null
-  const wrapStyle: React.CSSProperties = (() => {
+  const wrapStyle: CSSProperties = (() => {
     if (isExpand) {
       if (activeAreaRect) {
         return {
@@ -112,4 +111,4 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
 const Main: FC<Props> = ({ isInNode, ...otherProps }: Props) => {
   return isInNode ? <Wrap {...otherProps} /> : <WrapInWebApp {...otherProps} />
 }
-export default React.memo(Main)
+export default memo(Main)

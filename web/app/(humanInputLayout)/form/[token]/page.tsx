@@ -1,5 +1,5 @@
 'use client'
-import * as React from 'react'
+import { memo } from 'react'
 import FormContent from './form'
 
 const FormPage = () => {
@@ -10,4 +10,4 @@ const FormPage = () => {
   )
 }
 
-export default React.memo(FormPage)
+export default memo(FormPage)

@@ -5,8 +5,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Switch } from '@langgenius/dify-ui/switch'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 // import { Resolution } from '@/types/app'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -18,7 +17,7 @@ import { Resolution } from '@/types/app'
 import ParamConfig from './param-config'
 
 const ConfigVision: FC = () => {
-  const resolutionLabelId = React.useId()
+  const resolutionLabelId = useId()
 
   const { t } = useTranslation(['fileUpload'])
   const titleId = useId()
@@ -141,4 +140,4 @@ const ConfigVision: FC = () => {
     </div>
   )
 }
-export default React.memo(ConfigVision)
+export default memo(ConfigVision)

@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -32,4 +32,4 @@ const Crawling: FC<Props> = ({ className = '', crawledNum, totalNum }) => {
     </div>
   )
 }
-export default React.memo(Crawling)
+export default memo(Crawling)

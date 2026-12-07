@@ -8,8 +8,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { uniqueId } from 'es-toolkit/compat'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputWithVar from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import { VarType } from '@/app/components/workflow/types'
@@ -237,4 +236,4 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
     </div>
   )
 }
-export default React.memo(EditBody)
+export default memo(EditBody)

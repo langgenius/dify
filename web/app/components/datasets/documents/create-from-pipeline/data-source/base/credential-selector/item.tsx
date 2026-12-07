@@ -1,6 +1,5 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { CredentialIcon } from '@/app/components/datasets/common/credential-icon'
 
 type ItemProps = {
@@ -31,4 +30,4 @@ const Item = ({ credential, isSelected, onCredentialChange }: ItemProps) => {
   )
 }
 
-export default React.memo(Item)
+export default memo(Item)

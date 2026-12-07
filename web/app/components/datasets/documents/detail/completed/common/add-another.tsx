@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type AddAnotherProps = {
@@ -28,4 +28,4 @@ const AddAnother: FC<AddAnotherProps> = ({ className, checked, onCheckedChange }
   )
 }
 
-export default React.memo(AddAnother)
+export default memo(AddAnother)

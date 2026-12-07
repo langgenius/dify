@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import PluginIcon from './plugin-icon'
 
 const MAX_DISPLAY_COUNT = 14
@@ -26,4 +26,4 @@ const PluginsSelected: FC<Props> = ({ className, plugins, pluginsById }) => {
     </div>
   )
 }
-export default React.memo(PluginsSelected)
+export default memo(PluginsSelected)

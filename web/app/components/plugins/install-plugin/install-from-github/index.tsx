@@ -1,4 +1,5 @@
 'use client'
+import type { FC } from 'react'
 import type { PluginCategoryEnum, PluginDeclaration, UpdateFromGitHubPayload } from '../../types'
 import type { InstallState } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -13,7 +14,6 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
@@ -42,7 +42,7 @@ type InstallFromGitHubProps = {
   onFinishInstalling: () => void
 }
 
-const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
+const InstallFromGitHub: FC<InstallFromGitHubProps> = ({
   updatePayload,
   installContextCategory,
   onClose,

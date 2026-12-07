@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type Props = Readonly<{
   className?: string
@@ -18,4 +18,4 @@ const AddButton: FC<Props> = ({ className, text, onClick }) => {
     </Button>
   )
 }
-export default React.memo(AddButton)
+export default memo(AddButton)

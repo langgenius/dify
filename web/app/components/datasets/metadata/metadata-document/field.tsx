@@ -1,10 +1,10 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import type { FC, ReactNode } from 'react'
+import { memo } from 'react'
 
 type Props = Readonly<{
   label: string
-  children: React.ReactNode
+  children: ReactNode
 }>
 
 const Field: FC<Props> = ({ label, children }) => {
@@ -18,4 +18,4 @@ const Field: FC<Props> = ({ label, children }) => {
   )
 }
 
-export default React.memo(Field)
+export default memo(Field)

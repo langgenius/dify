@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from './item'
 
@@ -110,4 +109,4 @@ const KeyValueList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(KeyValueList)
+export default memo(KeyValueList)

@@ -8,7 +8,6 @@ import {
   SelectItemText,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
 import { useState } from 'react'
 
 type Props<T extends string> = {

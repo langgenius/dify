@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import type { GeneratorType } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useWorkflowVariableType } from '@/app/components/workflow/hooks/use-workflow-variables'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -63,4 +62,4 @@ const InstructionEditorInWorkflow: FC<Props> = ({
     />
   )
 }
-export default React.memo(InstructionEditorInWorkflow)
+export default memo(InstructionEditorInWorkflow)

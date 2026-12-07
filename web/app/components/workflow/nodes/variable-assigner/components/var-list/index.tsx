@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -82,4 +81,4 @@ const VarList: FC<Props> = ({ readonly, nodeId, list, onChange, onOpen = noop, f
     </div>
   )
 }
-export default React.memo(VarList)
+export default memo(VarList)

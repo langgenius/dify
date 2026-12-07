@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 import { InputVarType } from '@/app/components/workflow/types'
 
@@ -33,4 +33,4 @@ const InputTypeIcon: FC<IInputTypeIconProps> = ({ type, className }) => {
   return Icon
 }
 
-export default React.memo(InputTypeIcon)
+export default memo(InputTypeIcon)

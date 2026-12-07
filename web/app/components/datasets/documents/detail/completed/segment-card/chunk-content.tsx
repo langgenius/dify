@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { SegmentListContextValue } from '../segment-list-context'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
 import { useSegmentListContext } from '../segment-list-context'
 
@@ -62,4 +62,4 @@ const ChunkContent: FC<ChunkContentProps> = ({ detail, isFullDocMode, className 
   )
 }
 
-export default React.memo(ChunkContent)
+export default memo(ChunkContent)

@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -266,4 +265,4 @@ const FireCrawl: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(FireCrawl)
+export default memo(FireCrawl)

@@ -2,14 +2,14 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { Dayjs } from 'dayjs'
 import type { SelectorParam } from 'i18next'
-import type { ReactNode } from 'react'
+import type { FC, ReactNode } from 'react'
 import type { ChartRow } from './app-chart-utils'
 import type { BizChartConfig, ChartResponse } from './chart-queries'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useQueries } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react/lib/core'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { echarts } from '@/app/components/base/line-chart/echarts'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -77,7 +77,7 @@ function ChartFrame({
   busy?: boolean
   children: ReactNode
 }) {
-  const titleId = React.useId()
+  const titleId = useId()
   return (
     <section
       aria-labelledby={titleId}
@@ -110,7 +110,7 @@ function ChartFrame({
 
 const ECHARTS_RENDER_OPTIONS = { renderer: 'svg' as const }
 
-const Chart: React.FC<IChartProps> = ({
+const Chart: FC<IChartProps> = ({
   basicInfo: { title, explanation },
   chartType = 'conversations',
   chartData,

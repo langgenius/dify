@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type RequiredSwitchProps = {
@@ -21,4 +21,4 @@ const RequiredSwitch: FC<RequiredSwitchProps> = ({ defaultValue, toggleRequired 
   )
 }
 
-export default React.memo(RequiredSwitch)
+export default memo(RequiredSwitch)

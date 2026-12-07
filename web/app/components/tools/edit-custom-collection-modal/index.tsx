@@ -18,8 +18,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useDebounce, useGetState } from 'ahooks'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -104,9 +103,9 @@ function EditCustomCollectionModalContent({
   onEdit,
   onRemove,
 }: Omit<Props, 'open' | 'positionLeft' | 'dialogClassName'>) {
-  const providerNameInputId = React.useId()
-  const privacyPolicyInputId = React.useId()
-  const customDisclaimerInputId = React.useId()
+  const providerNameInputId = useId()
+  const privacyPolicyInputId = useId()
+  const customDisclaimerInputId = useId()
   const { t } = useTranslation(['common', 'tools'])
   const isAdd = !payload
   const isEdit = !!payload
@@ -533,4 +532,4 @@ function EditCustomCollectionModalContent({
     </>
   )
 }
-export default React.memo(EditCustomCollectionModal)
+export default memo(EditCustomCollectionModal)

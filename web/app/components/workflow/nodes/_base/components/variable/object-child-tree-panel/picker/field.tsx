@@ -4,7 +4,7 @@ import type { Field as FieldType } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Type } from '../../../../../llm/types'
 import { getFieldType } from '../../../../../llm/utils'
@@ -90,4 +90,4 @@ const Field: FC<Props> = ({ valueSelector, name, payload, depth = 1, readonly, o
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

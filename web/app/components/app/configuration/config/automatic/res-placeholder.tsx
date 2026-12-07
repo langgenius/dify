@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const ResPlaceholder: FC = () => {
@@ -14,4 +14,4 @@ const ResPlaceholder: FC = () => {
     </div>
   )
 }
-export default React.memo(ResPlaceholder)
+export default memo(ResPlaceholder)

@@ -7,7 +7,7 @@ import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
@@ -38,8 +38,8 @@ const AppInfo: FC<Props> = ({
   agentComposer,
 }) => {
   const { t } = useTranslation(['app', 'explore'])
-  const requirementsHeadingId = React.useId()
-  const includedHeadingId = React.useId()
+  const requirementsHeadingId = useId()
+  const includedHeadingId = useId()
   const mode = appDetail?.mode
   const visibleCategories = Array.from(new Set(categories?.filter(Boolean) ?? []))
   const { requirements } = useGetRequirements({ appDetail, appId, agentComposer })
@@ -188,4 +188,4 @@ const AppInfo: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(AppInfo)
+export default memo(AppInfo)

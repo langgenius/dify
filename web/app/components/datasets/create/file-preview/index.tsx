@@ -2,7 +2,6 @@
 import type { CustomFile as File } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'

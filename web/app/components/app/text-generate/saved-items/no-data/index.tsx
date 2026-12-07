@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type INoDataProps = {
@@ -32,4 +32,4 @@ const NoData: FC<INoDataProps> = ({ onStartCreateContent }) => {
   )
 }
 
-export default React.memo(NoData)
+export default memo(NoData)

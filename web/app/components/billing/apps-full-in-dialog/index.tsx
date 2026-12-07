@@ -5,7 +5,7 @@ import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { mailToSupport } from '@/app/components/header/utils/util'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -96,4 +96,4 @@ const AppsFull: FC<{ loc: string; className?: string }> = ({ loc, className }) =
     </div>
   )
 }
-export default React.memo(AppsFull)
+export default memo(AppsFull)

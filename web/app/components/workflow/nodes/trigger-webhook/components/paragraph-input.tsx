@@ -1,8 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useRef } from 'react'
+import { memo, useRef } from 'react'
 
 type ParagraphInputProps = {
   value: string
@@ -55,4 +54,4 @@ const ParagraphInput: FC<ParagraphInputProps> = ({
   )
 }
 
-export default React.memo(ParagraphInput)
+export default memo(ParagraphInput)

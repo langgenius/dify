@@ -1,4 +1,5 @@
 import type { LexicalEditor } from 'lexical'
+import type { FC } from 'react'
 import type {
   AgentOutputBlockType,
   ContextBlockType,
@@ -24,7 +25,7 @@ import {
   FOCUS_COMMAND,
   KEY_ESCAPE_COMMAND,
 } from 'lexical'
-import * as React from 'react'
+import { useEffect, useMemo } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { VarType } from '@/app/components/workflow/types'
 import { TestLexicalComposer } from '@/test/lexical'
@@ -126,10 +127,10 @@ type Captures = {
   editor: LexicalEditor | null
 }
 
-const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
+const CaptureEditor: FC<{ captures: Captures }> = ({ captures }) => {
   const [editor] = useLexicalComposerContext()
 
-  React.useEffect(() => {
+  useEffect(() => {
     captures.editor = editor
   }, [captures, editor])
 
@@ -138,7 +139,7 @@ const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
 
 const CONTENT_EDITABLE_TEST_ID = 'component-picker-ce'
 
-const MinimalEditor: React.FC<{
+const MinimalEditor: FC<{
   triggerString: string
   contextBlock?: ContextBlockType
   queryBlock?: QueryBlockType
@@ -161,7 +162,7 @@ const MinimalEditor: React.FC<{
   lastRunBlock,
   captures,
 }) => {
-  const initialConfig = React.useMemo(
+  const initialConfig = useMemo(
     () => ({
       namespace: 'component-picker-test',
       nodes: [CustomTextNode],

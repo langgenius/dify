@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import type { BlockEnum, ToolWithProvider } from '../../../types'
 import type { ToolDefaultValue, ToolValue } from '../../types'
 import type { ToolActionPreviewCardHandle } from '../action-item'
-import * as React from 'react'
+import { memo } from 'react'
 import { ViewType } from '../../types'
 import Tool from '../tool'
 
@@ -52,4 +52,4 @@ const Item: FC<Props> = ({
   )
 }
 
-export default React.memo(Item)
+export default memo(Item)

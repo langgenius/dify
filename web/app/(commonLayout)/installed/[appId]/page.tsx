@@ -1,4 +1,3 @@
-import * as React from 'react'
 import Main from '@/app/components/explore/installed-app'
 
 export type IInstalledAppProps = {

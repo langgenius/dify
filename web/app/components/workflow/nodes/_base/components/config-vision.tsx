@@ -4,8 +4,7 @@ import type { ValueSelector, Var, VisionSetting } from '@/app/components/workflo
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import ResolutionPicker from '@/app/components/workflow/nodes/llm/components/resolution-picker'
@@ -103,4 +102,4 @@ const ConfigVision: FC<Props> = ({
     </Field>
   )
 }
-export default React.memo(ConfigVision)
+export default memo(ConfigVision)

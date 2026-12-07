@@ -1,5 +1,5 @@
 import type { FileTypeSelectOption } from './types'
-import * as React from 'react'
+import { memo } from 'react'
 import Badge from '@/app/components/base/badge'
 import InputTypeIcon from './input-type-icon'
 
@@ -17,4 +17,4 @@ const Option = ({ option }: OptionProps) => {
   )
 }
 
-export default React.memo(Option)
+export default memo(Option)

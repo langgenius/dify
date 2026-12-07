@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import type { MetadataItemWithEdit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { UpdateType } from '../types'
 import EditedBeacon from './edited-beacon'
@@ -63,4 +62,4 @@ const EditMetadatabatchItem: FC<Props> = ({ payload, onChange, onRemove, onReset
     </div>
   )
 }
-export default React.memo(EditMetadatabatchItem)
+export default memo(EditMetadatabatchItem)

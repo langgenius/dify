@@ -1,10 +1,10 @@
 'use client'
+import type { MouseEvent } from 'react'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
@@ -35,7 +35,7 @@ const FieldItem = ({
   const fieldNameId = useId()
 
   const handleOnClickEdit = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       if (readonly) return
       onClickEdit(payload.variable)
@@ -44,7 +44,7 @@ const FieldItem = ({
   )
 
   const handleRemove = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       if (readonly) return
       onRemove(index)
@@ -151,4 +151,4 @@ const FieldItem = ({
     </div>
   )
 }
-export default React.memo(FieldItem)
+export default memo(FieldItem)

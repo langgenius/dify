@@ -2,7 +2,7 @@
 import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getVectorSpaceQuota } from '../quota'
 import UsageInfo from '../usage-info'
@@ -50,4 +50,4 @@ const VectorSpaceInfo: FC<Props> = ({ className, isSandboxPlan, vectorSpace }) =
     />
   )
 }
-export default React.memo(VectorSpaceInfo)
+export default memo(VectorSpaceInfo)

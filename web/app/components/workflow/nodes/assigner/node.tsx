@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import type { AssignerNodeType } from './types'
 import type { OperationName } from './utils'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import Badge from '@/app/components/base/badge'
@@ -96,4 +96,4 @@ const NodeComponent: FC<NodeProps<AssignerNodeType>> = ({ data }) => {
   )
 }
 
-export default React.memo(NodeComponent)
+export default memo(NodeComponent)

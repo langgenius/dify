@@ -1,10 +1,9 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, JSX, MouseEvent as ReactMouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
 
@@ -13,8 +12,8 @@ type Props = Readonly<{
   height: number
   minHeight: number
   onHeightChange: (height: number) => void
-  children: React.JSX.Element
-  footer?: React.JSX.Element
+  children: JSX.Element
+  footer?: JSX.Element
   hideResize?: boolean
 }>
 
@@ -39,7 +38,7 @@ const PromptEditorHeightResizeWrap: FC<Props> = ({
   const [oldHeight, setOldHeight] = useState(height)
 
   const handleStartResize = useCallback(
-    (e: React.MouseEvent<HTMLElement>) => {
+    (e: ReactMouseEvent<HTMLElement>) => {
       didDragRef.current = false
       setClientY(e.clientY)
       setIsResizing(true)
@@ -143,4 +142,4 @@ const PromptEditorHeightResizeWrap: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(PromptEditorHeightResizeWrap)
+export default memo(PromptEditorHeightResizeWrap)

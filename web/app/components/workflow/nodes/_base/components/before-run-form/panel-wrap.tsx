@@ -1,6 +1,6 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import type { FC, ReactNode } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const i18nPrefix = 'singleRun'
@@ -8,7 +8,7 @@ const i18nPrefix = 'singleRun'
 type Props = Readonly<{
   nodeName: string
   onHide: () => void
-  children: React.ReactNode
+  children: ReactNode
 }>
 
 const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
@@ -36,4 +36,4 @@ const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
     </div>
   )
 }
-export default React.memo(PanelWrap)
+export default memo(PanelWrap)

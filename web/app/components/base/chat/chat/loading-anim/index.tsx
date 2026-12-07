@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import s from './style.module.css'
 
 type ILoadingAnimProps = {
@@ -11,4 +11,4 @@ type ILoadingAnimProps = {
 const LoadingAnim: FC<ILoadingAnimProps> = ({ type }) => {
   return <div className={cn(s['dot-flashing'], s[type])} />
 }
-export default React.memo(LoadingAnim)
+export default memo(LoadingAnim)

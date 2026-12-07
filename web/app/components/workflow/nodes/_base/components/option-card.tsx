@@ -4,8 +4,7 @@ import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId } from 'react'
 
 const variants = cva([], {
   variants: {
@@ -40,7 +39,7 @@ const OptionCard: FC<Props> = ({
   align = 'center',
   tooltip,
 }) => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   const handleSelect = useCallback(() => {
     if (selected || disabled) return
@@ -86,4 +85,4 @@ const OptionCard: FC<Props> = ({
   )
 }
 
-export default React.memo(OptionCard)
+export default memo(OptionCard)

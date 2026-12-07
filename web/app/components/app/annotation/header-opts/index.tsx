@@ -11,8 +11,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { noop, useMutation, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { jsonToCSV } from 'react-papaparse'
 import { useLocale } from '#i18n'
@@ -147,13 +146,13 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
       },
     }),
   )
-  const handleShowBulkImportModal = React.useCallback(() => {
+  const handleShowBulkImportModal = useCallback(() => {
     setShowBulkImportModal(true)
   }, [])
-  const handleClearAll = React.useCallback(() => {
+  const handleClearAll = useCallback(() => {
     setShowClearConfirm(true)
   }, [])
-  const handleExportJsonl = React.useCallback(() => {
+  const handleExportJsonl = useCallback(() => {
     downloadAnnotationJsonl(list, locale)
   }, [list, locale])
 
@@ -201,4 +200,4 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
     </div>
   )
 }
-export default React.memo(HeaderOptions)
+export default memo(HeaderOptions)

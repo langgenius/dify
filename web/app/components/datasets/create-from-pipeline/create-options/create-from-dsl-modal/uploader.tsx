@@ -4,8 +4,7 @@ import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatFileSize } from '@/utils/format'
 
@@ -94,4 +93,4 @@ const Uploader: FC<Props> = ({ file, updateFile, className }) => {
     </div>
   )
 }
-export default React.memo(Uploader)
+export default memo(Uploader)

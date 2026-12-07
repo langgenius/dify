@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import Input from './text-input'
 
 type Props = Readonly<{
@@ -28,7 +28,7 @@ const Field: FC<Props> = ({
   isNumber = false,
   tooltip,
 }) => {
-  const labelId = React.useId()
+  const labelId = useId()
 
   return (
     <div className={cn(className)}>
@@ -58,4 +58,4 @@ const Field: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

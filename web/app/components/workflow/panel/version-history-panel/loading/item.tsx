@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type ItemProps = {
   titleWidth: string
@@ -37,4 +37,4 @@ const Item: FC<ItemProps> = ({ titleWidth, releaseNotesWidth, isFirst, isLast })
   )
 }
 
-export default React.memo(Item)
+export default memo(Item)

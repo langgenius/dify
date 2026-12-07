@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -257,4 +256,4 @@ const JinaReader: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(JinaReader)
+export default memo(JinaReader)

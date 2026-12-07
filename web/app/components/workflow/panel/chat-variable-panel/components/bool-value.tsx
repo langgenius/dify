@@ -1,7 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import OptionCard from '../../../nodes/_base/components/option-card'
 
 type Props = Readonly<{
@@ -40,4 +39,4 @@ const BoolValue: FC<Props> = ({ value, onChange, disabled }) => {
     </div>
   )
 }
-export default React.memo(BoolValue)
+export default memo(BoolValue)

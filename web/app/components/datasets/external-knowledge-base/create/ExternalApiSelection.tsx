@@ -1,11 +1,11 @@
 'use client'
 
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ExternalApiDialogContent } from '@/app/components/datasets/external-api/external-api-modal/dialog-content'
@@ -20,7 +20,7 @@ type ExternalApiSelectionProps = {
   onChange: (data: { external_knowledge_api_id?: string; external_knowledge_id?: string }) => void
 }
 
-const ExternalApiSelection: React.FC<ExternalApiSelectionProps> = ({
+const ExternalApiSelection: FC<ExternalApiSelectionProps> = ({
   external_knowledge_api_id,
   external_knowledge_id,
   onChange,

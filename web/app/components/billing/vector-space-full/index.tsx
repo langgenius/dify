@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import { consoleQuery } from '@/service/console'
@@ -46,4 +46,4 @@ const VectorSpaceFull: FC = () => {
     </GridMask>
   )
 }
-export default React.memo(VectorSpaceFull)
+export default memo(VectorSpaceFull)

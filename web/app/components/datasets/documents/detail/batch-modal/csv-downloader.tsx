@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LanguagesSupported } from '@/i18n/language'
@@ -106,4 +106,4 @@ const CSVDownload: FC<{ docForm: ChunkingMode }> = ({ docForm }) => {
     </div>
   )
 }
-export default React.memo(CSVDownload)
+export default memo(CSVDownload)

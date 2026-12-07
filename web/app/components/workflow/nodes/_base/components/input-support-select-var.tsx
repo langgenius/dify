@@ -7,8 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useEffect, useEffectEvent } from 'react'
+import { memo, useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -145,4 +144,4 @@ const Editor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Editor)
+export default memo(Editor)

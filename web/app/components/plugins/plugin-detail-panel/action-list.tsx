@@ -1,6 +1,5 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ToolItem from '@/app/components/tools/provider/tool-item'

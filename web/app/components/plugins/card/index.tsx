@@ -1,8 +1,9 @@
 'use client'
+import type { ReactNode } from 'react'
 import type { Plugin } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from '#i18n'
 import { useGetLanguage } from '@/context/i18n'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
@@ -29,12 +30,12 @@ export type CardPayload = Omit<Plugin, 'icon' | 'icon_dark'> & {
 type Props = Readonly<{
   className?: string
   payload: CardPayload
-  titleLeft?: React.ReactNode
+  titleLeft?: ReactNode
   installed?: boolean
   installFailed?: boolean
   hideCornerMark?: boolean
   descriptionLineRows?: number
-  footer?: React.ReactNode
+  footer?: ReactNode
   isLoading?: boolean
   loadingFileName?: string
   limitedInstall?: boolean
@@ -259,4 +260,4 @@ const Card = ({
   )
 }
 
-export default React.memo(Card)
+export default memo(Card)

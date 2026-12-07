@@ -10,8 +10,7 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { clone } from 'es-toolkit/object'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import Config from '@/app/components/app/configuration/config'
 import Debug from '@/app/components/app/configuration/debug'
 import { FeaturesProvider } from '@/app/components/base/features/context'
@@ -643,4 +642,4 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
     </ContextSelectorProvider>
   )
 }
-export default React.memo(BasicAppPreview)
+export default memo(BasicAppPreview)

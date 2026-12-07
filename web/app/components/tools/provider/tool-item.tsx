@@ -1,7 +1,6 @@
 'use client'
 import type { Collection, Tool } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useState } from 'react'
 import { useLocale } from '#i18n'
 import SettingBuiltInTool from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'

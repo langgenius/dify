@@ -1,13 +1,13 @@
 'use client'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
+import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { Suspense, useId, useRef } from 'react'
+import { lazy, memo, Suspense, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TrialAppAccessBoundary from '@/features/app-access-error/trial-boundary'
@@ -16,7 +16,7 @@ import AppInfo from './app-info'
 import Preview from './preview'
 import { TypeEnum } from './types'
 
-const App = React.lazy(() => import('./app'))
+const App = lazy(() => import('./app'))
 
 type Props = Readonly<{
   open?: boolean
@@ -42,7 +42,7 @@ function TryAppContent({
   onClose,
   onCreate,
   detailTabRef,
-}: Props & { detailTabRef: React.RefObject<HTMLButtonElement | null> }) {
+}: Props & { detailTabRef: RefObject<HTMLButtonElement | null> }) {
   const { t } = useTranslation(['common', 'explore'])
   const {
     data: appDetail,
@@ -260,4 +260,4 @@ function TryApp({ open = true, ...props }: Props) {
     </Dialog>
   )
 }
-export default React.memo(TryApp)
+export default memo(TryApp)

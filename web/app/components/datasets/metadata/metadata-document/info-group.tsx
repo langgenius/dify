@@ -1,10 +1,10 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { useRouter } from '@/next/navigation'
@@ -21,7 +21,7 @@ type Props = Readonly<{
   title?: string
   uppercaseTitle?: boolean
   titleTooltip?: string
-  headerRight?: React.ReactNode
+  headerRight?: ReactNode
   contentClassName?: string
   list: MetadataItemWithValue[]
   isEdit?: boolean
@@ -47,7 +47,7 @@ const InfoGroup: FC<Props> = ({
   onSelect,
   onAdd,
 }) => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   const router = useRouter()
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -135,4 +135,4 @@ const InfoGroup: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(InfoGroup)
+export default memo(InfoGroup)

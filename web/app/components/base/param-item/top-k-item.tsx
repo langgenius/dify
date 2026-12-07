@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { env } from '@/env'
 import ParamItem from '.'
@@ -50,4 +50,4 @@ const TopKItem: FC<Props> = ({
     />
   )
 }
-export default React.memo(TopKItem)
+export default memo(TopKItem)

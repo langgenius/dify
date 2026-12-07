@@ -5,8 +5,7 @@ import type { FC } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -104,4 +103,4 @@ const DatasetList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(DatasetList)
+export default memo(DatasetList)

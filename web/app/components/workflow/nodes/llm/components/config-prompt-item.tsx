@@ -3,8 +3,7 @@ import type { SelectorParam } from 'i18next'
 import type { FC } from 'react'
 import type { ModelConfig, Node, NodeOutPutVar, PromptItem, Variable } from '../../../types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
@@ -161,4 +160,4 @@ const ConfigPromptItem: FC<Props> = ({
     />
   )
 }
-export default React.memo(ConfigPromptItem)
+export default memo(ConfigPromptItem)

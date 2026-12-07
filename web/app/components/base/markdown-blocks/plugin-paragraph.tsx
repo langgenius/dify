@@ -1,7 +1,7 @@
+import type { FC, ReactNode } from 'react'
 import type { ExtraProps } from 'streamdown'
 import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useMemo } from 'react'
 import ImageGallery from '@/app/components/base/image-gallery'
 import { useObjectUrl } from '@/hooks/use-object-url'
@@ -11,10 +11,10 @@ import { getMarkdownImageURL, hasImageChild } from './utils'
 type PluginParagraphProps = {
   pluginInfo?: SimplePluginInfo
   node?: ExtraProps['node']
-  children?: React.ReactNode
+  children?: ReactNode
 }
 
-export const PluginParagraph: React.FC<PluginParagraphProps> = ({ pluginInfo, node, children }) => {
+export const PluginParagraph: FC<PluginParagraphProps> = ({ pluginInfo, node, children }) => {
   const { pluginUniqueIdentifier, pluginId } = pluginInfo || {}
   const childrenNode = node?.children
   const firstChild = childrenNode?.[0]

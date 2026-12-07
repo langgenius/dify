@@ -1,6 +1,5 @@
 'use client'
 import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'

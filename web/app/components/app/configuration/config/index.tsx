@@ -3,7 +3,7 @@
 import type { FC } from 'react'
 import type { ModelConfig, PromptVariable } from '@/models/debug'
 import { produce } from 'immer'
-import * as React from 'react'
+import { memo } from 'react'
 import ConfigPrompt from '@/app/components/app/configuration/config-prompt'
 import ConfigVar from '@/app/components/app/configuration/config-var'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
@@ -100,4 +100,4 @@ const Config: FC = () => {
     </>
   )
 }
-export default React.memo(Config)
+export default memo(Config)

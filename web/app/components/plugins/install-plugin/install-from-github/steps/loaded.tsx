@@ -1,10 +1,10 @@
 'use client'
 
+import type { FC } from 'react'
 import type { Plugin, PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -31,7 +31,7 @@ type LoadedProps = {
 
 const i18nPrefix = 'installModal'
 
-const Loaded: React.FC<LoadedProps> = ({
+const Loaded: FC<LoadedProps> = ({
   updatePayload,
   uniqueIdentifier,
   payload,
@@ -44,7 +44,7 @@ const Loaded: React.FC<LoadedProps> = ({
   onFailed,
 }) => {
   const { t } = useTranslation(['plugin'])
-  const installButtonLabelId = React.useId()
+  const installButtonLabelId = useId()
   const toInstallVersion = payload.version
   const pluginId = (payload as Plugin).plugin_id
   const { installedInfo, isLoading } = useCheckInstalled({
@@ -56,7 +56,7 @@ const Loaded: React.FC<LoadedProps> = ({
   const installedUniqueIdentifier = installedInfoPayload?.uniqueIdentifier
   const hasInstalled = !!installedVersion
 
-  const [isInstalling, setIsInstalling] = React.useState(false)
+  const [isInstalling, setIsInstalling] = useState(false)
   const { mutateAsync: installPackageFromGitHub } = useMutation(
     consoleQuery.workspaces.current.plugin.install.github.post.mutationOptions(),
   )

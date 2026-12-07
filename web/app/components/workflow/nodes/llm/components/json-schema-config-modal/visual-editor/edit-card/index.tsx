@@ -1,11 +1,10 @@
-import type { FC } from 'react'
+import type { ChangeEvent, FC } from 'react'
 import type { SchemaEnumType } from '../../../../types'
 import type { AdvancedOptionsType } from './advanced-options'
 import type { TypeItem } from './type-selector'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useUnmount } from 'ahooks'
-import * as React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
@@ -137,7 +136,7 @@ const EditCard: FC<EditCardProps> = ({ fields, depth, path, parentPath }) => {
     emit('fieldChange', { path, parentPath, oldFields: fields, fields: currentFields })
   }, [emit, path, parentPath, fields, currentFields])
 
-  const handlePropertyNameChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePropertyNameChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     // fix: when user add name contains space, the variable reference will not work
     setCurrentFields((prev) => ({ ...prev, name: e.target.value?.trim() }))
   }, [])
@@ -162,7 +161,7 @@ const EditCard: FC<EditCardProps> = ({ fields, depth, path, parentPath }) => {
     emitPropertyRequiredToggle()
   }, [isAdvancedEditing, emitPropertyRequiredToggle])
 
-  const handleDescriptionChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDescriptionChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     setCurrentFields((prev) => ({ ...prev, description: e.target.value }))
   }, [])
 

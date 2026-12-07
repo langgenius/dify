@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IModalFootProps = {
@@ -23,4 +23,4 @@ const ModalFoot: FC<IModalFootProps> = ({ onConfirm, onCancel, confirmType = 'bu
     </div>
   )
 }
-export default React.memo(ModalFoot)
+export default memo(ModalFoot)

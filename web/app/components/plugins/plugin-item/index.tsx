@@ -4,8 +4,7 @@ import type { PluginDetail } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
@@ -93,7 +92,7 @@ const PluginItem: FC<Props> = ({
 
   const getValueFromI18nObject = useRenderI18nObject()
   const title = getValueFromI18nObject(label)
-  const titleId = React.useId()
+  const titleId = useId()
   const descriptionText = getValueFromI18nObject(description)
   const marketplace = useMarketplace()
   return (
@@ -293,4 +292,4 @@ const PluginItem: FC<Props> = ({
   )
 }
 
-export default React.memo(PluginItem)
+export default memo(PluginItem)

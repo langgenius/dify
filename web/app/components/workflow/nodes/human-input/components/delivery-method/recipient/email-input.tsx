@@ -1,4 +1,5 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ChangeEvent, KeyboardEvent } from 'react'
 import type { Recipient as RecipientItem } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -7,7 +8,6 @@ import {
   PopoverPortal,
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmailItem from './email-item'
@@ -59,7 +59,7 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
     inputRef.current?.focus()
   }
 
-  const handleValueChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleValueChange = (e: ChangeEvent<HTMLInputElement>) => {
     setSearchKey(e.target.value)
     if (e.target.value.trim() === '') {
       setOpen(false)
@@ -99,7 +99,7 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
     handleEmailAdd()
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation()
 
     if (e.key === 'Tab') {

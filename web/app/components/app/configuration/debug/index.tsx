@@ -23,8 +23,7 @@ import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { cloneDeep } from 'es-toolkit/object'
 import { produce, setAutoFreeze } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ChatUserInput from '@/app/components/app/configuration/debug/chat-user-input'
 import PromptValuePanel from '@/app/components/app/configuration/prompt-value-panel'
@@ -111,7 +110,7 @@ const Debug: FC<IDebug> = ({
     useBoolean(false)
   const [isShowCannotQueryDataset, setShowCannotQueryDataset] = useState(false)
 
-  const debugWithSingleModelRef = React.useRef<DebugWithSingleModelRefType>(null!)
+  const debugWithSingleModelRef = useRef<DebugWithSingleModelRefType>(null!)
   const handleClearConversation = () => {
     debugWithSingleModelRef.current?.handleRestart()
   }
@@ -643,4 +642,4 @@ const Debug: FC<IDebug> = ({
     </>
   )
 }
-export default React.memo(Debug)
+export default memo(Debug)

@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -32,4 +31,4 @@ const ExpandBtn: FC<Props> = ({ isExpand, onExpandChange }) => {
     </IconButton>
   )
 }
-export default React.memo(ExpandBtn)
+export default memo(ExpandBtn)

@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AUTO_UPDATE_MODE } from './types'
 
@@ -13,4 +13,4 @@ const NoPluginSelected: FC<Props> = ({ updateMode }) => {
   const text = `${t(($) => $[`autoUpdate.upgradeModePlaceholder.${updateMode === AUTO_UPDATE_MODE.partial ? 'partial' : 'exclude'}`], { ns: 'plugin' })}`
   return <div className="text-center system-xs-regular text-text-tertiary">{text}</div>
 }
-export default React.memo(NoPluginSelected)
+export default memo(NoPluginSelected)

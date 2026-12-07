@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
@@ -47,4 +47,4 @@ const HistoryPanel: FC<Props> = ({ showWarning, onShowEditModal }) => {
     </Panel>
   )
 }
-export default React.memo(HistoryPanel)
+export default memo(HistoryPanel)

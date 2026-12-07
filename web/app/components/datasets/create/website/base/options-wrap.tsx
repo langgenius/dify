@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { memo, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const I18N_PREFIX = 'stepOne.website'
 
 type Props = Readonly<{
   className?: string
-  children: React.ReactNode
+  children: ReactNode
   controlFoldOptions?: number
 }>
 
@@ -50,4 +49,4 @@ const OptionsWrap: FC<Props> = ({ className = '', children, controlFoldOptions }
     </div>
   )
 }
-export default React.memo(OptionsWrap)
+export default memo(OptionsWrap)

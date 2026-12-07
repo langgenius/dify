@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getCountQuota } from '../quota'
@@ -28,4 +28,4 @@ const Usage: FC<Props> = ({ className }) => {
     />
   )
 }
-export default React.memo(Usage)
+export default memo(Usage)

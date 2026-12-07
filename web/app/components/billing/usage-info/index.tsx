@@ -5,7 +5,7 @@ import type { BillingQuota } from '../quota'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -42,7 +42,7 @@ const UsageInfo: FC<Props> = ({
   isSandboxPlan = false,
   usageUnknown = false,
 }) => {
-  const labelId = React.useId()
+  const labelId = useId()
 
   const { t } = useTranslation(['billing'])
   const { usage, limit, resetInDays } = quota
@@ -175,4 +175,4 @@ const UsageInfo: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(UsageInfo)
+export default memo(UsageInfo)

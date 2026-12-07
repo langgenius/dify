@@ -3,8 +3,7 @@ import type { FC } from 'react'
 import type { InputVar } from '../../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RETRIEVAL_OUTPUT_STRUCT } from '@/app/components/workflow/constants'
 import { InputVarType } from '@/app/components/workflow/types'
@@ -107,4 +106,4 @@ const Form: FC<Props> = ({ className, label, inputs, values, onChange }) => {
     </div>
   )
 }
-export default React.memo(Form)
+export default memo(Form)

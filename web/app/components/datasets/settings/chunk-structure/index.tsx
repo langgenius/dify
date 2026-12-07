@@ -1,6 +1,6 @@
 import type { ChunkingMode } from '@/models/datasets'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import OptionCard from '../option-card'
 import { useChunkStructure } from './hooks'
@@ -39,4 +39,4 @@ const ChunkStructure = ({ chunkStructure }: ChunkStructureProps) => {
   )
 }
 
-export default React.memo(ChunkStructure)
+export default memo(ChunkStructure)

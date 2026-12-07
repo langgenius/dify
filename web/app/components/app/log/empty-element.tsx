@@ -4,7 +4,7 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import type { FC, SVGProps } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -90,4 +90,4 @@ const EmptyElement: FC<{ appDetail: AppDetailWithSite }> = ({ appDetail }) => {
   )
 }
 
-export default React.memo(EmptyElement)
+export default memo(EmptyElement)

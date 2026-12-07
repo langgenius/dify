@@ -9,7 +9,7 @@ import {
   SliderTrack,
   SliderValue,
 } from '@langgenius/dify-ui/slider'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -74,4 +74,4 @@ const ScoreSlider: FC<Props> = ({ className, value, onChange }) => {
     </div>
   )
 }
-export default React.memo(ScoreSlider)
+export default memo(ScoreSlider)

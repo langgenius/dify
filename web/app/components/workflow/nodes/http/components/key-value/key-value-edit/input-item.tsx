@@ -1,9 +1,8 @@
 'use client'
-import type { FC } from 'react'
+import type { FC, MouseEvent } from 'react'
 import type { Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
@@ -53,7 +52,7 @@ const InputItem: FC<Props> = ({
   })
 
   const handleRemove = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       onRemove?.()
     },
@@ -120,4 +119,4 @@ const InputItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(InputItem)
+export default memo(InputItem)

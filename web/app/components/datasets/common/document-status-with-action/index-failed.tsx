@@ -2,7 +2,6 @@
 import type { FC } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
 import { useEffect, useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
 import { reportRequestError } from '@/app/query-error-toast'

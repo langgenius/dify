@@ -6,8 +6,7 @@ import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -371,4 +370,4 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     </>
   )
 }
-export default React.memo(GenerationItem)
+export default memo(GenerationItem)

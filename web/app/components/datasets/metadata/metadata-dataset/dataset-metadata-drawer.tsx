@@ -38,8 +38,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Input } from '@langgenius/dify-ui/input'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useHover } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateMetadataModal } from '@/app/components/datasets/metadata/metadata-dataset/create-metadata-modal'
 import { toast } from '@/app/notifications'
@@ -254,7 +253,7 @@ function DatasetMetadataDrawerContent({
   onRename,
   onRemove,
 }: Omit<Props, 'open' | 'onClose'>) {
-  const builtInLabelId = React.useId()
+  const builtInLabelId = useId()
 
   const { t } = useTranslation(['common', 'dataset'])
   const [isShowRenameModal, setIsShowRenameModal] = useState(false)
@@ -389,4 +388,4 @@ function DatasetMetadataDrawerContent({
     </>
   )
 }
-export default React.memo(DatasetMetadataDrawer)
+export default memo(DatasetMetadataDrawer)

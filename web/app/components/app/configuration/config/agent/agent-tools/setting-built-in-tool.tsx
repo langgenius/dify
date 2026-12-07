@@ -19,8 +19,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useState } from 'react'
+import { Fragment, memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -250,7 +249,7 @@ function SettingBuiltInToolContent({
         [FormTypeEnum.checkbox],
         (schema, { value, onChange, readonly: fieldReadonly }) => {
           if (schema.show_on.some((condition) => value[condition.variable] !== condition.value))
-            return <React.Fragment key={schema.variable} />
+            return <Fragment key={schema.variable} />
           const label = schema.label[language] || schema.label.en_US
           const tooltip = schema.tooltip?.[language] || schema.tooltip?.en_US
           return (
@@ -408,4 +407,4 @@ function SettingBuiltInToolContent({
     </>
   )
 }
-export default React.memo(SettingBuiltInTool)
+export default memo(SettingBuiltInTool)

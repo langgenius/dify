@@ -10,8 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -165,4 +164,4 @@ const ConfigParamModal: FC<Props> = ({
     </Dialog>
   )
 }
-export default React.memo(ConfigParamModal)
+export default memo(ConfigParamModal)

@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useIsMutating, useMutation } from '@tanstack/react-query'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge/index'
 import Card from '@/app/components/plugins/card'
@@ -50,7 +50,7 @@ const UpdateFromMarketplaceContent = ({
 }: Props) => {
   const { originalPackageInfo, targetPackageInfo } = payload
   const { t } = useTranslation(['common', 'plugin'])
-  const upgradeButtonLabelId = React.useId()
+  const upgradeButtonLabelId = useId()
   const { getIconUrl } = useGetIcon()
   const icon = getIconUrl(originalPackageInfo.payload.icon)
 

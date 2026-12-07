@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import type { StartNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputVarTypeIcon from '../_base/components/input-var-type-icon'
 
@@ -46,4 +46,4 @@ const Node: FC<NodeProps<StartNodeType>> = ({ data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

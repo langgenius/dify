@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { formatNumber } from '@/utils/format'
 
 type Props = Readonly<{
@@ -15,6 +15,6 @@ const DownloadCountComponent = ({ downloadCount }: Props) => {
 }
 
 // Memoize to prevent unnecessary re-renders
-const DownloadCount = React.memo(DownloadCountComponent)
+const DownloadCount = memo(DownloadCountComponent)
 
 export default DownloadCount

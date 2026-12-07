@@ -1,5 +1,5 @@
 'use client'
-import * as React from 'react'
+import { memo } from 'react'
 import HumanInputV2Form from '@/features/human-input/public/form'
 import { useParams } from '@/next/navigation'
 
@@ -9,4 +9,4 @@ const FormContent = () => {
   return <HumanInputV2Form key={token} token={token} />
 }
 
-export default React.memo(FormContent)
+export default memo(FormContent)

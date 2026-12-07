@@ -7,8 +7,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ListNoDataPlaceholder from '@/app/components/workflow/nodes/_base/components/list-no-data-placeholder'
@@ -287,4 +286,4 @@ const VarList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarList)
+export default memo(VarList)

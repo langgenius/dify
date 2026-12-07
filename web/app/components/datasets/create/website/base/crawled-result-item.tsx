@@ -4,7 +4,7 @@ import type { CrawlResultItem as CrawlResultItemType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = Readonly<{
@@ -23,7 +23,7 @@ const CrawledResultItem: FC<Props> = ({
   onPreview,
 }) => {
   const { t } = useTranslation(['datasetCreation'])
-  const controlId = React.useId()
+  const controlId = useId()
   return (
     <div
       className={cn(
@@ -58,4 +58,4 @@ const CrawledResultItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(CrawledResultItem)
+export default memo(CrawledResultItem)

@@ -1,8 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 
 type Option = {
   value: string
@@ -58,4 +57,4 @@ const RadioGroup: FC<Props> = ({ options, value, onChange }) => {
     </div>
   )
 }
-export default React.memo(RadioGroup)
+export default memo(RadioGroup)

@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
+import { memo } from 'react'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import {
   isFileFormInput,
@@ -119,4 +119,4 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
   return null
 }
 
-export default React.memo(HumanInputFieldRenderer)
+export default memo(HumanInputFieldRenderer)

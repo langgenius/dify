@@ -7,8 +7,7 @@ import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   createDefaultParagraphFormInput,
@@ -204,4 +203,4 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
   )
 }
 
-export default React.memo(HITLInputComponentUI)
+export default memo(HITLInputComponentUI)

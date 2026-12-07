@@ -14,8 +14,7 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
 // Tiny utility to judge whether a cell value is effectively present
@@ -369,4 +368,4 @@ const GenericTable: FC<GenericTableProps> = ({
   )
 }
 
-export default React.memo(GenericTable)
+export default memo(GenericTable)

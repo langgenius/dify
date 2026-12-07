@@ -6,8 +6,7 @@ import type { NodeTracing } from '@/types/workflow'
 import { zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath } from '@dify/contracts/api/console/apps/zod.gen'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import {
   getExternalAgentInvocationId,
@@ -65,7 +64,7 @@ const LastRun: FC<Props> = ({
   const isOneStepRunFailed = oneStepRunRunningStatus === NodeRunningStatus.Failed
   // hide page and return to page would lost the oneStepRunRunningStatus
   const [hidePageOneStepFinishedStatus, setHidePageOneStepFinishedStatus] =
-    React.useState<NodeRunningStatus | null>(() =>
+    useState<NodeRunningStatus | null>(() =>
       isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
     )
   const [pageHasHide, setPageHasHide] = useState(false)
@@ -240,4 +239,4 @@ const LastRun: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(LastRun)
+export default memo(LastRun)

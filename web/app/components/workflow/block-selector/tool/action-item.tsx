@@ -7,8 +7,7 @@ import type { Tool } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useGetLanguage } from '@/context/i18n'
@@ -60,7 +59,7 @@ const ToolItem: FC<Props> = ({
   const { t } = useTranslation(['tools'])
 
   const language = useGetLanguage()
-  const previewDescriptionId = React.useId()
+  const previewDescriptionId = useId()
   const previewDescription = payload.description[language]
   const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
     return normalizeProviderIcon(provider.icon) ?? provider.icon
@@ -170,4 +169,4 @@ export function ToolActionPreviewCard({ payload }: ToolActionPreviewCardProps) {
   )
 }
 
-export default React.memo(ToolItem)
+export default memo(ToolItem)

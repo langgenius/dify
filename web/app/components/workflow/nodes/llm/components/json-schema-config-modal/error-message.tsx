@@ -1,11 +1,11 @@
-import type { FC } from 'react'
+import type { FC, HTMLAttributes } from 'react'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type ErrorMessageProps = {
   message: string
-} & React.HTMLAttributes<HTMLDivElement>
+} & HTMLAttributes<HTMLDivElement>
 
 const ErrorMessage: FC<ErrorMessageProps> = ({ message, className }) => {
   return (
@@ -17,4 +17,4 @@ const ErrorMessage: FC<ErrorMessageProps> = ({ message, className }) => {
   )
 }
 
-export default React.memo(ErrorMessage)
+export default memo(ErrorMessage)

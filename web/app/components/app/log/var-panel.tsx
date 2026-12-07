@@ -2,8 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 
@@ -80,4 +79,4 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
     </div>
   )
 }
-export default React.memo(VarPanel)
+export default memo(VarPanel)

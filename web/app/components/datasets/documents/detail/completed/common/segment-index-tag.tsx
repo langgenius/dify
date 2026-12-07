@@ -1,7 +1,6 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 
 type ISegmentIndexTagProps = {
   positionId?: string | number
@@ -43,4 +42,4 @@ export const SegmentIndexTag: FC<ISegmentIndexTagProps> = ({
 
 SegmentIndexTag.displayName = 'SegmentIndexTag'
 
-export default React.memo(SegmentIndexTag)
+export default memo(SegmentIndexTag)
