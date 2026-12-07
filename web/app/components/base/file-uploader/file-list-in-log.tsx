@@ -1,7 +1,6 @@
 import type { FileEntity } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiArrowRightSLine } from '@remixicon/react'
 import * as React from 'react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -103,9 +102,12 @@ const FileListInLog = ({
               {t(($) => $['runDetail.fileListDetail'], { ns: 'appLog' })}
             </div>
           )}
-          <RiArrowRightSLine
-            className={cn('size-4 text-text-tertiary', expanded && 'rotate-90')}
+          <span
             aria-hidden="true"
+            className={cn(
+              'i-ri-arrow-right-s-line size-4 text-text-tertiary',
+              expanded && 'rotate-90',
+            )}
           />
         </button>
       </div>

@@ -2,7 +2,6 @@ import type { FC } from 'react'
 import type { RoleName } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiMoreFill } from '@remixicon/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -62,7 +61,7 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
               ref={triggerRef}
               onClick={(e) => e.preventDefault()}
             >
-              <RiMoreFill className="size-3" />
+              <span aria-hidden="true" className="i-ri-more-fill size-3" />
             </button>
           }
         />
