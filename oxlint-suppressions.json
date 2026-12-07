@@ -3126,9 +3126,6 @@
     }
   },
   "web/features/dify-builder/__tests__/flows.spec.tsx": {
-    "typescript/no-base-to-string": {
-      "count": 2
-    },
     "vitest/no-conditional-expect": {
       "count": 10
     }
@@ -3148,28 +3145,13 @@
       "count": 1
     }
   },
-  "web/features/dify-builder/interactions/form/form.tsx": {
-    "typescript/no-base-to-string": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/interactions/form/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/features/dify-builder/interactions/optimistic-response.ts": {
-    "typescript/no-base-to-string": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/interactions/resource/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/model/use-model.ts": {
-    "typescript/no-base-to-string": {
       "count": 1
     }
   },
