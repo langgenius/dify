@@ -63,6 +63,18 @@ function PageActions({ entry }: { entry: NavigationEntry }) {
 
   return (
     <div className="-ms-2 mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 print:hidden">
+      <a
+        href={url}
+        rel="alternate"
+        type="text/markdown"
+        className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), pageActionClassName)}
+      >
+        <span
+          aria-hidden="true"
+          className="i-ri-markdown-line size-3.5 text-text-tertiary group-hover:text-text-secondary"
+        />
+        View as Markdown
+      </a>
       <Button
         variant="ghost"
         size="small"
@@ -84,18 +96,6 @@ function PageActions({ entry }: { entry: NavigationEntry }) {
       <span role="status" className="sr-only">
         {state === 'copied' ? 'Page copied as Markdown' : state === 'failed' ? 'Copy failed' : ''}
       </span>
-      <a
-        href={url}
-        rel="alternate"
-        type="text/markdown"
-        className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), pageActionClassName)}
-      >
-        <span
-          aria-hidden="true"
-          className="i-ri-markdown-line size-3.5 text-text-tertiary group-hover:text-text-secondary"
-        />
-        View as Markdown
-      </a>
     </div>
   )
 }

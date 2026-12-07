@@ -108,7 +108,7 @@ it('renders the native sign-in controls while the login probe is pending', async
 
   await expect.element(screen.getByRole('heading', { level: 1 })).toBeVisible()
   await expect.element(email).toHaveAttribute('type', 'email')
-  await expect.element(email).toHaveAttribute('autocomplete', 'email')
+  await expect.element(email).toHaveAttribute('autocomplete', 'username')
   await expect.element(password).toHaveAttribute('type', 'password')
   expect(navigation.router.replace).not.toHaveBeenCalled()
 
