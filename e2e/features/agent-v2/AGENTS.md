@@ -17,6 +17,7 @@ Cover user-observable Configure, Build draft, saved configuration, publish, Acce
 - `@external-model` — execution can call a real model provider.
 - `@external-tool` — execution can call a real third-party tool provider.
 - `@agent-backend-runtime` — execution requires the standalone `dify-agent` server and shellctl sandbox.
+- `@fake-model` — execution calls the scripted OpenAI-compatible fake model instead of a real provider, so model requests can be asserted deterministically.
 - `@web-app-runtime` — published Web app chat behavior.
 - `@service-api-runtime` — Backend service API chat behavior.
 - `@microphone` — isolated Chromium context with the fake audio fixture.

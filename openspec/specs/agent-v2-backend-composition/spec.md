@@ -97,6 +97,33 @@ Without a structured output contract, the run SHALL use text output. With a stru
 - **WHEN** the model receives validation feedback and supplies a conforming object on retry
 - **THEN** the successful result contains the corrected object, not the first candidate
 
+### Requirement: Trim the Model Surface for the Minimal Harness Profile
+
+An Agent App run whose harness profile is `minimal` SHALL offer the model exactly one callable tool, shell execution, and SHALL NOT offer shell job management, config CLI, plugin, core, knowledge, media, or structured-output tools even when the Agent configures them. Every model request in such a run SHALL include a token-only turn status receipt reporting the turn number, context occupancy, cumulative token counts, and elapsed time. The `standard` profile SHALL keep the full configured surface.
+
+#### Executable Scenarios
+
+```gherkin
+@agent-v2 @authenticated @agent-backend-runtime @fake-model
+Feature: Agent v2 minimal harness profile
+  Scenario: Switching an Agent v2 to the minimal harness profile runs with only the shell tool
+    Given I am signed in as the default E2E admin
+    And the fake model answers "Please reply with the test success marker." with "AGENT_E2E_PASS"
+    And an Agent v2 test agent using the fake model has been created via API
+    And the Agent v2 runtime backend is available
+    When I open the Agent v2 configure page
+    And I switch the Agent v2 harness profile to "Minimal"
+    Then I should see the Agent v2 minimal harness warning
+    And the Agent v2 configuration should be saved automatically
+    And the saved Agent v2 harness profile should be "minimal"
+    When I publish the Agent v2 draft
+    And I open the Agent v2 Web app URL
+    And I send an E2E message in the Agent v2 Web app
+    Then the Agent v2 Web app response should include the normal E2E marker
+    And the Agent v2 model request should offer only the "shell_run" tool
+    And the Agent v2 model request should carry a per-turn status receipt
+```
+
 ## Verification References
 
 - [Module tests](../../../dify-agent/tests/local/dify_agent/runtime/test_modules.py) and [runner tests](../../../dify-agent/tests/local/dify_agent/runtime/test_runner.py) for composition validation, input and structured output.
