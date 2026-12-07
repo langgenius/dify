@@ -1,4 +1,4 @@
-import { cn } from '@langgenius/dify-ui/cn'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { memo } from 'react'
 import DownloadCount from './base/download-count'
 
@@ -14,17 +14,10 @@ const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Pro
       <div className="flex min-h-7 items-center py-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 overflow-hidden">
           {tags.map((tag) => (
-            <div
-              key={tag}
-              className={cn(
-                'flex max-w-30 min-w-4.5 shrink-0 items-center justify-center gap-0.5 overflow-hidden rounded-[5px]',
-                'border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75',
-                'system-2xs-medium-uppercase text-text-tertiary',
-              )}
-            >
+            <Badge key={tag} className="max-w-30">
               <span className="i-ri-price-tag-3-line h-3 w-3 shrink-0 text-text-quaternary" />
               <span className="truncate">{tag}</span>
-            </div>
+            </Badge>
           ))}
         </div>
       </div>

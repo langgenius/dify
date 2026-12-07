@@ -7,6 +7,7 @@ import type {
 } from './components/external-agent-actions'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
@@ -232,9 +233,9 @@ function ExternalRosterSession() {
             >
               <span>{option.label}</span>
               {'count' in option && (
-                <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
+                <Badge size="xs" className="tabular-nums">
                   {option.count}
-                </span>
+                </Badge>
               )}
             </SegmentedControlItem>
           ))}

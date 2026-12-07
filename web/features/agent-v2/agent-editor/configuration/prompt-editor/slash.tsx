@@ -13,6 +13,7 @@ import type {
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
 import { useQuery } from '@tanstack/react-query'
@@ -674,9 +675,9 @@ function AgentPromptProviderToolRow({
             {providerLabel}
           </span>
           {selectedToolsCount > 0 && selectedToolsCount < provider.tools.length && (
-            <span className="ms-1.5 shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
+            <Badge size="xs" className="ms-1.5 tabular-nums">
               {selectedToolsCount}
-            </span>
+            </Badge>
           )}
         </span>
         <span className="shrink-0 system-xs-regular text-text-quaternary">{typeLabel}</span>

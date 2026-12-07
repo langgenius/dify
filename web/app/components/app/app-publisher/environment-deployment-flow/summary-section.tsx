@@ -5,6 +5,7 @@ import {
   DeploymentOperationStatus,
   DeploymentOperationType,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
@@ -153,9 +154,9 @@ export function PublisherEnvironmentSummarySection({
               </Tooltip>
             )}
             {isLatestVersion && (
-              <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-text-accent bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent">
+              <Badge tone="accent" size="xs">
                 {t(($) => $['overview.chip.latest'], { ns: 'deployments' })}
-              </span>
+              </Badge>
             )}
           </div>
           {publishedAt !== undefined && publishedBy && (

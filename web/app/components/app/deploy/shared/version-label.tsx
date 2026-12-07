@@ -1,6 +1,7 @@
 'use client'
 
 import type { WorkflowVersion } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import {
   Popover,
   PopoverContent,
@@ -81,11 +82,7 @@ export function VersionLabel({
           </div>
         </PopoverContent>
       </Popover>
-      {latest && (
-        <span className="inline-flex h-4.5 shrink-0 items-center rounded-[5px] border border-text-accent bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-accent">
-          {t(($) => $['overview.chip.latest'])}
-        </span>
-      )}
+      {latest && <Badge tone="accent">{t(($) => $['overview.chip.latest'])}</Badge>}
       {behind !== undefined && (
         <Tooltip>
           <TooltipTrigger

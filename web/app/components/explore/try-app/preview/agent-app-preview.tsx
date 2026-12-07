@@ -4,6 +4,7 @@ import type {
   AgentAppComposerResponse,
   TrialAppDetailResponse,
 } from '@dify/contracts/api/console/trial-apps/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -39,9 +40,7 @@ export default function AgentAppPreview({ appDetail, composer }: Props) {
             <h2 id={previewHeadingId} className="title-xl-semi-bold text-text-primary">
               {t(($) => $['agentDetail.configure.templatePreview.agentUI'])}
             </h2>
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary">
-              {t(($) => $['agentDetail.configure.rightPanel.preview'])}
-            </span>
+            <Badge size="xs">{t(($) => $['agentDetail.configure.rightPanel.preview'])}</Badge>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl bg-components-panel-bg p-6 shadow-xs">
             <div className="min-h-0 flex-1 overflow-y-auto wrap-break-word">

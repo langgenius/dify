@@ -3,6 +3,7 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { HumanInputV2Recipient } from '../types'
 import type { Node, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -841,12 +842,9 @@ const RecipientsContent = ({
                                 {contact?.name ?? item.label}
                               </span>
                               {showWorkspaceCount && (
-                                <span
-                                  id={workspaceCountId}
-                                  className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep"
-                                >
+                                <Badge id={workspaceCountId} size="xs">
                                   {workspaceContactCount}
-                                </span>
+                                </Badge>
                               )}
                             </span>
                             {isSpecialRecipient && (

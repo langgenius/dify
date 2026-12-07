@@ -3,6 +3,7 @@
 import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { RosterFilterValue } from './roster-filter'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { useQueryState } from 'nuqs'
@@ -42,9 +43,9 @@ function RosterFilterItem({ count, label, ref, value }: RosterFilterItemProps) {
     >
       <span>{label}</span>
       {count !== undefined && (
-        <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
-          <span className="min-w-px flex-1 text-center">{count}</span>
-        </span>
+        <Badge size="xs" className="tabular-nums">
+          {count}
+        </Badge>
       )}
     </SegmentedControlItem>
   )

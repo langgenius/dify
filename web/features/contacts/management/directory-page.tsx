@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -510,9 +511,9 @@ export function ContactsDirectoryPage() {
                 <SegmentedControlItem value={filter} className="gap-1 px-2.5">
                   <span>{t(($) => $[`filter.${filter}`])}</span>
                   {filter !== 'all' && (
-                    <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
+                    <Badge size="xs" className="tabular-nums">
                       {contactCounts[filter] ?? '—'}
-                    </span>
+                    </Badge>
                   )}
                 </SegmentedControlItem>
                 {index < filters.length - 1 && <SegmentedControlDivider />}

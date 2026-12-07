@@ -4,6 +4,7 @@ import type { ImBinding, ImIdentity } from '@dify/contracts/api/console/workspac
 import type { Ref } from 'react'
 import type { ContactView } from './types'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -579,9 +580,7 @@ function ContactIMChannels({
                         : t(($) => $['imBinding.identityUnavailable'])}
                     </span>
                     {context.imCentrallyManaged && binding?.scope === 'workspace' && (
-                      <span className="shrink-0 rounded-[5px] px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
-                        {t(($) => $['imBinding.customized'])}
-                      </span>
+                      <Badge size="xs">{t(($) => $['imBinding.customized'])}</Badge>
                     )}
                   </>
                 )}
@@ -778,9 +777,9 @@ function ContactProfile({
               </p>
             )}
           </div>
-          <span className="relative inline-flex min-w-4 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
+          <Badge size="xs" className="relative">
             {t(($) => $[`type.${contact.type}`])}
-          </span>
+          </Badge>
         </>
       ) : (
         <>
