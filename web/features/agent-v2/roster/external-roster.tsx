@@ -28,7 +28,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -114,7 +114,7 @@ function ExternalRosterSession() {
     void setFilters({ external_tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const trimmedKeyword = filters.external_keyword.trim().slice(0, 255)
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const keyword = trimmedKeyword ? delayedKeyword : ''
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({

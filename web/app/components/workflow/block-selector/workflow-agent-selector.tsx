@@ -9,7 +9,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -58,7 +58,7 @@ export function WorkflowAgentSelectorContent({
       setSearch(value)
     },
   })
-  const keyword = useDebounce(search.trim(), { wait: 300 })
+  const keyword = useDebouncedValue(search.trim(), 300)
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
