@@ -6,6 +6,7 @@
   "scripts": {
     "build": "vp build",
     "dev": "vp dev",
+    "export:package-docs": "vpx ./scripts/export-package-docs.ts",
     "test": "vp test run",
     "test:static": "node scripts/check-static-output.mjs",
     "type-check": "tsrs --noEmit",
