@@ -77,36 +77,6 @@ SCHEMA_MAPPERS: dict[str, dict[str, SchemaMapper]] = {
 }
 
 
-def _idempotent_insert_statement(
-    model: type[DeclarativeBase] | Any,
-    records: list[dict[str, Any]],
-    *,
-    dialect_name: str,
-) -> Any:
-    """Build a dialect-specific idempotent INSERT statement.
-
-    Preconditions: ``model`` is a mapped class with an ``id`` column and
-    ``records`` is non-empty with keys matching model columns.
-    ``dialect_name`` is ``session.get_bind().dialect.name``.
-
-    Postconditions: on MySQL the returned statement renders
-    ``INSERT ... ON DUPLICATE KEY UPDATE id = <table>.id`` — a no-op
-    assignment that skips duplicates while keeping truncation and invalid
-    value errors strict (unlike ``INSERT IGNORE``, which downgrades them to
-    warnings). MySQL's ON DUPLICATE KEY UPDATE fires on conflict with ANY
-    unique key, whereas the PostgreSQL branch only tolerates conflicts on
-    ``id``. On other dialects the returned statement is PostgreSQL's
-    ``INSERT ... ON CONFLICT (id) DO NOTHING``.
-    """
-    if dialect_name == "mysql":
-        stmt = mysql_insert(model).values(records)
-        # Assign id to itself: a no-op that absorbs duplicate-key conflicts
-        # without rewriting columns. Never use stmt.inserted.id here — when a
-        # different unique key collides, that would rewrite the primary key.
-        return stmt.on_duplicate_key_update(id=model.__table__.c.id)
-    return pg_insert(model).values(records).on_conflict_do_nothing(index_elements=["id"])
-
-
 @dataclass
 class RestoreResult:
     """Result of restoring a single workflow run."""
@@ -302,9 +272,11 @@ class WorkflowRunRestore:
         """
         Restore records to a table.
 
-        Uses dialect-specific idempotent inserts: ON CONFLICT (id) DO NOTHING
-        on PostgreSQL, and INSERT ... ON DUPLICATE KEY UPDATE id = id (a no-op
-        assignment) on MySQL.
+        Idempotency is by ``id`` only on both dialects: PostgreSQL uses
+        ON CONFLICT (id) DO NOTHING, and MySQL prefilters rows whose ``id``
+        already exists before a plain INSERT. Any other unique-key conflict
+        raises IntegrityError so the caller's restore transaction rolls back
+        and the archive log is kept for retry.
 
         Args:
             session: Database session
@@ -351,8 +323,7 @@ class WorkflowRunRestore:
                 ", ".join(sorted(unknown_fields)),
             )
 
-        dialect_name = session.get_bind().dialect.name
-        if dialect_name == "mysql":
+        if session.get_bind().dialect.name == "mysql":
             # PyMySQL sets CLIENT_FOUND_ROWS, so rowcount counts skipped
             # duplicates as affected. Count new rows explicitly instead.
             ids = [record["id"] for record in converted_records if record.get("id") is not None]
@@ -360,13 +331,13 @@ class WorkflowRunRestore:
             new_records = [r for r in converted_records if r.get("id") is None or r["id"] not in existing]
             if not new_records:
                 return 0
-            # A concurrent restore inserting the same ids between the check and
-            # the insert is absorbed by ON DUPLICATE KEY UPDATE and may overstate
-            # this informational count.
-            session.execute(_idempotent_insert_statement(model, new_records, dialect_name=dialect_name))
+            # A concurrent restore inserting the same ids between the prefilter
+            # and the insert raises a duplicate-key error and rolls back, which
+            # is safe to retry.
+            session.execute(mysql_insert(model).values(new_records))
             return len(new_records)
 
-        stmt = _idempotent_insert_statement(model, converted_records, dialect_name=dialect_name)
+        stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
         result = session.execute(stmt)
         return cast(CursorResult, result).rowcount or 0
 
