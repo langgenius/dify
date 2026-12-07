@@ -18,7 +18,7 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getEndUserSignInUrl } from '@/app/(auth)/signin/utils/end-user-login'
+import { getEndUserSignInUrl } from '@/app/(auth)/signin/_utils/end-user-login'
 import { validPassword } from '@/config'
 import { useCountdown } from '@/hooks/use-countdown'
 import useDocumentTitle from '@/hooks/use-document-title'
