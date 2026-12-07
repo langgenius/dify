@@ -6,6 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -175,35 +176,22 @@ const Item = ({
     return objStructuredOutput
   })()
 
-  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const leaveTimeout = useTimeout()
   const [isItemHovering, setIsItemHovering] = useState(false)
 
-  useEffect(() => {
-    return () => {
-      if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current)
-    }
-  }, [])
-
   const handleMouseEnter = () => {
-    if (leaveTimerRef.current !== null) {
-      clearTimeout(leaveTimerRef.current)
-      leaveTimerRef.current = null
-    }
+    leaveTimeout.clear()
     setIsItemHovering(true)
     onActivate?.()
   }
 
   const handleMouseLeave = () => {
-    if (leaveTimerRef.current !== null) {
-      clearTimeout(leaveTimerRef.current)
-      leaveTimerRef.current = null
-    }
     if (isObj || isStructureOutput) {
-      leaveTimerRef.current = setTimeout(() => {
-        leaveTimerRef.current = null
+      leaveTimeout.start(100, () => {
         setIsItemHovering(false)
-      }, 100)
+      })
     } else {
+      leaveTimeout.clear()
       setIsItemHovering(false)
     }
   }

@@ -2,7 +2,8 @@
 import type { StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useRef } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo } from 'react'
 import Field from './field'
 
 type Props = {
@@ -22,28 +23,17 @@ export const PickerPanelMain = ({
   onHovering,
   onSelect,
 }: Props) => {
-  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current)
-    }
-  }, [])
+  const leaveTimeout = useTimeout()
 
   const handleMouseEnter = () => {
-    if (leaveTimerRef.current !== null) {
-      clearTimeout(leaveTimerRef.current)
-      leaveTimerRef.current = null
-    }
+    leaveTimeout.clear()
     onHovering?.(true)
   }
 
   const handleMouseLeave = () => {
-    if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current)
-    leaveTimerRef.current = setTimeout(() => {
-      leaveTimerRef.current = null
+    leaveTimeout.start(100, () => {
       onHovering?.(false)
-    }, 100)
+    })
   }
   const schema = payload.schema
   const fieldNames = Object.keys(schema.properties)
