@@ -308,12 +308,12 @@ class AgentCallFiles:
         )
         return self._download_log_content(content)
 
-    def download_native_log_file(
+    def download_scoped_log_file(
         self, scope: ParentScope, *, account_id: str, call_id: str, file_id: str
     ) -> tuple[CallFile, Iterator[bytes]]:
-        """Read a direct delivery after the current Console target log and file grants."""
+        """Stream a direct delivery after Console log admission and independent file authorization."""
         return self._download_log_content(
-            self._repository.native_log_content(scope, account_id=account_id, call_id=call_id, file_id=file_id)
+            self._repository.scoped_log_content(scope, account_id=account_id, call_id=call_id, file_id=file_id)
         )
 
     @staticmethod

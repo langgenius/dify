@@ -8,7 +8,9 @@ from flask import Response
 from flask_restx import Resource
 from werkzeug.exceptions import Forbidden, HTTPException, NotFound
 
+from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, RBACPermission
+from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
@@ -17,6 +19,13 @@ from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent_calls.contracts import CallNotFoundError
 from services.agent_calls.files import CallFile, CallFileError
 from services.app.console_service import ConsoleAppNotFoundError
+
+AGENT_LOG_CALL_FILE_ENDPOINT = "agent_log_call_file_api"
+WORKFLOW_LOG_CALL_FILE_ENDPOINT = "workflow_log_call_file_api"
+WORKFLOW_LAST_RUN_CALL_FILE_ENDPOINT = "workflow_last_run_call_file_api"
+NATIVE_LOG_CALL_FILE_ENDPOINT = "native_target_call_file_api"
+
+register_response_schema_models(console_ns, BinaryFileResponse)
 
 
 def _file_response(file: CallFile, stream: Iterator[bytes]) -> Response:
@@ -36,11 +45,13 @@ def _file_error(error: CallFileError) -> HTTPException:
 
 @console_ns.route(
     "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages/<uuid:message_id>"
-    "/agent-calls/<uuid:call_id>/files/<uuid:file_id>"
+    "/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
+    endpoint=AGENT_LOG_CALL_FILE_ENDPOINT,
 )
 class AgentLogCallFileApi(Resource):
     @console_ns.doc("download_agent_log_call_file")
-    @console_ns.response(200, "Delivered Agent Call file")
+    @console_ns.produces(["application/octet-stream"])
+    @console_ns.response(200, "Delivered Agent Call file", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(403, "Insufficient permission or file outside the requested log")
     @console_ns.response(404, "Delivered file deleted")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),))
@@ -74,11 +85,13 @@ class AgentLogCallFileApi(Resource):
 
 
 @console_ns.route(
-    "/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-calls/<uuid:call_id>/files/<uuid:file_id>"
+    "/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
+    endpoint=WORKFLOW_LOG_CALL_FILE_ENDPOINT,
 )
 class WorkflowLogCallFileApi(Resource):
     @console_ns.doc("download_workflow_log_call_file")
-    @console_ns.response(200, "Delivered Agent Call file")
+    @console_ns.produces(["application/octet-stream"])
+    @console_ns.response(200, "Delivered Agent Call file", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(403, "Insufficient permission or file outside the requested log")
     @console_ns.response(404, "Delivered file deleted")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
@@ -104,11 +117,56 @@ class WorkflowLogCallFileApi(Resource):
 
 
 @console_ns.route(
-    "/agent/<uuid:agent_id>/logs/agent-calls/<uuid:source_call_id>/children/<uuid:call_id>/files/<uuid:file_id>"
+    "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/last-run/<uuid:node_execution_id>"
+    "/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
+    endpoint=WORKFLOW_LAST_RUN_CALL_FILE_ENDPOINT,
+)
+class WorkflowLastRunCallFileApi(Resource):
+    @console_ns.doc("download_workflow_last_run_call_log_file")
+    @console_ns.produces(["application/octet-stream"])
+    @console_ns.response(
+        200, "Delivered file from the admitted draft node execution", console_ns.models[BinaryFileResponse.__name__]
+    )
+    @console_ns.response(403, "Insufficient layout or independent file permission")
+    @console_ns.response(404, "Draft execution unavailable or delivered file deleted")
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    def get(
+        self,
+        context: RequestContext,
+        app_id: UUID,
+        node_id: str,
+        node_execution_id: UUID,
+        call_id: UUID,
+        file_id: UUID,
+    ) -> Response:
+        """Download a file from the exact direct Call retained for this admitted draft node."""
+        services = application_services()
+        try:
+            owner = services.workflow_app_logs.get_log_scope(context, str(app_id))
+            scopes = services.agent_call_log_sources.draft_node(
+                tenant_id=owner.tenant_id, app_id=owner.app_id, node_id=node_id, execution_id=str(node_execution_id)
+            )
+            scope = services.agent_call_log_sources.call_owner(scopes, str(call_id))
+            file, stream = services.agent_call_files.download_scoped_log_file(
+                scope, account_id=context.account_id, call_id=str(call_id), file_id=str(file_id)
+            )
+        except (ConsoleAppNotFoundError, CallNotFoundError) as exc:
+            raise NotFound() from exc
+        except CallFileError as exc:
+            raise _file_error(exc) from exc
+        return _file_response(file, stream)
+
+
+@console_ns.route(
+    "/agent/<uuid:agent_id>/logs/agent-calls/<uuid:source_call_id>/children/<uuid:call_id>/files/<uuid:file_id>",
+    endpoint=NATIVE_LOG_CALL_FILE_ENDPOINT,
 )
 class NativeTargetCallFileApi(Resource):
     @console_ns.doc("download_native_target_call_log_file")
-    @console_ns.response(200, "Delivered file from an admitted target's direct Call")
+    @console_ns.produces(["application/octet-stream"])
+    @console_ns.response(
+        200, "Delivered file from an admitted target's direct Call", console_ns.models[BinaryFileResponse.__name__]
+    )
     @console_ns.response(403, "Insufficient log or independent file permission")
     @console_ns.response(404, "Target execution unavailable or delivered file deleted")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),))
@@ -122,7 +180,7 @@ class NativeTargetCallFileApi(Resource):
             )
             if target.scope is None:
                 raise NotFound()
-            file, stream = services.agent_call_files.download_native_log_file(
+            file, stream = services.agent_call_files.download_scoped_log_file(
                 target.scope, account_id=context.account_id, call_id=str(call_id), file_id=str(file_id)
             )
         except CallNotFoundError as exc:

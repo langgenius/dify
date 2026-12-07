@@ -116,13 +116,18 @@ class CallLogSummary(BaseModel):
     status_details: CallLogStatusDetails
 
 
-class CallLogDetail(CallLogSummary):
+class CallLogExchange(CallLogSummary):
+    """Handoff fields shared by runtime Thinking and admitted Console Call logs."""
+
     input: JsonValue = None
     output: JsonValue = None
     messages: list[CallLogMessage] = Field(default_factory=list)
-    files: list[CallLogFile] = Field(default_factory=list)
     has_more: bool = False
     next_sequence: int = 0
+
+
+class CallLogDetail(CallLogExchange):
+    files: list[CallLogFile] = Field(default_factory=list)
 
 
 class CallLogPage(BaseModel):

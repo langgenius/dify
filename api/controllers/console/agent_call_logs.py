@@ -5,7 +5,7 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from flask import request
+from flask import request, url_for
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Gone, NotFound
@@ -14,14 +14,21 @@ from controllers.common.rbac import AgentId, PlainApp, RBACCheck, RBACPermission
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.external_observability import ExternalTraceRawResponse, ExternalTraceResponse
+from controllers.console.agent_call_files import (
+    AGENT_LOG_CALL_FILE_ENDPOINT,
+    NATIVE_LOG_CALL_FILE_ENDPOINT,
+    WORKFLOW_LAST_RUN_CALL_FILE_ENDPOINT,
+    WORKFLOW_LOG_CALL_FILE_ENDPOINT,
+)
 from controllers.console.flask_admission import console_account_admission
+from core.workflow.file_reference import parse_file_reference
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from machinery.context import RequestContext
 from repositories.agent_calls.log_sources import NativeLogTarget
 from repositories.agent_calls.tracing import usage_id
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, InvalidAgentCallError, ParentScope, TargetKind
-from services.agent_calls.logs import CallLogDetail, CallLogPage
+from services.agent_calls.logs import CallLogExchange, CallLogFile, CallLogPage
 from services.agent_calls.trace_facts import AgentCallTraceLink, AgentCallUsageSummary, AgentCallUsageView
 from services.app.console_service import ConsoleAppNotFoundError
 from services.external_agents.observability import (
@@ -97,7 +104,14 @@ class CallLogTraceResponse(ResponseModel):
     reason: str | None = None
 
 
-class ConsoleCallLogDetail(CallLogDetail, ResponseModel):
+class ConsoleCallLogFile(CallLogFile, ResponseModel):
+    """An optional Console address that still requires current file authorization."""
+
+    download_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ConsoleCallLogDetail(CallLogExchange, ResponseModel):
+    files: list[ConsoleCallLogFile] = Field(default_factory=list)
     usage: AgentCallUsageView | None = None
     third_party_trace: AgentCallTraceLink | None = Field(default=None, exclude_if=lambda value: value is None)
     target_execution: NativeCallLogResponse | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -168,8 +182,49 @@ def _full_workflow(context: RequestContext, origin: CallLogLocation) -> Workflow
     return WorkflowCallSource(app_id=origin.app_id, run_id=origin.workflow_run_id)
 
 
+def _log_file(origin: CallLogLocation, call_id: str, file: CallLogFile) -> ConsoleCallLogFile:
+    """Project a validated Console log file as a same-origin, scoped attachment URL.
+
+    The origin and Call have passed Console log admission. An unavailable
+    record ID leaves the metadata readable without a link. Download admission
+    checks current log access and original file ownership independently.
+    """
+    projected = ConsoleCallLogFile.model_validate(file)
+    reference = parse_file_reference(file.reference)
+    if reference is None or reference.storage_key is not None:
+        return projected
+    try:
+        file_id = UUID(reference.record_id)
+    except ValueError:
+        return projected
+
+    match origin.surface:
+        case CallLogSurface.AGENT_APP:
+            endpoint = AGENT_LOG_CALL_FILE_ENDPOINT
+            path = {
+                "agent_id": origin.agent_id,
+                "conversation_id": origin.conversation_id,
+                "message_id": origin.message_id,
+            }
+        case CallLogSurface.WORKFLOW:
+            endpoint = WORKFLOW_LOG_CALL_FILE_ENDPOINT
+            path = {"app_id": origin.app_id, "workflow_run_id": origin.workflow_run_id}
+        case CallLogSurface.WORKFLOW_LAST_RUN:
+            endpoint = WORKFLOW_LAST_RUN_CALL_FILE_ENDPOINT
+            path = {
+                "app_id": origin.app_id,
+                "node_id": origin.node_id,
+                "node_execution_id": origin.node_execution_id,
+            }
+        case CallLogSurface.NATIVE_AGENT:
+            endpoint = NATIVE_LOG_CALL_FILE_ENDPOINT
+            path = {"agent_id": origin.agent_id, "source_call_id": origin.source_call_id}
+    projected.download_url = url_for(f"console.{endpoint}", _external=False, call_id=call_id, file_id=file_id, **path)
+    return projected
+
+
 def _previous_location(
-    context: RequestContext, origin: CallLogLocation, scope: ParentScope, detail: CallLogDetail
+    context: RequestContext, origin: CallLogLocation, scope: ParentScope, detail: CallLogExchange
 ) -> CallLogLocation | None:
     if detail.previous_call_id is None:
         return None
@@ -370,6 +425,7 @@ def _read_log(
                     scope, call_id, after_sequence=query.after_sequence, limit=query.limit or 100
                 )
                 enriched = ConsoleCallLogDetail.model_validate(detail.model_dump())
+                enriched.files = [_log_file(origin, call_id, file) for file in detail.files]
                 enriched.previous_location = _previous_location(context, origin, scope, detail)
                 if detail.target_kind == TargetKind.DIFY:
                     enriched.target_execution = _can_open_native(context, detail.target_id, call_id)

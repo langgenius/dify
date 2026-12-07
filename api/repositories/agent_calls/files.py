@@ -561,12 +561,15 @@ class AgentCallFileRepository:
                 AgentCallParentRun.surface == ParentSurface.WORKFLOW,
             )
 
-    def native_log_content(
+    def scoped_log_content(
         self, scope: ParentScope, *, account_id: str, call_id: str, file_id: str
     ) -> OwnedFileContent:
-        """Restrict a native target's authorized log to files delivered by its direct Calls."""
-        if scope.parent_call_id is None:
-            raise CallFileError("permission_denied")
+        """Read only a direct delivery from an admitted Console log scope.
+
+        The caller must admit the original node or Native target log before
+        resolving its scope. Revalidate that scope and the independent file
+        ownership before returning storage metadata to the download adapter.
+        """
         with self._sessions() as session:
             _parent(session, scope, lock=False)
             return self._log_delivery_content(

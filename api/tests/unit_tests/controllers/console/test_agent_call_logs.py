@@ -8,7 +8,7 @@ from http import HTTPStatus
 from itertools import starmap
 from pathlib import Path
 from typing import Required, Unpack
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import JsonValue
@@ -503,7 +503,9 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert [item["call_id"] for item in target["page"]["items"]] == [handoff_bc.id]
     descendant = harness.client.get(b_path, query_string={"call_id": handoff_bc.id}, headers=harness.headers).get_json()
     assert descendant["detail"]["output"] == "Private B to C exchange"
-    assert harness.client.get(nested_file, headers=harness.headers).get_data() == b"only"
+    [delivered] = descendant["detail"]["files"]
+    assert delivered["download_url"] == nested_file
+    assert harness.client.get(delivered["download_url"], headers=harness.headers).get_data() == b"only"
     branch_usage = usage_summary()
     assert branch_usage["reported_executions"] == 2
     assert branch_usage["native_tokens"] == 54
@@ -523,6 +525,7 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
     harness: Harness, grant_log_permissions: set[tuple[str, str]]
 ) -> None:
     app = make_app(app_id=_id(), tenant_id=harness.tenant_id, mode=AppMode.WORKFLOW, created_by=_id())
+    other_app = make_app(app_id=_id(), tenant_id=harness.tenant_id, mode=AppMode.WORKFLOW, created_by=_id())
     workflow = make_workflow(workflow_id=_id(), tenant_id=harness.tenant_id, app_id=app.id, version="2026-12-06")
     draft = make_workflow(workflow_id=_id(), tenant_id=harness.tenant_id, app_id=app.id)
 
@@ -543,9 +546,10 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
         )
 
     published_run = run(workflow.id, WorkflowRunTriggeredFrom.APP_RUN)
+    empty_run = run(workflow.id, WorkflowRunTriggeredFrom.APP_RUN)
     debug_run = run(draft.id, WorkflowRunTriggeredFrom.DEBUGGING)
 
-    def execution(run: WorkflowRun) -> WorkflowNodeExecutionModel:
+    def execution(run: WorkflowRun, index: int = 1, node_type: str = "agent") -> WorkflowNodeExecutionModel:
         return WorkflowNodeExecutionModel(
             id=_id(),
             node_execution_id=_id(),
@@ -555,19 +559,26 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
             workflow_id=run.workflow_id,
             workflow_run_id=run.id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-            index=1,
-            node_type="agent",
+            index=index,
+            node_type=node_type,
             title="Agent Node",
             status=WorkflowNodeExecutionStatus.SUCCEEDED,
             created_by=harness.account_id,
             created_by_role=CreatorUserRole.ACCOUNT,
         )
 
-    published_node, other_node, debug_node = execution(published_run), execution(published_run), execution(debug_run)
+    published_node = execution(published_run, 1)
+    assert published_node.node_execution_id is not None
+    published_node.node_execution_id = UUID(published_node.node_execution_id).hex.upper()
+    other_node = execution(published_run, 2)
+    silent_node = execution(published_run, 3)
+    non_agent_node = execution(published_run, 4, "llm")
+    debug_node = execution(debug_run)
     agent_id, target_id = _id(), _id()
 
     def parent(node: WorkflowNodeExecutionModel) -> AgentCallParentRun:
         assert node.workflow_run_id is not None
+        assert node.node_execution_id is not None
         return _parent(
             harness,
             parent_id=_id(),
@@ -576,32 +587,72 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
             agent_id=agent_id,
             surface=ParentSurface.WORKFLOW,
             workflow_run_id=node.workflow_run_id,
-            parent_node_execution_id=node.node_execution_id,
+            parent_node_execution_id=str(UUID(node.node_execution_id)),
         )
 
-    parents = [parent(node) for node in (published_node, published_node, other_node, debug_node)]
+    parents = [parent(node) for node in (published_node, published_node, other_node, debug_node, non_agent_node)]
     calls = [_call(owner, target_id=target_id, result=f"Attempt {index}") for index, owner in enumerate(parents)]
     with harness.sessions.begin() as session:
         session.add_all(
-            [app, workflow, draft, published_run, debug_run, published_node, other_node, debug_node, *parents, *calls]
+            [
+                app,
+                other_app,
+                workflow,
+                draft,
+                published_run,
+                empty_run,
+                debug_run,
+                published_node,
+                other_node,
+                silent_node,
+                non_agent_node,
+                debug_node,
+                *parents,
+                *calls,
+            ]
         )
         session.add_all(starmap(_context, zip(parents, calls, strict=True)))
-        session.add(
+        session.add_all(
             WorkflowAppLog(
                 tenant_id=harness.tenant_id,
                 app_id=app.id,
                 workflow_id=workflow.id,
-                workflow_run_id=published_run.id,
+                workflow_run_id=logged_run.id,
                 created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
                 created_by_role=CreatorUserRole.ACCOUNT,
                 created_by=harness.account_id,
             )
+            for logged_run in (published_run, published_run, empty_run)
         )
 
     prefix = f"/console/api/apps/{app.id}"
     path = f"{prefix}/workflow-app-logs/{published_run.id}/node-executions/{published_node.id}/agent-calls"
+    discovery = f"{prefix}/workflow-app-logs/{published_run.id}/agent-call-node-executions"
+    full_nodes = f"{prefix}/workflow-runs/{published_run.id}/node-executions"
     assert harness.client.get(path, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+    assert harness.client.get(discovery, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
     grant_log_permissions.add(("app_log_and_annotation", app.id))
+    assert harness.client.get(full_nodes, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+    nodes = harness.client.get(discovery, headers=harness.headers)
+    assert nodes.status_code == HTTPStatus.OK
+    assert nodes.get_json() == {
+        "data": [
+            {"node_execution_id": published_node.id, "node_id": "agent-node", "title": "Agent Node"},
+            {"node_execution_id": other_node.id, "node_id": "agent-node", "title": "Agent Node"},
+        ]
+    }
+    empty = harness.client.get(discovery.replace(published_run.id, empty_run.id), headers=harness.headers)
+    assert empty.status_code == HTTPStatus.OK
+    assert empty.get_json() == {"data": []}
+    assert (
+        harness.client.get(discovery.replace(published_run.id, debug_run.id), headers=harness.headers).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    grant_log_permissions.add(("app_log_and_annotation", other_app.id))
+    assert (
+        harness.client.get(discovery.replace(app.id, other_app.id), headers=harness.headers).status_code
+        == HTTPStatus.NOT_FOUND
+    )
     first = harness.client.get(path, query_string={"limit": 1}, headers=harness.headers).get_json()
     assert "workflow" not in first
     second = harness.client.get(

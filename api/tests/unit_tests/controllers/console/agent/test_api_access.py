@@ -85,7 +85,12 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
-from controllers.console.agent_call_files import AgentLogCallFileApi, NativeTargetCallFileApi, WorkflowLogCallFileApi
+from controllers.console.agent_call_files import (
+    AgentLogCallFileApi,
+    NativeTargetCallFileApi,
+    WorkflowLastRunCallFileApi,
+    WorkflowLogCallFileApi,
+)
 from controllers.console.agent_call_logs import (
     AgentAppCallLogsApi,
     NativeTargetCallLogsApi,
@@ -108,6 +113,8 @@ from controllers.console.app.completion import (
 )
 from controllers.console.app.message import AgentChatMessageListApi
 from controllers.console.app.workflow import PublishedWorkflowApi
+from controllers.console.app.workflow_app_log import WorkflowAppLogAgentCallNodesApi
+from controllers.console.app.workflow_run import WorkflowRunNodeExecutionListApi
 from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
@@ -345,25 +352,21 @@ def harness(
         api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
         api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
         api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
-        api.add_resource(
-            AgentLogCallFileApi,
-            "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages/<uuid:message_id>"
-            "/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
-        )
-        api.add_resource(
-            WorkflowLogCallFileApi,
-            "/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-calls/<uuid:call_id>/files/<uuid:file_id>",
-        )
         call_log_routes = {
+            AgentLogCallFileApi,
             AgentAppCallLogsApi,
             NativeTargetCallLogsApi,
             NativeTargetCallFileApi,
+            WorkflowAppLogAgentCallNodesApi,
+            WorkflowLastRunCallFileApi,
             WorkflowLastRunCallLogsApi,
+            WorkflowLogCallFileApi,
             WorkflowNodeCallLogsApi,
+            WorkflowRunNodeExecutionListApi,
         }
         for resource in console_ns.resources:
             if resource.resource in call_log_routes:
-                api.add_resource(resource.resource, *resource.urls)
+                api.add_resource(resource.resource, *resource.urls, **resource.kwargs)
         api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
         api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
         api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
