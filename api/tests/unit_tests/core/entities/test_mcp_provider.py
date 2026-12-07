@@ -223,6 +223,33 @@ def test_retrieve_client_information_decrypts_nested_secret() -> None:
     mock_decrypt.assert_called_once_with("tenant-1", "enc-secret")
 
 
+def test_retrieve_client_information_does_not_mutate_stored_credentials() -> None:
+    """Decrypting the nested secret must not write plaintext back into credentials.
+
+    decrypt_credentials() hands out the stored mapping itself (or a shallow copy
+    of it), so decrypting the secret in place would leak it into anything that
+    re-serializes credentials afterwards, e.g. encrypted_credentials writes.
+    """
+    # Arrange
+    entity = _build_mcp_provider_entity().model_copy(
+        update={
+            "credentials": {"client_information": {"client_id": "client-1", "encrypted_client_secret": "enc-secret"}}
+        }
+    )
+
+    with patch("core.entities.mcp_provider.encrypter.decrypt_token", return_value="plain-secret"):
+        # Act
+        client_info = entity.retrieve_client_information()
+
+    # Assert
+    assert client_info is not None
+    assert client_info.client_secret == "plain-secret"
+    assert entity.credentials["client_information"] == {
+        "client_id": "client-1",
+        "encrypted_client_secret": "enc-secret",
+    }
+
+
 def test_retrieve_client_information_returns_none_for_missing_data() -> None:
     # Arrange
     entity = _build_mcp_provider_entity()
