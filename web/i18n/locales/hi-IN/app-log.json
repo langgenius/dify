@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "हटाने के लिए Backspace या Delete दबाएँ।",
   "export.identitySearchPlaceholder": "नाम या आईडी से खोजें",
   "export.identitySelectionHint": "{{selected}}। चुने गए उपयोगकर्ताओं और खातों पर फ़ोकस ले जाने के लिए इनपुट की शुरुआत में बायाँ तीर दबाएँ।",
+  "export.identitySelectionHintRtl": "{{selected}}। चुने गए उपयोगकर्ताओं और खातों पर फ़ोकस ले जाने के लिए इनपुट की शुरुआत में दायाँ तीर दबाएँ।",
   "export.inProgress": "निर्यात जारी है",
   "export.last": "पिछला निर्यात",
   "export.lastFailed": "पिछला निर्यात विफल रहा।",

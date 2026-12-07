@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Nhấn Backspace hoặc Delete để xóa.",
   "export.identitySearchPlaceholder": "Tìm theo tên hoặc ID",
   "export.identitySelectionHint": "{{selected}}. Ở đầu ô nhập, nhấn phím mũi tên trái để chuyển tiêu điểm đến người dùng và tài khoản đã chọn.",
+  "export.identitySelectionHintRtl": "{{selected}}. Ở đầu ô nhập, nhấn phím mũi tên phải để chuyển tiêu điểm đến người dùng và tài khoản đã chọn.",
   "export.inProgress": "Đang xuất",
   "export.last": "Lần xuất gần nhất",
   "export.lastFailed": "Lần xuất trước đã thất bại.",

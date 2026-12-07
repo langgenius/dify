@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Tekan Backspace atau Delete untuk menghapus.",
   "export.identitySearchPlaceholder": "Cari berdasarkan nama atau ID",
   "export.identitySelectionHint": "{{selected}}. Di awal kolom input, tekan panah kiri untuk memindahkan fokus ke pengguna dan akun yang dipilih.",
+  "export.identitySelectionHintRtl": "{{selected}}. Di awal kolom input, tekan panah kanan untuk memindahkan fokus ke pengguna dan akun yang dipilih.",
   "export.inProgress": "Ekspor sedang berlangsung",
   "export.last": "Ekspor terakhir",
   "export.lastFailed": "Ekspor terakhir gagal.",

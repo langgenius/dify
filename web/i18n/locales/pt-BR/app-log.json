@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Pressione Backspace ou Delete para remover.",
   "export.identitySearchPlaceholder": "Pesquisar por nome ou ID",
   "export.identitySelectionHint": "{{selected}}. No início do campo, pressione a seta para a esquerda para mover o foco para os usuários e as contas selecionados.",
+  "export.identitySelectionHintRtl": "{{selected}}. No início do campo, pressione a seta para a direita para mover o foco para os usuários e as contas selecionados.",
   "export.inProgress": "Exportação em andamento",
   "export.last": "Última exportação",
   "export.lastFailed": "A última exportação falhou.",

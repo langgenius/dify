@@ -25,6 +25,7 @@ import {
   ComboboxTrigger,
   ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useRef, useState } from 'react'
@@ -72,6 +73,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   disabled?: boolean
 }) {
   const { t } = useTranslation(['appLog', 'common'])
+  const direction = useDirection()
   const fieldAnchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [search, setSearch] = useState('')
@@ -159,10 +161,18 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         aria-label={searchLabel}
         aria-description={
           isField && hasSelection
-            ? t(($) => $['export.identitySelectionHint'], {
-                ns: 'appLog',
-                selected: selectedCountLabel,
-              })
+            ? t(
+                ($) =>
+                  $[
+                    direction === 'rtl'
+                      ? 'export.identitySelectionHintRtl'
+                      : 'export.identitySelectionHint'
+                  ],
+                {
+                  ns: 'appLog',
+                  selected: selectedCountLabel,
+                },
+              )
             : undefined
         }
         placeholder={isField ? t(($) => $['export.identitySearchPlaceholder']) : searchLabel}

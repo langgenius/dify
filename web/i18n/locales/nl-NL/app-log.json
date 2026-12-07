@@ -76,6 +76,7 @@
   "export.identityRemoveHint": "Druk op Backspace of Delete om te verwijderen.",
   "export.identitySearchPlaceholder": "Zoeken op naam of ID",
   "export.identitySelectionHint": "{{selected}}. Druk aan het begin van het invoerveld op de pijl naar links om de focus naar de geselecteerde gebruikers en accounts te verplaatsen.",
+  "export.identitySelectionHintRtl": "{{selected}}. Druk aan het begin van het invoerveld op de pijl naar rechts om de focus naar de geselecteerde gebruikers en accounts te verplaatsen.",
   "export.inProgress": "Export wordt uitgevoerd",
   "export.last": "Laatste export",
   "export.lastFailed": "Laatste export is mislukt.",
