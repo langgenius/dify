@@ -581,12 +581,12 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
   it.each([false, true])(
     'restores waiting Build actions after refresh with StrictMode=%s',
     async (reactStrictMode) => {
-      const notice: ConversationItem = {
+      const notice = {
         seq: 0,
         at_version: 4,
         kind: 'notice',
         payload: { text: 'The workflow is ready on the canvas.' },
-      }
+      } satisfies ConversationItem
       const waiting = createSessionView({
         actions: [
           { id: 'run_test', kind: 'primary', label: 'Run test' },
@@ -621,7 +621,7 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       const user = userEvent.setup()
       renderFlow(1, reactStrictMode)
 
-      expect(screen.queryByText(String(notice.payload.text))).not.toBeInTheDocument()
+      expect(screen.queryByText(notice.payload.text)).not.toBeInTheDocument()
       const runTest = await screen.findByRole('radio', { name: 'Run test' })
       await waitFor(() => expect(runTest).toBeEnabled())
       expect(screen.getByRole('radio', { name: 'Revert' })).toBeEnabled()
@@ -1013,12 +1013,12 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
         run_status: 'waiting_confirmation',
         version: 6,
       })
-      const notice: ConversationItem = {
+      const notice = {
         seq: 0,
         at_version: 6,
         kind: 'notice',
         payload: { text: 'The generated workflow is ready.' },
-      }
+      } satisfies ConversationItem
       const reconnect = createControlledEventStream()
       mocks.get.mockImplementation(async (_input: unknown, { signal }: { signal: AbortSignal }) => {
         await Promise.resolve()
@@ -1048,7 +1048,7 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
 
       await act(async () => finishHistory(conversationPage([notice])))
 
-      expect(screen.queryByText(String(notice.payload.text))).not.toBeInTheDocument()
+      expect(screen.queryByText(notice.payload.text)).not.toBeInTheDocument()
       const runTest = await screen.findByRole('radio', { name: 'Run test' })
       await waitFor(() => expect(runTest).toBeEnabled())
       expect(screen.getByRole('radio', { name: 'Revert' })).toBeEnabled()
