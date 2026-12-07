@@ -273,6 +273,8 @@ def test_search_by_vector_filters_by_score_and_ids() -> None:
     )
     docs = vector.search_by_vector([0.1], top_k=2, score_threshold=0.5, document_ids_filter=["d-1"])
     assert len(docs) == 1
+    # Callers threshold, rerank and merge on metadata["score"]; it must be the similarity, not absent.
+    assert docs[0].metadata == {"doc_id": "1", "score": pytest.approx(0.9)}
     assert vector.search_by_full_text("query") == []
 
 
