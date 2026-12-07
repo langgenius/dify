@@ -284,7 +284,13 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                     >
                       {searchBox}
                       {!!selected?.length && (
-                        <div className="flex max-h-20 flex-wrap items-start gap-1 overflow-y-auto px-3 py-2">
+                        /* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Preserve native scrollbar dragging inside ComboboxChips. */
+                        <div
+                          className="flex max-h-20 flex-wrap items-start gap-1 overflow-y-auto px-3 py-2"
+                          onMouseDown={(event) => {
+                            if (event.target === event.currentTarget) event.stopPropagation()
+                          }}
+                        >
                           {selected.map((item) => (
                             <ComboboxChip
                               key={identityKey(item)}
