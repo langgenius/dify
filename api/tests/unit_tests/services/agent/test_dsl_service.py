@@ -34,6 +34,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_queries import unique_roster_name
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
     AGENT_PACKAGE_REF_KEY,
@@ -443,7 +444,6 @@ def test_import_agent_app_package_creates_config_and_unpublished_draft(
     soul = AgentSoulConfig(config_note="portable")
     warning = DslImportWarning(code="setup", path="agent.soul", message="setup required")
     service.resolve_package_soul = Mock(return_value=(soul, [warning]))
-    service.unique_roster_name = Mock(return_value="Portable Agent import")
     agent = _agent()
     agent.active_config_snapshot_id = "snapshot-1"
     agent.active_config_is_published = True
@@ -472,6 +472,7 @@ def test_import_agent_app_package_creates_config_and_unpublished_draft(
 
     assert result.warnings == [warning]
     creation = roster_service.create_backing_agent_for_app.call_args.kwargs
+    assert creation["name"] == "Portable Agent"
     assert creation["icon_type"] == AgentIconType.LINK
     assert creation["icon"] == app.icon
     assert creation["icon_background"] == app.icon_background
@@ -1033,7 +1034,7 @@ def test_unique_roster_name_uses_first_available_suffix(sqlite_session: Session)
     )
     sqlite_session.commit()
 
-    result = AgentDslService(sqlite_session).unique_roster_name(tenant_id="tenant-1", requested="Agent")
+    result = unique_roster_name(sqlite_session, tenant_id="tenant-1", requested="Agent")
 
     assert result == "Agent import 2"
 

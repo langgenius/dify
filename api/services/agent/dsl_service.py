@@ -202,7 +202,7 @@ class AgentDslService:
             tenant_id=app.tenant_id,
             account_id=account.id,
             app_id=app.id,
-            name=self.unique_roster_name(tenant_id=app.tenant_id, requested=app.name or metadata.name),
+            name=unique_roster_name(self.session, tenant_id=app.tenant_id, requested=app.name or metadata.name),
             description=app.description or metadata.description,
             role=metadata.role,
             icon_type=self._agent_icon_type(app.icon_type),
@@ -587,10 +587,6 @@ class AgentDslService:
         self.session.add(revision)
         self.session.flush()
         return snapshot
-
-    def unique_roster_name(self, *, tenant_id: str, requested: str) -> str:
-        """Select the import name using the caller's transaction and shared roster query."""
-        return unique_roster_name(self.session, tenant_id=tenant_id, requested=requested)
 
     def _require_agent(self, *, tenant_id: str, agent_id: str) -> Agent:
         agent = self.session.scalar(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).limit(1))
