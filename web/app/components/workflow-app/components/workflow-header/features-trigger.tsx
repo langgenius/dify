@@ -19,6 +19,10 @@ import { AppPublisher } from '@/app/components/app/app-publisher'
 import { appPublisherOpenAtom } from '@/app/components/app/app-publisher/state'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import {
+  useWorkflowAppSelector as useStore,
+  useWorkflowAppStore as useWorkflowStore,
+} from '@/app/components/workflow-app/store/workflow'
+import {
   editorResourceAtom,
   isChatflowAtom,
   workflowAppIdentityAtom,
@@ -32,7 +36,6 @@ import {
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useNodesReadOnly } from '@/app/components/workflow/hooks/use-workflow'
 import { getTestCredentialNodes } from '@/app/components/workflow/nodes/tool/authorization'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { BlockEnum, InputVarType, isTriggerNode } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'

@@ -882,6 +882,10 @@ function CoachmarkTitle({ children, className, ...props }: CoachmarkTitleProps) 
 
 type CoachmarkStepLabelProps = React.ComponentProps<'span'>
 
+/**
+ * A small uppercase progress label, such as "Step 1 of 3", placed inside `CoachmarkTitle`.
+ * Renders a `<span>` element.
+ */
 function CoachmarkStepLabel({ className, ...props }: CoachmarkStepLabelProps) {
   return (
     <span
@@ -924,6 +928,10 @@ function CoachmarkDescription({ children, className, ref, ...props }: CoachmarkD
 
 type CoachmarkActionsProps = React.ComponentProps<'div'>
 
+/**
+ * A wrapping row of step actions at the bottom of the popup.
+ * Renders a `<div>` element.
+ */
 function CoachmarkActions({ className, ...props }: CoachmarkActionsProps) {
   return (
     <div

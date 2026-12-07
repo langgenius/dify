@@ -60,6 +60,8 @@ export default function CheckEmail(props: DeleteAccountProps) {
             {t(($) => $['account.deleteLabel'], { ns: 'accountSettings' })}
           </FieldLabel>
           <Input
+            type="email"
+            autoComplete="email"
             placeholder={
               t(($) => $['account.deletePlaceholder'], { ns: 'accountSettings' }) as string
             }

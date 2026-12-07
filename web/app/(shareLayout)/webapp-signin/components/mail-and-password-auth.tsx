@@ -109,7 +109,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
             id="email"
             type="text"
             inputMode="email"
-            autoComplete="email"
+            autoComplete="username"
             spellCheck={false}
             placeholder={t(($) => $.emailPlaceholder, { ns: 'login' })}
           />

@@ -21,11 +21,14 @@ from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.helper import encrypter
 from core.helper.name_generator import generate_incremental_name
 from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
+from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError, PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.exc import PluginDaemonError, PluginInvokeError
 from core.tools.utils.encryption import ProviderConfigCache, ProviderConfigEncrypter, create_provider_encrypter
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError
+from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from models.enums import PermissionEnum
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
 from models.provider_ids import DatasourceProviderID
@@ -46,6 +49,56 @@ from services.data_source.credential_gateway import (
 from services.data_source.entities.credential import DatasourceCredentialRecord
 
 logger = logging.getLogger(__name__)
+
+
+class DatasourceCredentialValidationError(Exception):
+    """Validation failed before any credential changes could be saved."""
+
+
+class DatasourceCredentialRejectedError(DatasourceCredentialValidationError):
+    def __init__(self, provider_message: str | None) -> None:
+        """Keep an optional user-safe provider hint for a declared rejection."""
+        super().__init__("Datasource credential validation failed")
+        self.provider_message = provider_message
+
+
+class DatasourceCredentialRateLimitedError(DatasourceCredentialValidationError):
+    """The provider reported a rate limit during validation."""
+
+
+class DatasourceCredentialValidationUnavailableError(DatasourceCredentialValidationError):
+    """The provider did not confirm that the credentials are valid."""
+
+
+def _mentions_credential(message: str, credentials: Mapping[str, object]) -> bool:
+    """Check whether the provider message echoes a submitted credential string."""
+    values = list(credentials.values())
+    while values:
+        value = values.pop()
+        if isinstance(value, str) and value and value in message:
+            return True
+        if isinstance(value, Mapping):
+            values.extend(value.values())
+        elif isinstance(value, list):
+            values.extend(value)
+    return False
+
+
+def _safe_credential_validation_message(message: object, credentials: Mapping[str, object]) -> str | None:
+    """Return a short displayable hint, or None if it may expose internal data."""
+    if not isinstance(message, str):
+        return None
+    message = message.strip()
+    if (
+        not message
+        or not message.isprintable()
+        or len(message) > 256
+        or message.startswith(("{", "["))
+        or "traceback" in message.lower()
+        or _mentions_credential(message, credentials)
+    ):
+        return None
+    return message
 
 
 def get_current_user():
@@ -651,6 +704,57 @@ class DatasourceProviderService:
                 datasource_provider = DatasourceProvider(**datasource_provider_kwargs)
                 session.add(datasource_provider)
 
+    def _fetch_provider_for_credential_validation(
+        self, tenant_id: str, provider_id: str
+    ) -> PluginDatasourceProviderEntity:
+        """Resolve the installed provider, or report validation unavailable on daemon failure."""
+        try:
+            return self.provider_manager.fetch_datasource_provider(tenant_id=tenant_id, provider_id=provider_id)
+        except (PluginDaemonError, PluginDaemonInnerError, ValueError) as error:
+            raise DatasourceCredentialValidationUnavailableError() from error
+
+    def _validate_api_key_credentials(
+        self,
+        *,
+        tenant_id: str,
+        provider: str,
+        plugin_id: str,
+        credentials: dict[str, Any],
+        provider_declaration: PluginDatasourceProviderEntity,
+    ) -> None:
+        """Require confirmation from the installed provider before the caller can persist credentials."""
+        user_id = get_current_user().id
+        try:
+            verified = self.provider_manager.validate_provider_credentials(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                provider=provider,
+                plugin_id=plugin_id,
+                credentials=credentials,
+                plugin_unique_identifier=provider_declaration.plugin_unique_identifier,
+            )
+        except InvokeRateLimitError as error:
+            raise DatasourceCredentialRateLimitedError() from error
+        except (CredentialsValidateFailedError, InvokeAuthorizationError) as error:
+            raise DatasourceCredentialRejectedError(
+                _safe_credential_validation_message(str(error), credentials)
+            ) from error
+        except PluginInvokeError as error:
+            if error.get_error_type() in (
+                "ToolProviderCredentialValidationError",
+                "DatasourceCredentialValidationError",
+            ):
+                message = error.get_error_message()
+                detail = None if message in ("unknown", error.description) else message
+                raise DatasourceCredentialRejectedError(
+                    _safe_credential_validation_message(detail, credentials)
+                ) from error
+            raise DatasourceCredentialValidationUnavailableError() from error
+        except Exception as error:
+            raise DatasourceCredentialValidationUnavailableError() from error
+        if verified is not True:
+            raise DatasourceCredentialValidationUnavailableError()
+
     def add_datasource_api_key_provider(
         self,
         name: str | None,
@@ -668,9 +772,7 @@ class DatasourceProviderService:
         """
         provider_name = provider_id.provider_name
         plugin_id = provider_id.plugin_id
-        provider_declaration = self.provider_manager.fetch_datasource_provider(
-            tenant_id=tenant_id, provider_id=str(provider_id)
-        )
+        provider_declaration = self._fetch_provider_for_credential_validation(tenant_id, str(provider_id))
 
         with sessionmaker(bind=db.engine).begin() as session:
             lock = f"datasource_provider_create_lock:{tenant_id}_{provider_id}_{CredentialType.API_KEY}"
@@ -696,18 +798,13 @@ class DatasourceProviderService:
                 ) > 0:
                     raise ValueError("Authorization name is already exists")
 
-                try:
-                    current_user = get_current_user()
-                    self.provider_manager.validate_provider_credentials(
-                        tenant_id=tenant_id,
-                        user_id=current_user.id,
-                        provider=provider_name,
-                        plugin_id=plugin_id,
-                        credentials=credentials,
-                        plugin_unique_identifier=provider_declaration.plugin_unique_identifier,
-                    )
-                except Exception as e:
-                    raise ValueError(f"Failed to validate credentials: {str(e)}") from e
+                self._validate_api_key_credentials(
+                    tenant_id=tenant_id,
+                    provider=provider_name,
+                    plugin_id=plugin_id,
+                    credentials=credentials,
+                    provider_declaration=provider_declaration,
+                )
 
                 provider_credential_secret_variables = self.extract_secret_variables(
                     tenant_id=tenant_id,
@@ -1009,7 +1106,7 @@ class DatasourceProviderService:
         """
 
         provider_declaration = (
-            self.provider_manager.fetch_datasource_provider(tenant_id=tenant_id, provider_id=f"{plugin_id}/{provider}")
+            self._fetch_provider_for_credential_validation(tenant_id, f"{plugin_id}/{provider}")
             if credentials
             else None
         )
@@ -1059,18 +1156,13 @@ class DatasourceProviderService:
                     key: value if value != HIDDEN_VALUE else original_credentials.get(key, UNKNOWN_VALUE)
                     for key, value in credentials.items()
                 }
-                try:
-                    current_user = get_current_user()
-                    self.provider_manager.validate_provider_credentials(
-                        tenant_id=tenant_id,
-                        user_id=current_user.id,
-                        provider=provider,
-                        plugin_id=plugin_id,
-                        credentials=new_credentials,
-                        plugin_unique_identifier=provider_declaration.plugin_unique_identifier,
-                    )
-                except Exception as e:
-                    raise ValueError(f"Failed to validate credentials: {str(e)}") from e
+                self._validate_api_key_credentials(
+                    tenant_id=tenant_id,
+                    provider=provider,
+                    plugin_id=plugin_id,
+                    credentials=new_credentials,
+                    provider_declaration=provider_declaration,
+                )
 
                 encrypted_credentials = {}
                 for key, value in new_credentials.items():

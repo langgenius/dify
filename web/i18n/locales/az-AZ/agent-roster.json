@@ -112,6 +112,7 @@
   "external.filters.disabled": "Deaktiv",
   "external.filters.enabled": "Aktiv",
   "external.filters.label": "Xarici agentin statusu",
+  "external.list.noAccess": "İş sahəsindəki rolunuz xarici agentlərə baxmağa icazə vermir.",
   "external.monitoring.allApps": "Bütün tətbiqlər",
   "external.monitoring.apps": "Tətbiqlər",
   "external.monitoring.averageCallDuration": "Orta çağırış müddəti",

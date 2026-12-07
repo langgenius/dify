@@ -16,7 +16,7 @@ from celery import Celery
 from kombu.simple import SimpleQueue
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.pool import QueuePool
-from werkzeug.test import TestResponse
+from werkzeug.test import EnvironBuilder, TestResponse
 
 from controllers.trigger import bp
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
@@ -367,6 +367,31 @@ def test_body_limit_remains_413(harness: _Harness, webhook: _Webhook, debug: boo
     with config_overrides_context(WEBHOOK_REQUEST_BODY_MAX_SIZE=4):
         response = Context().run(harness.client.post, webhook.debug_url if debug else webhook.url, json={"large": True})
     assert response.status_code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+
+
+@pytest.mark.parametrize("debug", [False, True])
+@pytest.mark.parametrize(("flask_limit", "bytes_read"), [(None, 5), (2, 3)])
+def test_streamed_body_limit_returns_413(
+    harness: _Harness, webhook: _Webhook, debug: bool, flask_limit: int | None, bytes_read: int
+) -> None:
+    harness.app.config["MAX_CONTENT_LENGTH"] = flask_limit
+    body = BytesIO(b"{invalid")
+    environ = EnvironBuilder(
+        path=webhook.debug_url if debug else webhook.url,
+        method="POST",
+        content_type="application/json",
+        input_stream=body,
+    ).get_environ()
+    del environ["CONTENT_LENGTH"]
+    environ["wsgi.input_terminated"] = True
+    request = harness.app.request_class(environ)
+    assert request.content_length is None
+
+    with config_overrides_context(WEBHOOK_REQUEST_BODY_MAX_SIZE=4):
+        response = Context().run(harness.client.open, request)
+
+    assert response.status_code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    assert body.tell() == bytes_read
 
 
 @pytest.mark.parametrize("status", [AppTriggerStatus.DISABLED, AppTriggerStatus.RATE_LIMITED])

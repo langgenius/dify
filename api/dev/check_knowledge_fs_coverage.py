@@ -37,6 +37,7 @@ NON_CORE_COVERAGE_ALLOWLIST = frozenset(
         "api/migrations/versions/2026_10_21_1300-3edd6cd27f54_limit_active_knowledge_fs_upgrades_on_mysql.py",
         # This merge-only revision is verified by migration-chain and database-upgrade tests.
         "api/migrations/versions/2026_10_24_1200-c4e8a9f1d270_merge_workspace_limits_and_knowledge_fs_heads.py",
+        "api/migrations/versions/2026_11_27_0830-998595ace7d2_merge_builder_and_knowledge_fs_heads.py",
     }
 )
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
