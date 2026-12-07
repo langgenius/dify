@@ -954,10 +954,15 @@ func TestResolveConfigNotePathStaysInsideTheConfigDirectory(t *testing.T) {
 }
 
 func TestResolveConfigNotePathRejectsSymlinksLeavingTheConfigDirectory(t *testing.T) {
-	t.Parallel()
-
+	configDirExisted := true
+	if _, statErr := os.Stat(defaultConfigBase); os.IsNotExist(statErr) {
+		configDirExisted = false
+	}
 	if err := os.MkdirAll(defaultConfigBase, 0o755); err != nil {
 		t.Fatalf("create config directory: %v", err)
+	}
+	if !configDirExisted {
+		t.Cleanup(func() { _ = os.RemoveAll(defaultConfigBase) })
 	}
 	linkPath := filepath.Join(defaultConfigBase, "outside-link.md")
 	if err := os.Symlink("/etc/passwd", linkPath); err != nil {

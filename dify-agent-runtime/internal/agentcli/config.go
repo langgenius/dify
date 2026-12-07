@@ -512,6 +512,9 @@ func RunConfigNotePull(env *Environment, localPath string) error {
 		return fmt.Errorf("parse manifest: %w", err)
 	}
 
+	// Unlike push, `--to` is an export destination: it only writes the agent's
+	// own note and never reads an external file, so it is intentionally not
+	// confined to ./.dify_conf.
 	targetPath := localPath
 	if targetPath == "" {
 		targetPath = filepath.Join(defaultConfigBase, "note.md")
@@ -533,6 +536,15 @@ func RunConfigNotePull(env *Environment, localPath string) error {
 // resolveConfigNotePath validates that a note push reads only from the config
 // directory. The note is shared across every end user of an agent, so reading
 // an arbitrary path would let one run copy unrelated local files into it.
+// resolveExistingPath returns the symlink-resolved form of path, or path
+// itself when it (or one of its components) does not exist yet.
+func resolveExistingPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
+}
+
 func resolveConfigNotePath(targetPath string) (string, error) {
 	basePath, err := filepath.Abs(defaultConfigBase)
 	if err != nil {
@@ -542,14 +554,8 @@ func resolveConfigNotePath(targetPath string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve path: %w", err)
 	}
-	resolvedBase := basePath
-	if resolved, resolveErr := filepath.EvalSymlinks(basePath); resolveErr == nil {
-		resolvedBase = resolved
-	}
-	resolvedPath := absPath
-	if resolved, resolveErr := filepath.EvalSymlinks(absPath); resolveErr == nil {
-		resolvedPath = resolved
-	}
+	resolvedBase := resolveExistingPath(basePath)
+	resolvedPath := resolveExistingPath(absPath)
 	relativePath, err := filepath.Rel(resolvedBase, resolvedPath)
 	if err != nil {
 		return "", fmt.Errorf("resolve relative path: %w", err)

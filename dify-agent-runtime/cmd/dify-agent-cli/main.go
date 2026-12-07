@@ -351,12 +351,15 @@ func newConfigNoteCommand() *cobra.Command {
 			return agentcli.RunConfigNotePull(env, pullTo)
 		}),
 	}
-	pull.Flags().StringVar(&pullTo, "to", "", "Local markdown file path.")
+	pull.Flags().StringVar(&pullTo, "to", "", "Export destination markdown file path (not confined to ./.dify_conf).")
 
 	push := &cobra.Command{
 		Use:   "push [PATH|-]",
-		Short: "Replace the current config note from one local text file or stdin.",
-		Args:  cobra.MaximumNArgs(1),
+		Short: "Replace the current config note from a file under ./.dify_conf or stdin.",
+		Long: "Replace the current config note from a file under ./.dify_conf or stdin.\n\n" +
+			"PATH must resolve inside ./.dify_conf (the default is ./.dify_conf/note.md); " +
+			"use `-` to read the note from stdin. Paths outside the config directory are rejected.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: withEnv(func(env *agentcli.Environment, args []string, _ *cobra.Command) error {
 			localPath := ""
 			if len(args) > 0 {

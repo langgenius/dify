@@ -4,7 +4,8 @@ from datetime import UTC, datetime
 import pytest
 
 from configs.feature import LoggingConfig
-from extensions.ext_logging import _apply_timezone
+from core.logging import AGENT_AUDIT_LOGGER_NAME
+from extensions.ext_logging import _apply_timezone, _configure_agent_audit_logger
 from tests.helpers.unit.config_override import config_overrides_context
 
 
@@ -31,3 +32,16 @@ def test_apply_timezone_uses_validated_logging_config(configured: str, expected_
         assert handler.format(record) == expected_local_time
     finally:
         handler.close()
+
+
+def test_agent_audit_logger_survives_a_stricter_root_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit records must not be filtered when production sets LOG_LEVEL=ERROR."""
+    root_logger = logging.getLogger()
+    audit_logger = logging.getLogger(AGENT_AUDIT_LOGGER_NAME)
+    monkeypatch.setattr(root_logger, "level", logging.ERROR)
+    monkeypatch.setattr(audit_logger, "level", logging.NOTSET)
+
+    _configure_agent_audit_logger()
+
+    assert audit_logger.level == logging.INFO
+    assert audit_logger.isEnabledFor(logging.INFO)

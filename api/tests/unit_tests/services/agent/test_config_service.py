@@ -24,6 +24,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from typing_extensions import TypedDict
 
 from clients.agent_backend import AgentBackendAgentAppRunInput, AgentBackendModelConfig, AgentBackendRunRequestBuilder
+from core.logging import AGENT_AUDIT_LOGGER_NAME
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
@@ -1741,7 +1742,7 @@ def test_update_note_records_an_audit_log_without_the_note_text(
     """Note writes are audited by identifiers and length, never by the note content."""
     _persist_target(sqlite_session, _snapshot(soul=_soul(config_note="")))
     note = "Secret memory text."
-    audit_logger_name = "dify.audit.agent_config"
+    audit_logger_name = AGENT_AUDIT_LOGGER_NAME
 
     with caplog.at_level("INFO", logger=audit_logger_name):
         _service(sqlite_session).update_note(

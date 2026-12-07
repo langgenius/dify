@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from configs import dify_config
 from core.app.file_access.controller import DatabaseFileAccessController
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
+from core.logging import AGENT_AUDIT_LOGGER_NAME
 from core.tools.signature import bind_file_uri, sign_tool_file_uri
 from extensions.ext_storage import storage
 from models.agent_config_entities import (
@@ -59,9 +60,9 @@ from services.entities.file_grant_entities import FileKind
 from services.skill_management_service import SkillManagementService, SkillManagementServiceError
 
 logger = logging.getLogger(__name__)
-# Audit trail for agent config mutations. Routed under its own name so
-# deployments can keep it enabled independently of the general app logger.
-audit_logger = logging.getLogger("dify.audit.agent_config")
+# Audit trail for agent config mutations, kept under a dedicated name so its
+# level and routing can be managed independently of the general app logger.
+audit_logger = logging.getLogger(AGENT_AUDIT_LOGGER_NAME)
 
 
 class AgentConfigMutationSurface(StrEnum):
