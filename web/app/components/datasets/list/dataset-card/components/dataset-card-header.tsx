@@ -57,7 +57,7 @@ const DocModeInfo = ({ dataset, isExternalProvider, isShowDocModeInfo }: DocMode
 
   const indexingText = dataset.indexing_technique
     ? formatIndexingTechniqueAndMethod(
-        dataset.indexing_technique as 'economy' | 'high_quality',
+        dataset.indexing_technique,
         retrievalSearchMethod as Parameters<typeof formatIndexingTechniqueAndMethod>[1],
       )
     : ''

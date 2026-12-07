@@ -10,7 +10,7 @@ from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, Pau
 from core.workflow.nodes.human_input.session_binding import default_session_binding
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.runtime import RuntimeState
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -42,6 +42,7 @@ def load_workflow_pause_snapshot(
     v2_ids: list[str] = []
     has_v1 = False
     for reason in graph_reasons:
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         if not isinstance(reason, HitlRequired):
             continue
         version, form_id = default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)
@@ -65,6 +66,7 @@ def load_workflow_pause_snapshot(
         )
     reasons: list[PauseReason] = []
     for reason in graph_reasons:
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         if not isinstance(reason, HitlRequired):
             reasons.append(reason)
             continue

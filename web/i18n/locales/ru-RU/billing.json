@@ -94,6 +94,8 @@
   "plansCommon.month": "месяц",
   "plansCommon.mostPopular": "Самый популярный",
   "plansCommon.originalAnnualPrice": "Первоначальная годовая цена: ",
+  "plansCommon.planUpdateNotice.cta": "Посмотреть изменения",
+  "plansCommon.planUpdateNotice.message": "С 14 декабря мы обновляем функции и лимиты тарифных планов Dify Cloud.",
   "plansCommon.priceTip": "по рабочему месту/",
   "plansCommon.priority.priority": "Приоритетный",
   "plansCommon.priority.standard": "Стандартный",

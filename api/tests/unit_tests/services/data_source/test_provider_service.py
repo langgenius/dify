@@ -8,7 +8,10 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.entities.plugin_daemon import CredentialType
+from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginInvokeError
 from graphon.model_runtime.entities.provider_entities import FormType
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError
+from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from models.account import Account
 from models.base import TypeBase
 from models.model import EndUser
@@ -18,7 +21,14 @@ from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from services.data_source import provider_service as service_module
 from services.data_source.credential_gateway import DatasourceCredentialRefreshError, RefreshedDatasourceCredential
-from services.data_source.provider_service import DatasourceProviderService, get_current_user
+from services.data_source.provider_service import (
+    DatasourceCredentialRateLimitedError,
+    DatasourceCredentialRejectedError,
+    DatasourceCredentialValidationError,
+    DatasourceCredentialValidationUnavailableError,
+    DatasourceProviderService,
+    get_current_user,
+)
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from tests.helpers.unit.credential_refresh import build_datasource_provider_service
 
@@ -62,6 +72,75 @@ def make_provider(
 def persist(session: Session, *models: TypeBase) -> None:
     session.add_all(models)
     session.commit()
+
+
+@pytest.fixture(
+    params=[
+        (
+            PluginInvokeError,
+            '{"error_type":"ToolProviderCredentialValidationError","message":"API key is required",'
+            '"args":{"traceback":"Traceback: /internal/provider.py"}}',
+            DatasourceCredentialRejectedError,
+            "API key is required",
+        ),
+        (
+            PluginInvokeError,
+            '{"error_type":"DatasourceCredentialValidationError","message":"Rejected key secret-key"}',
+            DatasourceCredentialRejectedError,
+            None,
+        ),
+        (
+            PluginInvokeError,
+            '{"error_type":"DatasourceCredentialValidationError","message":"Rejected key nested-secret"}',
+            DatasourceCredentialRejectedError,
+            None,
+        ),
+        (
+            CredentialsValidateFailedError,
+            "Invalid credentials",
+            DatasourceCredentialRejectedError,
+            "Invalid credentials",
+        ),
+        (CredentialsValidateFailedError, "   ", DatasourceCredentialRejectedError, None),
+        (
+            InvokeAuthorizationError,
+            "Authorization rejected",
+            DatasourceCredentialRejectedError,
+            "Authorization rejected",
+        ),
+        (InvokeRateLimitError, "Internal provider detail", DatasourceCredentialRateLimitedError, None),
+        (
+            PluginDaemonInternalServerError,
+            "Internal daemon detail",
+            DatasourceCredentialValidationUnavailableError,
+            None,
+        ),
+        (
+            PluginInvokeError,
+            '{"error_type":"RuntimeError","message":"429 Too Many Requests"}',
+            DatasourceCredentialValidationUnavailableError,
+            None,
+        ),
+        (None, "", DatasourceCredentialValidationUnavailableError, None),
+    ],
+    ids=[
+        "sdk-tool",
+        "sdk-datasource",
+        "nested-credential",
+        "credential",
+        "blank-hint",
+        "auth",
+        "rate-limit",
+        "daemon",
+        "unknown",
+        "false",
+    ],
+)
+def validation_failure(
+    request: pytest.FixtureRequest,
+) -> tuple[Exception | None, type[DatasourceCredentialValidationError], str | None]:
+    error, description, expected, hint = request.param
+    return (error(description) if error is not None else None), expected, hint
 
 
 # ---------------------------------------------------------------------------
@@ -870,19 +949,33 @@ class TestDatasourceProviderService:
             with pytest.raises(ValueError, match="already exists"):
                 service.add_datasource_api_key_provider("clash", "t1", make_id(), {"sk": "v"})
 
-    def test_should_raise_value_error_when_credentials_validation_fails(self, service, sqlite_session, mock_user):
+    def test_should_not_add_credentials_without_successful_validation(
+        self,
+        service: DatasourceProviderService,
+        sqlite_session: Session,
+        mock_user: Account,
+        validation_failure: tuple[Exception | None, type[DatasourceCredentialValidationError], str | None],
+    ) -> None:
+        error, expected, hint = validation_failure
         with (
             patch("services.data_source.provider_service.get_current_user", return_value=mock_user),
-            patch.object(service.provider_manager, "validate_provider_credentials", side_effect=Exception("bad cred")),
-            patch.object(service, "extract_secret_variables", return_value=[]),
+            patch.object(
+                service.provider_manager, "validate_provider_credentials", side_effect=error, return_value=False
+            ),
+            pytest.raises(expected) as raised,
         ):
-            with pytest.raises(ValueError, match="Failed to validate"):
-                service.add_datasource_api_key_provider("nm", "t1", make_id(), {"k": "v"})
+            service.add_datasource_api_key_provider(
+                "nm", "t1", make_id(), {"api_key": "secret-key", "options": [{"secret": "nested-secret"}]}
+            )
+        assert raised.value.__cause__ is error
+        if isinstance(raised.value, DatasourceCredentialRejectedError):
+            assert raised.value.provider_message == hint
+        assert sqlite_session.scalar(select(DatasourceProvider)) is None
 
     def test_should_add_api_key_provider_and_commit_when_valid(self, service, sqlite_session, mock_user):
         with (
             patch("services.data_source.provider_service.get_current_user", return_value=mock_user),
-            patch.object(service.provider_manager, "validate_provider_credentials"),
+            patch.object(service.provider_manager, "validate_provider_credentials", return_value=True),
             patch.object(service, "extract_secret_variables", return_value=["sk"]),
         ):
             service.add_datasource_api_key_provider(None, "t1", make_id(), {"sk": "v"})
@@ -891,10 +984,22 @@ class TestDatasourceProviderService:
         assert provider is not None
         assert provider.encrypted_credentials == {"sk": "enc_tok"}
 
+    def test_should_report_lookup_failure_as_unavailable(
+        self, service: DatasourceProviderService, sqlite_session: Session
+    ) -> None:
+        error = PluginDaemonInternalServerError("Plugin daemon is offline")
+        with (
+            patch.object(service.provider_manager, "fetch_datasource_provider", side_effect=error),
+            pytest.raises(DatasourceCredentialValidationUnavailableError) as raised,
+        ):
+            service.add_datasource_api_key_provider("nm", "t1", make_id(), {"api_key": "secret-key"})
+        assert raised.value.__cause__ is error
+        assert sqlite_session.scalar(select(DatasourceProvider)) is None
+
     def test_should_acquire_redis_lock_when_adding_api_key_provider(self, service, sqlite_session, mock_user):
         with (
             patch("services.data_source.provider_service.get_current_user", return_value=mock_user),
-            patch.object(service.provider_manager, "validate_provider_credentials"),
+            patch.object(service.provider_manager, "validate_provider_credentials", return_value=True),
             patch.object(service, "extract_secret_variables", return_value=[]),
         ):
             service.add_datasource_api_key_provider(None, "t1", make_id(), {})
@@ -1050,18 +1155,58 @@ class TestDatasourceProviderService:
             with pytest.raises(ValueError, match="already exists"):
                 service.update_datasource_credentials("t1", "id", "prov", "org/plug", {}, "new_name")
 
-    def test_should_raise_value_error_when_credential_validation_fails_on_update(
-        self, service, sqlite_session, mock_user
-    ):
+    def test_should_not_update_credentials_without_successful_validation(
+        self,
+        service: DatasourceProviderService,
+        sqlite_session: Session,
+        mock_user: Account,
+        validation_failure: tuple[Exception | None, type[DatasourceCredentialValidationError], str | None],
+    ) -> None:
         p = make_provider(credential_id="id", name="old_name", encrypted_credentials={"sk": "e"})
         persist(sqlite_session, p)
+        error, expected, hint = validation_failure
         with (
             patch("services.data_source.provider_service.get_current_user", return_value=mock_user),
             patch.object(service, "extract_secret_variables", return_value=["sk"]),
-            patch.object(service.provider_manager, "validate_provider_credentials", side_effect=Exception("bad")),
+            patch.object(
+                service.provider_manager, "validate_provider_credentials", side_effect=error, return_value=False
+            ),
+            pytest.raises(expected) as raised,
         ):
-            with pytest.raises(ValueError, match="Failed to validate"):
-                service.update_datasource_credentials("t1", "id", "prov", "org/plug", {"sk": "v"}, "name")
+            service.update_datasource_credentials(
+                "t1",
+                "id",
+                "prov",
+                "org/plug",
+                {"sk": "secret-key", "options": [{"secret": "nested-secret"}]},
+                "new_name",
+            )
+        assert raised.value.__cause__ is error
+        if isinstance(raised.value, DatasourceCredentialRejectedError):
+            assert raised.value.provider_message == hint
+        sqlite_session.expire_all()
+        stored = sqlite_session.get(DatasourceProvider, p.id)
+        assert stored is not None
+        assert stored.name == "old_name"
+        assert stored.encrypted_credentials == {"sk": "e"}
+
+    def test_should_update_only_name_without_accessing_provider(
+        self, service: DatasourceProviderService, sqlite_session: Session
+    ) -> None:
+        provider = make_provider(credential_id="id", name="old_name", encrypted_credentials={"sk": "e"})
+        persist(sqlite_session, provider)
+        with (
+            patch.object(service.provider_manager, "fetch_datasource_provider") as fetch,
+            patch.object(service.provider_manager, "validate_provider_credentials") as validate,
+        ):
+            service.update_datasource_credentials("t1", "id", "prov", "org/plug", {}, "new_name")
+        fetch.assert_not_called()
+        validate.assert_not_called()
+        sqlite_session.expire_all()
+        stored = sqlite_session.get(DatasourceProvider, provider.id)
+        assert stored is not None
+        assert stored.name == "new_name"
+        assert stored.encrypted_credentials == {"sk": "e"}
 
     def test_should_encrypt_credentials_and_commit_when_update_succeeds(self, service, sqlite_session, mock_user):
         """Verifies that encrypted_credentials is reassigned with encrypted value and commit is called."""
@@ -1070,7 +1215,7 @@ class TestDatasourceProviderService:
         with (
             patch("services.data_source.provider_service.get_current_user", return_value=mock_user),
             patch.object(service, "extract_secret_variables", return_value=["sk"]),
-            patch.object(service.provider_manager, "validate_provider_credentials"),
+            patch.object(service.provider_manager, "validate_provider_credentials", return_value=True),
         ):
             service.update_datasource_credentials("t1", "id", "prov", "org/plug", {"sk": "new_val"}, "name")
         self._enc.encrypt_token.assert_called()

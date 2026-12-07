@@ -4,7 +4,7 @@ import type {
   AppPublisherPublishParams,
 } from '@/app/components/app/app-publisher/types'
 import type { ConfigurationPublishConfig } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
-import type { Features, FileUpload } from '@/app/components/base/features/types'
+import type { Features } from '@/app/components/base/features/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -29,7 +29,7 @@ type Props = Omit<AppPublisherProps, 'onPublish'> & {
     params?: AppPublisherPublishParams,
     features?: Features,
     options?: AppPublisherPublishOptions,
-  ) => Promise<unknown> | unknown
+  ) => unknown
   publishedConfig: ConfigurationPublishConfig
   resetAppConfig?: () => void
 }
@@ -84,7 +84,7 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
         allowed_file_upload_methods: file_upload?.allowed_file_upload_methods ||
           file_upload?.image?.transfer_methods || ['local_file', 'remote_url'],
         number_limits: file_upload?.number_limits || file_upload?.image?.number_limits || 3,
-      } as FileUpload
+      }
     })
     setFeatures(newFeatures)
     setRestoreConfirmOpen(false)

@@ -110,15 +110,13 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
                   <table className="w-full table-fixed system-xs-regular text-text-secondary">
                     <thead className="bg-background-section text-text-tertiary">
                       <tr>
-                        <th className="w-2/5 px-3 py-2 font-normal">
+                        <th className="w-2/5 px-3 py-2">
                           {t(($) => $['resourceAccessToken.resources'])}
                         </th>
-                        <th className="w-1/3 px-3 py-2 font-normal">
+                        <th className="w-1/3 px-3 py-2">
                           {t(($) => $['personalAccessToken.workspace'])}
                         </th>
-                        <th className="px-3 py-2 font-normal">
-                          {t(($) => $['personalAccessToken.status'])}
-                        </th>
+                        <th className="px-3 py-2">{t(($) => $['personalAccessToken.status'])}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -189,15 +187,13 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
                   <table className="w-full table-fixed system-xs-regular text-text-secondary">
                     <thead className="bg-background-section text-text-tertiary">
                       <tr>
-                        <th className="w-2/5 px-3 py-2 font-normal">
+                        <th className="w-2/5 px-3 py-2">
                           {t(($) => $['personalAccessToken.workspace'])}
                         </th>
-                        <th className="w-1/3 px-3 py-2 font-normal">
+                        <th className="w-1/3 px-3 py-2">
                           {t(($) => $['personalAccessToken.yourRole'])}
                         </th>
-                        <th className="px-3 py-2 font-normal">
-                          {t(($) => $['personalAccessToken.status'])}
-                        </th>
+                        <th className="px-3 py-2">{t(($) => $['personalAccessToken.status'])}</th>
                       </tr>
                     </thead>
                     <tbody>

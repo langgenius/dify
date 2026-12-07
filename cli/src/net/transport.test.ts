@@ -135,7 +135,7 @@ describe('Bun CLI transport', { timeout: 30_000 }, () => {
     expect(JSON.parse(stdout)).toMatchObject({ status: 'pending', user_code: 'TEST' })
   })
 
-  it.each([false, true])('honors saved insecure=%s for HTTP service requests', async (insecure) => {
+  async function runVersionWithSavedLogin(insecure: boolean) {
     const version = { version: '1.0.0', edition: 'COMMUNITY' }
     const target = await listen(
       createHttpsServer(certificate, (_request, response) => {
@@ -155,10 +155,21 @@ describe('Bun CLI transport', { timeout: 30_000 }, () => {
       }),
     )
 
-    const { stdout, stderr } = await bunCli(['version'], dir)
+    const result = await bunCli(['version'], dir)
+    return { ...result, version }
+  }
 
-    expect(JSON.parse(stdout).server).toEqual(insecure ? version : null)
-    if (!insecure) expect(stderr).toContain('server version unavailable')
+  it('honors saved insecure=false by rejecting self-signed HTTPS service requests', async () => {
+    const { stdout, stderr } = await runVersionWithSavedLogin(false)
+
+    expect(JSON.parse(stdout).server).toBeNull()
+    expect(stderr).toContain('server version unavailable')
+  })
+
+  it('honors saved insecure=true for HTTPS service requests', async () => {
+    const { stdout, version } = await runVersionWithSavedLogin(true)
+
+    expect(JSON.parse(stdout).server).toEqual(version)
   })
 })
 

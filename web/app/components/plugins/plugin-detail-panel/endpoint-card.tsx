@@ -256,16 +256,15 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
         </AlertDialogContent>
       </AlertDialog>
 
-      {isShowEndpointModal && (
-        <EndpointModal
-          settings={data.declaration?.settings ?? []}
-          defaultValues={{ ...data.settings, name: data.name }}
-          onCancel={hideEndpointModalConfirm}
-          onSaved={(body) => updateEndpoint({ params: { id: endpointID }, body })}
-          isPending={isUpdating}
-          pluginDetail={pluginDetail}
-        />
-      )}
+      <EndpointModal
+        open={isShowEndpointModal}
+        settings={data.declaration?.settings ?? []}
+        defaultValues={{ ...data.settings, name: data.name }}
+        onCancel={hideEndpointModalConfirm}
+        onSaved={(body) => updateEndpoint({ params: { id: endpointID }, body })}
+        isPending={isUpdating}
+        pluginDetail={pluginDetail}
+      />
     </div>
   )
 }

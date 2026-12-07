@@ -64,9 +64,16 @@ from events.app_event import app_draft_workflow_was_synced, app_published_workfl
 from extensions.ext_database import db
 from extensions.ext_storage import storage
 from factories.file_factory import build_from_mapping, build_from_mappings
-from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent, NodeRunSucceededEvent
+from graphon.engine_events import (
+    NodeEvent,
+    NodeRunFailedEvent,
+    NodeRunPauseRequestedEvent,
+    NodeRunStartedEvent,
+    NodeRunSucceededEvent,
+)
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.graph_config import NodeConfigDict
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     ErrorStrategy,
     NodeType,
@@ -84,7 +91,7 @@ from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import VariablePool
 from graphon.variable_loader import load_into_variable_pool
-from graphon.variables import VariableBase
+from graphon.variables import SecretSegment, VariableBase
 from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
@@ -119,11 +126,14 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
+from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
 from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
 from services.workflow.draft_creation_lock import lock_draft_creation
+from services.workflow.environment_variable_patch import merge_environment_variable_patch
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (
     ToolCredentialConfig,
@@ -131,6 +141,7 @@ from services.workflow.tool_credentials import (
     WorkflowTriggerEndUserAuthError,
     first_end_user_tool_node,
 )
+from services.workflow.tree_depth import validate_workflow_tree_depth
 from services.workflow.workflow_converter import WorkflowConverter
 from services.workflow_node_variables import get_human_input_form_variable_mapping
 from services.workflow_ref_service import WorkflowRef
@@ -197,48 +208,6 @@ class _DebugHumanInputNode:
 HumanInputNode = _DebugHumanInputNode
 
 _file_access_controller = DatabaseFileAccessController()
-
-
-def _merge_environment_variable_patch(
-    current_variables: Sequence[VariableBase],
-    environment_variable_upserts: Sequence[VariableBase],
-    deleted_environment_variable_ids: Sequence[str],
-) -> list[VariableBase]:
-    """Merge a per-ID environment-variable patch while preserving untouched server values."""
-    upserts_by_id: dict[str, VariableBase] = {}
-    for variable in environment_variable_upserts:
-        if not variable.id:
-            raise ValueError("Patched environment variables require an id.")
-        if variable.id in upserts_by_id:
-            raise ValueError(f"Duplicate patched environment variable id: {variable.id}")
-        upserts_by_id[variable.id] = variable
-
-    deleted_ids = set(deleted_environment_variable_ids)
-    if len(deleted_ids) != len(deleted_environment_variable_ids):
-        raise ValueError("Deleted environment variable ids must be unique.")
-    if "" in deleted_ids:
-        raise ValueError("Deleted environment variable ids must not be empty.")
-    if conflicting_ids := deleted_ids.intersection(upserts_by_id):
-        conflicting_id = min(conflicting_ids)
-        raise ValueError(f"Environment variable cannot be upserted and deleted in the same patch: {conflicting_id}")
-
-    existing_ids: set[str] = set()
-    merged_variables: list[VariableBase] = []
-    for variable in current_variables:
-        variable_id = variable.id
-        if variable_id:
-            existing_ids.add(variable_id)
-        if variable_id in deleted_ids:
-            continue
-        merged_variables.append(upserts_by_id.get(variable_id, variable))
-
-    merged_variables.extend(
-        variable for variable_id, variable in upserts_by_id.items() if variable_id not in existing_ids
-    )
-    names = [variable.name for variable in merged_variables]
-    if len(set(names)) != len(names):
-        raise ValueError("Environment variable names must be unique.")
-    return merged_variables
 
 
 class WorkflowService:
@@ -545,12 +514,32 @@ class WorkflowService:
         rechecks the draft under the Redis lease before inserting and committing.
         Other callers retain the existing save behavior. Collaborative saves
         preserve independently persisted fields and merge a per-ID patch.
+        External Agent permission RPCs run before either the creation lease or
+        the draft row lock; binding synchronization stays in the save transaction.
 
         :raises WorkflowHashNotEqualError: The draft state differs from the request.
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
         """
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
+
+        # Permission RPCs must precede both draft locks and the atomic save.
+        if sync_agent_bindings:
+            from core.rbac import RBACPermission, RBACResourceScope
+            from services.enterprise.rbac_service import RBACService
+            from services.external_agents.workflow_portability import iter_external_nodes
+
+            for _node_id, data in iter_external_nodes(graph):
+                binding = data.get("agent_binding") or {}
+                identifier = binding.get("agent_id") if isinstance(binding, Mapping) else None
+                if identifier and not RBACService.CheckAccess.check(
+                    app_model.tenant_id,
+                    account.id,
+                    scene=RBACPermission.AGENT_PREVIEW,
+                    resource_type=RBACResourceScope.AGENT,
+                    resource_id=identifier,
+                ):
+                    raise ValueError("The selected External Agent is not accessible.")
 
         initializing = serialize_creation and unique_hash is None
         if initializing:
@@ -584,7 +573,7 @@ class WorkflowService:
             # create draft workflow if not found
             if not workflow:
                 initial_environment_variables = (
-                    _merge_environment_variable_patch(
+                    merge_environment_variable_patch(
                         environment_variables,
                         environment_variable_upserts,
                         deleted_environment_variable_ids,
@@ -613,7 +602,7 @@ class WorkflowService:
                     workflow.features = json.dumps(features)
                     workflow.conversation_variables = conversation_variables
                 if environment_variable_upserts is not None:
-                    workflow.environment_variables = _merge_environment_variable_patch(
+                    workflow.environment_variables = merge_environment_variable_patch(
                         workflow.environment_variables,
                         environment_variable_upserts,
                         deleted_environment_variable_ids,
@@ -657,28 +646,6 @@ class WorkflowService:
         # return draft workflow
         return workflow
 
-    def update_draft_workflow_environment_variables(
-        self,
-        *,
-        app_model: App,
-        environment_variables: Sequence[VariableBase],
-        account: Account,
-        session: Session,
-    ) -> None:
-        """Replace every environment variable on a draft workflow and commit the transaction."""
-        # fetch draft workflow by app_model
-        workflow = self.get_draft_workflow(app_model=app_model, session=session)
-
-        if not workflow:
-            raise ValueError("No draft workflow found.")
-
-        workflow.environment_variables = environment_variables
-        workflow.updated_by = account.id
-        workflow.updated_at = naive_utc_now()
-
-        # commit db session changes
-        session.commit()
-
     def patch_draft_workflow_environment_variables(
         self,
         *,
@@ -698,45 +665,13 @@ class WorkflowService:
         if not workflow:
             raise ValueError("No draft workflow found.")
 
-        workflow.environment_variables = _merge_environment_variable_patch(
+        workflow.environment_variables = merge_environment_variable_patch(
             workflow.environment_variables,
             environment_variables,
             deleted_environment_variable_ids,
         )
         workflow.updated_by = account.id
         workflow.updated_at = naive_utc_now()
-        session.commit()
-
-    def update_draft_workflow_conversation_variables(
-        self,
-        *,
-        app_model: App,
-        conversation_variables: Sequence[VariableBase],
-        account: Account,
-        session: Session,
-    ):
-        """
-        Update draft workflow conversation variables
-        """
-        # fetch draft workflow by app_model
-        workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-
-        if not workflow:
-            raise ValueError("No draft workflow found.")
-
-        previous_conversation_variables = workflow._conversation_variables
-        workflow.conversation_variables = conversation_variables
-        workflow.updated_by = account.id
-        workflow.updated_at = naive_utc_now()
-
-        lock_new_workflow_upload_file_references(
-            session,
-            tenant_id=app_model.tenant_id,
-            previous_payloads=(previous_conversation_variables,),
-            current_payloads=(workflow._conversation_variables,),
-        )
-
-        # commit db session changes
         session.commit()
 
     def update_draft_workflow_features(
@@ -858,19 +793,35 @@ class WorkflowService:
         Preconditions: the caller has admitted the App and account. Postconditions:
         the refreshed draft is locked until the caller commits or rolls back, so
         the copied graph and Agent node jobs represent the same session-policy
-        generation. Validation or entitlement failure publishes no version.
+        generation. On Cloud each branch must fit the tenant's current depth limit;
+        validation or entitlement failure publishes no version.
         """
-        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-        if not draft_workflow:
-            raise ValueError("No valid workflow found.")
-
         workflow_kind = self._resolve_publish_workflow_kind(
             session=session,
             app_model=app_model,
             requested_kind=workflow_kind,
         )
+        if workflow_kind == WorkflowKind.EVALUATION and not dify_config.ENABLE_EVALUATION:
+            raise EvaluationDisabledError()
+
+        # Resolve Cloud subscription policy once before locking the draft; validate the graph we actually copy.
+        try:
+            publish_entitlement = FeatureService.get_workflow_publish_entitlement(app_model.tenant_id)
+        except BillingError as exc:
+            if workflow_kind == WorkflowKind.EVALUATION:
+                raise EvaluationEntitlementUnavailableError() from exc
+            raise
         if workflow_kind == WorkflowKind.EVALUATION:
-            self._require_evaluation_workflow_access(app_model.tenant_id)
+            self._require_evaluation_workflow_access(
+                app_model.tenant_id,
+                plan=publish_entitlement.plan if publish_entitlement is not None else None,
+            )
+
+        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+        if not draft_workflow:
+            raise ValueError("No valid workflow found.")
+        if publish_entitlement is not None:
+            validate_workflow_tree_depth(draft_workflow.graph_dict, publish_entitlement.workflow_max_tree_depth)
 
         validate_llm_environment_model_references(
             graph=draft_workflow.graph_dict,
@@ -905,19 +856,22 @@ class WorkflowService:
         )
 
         # Evaluators already passed the Cloud paid-plan check above; only standard
-        # workflows need the Sandbox trigger limit lookup.
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and workflow_kind != WorkflowKind.EVALUATION:
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                # Check trigger node count limit for SANDBOX plan
-                trigger_node_count = sum(
-                    1
-                    for _, node_data in draft_workflow.walk_nodes()
-                    if (node_type_str := node_data.get("type"))
-                    and isinstance(node_type_str, str)
-                    and is_trigger_node_type(node_type_str)
-                )
-                if trigger_node_count > 2:
-                    raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
+        # workflows enforce the Sandbox trigger limit.
+        if (
+            publish_entitlement is not None
+            and workflow_kind != WorkflowKind.EVALUATION
+            and publish_entitlement.plan == CloudPlan.SANDBOX
+        ):
+            # Check trigger node count limit for SANDBOX plan
+            trigger_node_count = sum(
+                1
+                for _, node_data in draft_workflow.walk_nodes()
+                if (node_type_str := node_data.get("type"))
+                and isinstance(node_type_str, str)
+                and is_trigger_node_type(node_type_str)
+            )
+            if trigger_node_count > 2:
+                raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
 
         if node_id := first_end_user_tool_node(draft_workflow.graph_dict):
             # Finish external validation before serializing publication with Tool conversion.
@@ -1041,21 +995,23 @@ class WorkflowService:
         )
 
     @staticmethod
-    def _require_evaluation_workflow_access(tenant_id: str) -> None:
+    def _require_evaluation_workflow_access(tenant_id: str, *, plan: CloudPlan | None = None) -> None:
         """Check deployment availability and Cloud billing for a trusted tenant.
 
         A disabled deployment raises an error before billing. When enabled,
         Cloud Sandbox raises a plan error and billing failures raise an unavailable
-        error. The check performs no workflow writes.
+        error. A caller that already loaded the subscription passes ``plan`` to
+        skip a second lookup. The check performs no workflow writes.
         """
         if not dify_config.ENABLE_EVALUATION:
             raise EvaluationDisabledError()
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return
-        try:
-            plan = FeatureService.get_workspace_plan(tenant_id)
-        except BillingError as exc:
-            raise EvaluationEntitlementUnavailableError() from exc
+        if plan is None:
+            try:
+                plan = FeatureService.get_workspace_plan(tenant_id)
+            except BillingError as exc:
+                raise EvaluationEntitlementUnavailableError() from exc
         if plan is None or not plan.is_paid:
             raise EvaluationPlanRequiredError()
 
@@ -1586,8 +1542,10 @@ class WorkflowService:
         *,
         knowledge_retrieval: "KnowledgeRetriever",
     ) -> WorkflowNodeExecutionModel:
-        """
-        Run draft workflow node
+        """Run a node of the app's draft workflow with the supplied debug inputs.
+
+        Return its recorded execution. Save Secret outputs from the runtime result so
+        the draft retains their type and value while execution outputs stay masked.
         """
         from services.workflow_test_execution import require_workflow_test_credentials
 
@@ -1601,7 +1559,8 @@ class WorkflowService:
         node_config = draft_workflow.get_node_config_by_id(node_id)
         node_type = Workflow.get_node_type_from_node_config(node_config)
         node_data = node_config["data"]
-        is_agent_preview = is_dify_agent_node_data(node_data)
+        is_external_preview = is_external_node(node_data if isinstance(node_data, Mapping) else node_data.model_dump())
+        is_agent_preview = is_dify_agent_node_data(node_data) or is_external_preview
         if is_agent_preview and (
             draft_workflow.tenant_id != app_model.tenant_id or draft_workflow.app_id != app_model.id
         ):
@@ -1747,20 +1706,31 @@ class WorkflowService:
 
         node_execution.workflow_id = draft_workflow.id
         if started_event is not None:
-            node_execution.id = started_event.id
+            node_execution.id = (
+                started_execution.id if is_external_preview and started_execution is not None else started_event.id
+            )
             node_execution.node_execution_id = started_event.id
             node_execution.created_at = started_event.start_at
             node_execution.predecessor_node_id = started_event.predecessor_node_id
         repository.save_synchronously(node_execution)
         # LogStore needs its terminal append in addition to the synchronous SQL caller row.
-        repository.save(node_execution)
+        if not (is_external_preview and node_execution.status == WorkflowNodeExecutionStatus.PAUSED):
+            repository.save(node_execution)
 
         workflow_node_execution = self._node_execution_service_repo.get_execution_by_id(node_execution.id)
         if workflow_node_execution is None:
             raise ValueError(f"WorkflowNodeExecution with id {node_execution.id} not found after saving")
 
+        if is_external_preview and node_execution.status == WorkflowNodeExecutionStatus.PAUSED:
+            return workflow_node_execution
+
         with sessionmaker(db.engine).begin() as session:
             outputs = workflow_node_execution.load_full_outputs(session, storage)
+
+        draft_outputs = dict(outputs or {})
+        for name, value in (node_execution.outputs or {}).items():
+            if isinstance(value, SecretSegment):
+                draft_outputs[name] = value
 
         with draft_variable_sessions.begin() as session:
             draft_var_saver = DraftVariableSaver(
@@ -1774,7 +1744,7 @@ class WorkflowService:
                 user=account,
                 files=file_creator,
             )
-            draft_var_saver.save(process_data=node_execution.process_data, outputs=outputs)
+            draft_var_saver.save(process_data=node_execution.process_data, outputs=draft_outputs)
 
         enqueue_draft_node_execution_trace(
             execution=workflow_node_execution,
@@ -2211,21 +2181,42 @@ class WorkflowService:
         ],
     ) -> tuple[Node, NodeRunResult | None, bool, str | None]:
         """
-        Execute node safely and handle errors according to error strategy.
+        Execute a single node and apply its configured error strategy.
 
-        Returns:
-            Tuple of (node, node_run_result, run_succeeded, error)
+        Precondition: invoke_node_fn returns the node and its execution events.
+        Postcondition: a BYOA wait projects its invocation and frame into a paused
+        result. Other waits do not count as single-step results.
         """
         try:
             node, node_events = invoke_node_fn()
-            node_run_result = next(
+            outcome = next(
                 (
-                    event.node_run_result
+                    event
                     for event in node_events
                     if isinstance(event, (NodeRunSucceededEvent, NodeRunFailedEvent))
+                    or (
+                        isinstance(event, NodeRunPauseRequestedEvent)
+                        and isinstance(event.reason, ExternalWait)
+                        and event.reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE
+                    )
                 ),
                 None,
             )
+            if isinstance(outcome, NodeRunPauseRequestedEvent) and isinstance(outcome.reason, ExternalWait):
+                node_run_result = NodeRunResult(
+                    status=WorkflowNodeExecutionStatus.PAUSED,
+                    outputs={},
+                    process_data={"external_invocation_id": outcome.reason.wait_id},
+                    metadata={
+                        WorkflowNodeExecutionMetadataKey.AGENT_LOG: {
+                            "invocation_id": outcome.reason.wait_id,
+                            "external_wait": True,
+                            "frame_id": outcome.reason.frame_id,
+                        }
+                    },
+                )
+            else:
+                node_run_result = outcome.node_run_result if outcome is not None else None
 
             if not node_run_result:
                 raise ValueError("Node execution failed - no result returned")
@@ -2237,6 +2228,7 @@ class WorkflowService:
             run_succeeded = node_run_result.status in (
                 WorkflowNodeExecutionStatus.SUCCEEDED,
                 WorkflowNodeExecutionStatus.EXCEPTION,
+                WorkflowNodeExecutionStatus.PAUSED,
             )
             error = node_run_result.error if not run_succeeded else None
             return node, node_run_result, run_succeeded, error
@@ -2248,7 +2240,13 @@ class WorkflowService:
             return node, node_run_result, run_succeeded, error
 
     def _apply_error_strategy(self, node: Node, node_run_result: NodeRunResult) -> NodeRunResult:
-        """Apply error strategy when node execution fails."""
+        """Apply configured failure outputs, retaining External execution facts.
+
+        Preconditions: node_run_result is the failed result of this node.
+        Postconditions: explicit External nodes retain their frozen inputs and
+        reported-usage metadata while selecting error handling. Other node
+        profiles keep their existing metadata behavior; no execution is retried.
+        """
         # TODO(Novice): Maybe we should apply error strategy to node level?
         error_outputs = {
             "error_message": node_run_result.error,
@@ -2259,11 +2257,14 @@ class WorkflowService:
         if node.error_strategy is ErrorStrategy.DEFAULT_VALUE:
             error_outputs.update(node.default_value_dict)
 
+        metadata = {WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node.error_strategy}
+        if is_external_node(node.node_data.model_dump()):
+            metadata = {**node_run_result.metadata, **metadata}
         return NodeRunResult(
             status=WorkflowNodeExecutionStatus.EXCEPTION,
             error=node_run_result.error,
             inputs=node_run_result.inputs,
-            metadata={WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node.error_strategy},
+            metadata=metadata,
             outputs=error_outputs,
         )
 
@@ -2289,6 +2290,8 @@ class WorkflowService:
 
             # Set status and error based on result
             node_execution.status = node_run_result.status
+            if node_run_result.status == WorkflowNodeExecutionStatus.PAUSED:
+                node_execution.finished_at = None
             if node_run_result.status == WorkflowNodeExecutionStatus.EXCEPTION:
                 node_execution.error = node_run_result.error
         else:

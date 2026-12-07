@@ -10,8 +10,8 @@ import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode } from '@/models/access-control'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { webAppLogout } from '@/service/common'
 import { resolveWebAppAddress } from '@/service/webapp-address'
+import { webAppLogout } from '@/service/webapp-auth'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
@@ -94,7 +94,7 @@ function WebSSOForm() {
       <AppUnavailable className="size-auto" isUnknownReason={true} />
       <button
         type="button"
-        className="appearance-none system-sm-regular text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="appearance-none system-sm-regular text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={backToHome}
       >
         {t(($) => $['login.backToHome'], { ns: 'share' })}

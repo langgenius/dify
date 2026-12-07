@@ -291,6 +291,47 @@ def test_transform_streams_close_tag_before_post_tool_text(transformer: AgentMes
     assert text_chunks == ["<think>need to search", "</think>", "visible reply", ""]
 
 
+def _variable(name: str, value: object, *, stream: bool = False) -> ToolInvokeMessage:
+    return ToolInvokeMessage(
+        type=ToolInvokeMessage.MessageType.VARIABLE,
+        message=ToolInvokeMessage.VariableMessage(variable_name=name, variable_value=value, stream=stream),
+    )
+
+
+def test_transform_closes_only_the_custom_variable_streams_it_opened(
+    transformer: AgentMessageTransformer,
+) -> None:
+    events = list(
+        transformer.transform(
+            messages=_message_stream(
+                [
+                    _variable("result", "FI", stream=True),
+                    _variable("result", "N", stream=True),
+                    _variable("summary", "one line"),
+                ]
+            ),
+            tool_info={},
+            parameters_for_log={},
+            user_id="user-id",
+            tenant_id="tenant-id",
+            conversation_id=None,
+            node_type=BuiltinNodeTypes.AGENT,
+            node_id="node-id",
+            node_execution_id="execution-id",
+        )
+    )
+    chunks = [event for event in events if isinstance(event, StreamChunkEvent)]
+
+    result_chunks = [(event.chunk, event.is_final) for event in chunks if event.selector == ["node-id", "result"]]
+    assert result_chunks == [("FI", False), ("N", False), ("", True)]
+    assert [event for event in chunks if event.selector == ["node-id", "summary"]] == []
+
+    completed = next(event for event in events if isinstance(event, StreamCompletedEvent))
+    outputs = completed.node_run_result.outputs
+    assert outputs["result"] == "FIN"
+    assert outputs["summary"] == "one line"
+
+
 def test_close_unclosed_think_tags_helper() -> None:
     from core.workflow.nodes.agent.think_tags import close_unclosed_think_tags, has_unclosed_think
 

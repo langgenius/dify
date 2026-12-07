@@ -17,12 +17,12 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { VarType } from '@/app/components/workflow/types'
-import { INSERT_CONTEXT_BLOCK_COMMAND } from '../context-block'
+import { INSERT_CONTEXT_BLOCK_COMMAND } from '../context-block/commands'
 import { $createCustomTextNode } from '../custom-text/node'
-import { INSERT_HISTORY_BLOCK_COMMAND } from '../history-block'
-import { INSERT_QUERY_BLOCK_COMMAND } from '../query-block'
-import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../request-url-block'
-import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../variable-block'
+import { INSERT_HISTORY_BLOCK_COMMAND } from '../history-block/commands'
+import { INSERT_QUERY_BLOCK_COMMAND } from '../query-block/commands'
+import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../request-url-block/commands'
+import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../variable-block/commands'
 import { PickerBlockMenuOption } from './menu'
 import { PromptMenuItem } from './prompt-option'
 import { VariableMenuItem } from './variable-option'
@@ -331,7 +331,11 @@ export const useOptions = (
 
   const workflowVariableOptions = useMemo(() => {
     if (!workflowVariableBlockType?.show) return []
-    const res = [...(workflowVariableBlockType.variables || [])]
+    const res = [
+      ...(workflowVariableBlockType.selectableVariables ??
+        workflowVariableBlockType.variables ??
+        []),
+    ]
     if (errorMessageBlockType?.show && res.findIndex((v) => v.nodeId === 'error_message') === -1) {
       res.unshift({
         nodeId: 'error_message',
@@ -376,6 +380,7 @@ export const useOptions = (
   }, [
     workflowVariableBlockType?.show,
     workflowVariableBlockType?.variables,
+    workflowVariableBlockType?.selectableVariables,
     errorMessageBlockType?.show,
     lastRunBlockType?.show,
     currentBlockType?.show,

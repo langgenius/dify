@@ -3,7 +3,7 @@
 import type { FC } from 'react'
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
-import type { Shape as HooksStoreShape } from './hooks-store'
+import type { Shape as HooksStoreShape } from './hooks-store/store'
 import type { WorkflowHistoryState } from './store/workflow/history-slice'
 import type { ConversationVariable, Edge, EnvironmentVariable, Node } from './types'
 import type { EventEmitterValue } from '@/context/event-emitter'
@@ -67,7 +67,7 @@ import CustomConnectionLine from './custom-connection-line'
 import CustomEdge from './custom-edge'
 import DatasetsDetailProvider from './datasets-detail-store/provider'
 import HelpLine from './help-line'
-import { HooksStoreContextProvider } from './hooks-store'
+import { HooksStoreContextProvider } from './hooks-store/provider'
 import { useCollaborativeWorkflow } from './hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from './hooks/use-edges-interactions'
 import { useLocateNode } from './hooks/use-locate-node'
@@ -81,6 +81,7 @@ import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
+import { useWorkflowViewport } from './hooks/use-workflow-viewport'
 import CustomNode from './nodes'
 import useMatchSchemaType from './nodes/_base/components/variable/use-match-schema-type'
 import CustomDataSourceEmptyNode from './nodes/data-source-empty'
@@ -159,6 +160,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     useWorkflowControlScale(workflowContainerRef)
     const workflowStore = useWorkflowStore()
     const reactflow = useReactFlow()
+    const { handleViewportUserInteraction } = useWorkflowViewport()
     const store = useStoreApi()
     const collaborativeWorkflow = useCollaborativeWorkflow()
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
@@ -556,7 +558,7 @@ export const Workflow: FC<WorkflowProps> = memo(
       <div
         id="workflow-container"
         className={cn(
-          'relative isolate h-full w-full min-w-240 overflow-hidden',
+          'relative isolate h-full w-full min-w-[var(--workflow-min-width,60rem)] overflow-hidden',
           workflowReadOnly && 'workflow-panel-animation',
           nodeAnimation && 'workflow-node-animation',
         )}
@@ -590,6 +592,9 @@ export const Workflow: FC<WorkflowProps> = memo(
             onPaneContextMenu={handlePaneContextMenu}
             onSelectionContextMenu={handleSelectionContextMenu}
             connectionLineComponent={CustomConnectionLine}
+            onMoveStart={(event) => {
+              if (event) handleViewportUserInteraction()
+            }}
             defaultViewport={viewport}
             fitView={!viewport}
             multiSelectionKeyCode={null}

@@ -23,7 +23,6 @@ from domain.workflow.agent_node import is_dify_agent_node_data
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.agent import (
-    APP_BACKED_AGENT_SOURCES,
     Agent,
     AgentConfigDraft,
     AgentConfigDraftType,
@@ -44,6 +43,9 @@ from models.model import App, AppModelConfig, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.tools import ToolFile
 from models.workflow import Workflow
+from repositories.agent.agent_package_resources import read_agent_package_source
+from repositories.agent.agent_skill_bindings import read_package_workspace_skills
+from repositories.external_agents.workflow_bindings import project_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
@@ -51,7 +53,6 @@ from services.agent.dsl_entities import (
     AGENT_PACKAGE_REF_KEY,
     AgentPackage,
     AgentPackageMetadata,
-    AgentPackageWorkspaceSkill,
     make_portable_agent_package,
     portable_ref,
 )
@@ -82,61 +83,6 @@ class AgentDslService:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def export_agent_app(self, *, app: App, version_id: UUID | None) -> tuple[str, dict[str, AgentPackage]]:
-        """Export a visible version, or the shared draft with an active snapshot fallback."""
-
-        agent = self.session.scalar(
-            select(Agent)
-            .where(
-                Agent.tenant_id == app.tenant_id,
-                Agent.app_id == app.id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-            )
-            .limit(1)
-        )
-        if agent is None:
-            raise ValueError("Agent App has no active backing Agent.")
-
-        draft = None
-        snapshot_id = agent.active_config_snapshot_id
-        if version_id is not None:
-            snapshot = AgentRosterService(self.session).get_visible_agent_version_snapshot(
-                tenant_id=app.tenant_id, agent_id=agent.id, version_id=version_id
-            )
-            snapshot_id = snapshot.id
-            soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
-        else:
-            draft = self.session.scalar(
-                select(AgentConfigDraft)
-                .where(
-                    AgentConfigDraft.tenant_id == app.tenant_id,
-                    AgentConfigDraft.agent_id == agent.id,
-                    AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
-                    AgentConfigDraft.draft_owner_key == "",
-                )
-                .limit(1)
-            )
-            if draft is not None:
-                soul = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
-            else:
-                snapshot = self._require_snapshot(
-                    tenant_id=app.tenant_id,
-                    agent_id=agent.id,
-                    snapshot_id=snapshot_id,
-                )
-                soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
-
-        package_ref = "agent_1"
-        workspace_skills = self._workspace_skills_for_export(
-            tenant_id=app.tenant_id,
-            agent_id=agent.id,
-            snapshot_id=snapshot_id,
-            include_draft=draft is not None,
-        )
-        return package_ref, {package_ref: make_portable_agent_package(agent, soul, workspace_skills=workspace_skills)}
-
     def export_workflow_packages(
         self,
         *,
@@ -152,7 +98,9 @@ class AgentDslService:
         a portable package can be returned.
         """
 
-        portable_graph = copy.deepcopy(dict(graph))
+        portable_graph = project_external_bindings(
+            session=self.session, workflow=workflow, graph=copy.deepcopy(dict(graph)), portable=True
+        )
         agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(portable_graph))
         if not agent_nodes:
             return portable_graph, {}
@@ -188,17 +136,20 @@ class AgentDslService:
                 package_refs_by_source[source_key] = package_ref
                 if resource_exporter is not None:
                     packages[package_ref] = resource_exporter.collect_package(
-                        session=self.session,
-                        agent=agent,
-                        soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
-                        snapshot_id=snapshot.id,
+                        source=read_agent_package_source(
+                            self.session,
+                            agent=agent,
+                            soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
+                            snapshot_id=snapshot.id,
+                        ),
                         package_ref=package_ref,
                     )
                 else:
                     packages[package_ref] = make_portable_agent_package(
                         agent,
                         AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
-                        workspace_skills=self._workspace_skills_for_export(
+                        workspace_skills=read_package_workspace_skills(
+                            self.session,
                             tenant_id=workflow.tenant_id,
                             agent_id=agent.id,
                             snapshot_id=snapshot.id,
@@ -436,58 +387,6 @@ class AgentDslService:
         for package in packages.values():
             dependencies.extend(extract_agent_soul_dependencies(package.soul))
         return dependencies
-
-    def _workspace_skills_for_export(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        snapshot_id: str | None,
-        include_draft: bool,
-    ) -> list[AgentPackageWorkspaceSkill]:
-        if include_draft:
-            rows = list(
-                self.session.execute(
-                    select(AgentSkillBinding, Skill)
-                    .join(Skill, Skill.id == AgentSkillBinding.skill_id)
-                    .where(AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.agent_id == agent_id)
-                    .order_by(AgentSkillBinding.priority)
-                )
-            )
-            if rows or not snapshot_id:
-                return [
-                    AgentPackageWorkspaceSkill(
-                        name=skill.name,
-                        display_name=skill.display_name,
-                        description=skill.description,
-                        priority=binding.priority,
-                    )
-                    for binding, skill in rows
-                ]
-        if snapshot_id:
-            rows = list(
-                self.session.execute(
-                    select(AgentSkillBindingSnapshot, Skill)
-                    .join(Skill, Skill.id == AgentSkillBindingSnapshot.skill_id)
-                    .where(
-                        AgentSkillBindingSnapshot.tenant_id == tenant_id,
-                        AgentSkillBindingSnapshot.agent_id == agent_id,
-                        AgentSkillBindingSnapshot.config_snapshot_id == snapshot_id,
-                    )
-                    .order_by(AgentSkillBindingSnapshot.priority)
-                )
-            )
-        else:
-            return []
-        return [
-            AgentPackageWorkspaceSkill(
-                name=skill.name,
-                display_name=skill.display_name,
-                description=skill.description,
-                priority=binding.priority,
-            )
-            for binding, skill in rows
-        ]
 
     def _restore_workspace_skill_bindings(
         self,

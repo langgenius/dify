@@ -375,7 +375,7 @@ function TourTaskRow({
                     href={task.learnMoreHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-6 min-w-24.5 items-center justify-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-ghost-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                    className="inline-flex h-6 min-w-24.5 items-center justify-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-ghost-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     {task.learnMoreLabel}
                     <span aria-hidden className="i-ri-arrow-right-up-line size-3.5" />

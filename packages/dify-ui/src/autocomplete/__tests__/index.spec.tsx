@@ -1,6 +1,9 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { Field, FieldLabel } from '../../field'
+import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Autocomplete,
   AutocompleteClear,
@@ -23,7 +26,7 @@ function AutocompleteTypeExamples() {
   const filteredItems = useAutocompleteFilteredItems<string>()
 
   // @ts-expect-error internally filtered items are read-only
-  filteredItems.push('workflow')
+  filteredItems[0] = 'workflow'
 
   return null
 }
@@ -88,14 +91,14 @@ describe('Autocomplete wrappers', () => {
       const screen = await renderAutocomplete()
       const inputGroup = screen.getByTestId('input-group')
       const input = screen.getByTestId('input')
-      const restingBoxShadow = getComputedStyle(inputGroup.element()).boxShadow
+      const restingOutlineStyle = getComputedStyle(inputGroup.element()).outlineStyle
 
       await userEvent.keyboard('{Tab}')
 
       await expect.element(input).toHaveFocus()
       await expect
-        .poll(() => getComputedStyle(inputGroup.element()).boxShadow)
-        .not.toBe(restingBoxShadow)
+        .poll(() => getComputedStyle(inputGroup.element()).outlineStyle)
+        .not.toBe(restingOutlineStyle)
     })
 
     it('should disable autocomplete and expose placeholder and required state', async () => {
@@ -350,6 +353,46 @@ describe('Autocomplete wrappers', () => {
       await expect
         .element(screen.getByRole('option', { name: 'dataset' }))
         .toHaveAttribute('data-highlighted')
+    })
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations with the autocomplete popup open across light and dark themes', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <Field name="searchTags" className="w-80">
+            <FieldLabel>Search tags</FieldLabel>
+            <Autocomplete items={['feature', 'fix', 'docs']} defaultValue="" openOnInputClick>
+              <AutocompleteInputGroup>
+                <AutocompleteInput placeholder="Search tags…" />
+                <AutocompleteClear />
+                <AutocompleteTrigger />
+              </AutocompleteInputGroup>
+              <AutocompletePortal>
+                <AutocompletePositioner>
+                  <AutocompletePopup data-testid="autocomplete-a11y-popup">
+                    <AutocompleteList<string>>
+                      {(item) => (
+                        <AutocompleteItem key={item} value={item}>
+                          <AutocompleteItemText>{item}</AutocompleteItemText>
+                          <AutocompleteItemIndicator />
+                        </AutocompleteItem>
+                      )}
+                    </AutocompleteList>
+                    <AutocompleteEmpty>No tags found</AutocompleteEmpty>
+                  </AutocompletePopup>
+                </AutocompletePositioner>
+              </AutocompletePortal>
+            </Autocomplete>
+          </Field>
+        ),
+        play: async ({ screen }) => {
+          await screen.getByRole('combobox', { name: 'Search tags' }).click()
+          const popup = screen.getByTestId('autocomplete-a11y-popup')
+          await expect.element(popup).toBeVisible()
+          await expect.poll(() => Number(getComputedStyle(popup.element()).opacity)).toBe(1)
+        },
+      })
     })
   })
 })

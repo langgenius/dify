@@ -21,6 +21,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { updateDatasetSetting } from '@/service/datasets'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { toIconInfo, toRetrievalConfig, toSummaryIndexSetting } from '../../../dataset-fields'
@@ -129,7 +130,7 @@ export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResp
   )
   const queryClient = useQueryClient()
   const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+    void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
 
   // Derive member list from API data

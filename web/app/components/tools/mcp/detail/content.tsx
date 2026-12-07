@@ -130,9 +130,7 @@ const MCPDetailContent: FC<Props> = ({
         className={cn('shrink-0 border-b border-divider-subtle bg-components-panel-bg p-4 pb-3')}
       >
         <div className="flex">
-          <div className="shrink-0 overflow-hidden rounded-xl border border-components-panel-border-subtle">
-            <Icon src={detail.icon} />
-          </div>
+          <Icon src={detail.icon} darkSrc={detail.icon_dark} category="mcp" />
           <div className="ms-3 w-0 grow">
             <div className="flex h-5 items-center">
               <div className="truncate system-md-semibold text-text-primary">{detail.name}</div>

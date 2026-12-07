@@ -1,7 +1,7 @@
 import type { HelpLineHorizontalPosition, HelpLineVerticalPosition } from './types'
 import { memo } from 'react'
 import { useViewport } from 'reactflow'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 const HelpLineHorizontal = memo(({ top, left, width }: HelpLineHorizontalPosition) => {
   const { x, y, zoom } = useViewport()

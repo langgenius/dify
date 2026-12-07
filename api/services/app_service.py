@@ -45,11 +45,10 @@ from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
 from services.agent.retirement_service import WorkflowAgentRetirementService
-from services.agent.workspace_service import AgentWorkspaceService
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -695,6 +694,7 @@ class AppService:
             backing_agent.updated_by = account_id
             backing_agent.updated_at = now
 
+        workspaces = AgentWorkspaceRepository(session=session)
         retired_binding_ids: list[str] = []
         retired_snapshot_ids: list[str] = []
         if backing_agent is not None:
@@ -706,23 +706,14 @@ class AppService:
             ).all()
             for binding in bindings:
                 if binding.status == AgentWorkingResourceStatus.ACTIVE:
-                    AgentWorkspaceService.retire_binding(
-                        session=session,
-                        tenant_id=app.tenant_id,
-                        binding_id=binding.id,
-                    )
+                    workspaces.retire_binding(tenant_id=app.tenant_id, binding_id=binding.id)
                 retired_binding_ids.append(binding.id)
-            retired_snapshot_ids = AgentHomeSnapshotService.retire_all_for_agent(
-                session=session,
+            retired_snapshot_ids = workspaces.retire_home_snapshots_for_agent(
                 tenant_id=app.tenant_id,
                 agent_id=backing_agent.id,
             )
 
-        retired_workspace_ids = AgentWorkspaceService.retire_all_for_app(
-            session=session,
-            tenant_id=app.tenant_id,
-            app_id=app.id,
-        )
+        retired_workspace_ids = workspaces.retire_all_for_app(tenant_id=app.tenant_id, app_id=app.id)
         build_resource_access_token_cleanup_service(session=session).delete_resource_relations(
             tenant_id=app.tenant_id, resource_type=ResourceAccessTokenResourceType.APP, resource_id=app.id
         )
