@@ -3,7 +3,6 @@ import type { FC } from 'react'
 import type { SegmentUpdater } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiExpandDiagonalLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -139,7 +138,10 @@ const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
             className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
-            <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+            />
           </button>
           <button
             type="button"
@@ -147,7 +149,7 @@ const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
             className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={handleCancel.bind(null, 'esc')}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>

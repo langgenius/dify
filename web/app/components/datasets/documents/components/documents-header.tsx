@@ -213,7 +213,7 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
           />
           {embeddingAvailable && canAddDocument && (
             <Button variant="primary" onClick={onAddDocument} className="shrink-0">
-              <span className="i-heroicons-plus-solid size-4 stroke-current" />
+              <span aria-hidden="true" className="i-ri-add-line size-4" />
               {addButtonText}
             </Button>
           )}

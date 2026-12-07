@@ -4,7 +4,6 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiAddLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useEffect, useId, useRef } from 'react'
@@ -78,7 +77,7 @@ const ExternalApiSelection: React.FC<ExternalApiSelectionProps> = ({
             />
           ) : (
             <DialogTrigger render={<Button variant="tertiary" className="justify-start" />}>
-              <RiAddLine className="size-4 text-text-tertiary" />
+              <span aria-hidden="true" className="i-ri-add-line size-4 text-text-tertiary" />
               <span className="system-sm-regular text-text-tertiary">
                 {t(($) => $.noExternalKnowledge, { ns: 'dataset' })}
               </span>

@@ -4,7 +4,6 @@ import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiDeleteBinLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -117,7 +116,7 @@ const InfoGroup: FC<Props> = ({
                   className="shrink-0 rounded-md border-none bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={() => onDelete?.(item)}
                 >
-                  <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                 </button>
               </div>
             ) : (

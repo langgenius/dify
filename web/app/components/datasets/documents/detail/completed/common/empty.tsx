@@ -1,5 +1,4 @@
 import type { FC } from 'react'
-import { RiFileList2Line } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -55,7 +54,7 @@ const Empty: FC<IEmptyProps> = ({ onClearFilter }) => {
     <div className="relative z-0 flex h-full items-center justify-center">
       <div className="flex flex-col items-center">
         <div className="relative z-10 flex size-14 items-center justify-center rounded-xl border border-divider-subtle bg-components-card-bg shadow-lg shadow-shadow-shadow-5">
-          <RiFileList2Line className="size-6 text-text-secondary" />
+          <span aria-hidden="true" className="i-ri-file-list-2-line size-6 text-text-secondary" />
           <Line className="absolute -inset-e-px top-1/2 -translate-y-1/2" />
           <Line className="absolute -inset-s-px top-1/2 -translate-y-1/2" />
           <Line className="absolute top-0 left-1/2 -translate-1/2 rotate-90" />

@@ -1,5 +1,4 @@
 import type { PipelineInputVarType } from '@/models/pipeline'
-import { RiArrowRightSLine } from '@remixicon/react'
 import { useSelector } from '@tanstack/react-form'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -39,7 +38,10 @@ const ShowAllSettings = withForm({
             {hiddenFieldNames}
           </span>
         </div>
-        <RiArrowRightSLine className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-secondary"
+        />
       </button>
     )
   },

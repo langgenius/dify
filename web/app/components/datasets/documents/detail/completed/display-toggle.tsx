@@ -1,6 +1,5 @@
 import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiLineHeight } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,7 +25,10 @@ const DisplayToggle: FC<DisplayToggleProps> = ({ isCollapsed, toggleCollapsed })
             onClick={toggleCollapsed}
           >
             {isCollapsed ? (
-              <RiLineHeight className="size-4 text-components-button-secondary-text" />
+              <span
+                aria-hidden="true"
+                className="i-ri-line-height size-4 text-components-button-secondary-text"
+              />
             ) : (
               <span
                 aria-hidden

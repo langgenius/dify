@@ -1,6 +1,5 @@
 'use client'
 import type { CustomFile as File } from '@/models/datasets'
-import { RiCloseLine } from '@remixicon/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useMemo } from 'react'
@@ -59,7 +58,7 @@ const FilePreview = ({ file, hidePreview }: FilePreviewProps) => {
           className="flex size-8 shrink-0 items-center justify-center"
           onClick={hidePreview}
         >
-          <RiCloseLine className="size-4.5" />
+          <span aria-hidden="true" className="i-ri-close-line size-4.5" />
         </button>
       </div>
       {isFetching && (
