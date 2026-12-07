@@ -2,9 +2,9 @@ import type { TriggerProviderApiEntity } from '@dify/contracts/api/console/works
 import type { RefObject } from 'react'
 import type { ReactFlowInstance } from 'reactflow'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store'
+import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
-import type { Shape } from '@/app/components/workflow/store'
+import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -425,20 +425,30 @@ it('persists title and description edits on the selected graph node and closes t
   expect(screen.queryByRole('region', { name: /workflow.panel.nodePanel/ })).not.toBeInTheDocument()
 })
 
-it.each([
-  { canEdit: true, canRun: true, canvasReadOnly: false, visible: true },
-  { canEdit: true, canRun: true, canvasReadOnly: true, visible: false },
-  { canEdit: true, canRun: false, canvasReadOnly: false, visible: false },
-  { canEdit: false, canRun: true, canvasReadOnly: false, visible: false },
-])('respects run access and canvas state: %j', ({ canEdit, canRun, canvasReadOnly, visible }) => {
+it('enables run step when edit and run access are granted on an editable canvas', () => {
   renderPanel({
-    initialStoreState: { canvasReadOnly },
-    accessControl: { ...fullWorkflowAccessControl, canEdit, canRun },
+    initialStoreState: { canvasReadOnly: false },
+    accessControl: { ...fullWorkflowAccessControl, canEdit: true, canRun: true },
   })
-  const run = panel().queryByRole('button', { name: 'workflow.panel.runThisStep' })
-  if (visible) expect(run).toBeEnabled()
-  else expect(run).not.toBeInTheDocument()
+  expect(panel().getByRole('button', { name: 'workflow.panel.runThisStep' })).toBeEnabled()
 })
+
+it.each([
+  { canEdit: true, canRun: true, canvasReadOnly: true },
+  { canEdit: true, canRun: false, canvasReadOnly: false },
+  { canEdit: false, canRun: true, canvasReadOnly: false },
+])(
+  'hides run step when access or canvas blocks running: %j',
+  ({ canEdit, canRun, canvasReadOnly }) => {
+    renderPanel({
+      initialStoreState: { canvasReadOnly },
+      accessControl: { ...fullWorkflowAccessControl, canEdit, canRun },
+    })
+    expect(
+      panel().queryByRole('button', { name: 'workflow.panel.runThisStep' }),
+    ).not.toBeInTheDocument()
+  },
+)
 
 it('runs a configured node and displays its actual service result', async () => {
   const user = userEvent.setup()
@@ -692,50 +702,52 @@ it('does not carry a stopped run into another selected node', async () => {
   await act(async () => pending.resolve(result()))
 })
 
-it.each(['cancel', 'Escape'])(
-  'saves the draft, opens datasource preparation without running, and closes through %s',
-  async (action) => {
-    const user = userEvent.setup()
-    const { syncDraft } = renderPanel({
-      resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      data: {
-        type: BlockEnum.DataSource,
-        title: 'Local files',
-        plugin_id: 'langgenius/file',
-        provider_type: 'local_file',
-        provider_name: 'file',
-        datasource_name: 'local-file',
-        datasource_parameters: {},
-        datasource_configurations: {},
-        fileExtensions: ['txt'],
-      },
-      initialStoreState: { dataSourceList: [createDatasourceProvider()] },
-    })
-    await user.click(panel().getByRole('button', { name: 'workflow.panel.runThisStep' }))
-    expect(
-      await panel().findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
-    ).toBeEnabled()
-    expect(panel().getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
-    expect(syncDraft).toHaveBeenCalledOnce()
-    if (action === 'Escape') {
-      act(() => panel().getByRole('button', { name: 'common.operation.cancel' }).focus())
-      await user.keyboard('{Escape}')
-      expect(
-        screen.queryByRole('region', { name: /workflow.panel.nodePanel/ }),
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /Local files/ })).toHaveFocus()
-    } else {
-      await user.click(panel().getByRole('button', { name: 'common.operation.cancel' }))
-      expect(
-        panel().getByRole('textbox', { name: 'workflow.common.nodeDescription' }),
-      ).toBeInTheDocument()
-      expect(
-        panel().queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
-      ).not.toBeInTheDocument()
-    }
-    expect(api.run).not.toHaveBeenCalled()
-  },
-)
+async function openDatasourcePreparation() {
+  const user = userEvent.setup()
+  const { syncDraft } = renderPanel({
+    resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
+    data: {
+      type: BlockEnum.DataSource,
+      title: 'Local files',
+      plugin_id: 'langgenius/file',
+      provider_type: 'local_file',
+      provider_name: 'file',
+      datasource_name: 'local-file',
+      datasource_parameters: {},
+      datasource_configurations: {},
+      fileExtensions: ['txt'],
+    },
+    initialStoreState: { dataSourceList: [createDatasourceProvider()] },
+  })
+  await user.click(panel().getByRole('button', { name: 'workflow.panel.runThisStep' }))
+  expect(
+    await panel().findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).toBeEnabled()
+  expect(panel().getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
+  expect(syncDraft).toHaveBeenCalledOnce()
+  return { user }
+}
+
+it('saves the draft, opens datasource preparation without running, and closes through cancel', async () => {
+  const { user } = await openDatasourcePreparation()
+  await user.click(panel().getByRole('button', { name: 'common.operation.cancel' }))
+  expect(
+    panel().getByRole('textbox', { name: 'workflow.common.nodeDescription' }),
+  ).toBeInTheDocument()
+  expect(
+    panel().queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
+  expect(api.run).not.toHaveBeenCalled()
+})
+
+it('saves the draft, opens datasource preparation without running, and closes through Escape', async () => {
+  const { user } = await openDatasourcePreparation()
+  act(() => panel().getByRole('button', { name: 'common.operation.cancel' }).focus())
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('region', { name: /workflow.panel.nodePanel/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Local files/ })).toHaveFocus()
+  expect(api.run).not.toHaveBeenCalled()
+})
 
 it('closes nested tool execution details with Escape and restores canvas focus', async () => {
   const user = userEvent.setup()
@@ -858,7 +870,7 @@ it('updates single-run authorization when a Reuse source is removed from and res
         <output aria-label="Run authorization">{disabledReason ?? 'Ready'}</output>
         <button
           onClick={() => {
-            void graph.deleteElements({ nodes: [{ id: source.id }] })
+            graph.deleteElements({ nodes: [{ id: source.id }] })
           }}
         >
           Delete source

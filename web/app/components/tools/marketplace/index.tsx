@@ -7,6 +7,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -99,22 +100,18 @@ const Marketplace = ({
               {t(($) => $['category.bundles'], { ns: 'plugin' })}
             </span>
             {t(($) => $['operation.in'], { ns: 'common' })}
-            <a
+            <TextLink
               href={marketplace.page('', {
                 language: locale,
                 q: searchPluginText,
                 tags: filterPluginTags.join(','),
                 theme,
               })}
-              className="ms-1 flex items-center system-sm-medium text-text-accent"
+              className="ms-1 system-sm-medium"
               target="_blank"
             >
               {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              <span
-                aria-hidden="true"
-                className="i-ri-arrow-right-up-line size-4 rtl:-scale-x-100"
-              />
-            </a>
+            </TextLink>
           </div>
         </div>
       </div>

@@ -115,7 +115,7 @@ const HITLInputReplacementBlock = ({
         formInputs || [],
         onFormInputsChange!,
         onFormInputItemRename,
-        onFormInputItemRemove!,
+        onFormInputItemRemove,
         workflowNodesMap,
         getVarType,
         environmentVariables,

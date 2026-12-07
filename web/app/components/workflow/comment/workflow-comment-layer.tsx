@@ -31,7 +31,8 @@ import {
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
-import { useStore, useWorkflowStore } from '../store'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import { CommentIcon } from './comment-icon'
 import { CommentInput } from './comment-input'
@@ -100,13 +101,9 @@ const cancelCommentFetches = (client: QueryClient, params: CommentParams) =>
 // The app's comment list and details; mentionable users do not change with comments.
 // Sends to threads that are gone, deleted here or by a collaborator, go with them.
 const refetchComments = async (client: QueryClient, appId: string) => {
-  await Promise.all([
-    client.invalidateQueries({
-      queryKey: commentsApi.get.key({ input: { params: { app_id: appId } } }),
-    }),
-    client.invalidateQueries({
-      queryKey: commentsApi.byCommentId.get.key({ input: { params: { app_id: appId } } }),
-    }),
+  await invalidateQueryKeys(client, [
+    commentsApi.get.key({ input: { params: { app_id: appId } } }),
+    commentsApi.byCommentId.get.key({ input: { params: { app_id: appId } } }),
   ])
   const list = client.getQueryData(listKeyOf(appId))
   if (!list) return

@@ -86,17 +86,7 @@ const { mockReferenceSetting, mockAutoUpgradeError } = vi.hoisted(() => ({
 const { mockSummaryState } = vi.hoisted(() => ({
   mockSummaryState: {
     isLoading: false,
-    plugins: {} as Record<
-      string,
-      {
-        installation_id: string
-        plugin_id: string
-        plugin_unique_identifier: string
-        runtime_type: string
-        source: 'github' | 'marketplace' | 'package' | 'remote'
-        version: string
-      }
-    >,
+    plugins: {},
   },
 }))
 
@@ -237,12 +227,10 @@ const renderModelProviderPage = (
           (provider) =>
             ({
               ...providerSummaryFixture,
-              ...{
-                ...provider,
-                is_configured:
-                  provider.custom_configuration.status === CustomConfigurationStatusEnum.active ||
-                  provider.system_configuration.enabled,
-              },
+              ...provider,
+              is_configured:
+                provider.custom_configuration.status === CustomConfigurationStatusEnum.active ||
+                provider.system_configuration.enabled,
               custom_configuration: {
                 ...providerSummaryFixture.custom_configuration,
                 ...provider.custom_configuration,

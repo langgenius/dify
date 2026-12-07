@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   CaseItem,
   HandleAddSubVariableCondition,
@@ -8,6 +9,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiLoopLeftLine } from '@remixicon/react'
@@ -34,6 +36,7 @@ type ConditionListProps = {
   onRemoveSubVariableCondition?: handleRemoveSubVariableCondition
   onUpdateSubVariableCondition?: HandleUpdateSubVariableCondition
   onToggleSubVariableConditionLogicalOperator?: HandleToggleSubVariableConditionLogicalOperator
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionList = ({
   isSubVariable,
@@ -54,11 +57,12 @@ const ConditionList = ({
   numberVariables,
   varsIsVarFileAttribute,
   filterVar,
+  renderConditionWrap,
 }: ConditionListProps) => {
   const { conditions, logical_operator } = caseItem
 
   const doToggleConditionLogicalOperator = useCallback(() => {
-    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId!, conditionId!)
+    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId, conditionId!)
     else onToggleConditionLogicalOperator?.(caseId)
   }, [
     caseId,
@@ -93,7 +97,7 @@ const ConditionList = ({
           <div className="absolute inset-e-0 top-1/2 h-7.25 w-4 -translate-y-1/2 bg-components-panel-bg"></div>
           <button
             type="button"
-            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={doToggleConditionLogicalOperator}
           >
             {logical_operator.toUpperCase()}
@@ -127,6 +131,7 @@ const ConditionList = ({
               : undefined
           }
           isSubVariableKey={isSubVariable}
+          renderConditionWrap={renderConditionWrap}
         />
       ))}
     </div>

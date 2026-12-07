@@ -166,7 +166,7 @@ const AdvancedPromptInput: FC<Props> = ({
                 <button
                   type="button"
                   aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                  className="flex p-1 text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="flex p-1 text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onDelete}
                 >
                   <RiDeleteBinLine className="size-4" aria-hidden />

@@ -1016,6 +1016,7 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
     service: SnippetDslService,
 ) -> None:
     empty_data: dict[str, object] = {}
+    empty_edges: list[dict[str, object]] = []
     workflow_dict = {
         "graph": {
             "nodes": [
@@ -1046,7 +1047,7 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
                     },
                 },
             ],
-            "edges": [],
+            "edges": empty_edges,
         },
         "environment_variables": [{"name": "SECRET"}],
         "conversation_variables": [{"name": "memory"}],
@@ -1072,6 +1073,7 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
 def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    empty_edges: list[dict[str, object]] = []
     workflow_dict = {
         "graph": {
             "nodes": [
@@ -1083,7 +1085,7 @@ def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
                     },
                 }
             ],
-            "edges": [],
+            "edges": empty_edges,
         },
     }
     workflow = _workflow(graph=workflow_dict["graph"])

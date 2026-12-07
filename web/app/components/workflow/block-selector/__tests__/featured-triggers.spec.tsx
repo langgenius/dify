@@ -13,7 +13,8 @@ vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', ()
 }))
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
-  default: () => <div data-testid="install-from-marketplace" />,
+  default: ({ open = true }: { open?: boolean }) =>
+    !open ? null : <div data-testid="install-from-marketplace" />,
 }))
 
 vi.mock(
@@ -127,7 +128,9 @@ describe('FeaturedTriggers', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
 
       expect(
-        screen.queryByRole('link', { name: 'workflow.tabs.noFeaturedTriggers' }),
+        screen.queryByRole('link', {
+          name: 'workflow.tabs.noFeaturedTriggers common.operation.opensInNewTab',
+        }),
       ).not.toBeInTheDocument()
       expect(globalThis.localStorage.getItem('workflow_triggers_featured_collapsed')).toBe('true')
       unmount()
@@ -210,7 +213,9 @@ describe('FeaturedTriggers', () => {
       )
 
       expect(
-        screen.getByRole('link', { name: 'workflow.tabs.noFeaturedTriggers' }),
+        screen.getByRole('link', {
+          name: 'workflow.tabs.noFeaturedTriggers common.operation.opensInNewTab',
+        }),
       ).toHaveAttribute('href', 'https://marketplace.test/plugins/trigger')
     })
 

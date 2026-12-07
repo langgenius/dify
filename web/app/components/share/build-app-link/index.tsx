@@ -21,7 +21,6 @@ export default function BuildAppLink({ variant = 'sidebar' }: BuildAppLinkProps)
   )
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
-      queryKey: [...webAppQuery.account.profile.get.queryKey(), authSession],
       context: { authSession },
       meta: { errorToast: false },
       retry: false,
@@ -57,7 +56,7 @@ export default function BuildAppLink({ variant = 'sidebar' }: BuildAppLinkProps)
       className={cn(
         'flex items-center gap-2 rounded-lg px-3 system-md-medium text-components-main-nav-nav-button-text hover:bg-components-main-nav-nav-button-bg-hover',
         variant === 'footer' ? 'min-h-7 min-w-0 py-1' : 'min-h-9 w-full py-2',
-        'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
       )}
     >
       {content}

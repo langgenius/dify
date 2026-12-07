@@ -3,8 +3,9 @@ import type { CredentialTypeEnum as CredentialType } from '../types'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import ConnectionSelectTrigger from '@/app/components/share/connections/connection-select-trigger'
@@ -72,6 +73,7 @@ const ConnectionPicker = ({
   actions,
 }: ConnectionPickerProps) => {
   const { t } = useTranslation(['plugin', 'common'])
+  const pickerId = useId()
   const selectedName = selected?.name || fallbackName
   const selectedSubtitle =
     selected?.subtitle ??
@@ -163,97 +165,106 @@ const ConnectionPicker = ({
             >
               {groups
                 .filter((group) => group.items.length > 0)
-                .map((group) => (
-                  <div key={group.label} role="group" aria-label={group.label}>
-                    <div className="px-2 pt-2 pb-1 system-xs-regular text-text-tertiary">
-                      {group.label}
-                    </div>
-                    <div className="space-y-0.5">
-                      {group.items.map((option) => {
-                        const isSelected = selected?.id === option.id
-                        return (
-                          <div
-                            key={option.id}
-                            className={cn(
-                              'flex items-center rounded-lg pe-2 hover:bg-state-base-hover',
-                              variant === 'inline' ? 'min-h-9' : 'min-h-12.5',
-                              isSelected && variant === 'card' && 'bg-background-section-burn',
-                            )}
-                          >
-                            <Button
-                              variant="ghost"
-                              aria-pressed={isSelected}
-                              // Match the connection row's 8px spacing rather than a compact action label.
+                .map((group, groupIndex) => {
+                  const groupLabelId = `${pickerId}-group-${groupIndex}`
+                  return (
+                    <div key={group.label} role="group" aria-labelledby={groupLabelId}>
+                      <div
+                        id={groupLabelId}
+                        className="px-2 pt-2 pb-1 system-xs-regular text-text-tertiary"
+                      >
+                        {group.label}
+                      </div>
+                      <div className="space-y-0.5">
+                        {group.items.map((option) => {
+                          const isSelected = selected?.id === option.id
+                          return (
+                            <div
+                              key={option.id}
                               className={cn(
-                                'h-auto min-w-0 grow justify-start gap-2 p-2 text-start hover:bg-transparent',
-                                variant === 'inline' && 'py-1.5',
+                                'flex items-center rounded-lg pe-2 hover:bg-state-base-hover',
+                                variant === 'inline' ? 'min-h-9' : 'min-h-12.5',
+                                isSelected && variant === 'card' && 'bg-background-section-burn',
                               )}
-                              disabled={option.disabled}
-                              onClick={() => onSelect(option.id)}
                             >
-                              <span
-                                aria-hidden
-                                className="flex size-3.5 shrink-0 items-center justify-center"
+                              <Button
+                                variant="ghost"
+                                aria-pressed={isSelected}
+                                // Match the connection row's 8px spacing rather than a compact action label.
+                                className={cn(
+                                  'h-auto min-w-0 grow justify-start gap-2 p-2 text-start hover:bg-transparent',
+                                  variant === 'inline' && 'py-1.5',
+                                )}
+                                disabled={option.disabled}
+                                onClick={() => onSelect(option.id)}
                               >
-                                {isSelected && (
-                                  <span
-                                    aria-hidden
-                                    className="i-ri-check-line size-3.5 text-text-accent"
-                                  />
-                                )}
-                              </span>
-                              <span className="flex min-w-0 grow flex-col gap-0.5">
                                 <span
-                                  className={cn(
-                                    'wrap-anywhere whitespace-normal text-components-input-text-filled',
-                                    variant === 'inline' ? 'system-sm-regular' : 'system-sm-medium',
-                                  )}
+                                  aria-hidden
+                                  className="flex size-3.5 shrink-0 items-center justify-center"
                                 >
-                                  {option.name}
+                                  {isSelected && (
+                                    <span
+                                      aria-hidden
+                                      className="i-ri-check-line size-3.5 text-text-accent"
+                                    />
+                                  )}
                                 </span>
-                                {variant === 'card' && (
-                                  <span className="truncate system-xs-regular text-text-tertiary">
-                                    {option.subtitle}
+                                <span className="flex min-w-0 grow flex-col gap-0.5">
+                                  <span
+                                    className={cn(
+                                      'wrap-anywhere whitespace-normal text-components-input-text-filled',
+                                      variant === 'inline'
+                                        ? 'system-sm-regular'
+                                        : 'system-sm-medium',
+                                    )}
+                                  >
+                                    {option.name}
                                   </span>
-                                )}
-                                {option.reauthorizationRequired && (
-                                  <span className="system-xs-regular text-text-warning">
-                                    {t(($) => $['auth.connection.reauthorizationRequired'], {
-                                      ns: 'plugin',
-                                    })}
-                                  </span>
-                                )}
-                              </span>
-                              {option.isDefault && variant === 'card' && (
-                                <Badge className="shrink-0">
-                                  {t(($) => $['auth.default'], { ns: 'plugin' })}
-                                </Badge>
-                              )}
-                              {option.method && variant === 'card' && (
-                                <span className="shrink-0 system-xs-regular text-text-tertiary">
-                                  {methodLabel(option.method)}
-                                </span>
-                              )}
-                            </Button>
-                            {option.info && (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <span className="flex shrink-0 items-center text-text-tertiary">
-                                      <span aria-hidden className="i-ri-information-line size-4" />
+                                  {variant === 'card' && (
+                                    <span className="truncate system-xs-regular text-text-tertiary">
+                                      {option.subtitle}
                                     </span>
-                                  }
-                                />
-                                <TooltipContent>{option.info}</TooltipContent>
-                              </Tooltip>
-                            )}
-                            {renderActions?.(option.id)}
-                          </div>
-                        )
-                      })}
+                                  )}
+                                  {option.reauthorizationRequired && (
+                                    <span className="system-xs-regular text-text-warning">
+                                      {t(($) => $['auth.connection.reauthorizationRequired'], {
+                                        ns: 'plugin',
+                                      })}
+                                    </span>
+                                  )}
+                                </span>
+                                {option.isDefault && variant === 'card' && (
+                                  <Badge className="shrink-0">
+                                    {t(($) => $['auth.default'], { ns: 'plugin' })}
+                                  </Badge>
+                                )}
+                                {option.method && variant === 'card' && (
+                                  <span className="shrink-0 system-xs-regular text-text-tertiary">
+                                    {methodLabel(option.method)}
+                                  </span>
+                                )}
+                              </Button>
+                              {option.info && (
+                                <Infotip>
+                                  <InfotipTrigger
+                                    aria-labelledby={groupLabelId}
+                                    iconVariant="information"
+                                    size="lg"
+                                    className="text-text-tertiary"
+                                  />
+                                  <InfotipContent aria-labelledby={groupLabelId}>
+                                    {option.info}
+                                  </InfotipContent>
+                                </Infotip>
+                              )}
+                              {renderActions?.(option.id)}
+                            </div>
+                          )
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
             </div>
             {actions && (
               <div className="space-y-1 px-1 pt-2 pb-0.5">

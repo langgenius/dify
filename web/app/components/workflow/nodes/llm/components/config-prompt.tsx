@@ -12,7 +12,7 @@ import { v4 as uuid4 } from 'uuid'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import AddButton from '@/app/components/workflow/nodes/_base/components/add-button'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
-import { useWorkflowStore } from '../../../store'
+import { useWorkflowStore } from '../../../store/workflow'
 import { EditionType, PromptRole } from '../../../types'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
 import ConfigPromptItem from './config-prompt-item'
@@ -197,7 +197,7 @@ const ConfigPrompt: FC<Props> = ({
                 )
                   return
                 if (
-                  (payload as PromptItem[])?.[0]?.role === PromptRole.system &&
+                  payload?.[0]?.role === PromptRole.system &&
                   list[0]!.p?.role !== PromptRole.system
                 )
                   return
@@ -242,7 +242,7 @@ const ConfigPrompt: FC<Props> = ({
                         payload.length > 1 && !(index === 0 && item.role === PromptRole.system)
                       }
                       readOnly={readOnly}
-                      id={item.id!}
+                      id={item.id}
                       nodeId={nodeId}
                       handleChatModeMessageRoleChange={handleChatModeMessageRoleChange(
                         keyboardSort.getItemKey(index),

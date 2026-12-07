@@ -7,11 +7,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { selectRAGRecommendedPlugins } from '@/app/components/tools/utils/query-select'
 import { useRAGRecommendationsCollapsed } from '@/app/components/workflow/block-selector/storage'
 import { useMarketplace } from '@/features/marketplace/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import List from './list'
 
@@ -56,7 +56,7 @@ export function RAGToolRecommendations({
     <div className="flex flex-col p-1">
       <button
         type="button"
-        className="flex w-full items-center rounded-md px-3 pt-1 pb-0.5 text-start text-text-tertiary focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex w-full items-center rounded-md px-3 pt-1 pb-0.5 text-start text-text-tertiary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         aria-expanded={!isCollapsed}
         onClick={() => setIsCollapsed((prev) => !prev)}
       >
@@ -89,12 +89,7 @@ export function RAGToolRecommendations({
                   ns="pipeline"
                   components={{
                     CustomLink: (
-                      <Link
-                        className="text-text-accent"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        href={marketplace.page('', { tags: 'rag' })}
-                      />
+                      <TextLink target="_blank" href={marketplace.page('', { tags: 'rag' })} />
                     ),
                   }}
                 />
@@ -111,7 +106,7 @@ export function RAGToolRecommendations({
               <Button
                 variant="ghost"
                 size="medium"
-                className="w-full justify-start ps-3 pe-2 text-start focus-visible:ring-inset"
+                className="w-full justify-start ps-3 pe-2 text-start focus-visible:-outline-offset-2"
                 onClick={onLoadMore}
               >
                 <div className="ps-1">

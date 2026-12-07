@@ -31,13 +31,16 @@ function splitNamespacedKey(key: string) {
 const selectorPath = Symbol('selectorPath')
 
 function createSelectorSource(path: readonly string[] = []): TranslationSelectorSource {
-  return new Proxy({} as TranslationSelectorSource, {
-    get: (_, property) => {
-      if (property === selectorPath) return path
-      if (typeof property !== 'string') return undefined
-      return createSelectorSource([...path, property])
+  return new Proxy(
+    {},
+    {
+      get: (_, property) => {
+        if (property === selectorPath) return path
+        if (typeof property !== 'string') return undefined
+        return createSelectorSource([...path, property])
+      },
     },
-  })
+  )
 }
 
 function getSelectorPath(selector: TranslationSelector) {
@@ -109,7 +112,11 @@ function interpolateTranslation(value: string | string[], options?: Record<strin
   return value.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, paramName: string) => {
     const paramValue = options?.[paramName]
 
-    return paramValue === undefined ? match : String(paramValue)
+    return typeof paramValue === 'string' ||
+      typeof paramValue === 'number' ||
+      typeof paramValue === 'boolean'
+      ? String(paramValue)
+      : match
   })
 }
 
@@ -183,6 +190,7 @@ function createUseTranslationMock(translations: TranslationMap = {}) {
   const i18n = {
     language: 'en-US',
     changeLanguage: vi.fn(),
+    hasResourceBundle: () => true,
   }
   return {
     useTranslation: <Ns extends TranslationNamespace = 'app'>(defaultNs?: Ns) => {
@@ -193,6 +201,7 @@ function createUseTranslationMock(translations: TranslationMap = {}) {
       return {
         t: tCache.get(cacheKey)! as ReturnType<typeof createTFunction<Ns>>,
         i18n,
+        ready: true,
       }
     },
   }

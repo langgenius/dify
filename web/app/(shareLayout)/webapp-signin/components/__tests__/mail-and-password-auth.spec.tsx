@@ -20,8 +20,12 @@ vi.mock('@/context/web-app-context', () => ({
     selector({ embeddedUserId: 'embedded-user-99' }),
 }))
 
-vi.mock('@/service/common', () => ({
-  webAppLogin: (...args: unknown[]) => webAppLoginMock(...args),
+vi.mock('@/service/webapp', () => ({
+  webAppClient: {
+    login: {
+      post: (...args: unknown[]) => webAppLoginMock(...args),
+    },
+  },
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -54,7 +58,7 @@ describe('MailAndPasswordAuth', () => {
     const submitButton = screen.getByRole('button', { name: 'login.signBtn' })
 
     expect(emailInput).toHaveAttribute('name', 'email')
-    expect(emailInput).toHaveAttribute('autocomplete', 'email')
+    expect(emailInput).toHaveAttribute('autocomplete', 'username')
     expect(passwordInput).toHaveAttribute('name', 'password')
     expect(passwordInput).toHaveAttribute('autocomplete', 'current-password')
     expect(submitButton).toHaveAttribute('type', 'submit')
@@ -70,9 +74,10 @@ describe('MailAndPasswordAuth', () => {
 
     await waitFor(() => {
       expect(webAppLoginMock).toHaveBeenCalledWith({
-        email: 'user@example.com',
-        password: 'c3Ryb25nLXBhc3N3b3Jk',
-        remember_me: true,
+        body: {
+          email: 'user@example.com',
+          password: 'c3Ryb25nLXBhc3N3b3Jk',
+        },
       })
     })
   })
@@ -141,9 +146,10 @@ describe('MailAndPasswordAuth', () => {
     await user.click(submit)
     await waitFor(() =>
       expect(webAppLoginMock).toHaveBeenCalledWith({
-        email: 'autofill@example.com',
-        password: 'YXV0b2ZpbGxlZC1wYXNzd29yZA==',
-        remember_me: true,
+        body: {
+          email: 'autofill@example.com',
+          password: 'YXV0b2ZpbGxlZC1wYXNzd29yZA==',
+        },
       }),
     )
   })

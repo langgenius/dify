@@ -82,7 +82,9 @@ const workflowGeneratorErrorSelectors: Record<
   EMPTY_PLAN: ($) => $['workflowGenerator.errors.EMPTY_PLAN'],
   GRAPH_CYCLE: ($) => $['workflowGenerator.errors.GRAPH_CYCLE'],
   INSTRUCTION_TOO_LONG: ($) => $['workflowGenerator.errors.INSTRUCTION_TOO_LONG'],
+  INVALID_BRANCH_HANDLE: ($) => $['workflowGenerator.errors.INVALID_SCHEMA'],
   INVALID_CONTAINER: ($) => $['workflowGenerator.errors.INVALID_CONTAINER'],
+  INVALID_HTTP_BODY: ($) => $['workflowGenerator.errors.INVALID_SCHEMA'],
   INVALID_JSON: ($) => $['workflowGenerator.errors.INVALID_JSON'],
   INVALID_SCHEMA: ($) => $['workflowGenerator.errors.INVALID_SCHEMA'],
   MISSING_START: ($) => $['workflowGenerator.errors.MISSING_START'],
@@ -285,11 +287,7 @@ function WorkflowGeneratorModal() {
     return () => {
       abortInFlight()
     }
-    // The cleanup function reads refs only, so it's stable; we intentionally
-    // exclude ``abortInFlight`` from deps to avoid re-running this effect on
-    // every render.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [])
+  }, [abortInFlight])
 
   // Note: the modal is mounted lazily by ``mount.tsx`` which unmounts it when
   // ``isOpen`` flips to false, so transient state (instruction / plan / errors)

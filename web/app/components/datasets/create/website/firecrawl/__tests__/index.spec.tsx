@@ -328,7 +328,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/exceptionErrorTitle/i))!.toBeInTheDocument()
+        expect(screen.getByText(/exceptionErrorTitle/i)).toBeInTheDocument()
       })
     })
 
@@ -384,7 +384,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/exceptionErrorTitle/i))!.toBeInTheDocument()
+        expect(screen.getByText(/exceptionErrorTitle/i)).toBeInTheDocument()
       })
       expect(screen.getByText(/unknownError/i)).toBeInTheDocument()
       expect(screen.queryByText('Network error')).not.toBeInTheDocument()
@@ -424,7 +424,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/exceptionErrorTitle/i))!.toBeInTheDocument()
+        expect(screen.getByText(/exceptionErrorTitle/i)).toBeInTheDocument()
       })
       expect(screen.getByText('Status check failed')).toBeInTheDocument()
     })
@@ -447,7 +447,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText('Custom error message'))!.toBeInTheDocument()
+        expect(screen.getByText('Custom error message')).toBeInTheDocument()
       })
     })
 
@@ -469,7 +469,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/unknownError/i))!.toBeInTheDocument()
+        expect(screen.getByText(/unknownError/i)).toBeInTheDocument()
       })
     })
   })
@@ -525,8 +525,8 @@ describe('FireCrawl', () => {
 
       await waitFor(() => {
         expect(mockOnCheckedCrawlResultChange).toHaveBeenLastCalledWith(mockResults)
-        expect(screen.getByText('Result Page 1'))!.toBeInTheDocument()
-        expect(screen.getByText('Result Page 2'))!.toBeInTheDocument()
+        expect(screen.getByText('Result Page 1')).toBeInTheDocument()
+        expect(screen.getByText('Result Page 2')).toBeInTheDocument()
       })
     })
   })

@@ -21,7 +21,6 @@ function AccountSession({ authSession }: { authSession: number }) {
   const [showEmailChange, setShowEmailChange] = useState(false)
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
-      queryKey: [...webAppQuery.account.profile.get.queryKey(), authSession],
       context: { authSession },
       meta: { errorToast: false },
       retry: false,
@@ -111,13 +110,12 @@ function AccountSession({ authSession }: { authSession: number }) {
               />
             </div>
           )}
-          {showEmailChange && (
-            <EmailChangeModal
-              email={account.email}
-              authSession={authSession}
-              onClose={() => setShowEmailChange(false)}
-            />
-          )}
+          <EmailChangeModal
+            open={showEmailChange}
+            email={account.email}
+            authSession={authSession}
+            onClose={() => setShowEmailChange(false)}
+          />
         </>
       ) : null}
     </div>

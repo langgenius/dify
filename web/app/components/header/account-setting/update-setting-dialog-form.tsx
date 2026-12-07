@@ -51,7 +51,7 @@ function SettingTimeZone({ children }: { children?: ReactNode }) {
 
   return (
     <DialogClose
-      className="border-none bg-transparent p-0 text-start body-xs-regular text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="border-none bg-transparent p-0 text-start body-xs-regular text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={() => {
         if (settingsDestination)
           setSettingsDestination('preferences', { history: 'replace', shallow: true })

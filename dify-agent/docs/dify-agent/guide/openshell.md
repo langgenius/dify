@@ -23,7 +23,7 @@ including Agent Stub and file-service URLs, are documented in the
 | `DIFY_AGENT_OPENSHELL_INSECURE` | `false` | Use a plaintext gRPC channel. Local development only. |
 | `DIFY_AGENT_OPENSHELL_SANDBOX_IMAGE` | `langgenius/dify-agent-local-sandbox:latest` | Build the runtime image yourself from this checkout and explicitly set this to the resulting image reference. Do not rely on the code fallback or a published `latest` tag: older images may lack `iproute2`, which the OpenShell supervisor requires alongside shellctl. The env templates use the self-built `docker.io/library/dify-agent-runtime:latest`; see the build command below. |
 | `DIFY_AGENT_OPENSHELL_DRIVER_CONFIG` | empty | Optional JSON `SandboxTemplate.driver_config` as a driver-keyed envelope (for example `{"docker": {...}}`); empty sends an empty driver config. Use it for driver-specific options such as custom mounts. |
-| `DIFY_AGENT_OPENSHELL_EGRESS_ALLOW` | empty | Optional comma-separated `host:port` egress allowlist (no scheme or path). Empty sends no network policy (gateway/driver default egress). When set, sandbox egress is enforced to exactly these endpoints — include the Agent Stub and files endpoints. |
+| `DIFY_AGENT_OPENSHELL_EGRESS_ALLOW` | empty | Optional comma-separated `host:port` egress allowlist (no scheme or path). Empty sends no network policy (gateway/driver default egress). When set, sandbox egress is enforced to exactly these endpoints — always include `DIFY_AGENT_SANDBOX_FILES_BASE_URL`, and include `DIFY_AGENT_STUB_API_BASE_URL` only when using direct HTTP(S) mode (reverse-tunnel mode does not require sandbox egress to Agent Stub). |
 | `DIFY_AGENT_OPENSHELL_SHELLCTL_AUTH_TOKEN` | empty | Required high-entropy master secret. The backend derives a stable per-sandbox shellctl bearer token from it (HMAC-SHA256 keyed by this secret over the canonical sandbox name); only the derived token reaches the bootstrap `SHELLCTL_AUTH_TOKEN` export and data-plane `Authorization` headers through the bearer-passthrough service endpoint. The master stays backend-side, never enters a sandbox, and must be identical on all `agent_backend` replicas. Empty is rejected at startup. |
 | `DIFY_AGENT_OPENSHELL_SHELLCTL_PORT` | `5004` | Sandbox-loopback port shellctl listens on; reached through the gateway's native exposed-service endpoint. |
 | `DIFY_AGENT_OPENSHELL_READY_TIMEOUT_SECONDS` | `300` | Maximum wait for a sandbox to reach the READY phase. |
@@ -86,28 +86,40 @@ Deployment prerequisites:
    requires an API that treats null as "no snapshot" — an older API expecting
    a string would misbehave, so upgrade both services in lockstep.
 
-   Exposed service traffic still traverses the gateway listener. For plain
-   `http` service URLs on `*.openshell.localhost`, the Agent Backend dials
-   `127.0.0.1` on the returned port and sends the returned authority on `Host`
-   (wildcard localhost DNS is not reliably resolved). **This works only when
-   the Agent Backend shares the gateway's loopback network** — a local
-   process or an explicitly shared network namespace; a separate-container or
-   remote Agent Backend would dial *itself* at `127.0.0.1`. Those
+   Exposed service traffic (including Agent Stub reverse-tunnel WebSocket
+   connections to `/v1/tunnels/{id}/stream`) still traverses the gateway
+   listener. For plain `http` service URLs on `*.openshell.localhost`, the
+   Agent Backend dials `127.0.0.1` on the returned port and sends the returned
+   authority on `Host` (wildcard localhost DNS is not reliably resolved). **This
+   works only when the Agent Backend shares the gateway's loopback network** — a
+   local process or an explicitly shared network namespace; a separate-container
+   or remote Agent Backend would dial *itself* at `127.0.0.1`. Those
    deployments require a gateway-configured `https` service domain instead
    (upstream service-domain/SAN configuration): the operator must provide
    DNS for the service domain, a gateway certificate whose SANs cover it,
    and a service listener port reachable from the Agent Backend.
    `https` service URLs keep their returned hostname for SNI and routing.
-2. Sandboxes must reach `DIFY_AGENT_STUB_API_BASE_URL` and
+2. With `DIFY_AGENT_STUB_CHANNEL_MODE=auto` (default) or `tunnel` against a
+   current `dify-agent-runtime` image advertising `tunnel_v1`, Agent Stub
+   control traffic flows over the reverse tunnel through `shellctl` — sandboxes
+   do **not** need direct network egress to `DIFY_AGENT_STUB_API_BASE_URL`, and
+   only `DIFY_AGENT_SANDBOX_FILES_BASE_URL` must be reachable for signed
+   `/files/*` transfers. When using `DIFY_AGENT_STUB_CHANNEL_MODE=direct` (or
+   falling back to direct HTTP(S) against a legacy runtime), sandboxes must
+   reach both `DIFY_AGENT_STUB_API_BASE_URL` and
    `DIFY_AGENT_SANDBOX_FILES_BASE_URL`. When the gateway runs outside this
-   Compose stack, set both to externally reachable URLs; compose-internal
-   hostnames are not resolvable from OpenShell sandboxes. When the
-   deployment restricts sandbox egress, set
+   Compose stack, set the required URLs to externally reachable addresses;
+   compose-internal hostnames are not resolvable from OpenShell sandboxes. When
+   the deployment restricts sandbox egress, set
    `DIFY_AGENT_OPENSHELL_EGRESS_ALLOW` so the sandbox policy carries an
-   enforced allowlist covering at least those two endpoints:
+   enforced allowlist covering `DIFY_AGENT_SANDBOX_FILES_BASE_URL` (plus
+   `DIFY_AGENT_STUB_API_BASE_URL` if direct mode is enabled):
 
    ```text
-   DIFY_AGENT_OPENSHELL_EGRESS_ALLOW=agent.example.com:443,dify.example.com:443
+   # Tunnel-only mode (default with tunnel_v1 runtime):
+   DIFY_AGENT_OPENSHELL_EGRESS_ALLOW=dify.example.com:443
+   # Direct HTTP(S) mode (or auto with direct fallback):
+   # DIFY_AGENT_OPENSHELL_EGRESS_ALLOW=agent.example.com:443,dify.example.com:443
    ```
 
    Left empty (the default), the policy carries no network rules and egress
@@ -236,9 +248,10 @@ your deployment:
   user can traverse the mounted directory and read the files; copy the bundle
   to a dedicated directory with appropriate permissions rather than mounting
   the CLI's private gateway directory directly.
-- Set sandbox-reachable Agent Stub and file-service URLs. Any required service
-  port publishing must be configured explicitly; the Agent Backend control
-  plane should remain private.
+- Set a sandbox-reachable `DIFY_AGENT_SANDBOX_FILES_BASE_URL` (and
+  `DIFY_AGENT_STUB_API_BASE_URL` only if direct HTTP(S) mode is used). Any
+  required service port publishing must be configured explicitly; the Agent
+  Backend control plane should remain private.
 
 The runtime image must be available to the gateway's compute driver, not merely
 in the Docker daemon used to build the API or Agent Backend images.

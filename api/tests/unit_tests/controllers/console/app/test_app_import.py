@@ -666,6 +666,7 @@ class TestRosterPackageRoutesCases:
         catalog.get_package_source.assert_called_once_with(str(template_id), version_id)
         import_template.assert_called_once()
         assert import_template.call_args.kwargs["source"] == source
+        assert import_template.call_args.kwargs["exporter"] is transfers._agent_packages
         assert import_template.call_args.kwargs["tenant_id"] == imports.context.active_workspace_id
         assert import_template.call_args.kwargs["account"].id == imports.context.account_id
         assert import_template.call_args.kwargs["name"] == "My Agent"

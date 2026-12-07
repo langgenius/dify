@@ -59,11 +59,12 @@ class AccountChangeEmailService:
         context: AccountRequestContext | RequestContext,
         *,
         requested_email: str,
-        language: str,
+        language: str | None,
         phase: str | None,
         predecessor_token: str | None,
         ip_address: str,
     ) -> str:
+        """Send an old- or new-address challenge in the requested locale or the account's saved preference."""
         if self._security.is_ip_limited(ip_address):
             raise ChangeEmailSendIPLimitedError
 
@@ -114,7 +115,7 @@ class AccountChangeEmailService:
         self._notifications.send_code(
             email=email_for_sending,
             code=code,
-            language=language,
+            language=language or account.interface_language or "en-US",
             phase=send_phase,
         )
         self._send_limits.record(email_for_sending)
@@ -159,6 +160,7 @@ class AccountChangeEmailService:
         new_email: str,
         token: str,
     ) -> AccountSnapshot:
+        """Apply a verified address change and notify the recipient in their saved locale."""
         normalized_new_email = new_email.lower()
         freeze_type = self._email_policy.is_frozen(normalized_new_email)
         if freeze_type == "email_domain_suspended":
@@ -187,7 +189,9 @@ class AccountChangeEmailService:
             raise RuntimeError("Account repository returned an updated result without an account")
 
         self._tokens.revoke(token)
-        self._notifications.send_completed(email=normalized_new_email, language="en-US")
+        self._notifications.send_completed(
+            email=normalized_new_email, language=result.account.interface_language or "en-US"
+        )
         return result.account
 
     def ensure_available(self, email: str) -> None:
