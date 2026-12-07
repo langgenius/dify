@@ -1,8 +1,9 @@
 """Feed the model a per-turn status receipt (小票) on every model request.
 
 The receipt is STATUS ONLY, never advice (仅报状态、不给建议): it reports the
-turn number, context occupancy, cumulative cost, and elapsed wall-clock time so
-a weak model can see how much of its budget it has already spent.
+turn number, context occupancy, cumulative token counts, and elapsed wall-clock
+time so a weak model can see how much of its budget it has already spent. It
+reports tokens only, never money.
 
 Injection mechanism
 -------------------
@@ -30,18 +31,15 @@ Two properties make ``prepare_model_request`` the right hook rather than
 Reconciliation with ``AgentRunUsage``
 ------------------------------------
 
-``累计成本`` is read from the model's ``accumulated_usage``, the same
+The receipt reports cumulative token counts, never money. ``tokens_in`` /
+``tokens_out`` are read from the model's ``accumulated_usage`` — the same
 ``LLMUsage`` the runner serializes into the terminal ``AgentRunUsage``
-(``runner._serialize_agent_usage``), so the two agree exactly: the receipt's
-cumulative cost is a prefix of the run's final ``total_price`` and its prompt
-tokens are a prefix of ``AgentRunUsage.prompt_tokens``.
-
-``ctx.usage`` is NOT used for cost. The daemon adapter maps gateway usage into a
-``RequestUsage`` carrying token counts only (``_map_usage``), so
-``ctx.usage.cost`` stays ``None`` for every Dify run and would report an unknown
-cost even when the gateway reported a real price. Token counters from
-``ctx.usage`` remain a valid cross-check because both sides derive from the same
-per-request usage the adapter records.
+(``runner._serialize_agent_usage``) — so the two agree exactly: the receipt's
+cumulative tokens are a prefix of the run's final ``prompt_tokens`` /
+``completion_tokens``. Price is deliberately NOT reported: the daemon adapter
+maps gateway usage into a ``RequestUsage`` carrying token counts only
+(``_map_usage``), so no reliable price is available and the receipt stays
+token-only.
 
 ``轮次`` is ``ctx.usage.requests + 1``: the 1-based index of the request about to
 be sent. Deriving it from the run's own counter rather than a private tally makes
@@ -51,9 +49,9 @@ is the number of committed responses.
 
 The receipt is measured *before* its request goes out, so it always reports the
 state leading up to this turn and never includes the response it is attached to.
-``累计成本`` therefore lags the terminal ``AgentRunUsage`` by exactly one turn:
-the last receipt omits the final response's cost, and each earlier receipt
-matches the run's cumulative total as of that turn.
+The cumulative token counts therefore lag the terminal ``AgentRunUsage`` by
+exactly one turn: the last receipt omits the final response's tokens, and each
+earlier receipt matches the run's cumulative total as of that turn.
 """
 
 from __future__ import annotations
@@ -67,6 +65,7 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import InstructionPart
 from pydantic_ai.tools import RunContext
+from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness.compaction import estimate_context_tokens, resolve_context_window
 from typing_extensions import override
 
@@ -125,6 +124,7 @@ class ReceiptCapability(AbstractCapability[Deps]):
         request-scoped and never accumulates in the agent's message history.
         """
         model = request_context.model
+        prompt_tokens, completion_tokens = _reported_tokens(model, ctx.usage)
         receipt = render_receipt(
             turn=ctx.usage.requests + 1,
             used_tokens=estimate_context_tokens(
@@ -133,8 +133,8 @@ class ReceiptCapability(AbstractCapability[Deps]):
                 model_request_parameters=request_context.model_request_parameters,
             ),
             window_tokens=self._resolve_window(request_context),
-            cost=_reported_cost(model),
-            prompt_tokens=_reported_prompt_tokens(model, ctx.usage.input_tokens),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             elapsed_seconds=None if self._started_at is None else time.monotonic() - self._started_at,
         )
         parameters = request_context.model_request_parameters
@@ -156,17 +156,21 @@ def render_receipt(
     turn: int,
     used_tokens: int,
     window_tokens: int | None,
-    cost: str | None,
     prompt_tokens: int,
+    completion_tokens: int,
     elapsed_seconds: float | None,
 ) -> str:
     """Render the single status line for one turn.
 
-    Status only: every field is an observed figure. No field advises, warns, or
-    tells the model what to do next.
+    Status only: every field is an observed token/time figure. No field reports
+    money, advises, warns, or tells the model what to do next.
     """
-    fields = [f"turn={turn}", _occupancy(used_tokens, window_tokens)]
-    fields.append(f"cost={cost}" if cost is not None else f"tokens_in={prompt_tokens}")
+    fields = [
+        f"turn={turn}",
+        _occupancy(used_tokens, window_tokens),
+        f"tokens_in={prompt_tokens}",
+        f"tokens_out={completion_tokens}",
+    ]
     if elapsed_seconds is not None:
         fields.append(f"elapsed={elapsed_seconds:.1f}s")
     return "[receipt] " + "; ".join(fields)
@@ -180,29 +184,19 @@ def _occupancy(used_tokens: int, window_tokens: int | None) -> str:
     return f"context={used_tokens}/{window_tokens} tokens ({percent}%)"
 
 
-def _reported_cost(model: object) -> str | None:
-    """Return the gateway's cumulative billed price, or ``None`` when unpriced.
+def _reported_tokens(model: object, run_usage: RunUsage) -> tuple[int, int]:
+    """Return cumulative (prompt, completion) tokens for the receipt.
 
-    The daemon adapter reports complete gateway usage (including price) on the
-    model's ``accumulated_usage``. ``RunContext.usage.cost`` is ``None`` for Dify
-    runs because the adapter's ``RequestUsage`` carries token counts only, so the
-    model's accumulated usage is the only reconciling source for cost.
+    Prefers the model's accumulated gateway usage — the same ``LLMUsage`` the
+    runner serializes into ``AgentRunUsage`` — so the receipt reconciles with the
+    terminal usage report; falls back to the run usage's own counters, which
+    derive from the same per-request usage the adapter records.
     """
-    if not isinstance(model, _HasAccumulatedUsage):
-        return None
-    usage = model.accumulated_usage
-    if usage is None or not usage.total_price.is_finite():
-        return None
-    currency = f" {usage.currency}" if usage.currency else ""
-    return f"{float(usage.total_price):.4f}{currency}"
-
-
-def _reported_prompt_tokens(model: object, fallback: int) -> int:
-    """Return gateway-reported cumulative prompt tokens, or the run usage's count."""
-    if not isinstance(model, _HasAccumulatedUsage):
-        return fallback
-    usage = model.accumulated_usage
-    return fallback if usage is None else usage.prompt_tokens
+    if isinstance(model, _HasAccumulatedUsage):
+        usage = model.accumulated_usage
+        if usage is not None:
+            return usage.prompt_tokens, usage.completion_tokens
+    return run_usage.input_tokens, run_usage.output_tokens
 
 
 def build_receipt_capability(*, context_window_tokens: int | None) -> ReceiptCapability:

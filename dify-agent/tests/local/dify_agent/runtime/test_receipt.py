@@ -2,7 +2,6 @@ import json
 from decimal import Decimal
 
 import httpx
-import pytest
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelMessage,
@@ -93,12 +92,12 @@ def test_render_receipt_reports_status_only() -> None:
         turn=3,
         used_tokens=1_500,
         window_tokens=10_000,
-        cost="0.0150 USD",
         prompt_tokens=1_500,
+        completion_tokens=300,
         elapsed_seconds=12.34,
     )
 
-    assert line == "[receipt] turn=3; context=1500/10000 tokens (15%); cost=0.0150 USD; elapsed=12.3s"
+    assert line == "[receipt] turn=3; context=1500/10000 tokens (15%); tokens_in=1500; tokens_out=300; elapsed=12.3s"
     # Status only: no advice, warning, or imperative anywhere in the line.
     for word in ("should", "must", "consider", "recommend", "warning", "caution", "try to"):
         assert word not in line.lower()
@@ -109,12 +108,12 @@ def test_render_receipt_omits_percentage_for_unknown_window() -> None:
         turn=1,
         used_tokens=250,
         window_tokens=None,
-        cost=None,
         prompt_tokens=250,
+        completion_tokens=40,
         elapsed_seconds=None,
     )
 
-    assert line == "[receipt] turn=1; context=250 tokens; tokens_in=250"
+    assert line == "[receipt] turn=1; context=250 tokens; tokens_in=250; tokens_out=40"
 
 
 def test_build_receipt_capability_uses_configured_window() -> None:
@@ -180,8 +179,8 @@ def test_receipt_does_not_accumulate_in_persisted_history() -> None:
     assert all("[receipt]" in str(messages[0]["content"]) for messages in capacity)
 
 
-def test_receipt_cost_reconciles_with_terminal_accumulated_usage() -> None:
-    """The receipt's cumulative cost is a prefix of the run's terminal total."""
+def test_receipt_token_counts_reconcile_with_terminal_accumulated_usage() -> None:
+    """The receipt's cumulative tokens are a prefix of the run's terminal total."""
     capacity: list[list[dict]] = []
     model = daemon_adapter(capacity)
     agent = Agent[None, str](model, instructions="Be careful.", deps_type=type(None))
@@ -192,16 +191,20 @@ def test_receipt_cost_reconciles_with_terminal_accumulated_usage() -> None:
     assert model.accumulated_usage is not None
     assert result.usage.requests == 2
 
-    # Turn 1 is sent before any usage exists, so its receipt carries no price.
+    # Turn 1 is sent before any usage exists, so its receipt reports no tokens.
     first = str(next(m for m in capacity[0] if "[receipt]" in str(m.get("content")))["content"])
+    assert "tokens_in=0" in first
+    assert "tokens_out=0" in first
     assert "cost=" not in first
 
-    # Turn 2 is sent after the gateway priced the first response: 0.0150 USD.
+    # Turn 2 is sent after the first response (prompt 100, completion 20).
     second = str(next(m for m in capacity[1] if "[receipt]" in str(m.get("content")))["content"])
-    assert "cost=0.0150 USD" in second
+    assert "tokens_in=100" in second
+    assert "tokens_out=20" in second
 
-    # The terminal total is that prefix plus the second response's 0.0260.
-    assert float(model.accumulated_usage.total_price) == pytest.approx(0.0150 + 0.0260)
+    # The terminal total is that prefix plus the second response (prompt 200, completion 30).
+    assert model.accumulated_usage.prompt_tokens == 300
+    assert model.accumulated_usage.completion_tokens == 50
 
 
 def test_receipt_reports_context_occupancy_against_the_configured_window() -> None:
