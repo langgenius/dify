@@ -40,7 +40,7 @@ from services.data_source.credential_gateway import (
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_service import FileService
 from services.knowledge.documents.contracts import DocumentCreationEnvironment, DocumentCreationLimits
-from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.drive import get_files_in_folder
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
@@ -81,10 +81,24 @@ def queued_batches() -> list[Sequence[RagPipelineInvokeEntity]]:
 
 
 @pytest.fixture
-def generator(mocker: MockerFixture, sqlite_engine: Engine, queued_batches: list[Sequence[RagPipelineInvokeEntity]]):
+def converted_website_reads() -> list[DocumentRef]:
+    return []
+
+
+@pytest.fixture
+def generator(
+    mocker: MockerFixture,
+    sqlite_engine: Engine,
+    queued_batches: list[Sequence[RagPipelineInvokeEntity]],
+    converted_website_reads: list[DocumentRef],
+):
+    def read_converted_website(ref: DocumentRef) -> str:
+        converted_website_reads.append(ref)
+        return "retrieved page"
+
     gen = module.PipelineGenerator(
         dispatch=queued_batches.append,
-        read_converted_website=MagicMock(return_value="retrieved page"),
+        read_converted_website=read_converted_website,
         run_writer=lambda *_: create_autospec(WorkflowExecutionRepository, instance=True),
         node_writer=lambda *_: create_autospec(WorkflowNodeExecutionRepository, instance=True),
         execution_driver=WorkflowRunAgg.run,
@@ -454,7 +468,7 @@ def test_generate_retry_preserves_original_document_for_index_replacement(
 
 @pytest.mark.parametrize("preview", [False, True], ids=["retry", "preview"])
 def test_generate_resolves_deferred_crawl_from_scoped_document(
-    generator, mocker: MockerFixture, sqlite_session: Session, preview: bool
+    generator, mocker: MockerFixture, sqlite_session: Session, converted_website_reads: list[DocumentRef], preview: bool
 ) -> None:
     workflow = _build_workflow(
         graph={"nodes": [{"id": "web", "data": {"type": "datasource", "provider_type": "website_crawl"}}]}
@@ -481,7 +495,7 @@ def test_generate_resolves_deferred_crawl_from_scoped_document(
         is_retry=not preview,
         streaming=False,
     )
-    generator._read_converted_website.assert_called_once_with(DatasetRef(TENANT_ID, DATASET_ID).document("document-1"))
+    assert converted_website_reads == [DatasetRef(TENANT_ID, DATASET_ID).document("document-1")]
     info = execute.call_args.kwargs["application_generate_entity"].datasource_info
     assert info == {"source_url": "https://example.com", "content": "retrieved page"}
     assert selection["content"] == ""
