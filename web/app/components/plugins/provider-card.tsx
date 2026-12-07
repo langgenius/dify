@@ -1,6 +1,7 @@
 'use client'
 import type { Plugin } from './types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useBoolean } from 'ahooks'
@@ -13,7 +14,6 @@ import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-iden
 import { useMarketplaceDetailNavigation } from '@/app/components/plugins/marketplace/use-detail-navigation'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import Badge from '../base/badge'
 import Icon from './card/base/card-icon'
 import Description from './card/base/description'
 import DownloadCount from './card/base/download-count'
@@ -88,7 +88,7 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
       ></Description>
       <div className="mt-3 flex space-x-0.5">
         {payload.tags.map((tag) => (
-          <Badge key={tag.name} text={tag.name} />
+          <Badge key={tag.name}>{tag.name.toUpperCase()}</Badge>
         ))}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 rounded-xl bg-linear-to-tr from-components-panel-on-panel-item-bg to-background-gradient-mask-transparent p-4 pt-4 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">

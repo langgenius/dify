@@ -1,6 +1,7 @@
 'use client'
 
 import type { CreatorProfileViewModel, CreatorSocialPlatform } from './model'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from '#i18n'
 import Partner from '@/app/components/plugins/base/badges/partner'
@@ -49,9 +50,9 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
         <div className="flex flex-wrap items-center gap-1">
           <h1 className="title-2xl-semi-bold text-text-primary">{profile.displayName}</h1>
           {isOrganization && (
-            <span className="rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.5 py-0.5 system-2xs-medium text-text-tertiary uppercase">
+            <Badge>
               {t(($) => $['marketplace.creatorProfile.organization'], { ns: 'plugin' })}
-            </span>
+            </Badge>
           )}
           {isPartner && (
             <Partner

@@ -1,5 +1,6 @@
 import type { currentVarType } from './panel'
 import type { GenRes } from '@/service/debug'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -10,7 +11,6 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
-import Badge from '@/app/components/base/badge'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -254,7 +254,10 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
               )}
               {!isTruncated && currentNodeVar.var.edited && (
                 <Badge>
-                  <span className="ms-[2.5px] me-[4.5px] h-0.75 w-0.75 rounded-sm bg-text-accent-secondary"></span>
+                  <span
+                    aria-hidden
+                    className="ms-[2.5px] me-[4.5px] h-0.75 w-0.75 rounded-sm bg-text-accent-secondary"
+                  />
                   <span>
                     {t(($) => $['debug.variableInspect.edited'], { ns: 'workflowDebug' })}
                   </span>

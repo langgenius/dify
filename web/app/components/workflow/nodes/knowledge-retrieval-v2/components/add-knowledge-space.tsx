@@ -1,6 +1,7 @@
 'use client'
 
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -196,14 +197,11 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
                             {summary.name}
                           </span>
                           {unavailable && (
-                            <span
-                              id={`${rowId}-status`}
-                              className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 text-text-tertiary"
-                            >
+                            <Badge id={`${rowId}-status`} size="md" className="ms-1">
                               {t(($) => $['nodes.knowledgeRetrievalV2.unavailable'], {
                                 ns: 'workflow',
                               })}
-                            </span>
+                            </Badge>
                           )}
                           <Checkbox
                             id={rowId}

@@ -1,6 +1,7 @@
 import type { AgentInviteOptionResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentRosterNodeData } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
@@ -13,7 +14,6 @@ import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { SearchInputClear } from '@/app/components/base/search-input'
 import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
@@ -257,14 +257,9 @@ export function WorkflowAgentSelectorContent({
               >
                 {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
                 {tab === 'external' && (
-                  <span id={externalBetaId} aria-hidden className="inline-flex shrink-0">
-                    <Badge
-                      as="span"
-                      size="xs"
-                      variant="dimm"
-                      text={t(($) => $['menus.status'], { ns: 'navigation' })}
-                    />
-                  </span>
+                  <Badge id={externalBetaId} aria-hidden size="xs">
+                    {t(($) => $['menus.status'], { ns: 'navigation' })}
+                  </Badge>
                 )}
               </TabsTab>
             ))}

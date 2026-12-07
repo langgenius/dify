@@ -7,6 +7,7 @@ import type { Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, ToolWithProvider, ValueSelector, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
@@ -18,7 +19,6 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
 import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
@@ -382,11 +382,9 @@ const VarReferencePickerTrigger = ({
               </button>
             )}
             {!hasValue && valueTypePlaceHolder && (
-              <Badge
-                className="absolute inset-e-1 top-[50%] translate-y-[-50%] capitalize"
-                text={valueTypePlaceHolder}
-                uppercase={false}
-              />
+              <Badge size="md" className="absolute inset-e-1 top-[50%] translate-y-[-50%]">
+                {valueTypePlaceHolder.replace(/\b[a-z]/g, (char) => char.toUpperCase())}
+              </Badge>
             )}
           </div>
         )}
@@ -398,7 +396,9 @@ const VarReferencePickerTrigger = ({
         )}
 
         {!hasValue && typePlaceHolder && (
-          <Badge className="absolute inset-e-2 top-1.5" text={typePlaceHolder} uppercase={false} />
+          <Badge size="md" className="absolute inset-e-2 top-1.5">
+            {typePlaceHolder}
+          </Badge>
         )}
       </>
       <input ref={inputRef} className="sr-only" value={controlFocus} readOnly />

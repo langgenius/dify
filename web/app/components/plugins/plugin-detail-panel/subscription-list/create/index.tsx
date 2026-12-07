@@ -1,4 +1,5 @@
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -15,7 +16,6 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
@@ -322,7 +322,7 @@ export const CreateSubscriptionButton = ({
                 {methodType === SupportedCreationMethods.OAUTH &&
                   oauthConfig?.custom_enabled &&
                   oauthConfig?.custom_configured && (
-                    <Badge className="ms-1 me-0.5 border-text-primary-on-surface bg-components-badge-bg-dimm text-text-primary-on-surface">
+                    <Badge tone="on-surface" className="ms-1 me-0.5">
                       {t(($) => $['auth.custom'], { ns: 'plugin' })}
                     </Badge>
                   )}

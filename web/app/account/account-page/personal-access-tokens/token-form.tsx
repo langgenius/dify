@@ -5,6 +5,7 @@ import type {
   PersonalAccessTokenWorkspaceResponse,
 } from '@dify/contracts/api/console/account/types.gen'
 import type { SubmitEvent } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
@@ -292,12 +293,9 @@ export default function TokenForm({
                 <SegmentedControlItem value="selected" className="data-checked:text-text-primary">
                   {t(($) => $['personalAccessToken.selected'])}
                   {resourceMode === 'selected' && resources.length > 0 && (
-                    <span
-                      aria-hidden
-                      className="ms-1 rounded border border-divider-deep px-1 system-2xs-medium text-text-tertiary"
-                    >
+                    <Badge aria-hidden size="xs" className="ms-1">
                       {resources.length}
-                    </span>
+                    </Badge>
                   )}
                 </SegmentedControlItem>
                 <SegmentedControlItem value="none" className="data-checked:text-text-primary">
@@ -370,12 +368,9 @@ export default function TokenForm({
                 <SegmentedControlItem value="selected" className="data-checked:text-text-primary">
                   {t(($) => $['personalAccessToken.selected'])}
                   {workspaceMode === 'selected' && workspaces.length > 0 && (
-                    <span
-                      aria-hidden
-                      className="ms-1 rounded border border-divider-deep px-1 system-2xs-medium text-text-tertiary"
-                    >
+                    <Badge aria-hidden size="xs" className="ms-1">
                       {workspaces.length}
-                    </span>
+                    </Badge>
                   )}
                 </SegmentedControlItem>
                 <SegmentedControlItem value="none" className="data-checked:text-text-primary">

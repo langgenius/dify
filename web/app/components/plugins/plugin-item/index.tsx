@@ -1,7 +1,9 @@
 'use client'
 import type { PluginDetail } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +14,6 @@ import { useMarketplace } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
-import Badge from '../../base/badge'
 import Verified from '../base/badges/verified'
 import Description from '../card/base/description'
 import OrgInfo from '../card/base/org-info'
@@ -159,15 +160,20 @@ const PluginItem = ({
                   </PopoverContent>
                 </Popover>
               )}
-              <Badge
-                className="ms-1 shrink-0"
-                text={source === PluginSource.github ? plugin.meta!.version : plugin.version}
-                hasRedCornerMark={
-                  source === PluginSource.marketplace &&
+              <span className="relative ms-1 inline-flex shrink-0">
+                <Badge>
+                  {source === PluginSource.github ? plugin.meta!.version : plugin.version}
+                </Badge>
+                {source === PluginSource.marketplace &&
                   !!plugin.latest_version &&
-                  plugin.latest_version !== plugin.version
-                }
-              />
+                  plugin.latest_version !== plugin.version && (
+                    <StatusDot
+                      status="error"
+                      size="small"
+                      className="absolute -inset-e-0.5 -top-0.5"
+                    />
+                  )}
+              </span>
             </div>
             <div className="relative flex h-4 min-w-0 items-center">
               <Description

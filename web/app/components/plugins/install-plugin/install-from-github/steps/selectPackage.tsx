@@ -1,6 +1,7 @@
 'use client'
 
 import type { PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field } from '@langgenius/dify-ui/field'
 import {
@@ -14,7 +15,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { handleUpload } from '../../hooks'
 
 const i18nPrefix = 'installFromGitHub'
@@ -115,9 +115,7 @@ const SelectPackage = ({
               <SelectItem key={item.value} value={item.value}>
                 <SelectItemText>{item.name}</SelectItemText>
                 {item.value === updatePayload?.originalPackageInfo.version && (
-                  <Badge uppercase={true} className="ms-1 shrink-0">
-                    INSTALLED
-                  </Badge>
+                  <Badge className="ms-1">INSTALLED</Badge>
                 )}
                 <SelectItemIndicator />
               </SelectItem>

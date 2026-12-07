@@ -1,5 +1,6 @@
 import type { IterationNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import {
   NumberField,
@@ -84,11 +85,7 @@ const Panel = ({ id, data }: NodePanelProps<IterationNodeType>) => {
         <Field
           title={t(($) => $[`${i18nPrefix}.input`], { ns: 'workflow' })}
           required
-          operations={
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary capitalize">
-              Array
-            </div>
-          }
+          operations={<Badge size="xs">Array</Badge>}
         >
           <VarReferencePicker
             readonly={readOnly}
@@ -105,11 +102,7 @@ const Panel = ({ id, data }: NodePanelProps<IterationNodeType>) => {
         <Field
           title={t(($) => $[`${i18nPrefix}.output`], { ns: 'workflow' })}
           required
-          operations={
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary capitalize">
-              Array
-            </div>
-          }
+          operations={<Badge size="xs">Array</Badge>}
         >
           <VarReferencePicker
             readonly={readOnly}
