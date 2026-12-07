@@ -87,6 +87,7 @@
     "./use-merged-refs": "./src/use-merged-refs.ts",
     "./use-ref-with-init": "./src/use-ref-with-init.ts",
     "./use-render": "./src/use-render.ts",
+    "./use-timeout": "./src/use-timeout.ts",
     "./package.json": "./package.json",
     "./styles.css": "./src/styles/styles.css"
   },
@@ -149,6 +150,7 @@
       "./use-merged-refs": "./dist/use-merged-refs/index.js",
       "./use-ref-with-init": "./dist/use-ref-with-init/index.js",
       "./use-render": "./dist/use-render/index.js",
+      "./use-timeout": "./dist/use-timeout/index.js",
       "./package.json": "./package.json",
       "./styles.css": "./dist/styles/styles.css"
     },

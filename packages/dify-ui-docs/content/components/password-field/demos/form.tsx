@@ -6,6 +6,7 @@ import {
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 type PasswordValues = {
@@ -16,19 +17,12 @@ type PasswordValues = {
 export function PasswordFieldFormDemo() {
   const [errors, setErrors] = React.useState<Record<string, string>>({})
   const [status, setStatus] = React.useState<'idle' | 'saving' | 'saved'>('idle')
-  const timerRef = React.useRef<number | null>(null)
-
-  React.useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    }
-  }, [])
+  const submitTimeout = useTimeout()
 
   function submit(values: PasswordValues) {
     if (status === 'saving') return
     setStatus('saving')
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null
+    submitTimeout.start(800, () => {
       if (values.currentPassword === 'incorrect') {
         setErrors({ currentPassword: 'The current password is incorrect.' })
         setStatus('idle')
@@ -36,7 +30,7 @@ export function PasswordFieldFormDemo() {
       }
       setErrors({})
       setStatus('saved')
-    }, 800)
+    })
   }
 
   return (
