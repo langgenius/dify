@@ -343,12 +343,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                     {isField && (
                       <span
                         aria-hidden
-                        className={cn(
-                          'flex size-4 shrink-0 items-center justify-center rounded-sm border shadow-xs shadow-shadow-shadow-3',
-                          selectedKeys.has(key)
-                            ? 'border-transparent bg-components-checkbox-bg text-components-checkbox-icon'
-                            : 'border-components-checkbox-border bg-components-checkbox-bg-unchecked',
-                        )}
+                        className="flex size-4 shrink-0 items-center justify-center rounded-sm border border-components-checkbox-border bg-components-checkbox-bg-unchecked shadow-xs shadow-shadow-shadow-3 in-data-selected:border-transparent in-data-selected:bg-components-checkbox-bg in-data-selected:text-components-checkbox-icon"
                       >
                         <ComboboxItemIndicator className="ms-0 text-current">
                           <span className="i-ri-check-line size-3" />
