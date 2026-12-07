@@ -179,7 +179,10 @@ type Frame = Record<string, unknown>
 const isRecord = (value: unknown): value is Frame => typeof value === 'object' && value !== null
 
 /** Frame fields are passed on as the backend sent them, as the legacy parser did. */
-const field = (frame: Frame | undefined, key: string) => frame?.[key] as string | undefined
+const field = (frame: Frame | undefined, key: string) => {
+  const value = frame?.[key]
+  return typeof value === 'string' ? value : undefined
+}
 
 const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
   isRecord(value) && Symbol.asyncIterator in value
@@ -197,7 +200,7 @@ const shouldNotifyStreamError = (error: unknown) =>
   !isAbortError(error) && !String(error).includes('TypeError: Cannot assign to read only property')
 
 const unicodeToChar = (text: string) => {
-  if (!text) return ''
+  if (typeof text !== 'string' || !text) return ''
   return text.replace(/\\u([0-9a-f]{4})/gi, (_match, p1: string) =>
     String.fromCharCode(Number.parseInt(p1, 16)),
   )
@@ -304,10 +307,15 @@ const consumeFrames = async (
     const event: unknown = frame.event
     const hasErrorStatus = typeof frame.status === 'number' && frame.status >= 400
     if (event === 'error' || hasErrorStatus || !event) {
+      const errorMessage =
+        field(frame, 'message') ||
+        (typeof frame.status === 'number'
+          ? `Request failed with status ${frame.status}`
+          : 'Unknown stream error')
       fail({
         conversationId: field(frame, 'conversation_id'),
         messageId: field(frame, 'message_id') ?? '',
-        errorMessage: field(frame, 'message')!,
+        errorMessage,
         errorCode: field(frame, 'code'),
       })
       return false
@@ -479,6 +487,10 @@ export function streamGeneratorEvents<TPlan, TResult>(
     try {
       for await (const frame of toFrames(output)) {
         if (!isRecord(frame)) continue
+        if (frame.event === 'error' || (typeof frame.status === 'number' && frame.status >= 400)) {
+          onError?.(field(frame, 'message') || 'Unknown stream error')
+          return
+        }
         if (frame.event === 'plan') onPlan?.(frame as TPlan)
         else if (frame.event === 'result') onResult?.(frame as TResult)
       }
