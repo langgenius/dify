@@ -337,7 +337,7 @@ export function LogExportTrigger({ disabled }: { disabled: boolean }) {
 function LogExportUpgradeNotice() {
   const { t } = useTranslation(['appLog'])
   return (
-    <Alert type="info">
+    <Alert type="info" role="note">
       <AlertTitle>{t(($) => $['export.upgradeTitle'])}</AlertTitle>
       <AlertDescription>{t(($) => $['export.upgradeDescription'])}</AlertDescription>
       <AlertActions>
