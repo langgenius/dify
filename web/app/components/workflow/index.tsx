@@ -635,14 +635,16 @@ export const Workflow: FC<WorkflowProps> = memo(
           <WorkflowCommentLayer />
         </div>
         <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
-          <div className="flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
+          <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
             <Control />
           </div>
-          <div className="@container/variable-inspect min-w-100 [grid-area:bottom]">
+          <div className="@container/variable-inspect isolate min-w-100 [grid-area:bottom]">
             <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
           </div>
           {sidePanel ? (
-            <div className="mt-14 mb-1 flex min-h-0 [grid-area:side-panel]">{sidePanel}</div>
+            <div className="isolate mt-14 mb-1 flex min-h-0 [grid-area:side-panel]">
+              {sidePanel}
+            </div>
           ) : null}
         </div>
         {children}
