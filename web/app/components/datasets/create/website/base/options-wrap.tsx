@@ -1,8 +1,7 @@
 'use client'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import { memo, useEffect } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const I18N_PREFIX = 'stepOne.website'
@@ -16,17 +15,18 @@ type Props = {
 const OptionsWrap = ({ className = '', children, controlFoldOptions }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
-  const [fold, { toggle: foldToggle, setTrue: foldHide }] = useBoolean(false)
-
-  useEffect(() => {
-    if (controlFoldOptions) foldHide()
-  }, [controlFoldOptions, foldHide])
+  const [fold, setFold] = useState(Boolean(controlFoldOptions))
+  const [prevControlFoldOptions, setPrevControlFoldOptions] = useState(controlFoldOptions)
+  if (prevControlFoldOptions !== controlFoldOptions) {
+    setPrevControlFoldOptions(controlFoldOptions)
+    if (controlFoldOptions) setFold(true)
+  }
   return (
     <div className={cn(className, !fold ? 'mb-0' : 'mb-3')}>
       <button
         type="button"
         className="flex h-6.5 w-full items-center gap-x-1 py-1 text-start select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-        onClick={foldToggle}
+        onClick={() => setFold((prev) => !prev)}
       >
         <div className="flex grow items-center">
           <span

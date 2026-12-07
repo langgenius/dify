@@ -8,7 +8,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { useBoolean } from 'ahooks'
 import { isEqual } from 'es-toolkit/predicate'
 import { $insertNodes } from 'lexical'
 import { useCallback, useId, useMemo, useState } from 'react'
@@ -116,7 +115,9 @@ export function AgentTaskField({
   const docLink = useDocLink()
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = useCallback(() => setIsFocus(true), [])
+  const setBlur = useCallback(() => setIsFocus(false), [])
   const outputEditTrigger = useMemo(
     () =>
       outputEditHandle ? { handle: outputEditHandle, reservedNames: reservedOutputNames } : null,

@@ -101,7 +101,6 @@ catalog:
   '@xmldom/xmldom': 0.9.12
   abcjs: 6.7.3
   agentation: 3.1.2
-  ahooks: 3.11.0
   ajv: 8.20.0
   axe-core: 4.14.1
   bowser: 2.15.1

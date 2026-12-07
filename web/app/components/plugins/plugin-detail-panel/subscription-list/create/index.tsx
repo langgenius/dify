@@ -13,7 +13,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -80,10 +79,7 @@ export const CreateSubscriptionButton = ({
 
   const methodType = supportedMethods.length === 1 ? supportedMethods[0] : DEFAULT_METHOD
 
-  const [
-    isShowClientSettingsModal,
-    { setTrue: showClientSettingsModal, setFalse: hideClientSettingsModal },
-  ] = useBoolean(false)
+  const [isShowClientSettingsModal, setIsShowClientSettingsModal] = useState(false)
 
   const buttonTextMap = useMemo(() => {
     return {
@@ -127,22 +123,22 @@ export const CreateSubscriptionButton = ({
       e.stopPropagation()
       e.preventDefault()
       setIsMenuOpen(false)
-      showClientSettingsModal()
+      setIsShowClientSettingsModal(true)
     },
-    [showClientSettingsModal],
+    [],
   )
 
   const handleClientSettingsOpenChange = useCallback(
     (open: boolean) => {
       if (open) {
-        showClientSettingsModal()
+        setIsShowClientSettingsModal(true)
         return
       }
 
-      hideClientSettingsModal()
+      setIsShowClientSettingsModal(false)
       refetchOAuthConfig()
     },
-    [hideClientSettingsModal, refetchOAuthConfig, showClientSettingsModal],
+    [refetchOAuthConfig],
   )
 
   const allOptions = useMemo<CreateTypeOption[]>(() => {
@@ -254,7 +250,7 @@ export const CreateSubscriptionButton = ({
           },
         })
       } else {
-        showClientSettingsModal()
+        setIsShowClientSettingsModal(true)
       }
     } else {
       showCreateModal({

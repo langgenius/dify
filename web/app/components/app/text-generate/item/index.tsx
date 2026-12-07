@@ -4,7 +4,6 @@ import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/ty
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
@@ -120,7 +119,7 @@ const GenerationItem = ({
     setChildFeedback(childFeedback)
   }
 
-  const [isQuerying, { setTrue: startQuerying, setFalse: stopQuerying }] = useBoolean(false)
+  const [isQuerying, setIsQuerying] = useState(false)
 
   const childProps = {
     isInWebApp,
@@ -148,7 +147,7 @@ const GenerationItem = ({
       toast.warning(t(($) => $['errorMessage.waitForResponse'], { ns: 'appDebug' }))
       return
     }
-    startQuerying()
+    setIsQuerying(true)
     try {
       const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
       setCompletionRes(res.answer)
@@ -159,7 +158,7 @@ const GenerationItem = ({
     } catch (error) {
       reportRequestError(error)
     } finally {
-      stopQuerying()
+      setIsQuerying(false)
     }
   }
 

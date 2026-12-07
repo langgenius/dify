@@ -7,9 +7,8 @@ import type { CrawlOptions, CrawlResultItem, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useMemo, useRef } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionConnector from '@/app/components/base/notion-connector'
 import NotionPageSelector from '@/app/components/base/notion-page-selector/base'
@@ -132,10 +131,7 @@ const StepOne = ({
   const isCreatingEmptyDatasetRef = useRef(false)
 
   // Plan upgrade modal state
-  const [
-    isShowPlanUpgradeModal,
-    { setTrue: showPlanUpgradeModal, setFalse: hidePlanUpgradeModal },
-  ] = useBoolean(false)
+  const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Computed values
   const shouldShowDataSourceTypeList = !datasetId || (datasetId && !dataset?.data_source_type)
@@ -197,7 +193,7 @@ const StepOne = ({
     if (!supportBatchUpload && dataSourceType) {
       const checkFn = MULTIPLE_ITEMS_CHECK[dataSourceType]
       if (checkFn?.({ files, notionPages, websitePages })) {
-        showPlanUpgradeModal()
+        setIsShowPlanUpgradeModal(true)
         return
       }
     }
@@ -209,7 +205,6 @@ const StepOne = ({
     isPlanUnavailable,
     supportBatchUpload,
     notionPages,
-    showPlanUpgradeModal,
     websitePages,
   ])
 
@@ -412,7 +407,7 @@ const StepOne = ({
           hideFilePreview={() => hideFilePreview(true)}
           hideNotionPagePreview={hideNotionPagePreview}
           hideWebsitePreview={hideWebsitePreview}
-          hidePlanUpgradeModal={hidePlanUpgradeModal}
+          hidePlanUpgradeModal={() => setIsShowPlanUpgradeModal(false)}
         />
       </div>
     </div>

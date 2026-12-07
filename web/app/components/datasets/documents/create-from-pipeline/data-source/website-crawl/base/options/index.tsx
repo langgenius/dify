@@ -1,8 +1,7 @@
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import { useEffect, useId, useMemo } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppForm } from '@/app/components/base/form'
 import BaseField from '@/app/components/base/form/form-scenarios/base/field'
@@ -52,13 +51,12 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
     },
   })
 
-  const [fold, { toggle: foldToggle, setTrue: foldHide, setFalse: foldShow }] = useBoolean(false)
-
-  useEffect(() => {
-    // When the step change
-    if (step !== CrawlStep.init) foldHide()
-    else foldShow()
-  }, [step, foldHide, foldShow])
+  const [fold, setFold] = useState(step !== CrawlStep.init)
+  const [prevStep, setPrevStep] = useState(step)
+  if (prevStep !== step) {
+    setPrevStep(step)
+    setFold(step !== CrawlStep.init)
+  }
 
   const isRunning = step === CrawlStep.running
 
@@ -75,7 +73,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
         <button
           type="button"
           className="flex grow items-center gap-x-0.5 text-start select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          onClick={foldToggle}
+          onClick={() => setFold((prev) => !prev)}
         >
           <span className="system-sm-semibold-uppercase text-text-secondary">
             {t(($) => $[`${I18N_PREFIX}.options`], { ns: 'datasetCreation' })}
