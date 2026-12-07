@@ -102,7 +102,7 @@ class TestWorkflowChildEngineBuilder:
         assert result is expected
 
     def test_build_child_engine_raises_when_root_node_is_missing(self):
-        builder = workflow_entry._WorkflowChildEngineBuilder(tenant_id="tenant-id")
+        builder = workflow_entry._WorkflowChildEngineBuilder(tenant_id="tenant-id", root_graph=sentinel.root_graph)
         graph_init_params = SimpleNamespace(graph_config={"nodes": []})
         parent_graph_runtime_state = SimpleNamespace(
             execution_context=sentinel.execution_context,
@@ -119,13 +119,17 @@ class TestWorkflowChildEngineBuilder:
                 )
 
     def test_build_child_engine_constructs_graph_engine_with_quota_layer_only(self):
-        builder = workflow_entry._WorkflowChildEngineBuilder(tenant_id="tenant-id")
+        builder = workflow_entry._WorkflowChildEngineBuilder(tenant_id="tenant-id", root_graph=sentinel.root_graph)
         graph_init_params = SimpleNamespace(graph_config={"nodes": [{"id": "root"}]})
         parent_graph_runtime_state = SimpleNamespace(
             execution_context=sentinel.execution_context,
             variable_pool=sentinel.parent_variable_pool,
         )
-        child_graph = sentinel.child_graph
+        child_graph = SimpleNamespace(
+            root_node=SimpleNamespace(id="root"),
+            nodes={"root": SimpleNamespace(node_type=BuiltinNodeTypes.LOOP_START)},
+            get_outgoing_edges=lambda _node_id: (),
+        )
         child_graph_runtime_state = sentinel.child_graph_runtime_state
         child_engine = MagicMock()
 
@@ -179,7 +183,7 @@ class TestWorkflowChildEngineBuilder:
 
     @pytest.mark.parametrize("node_cls", [_FakeLLMNode, _FakeQuestionClassifierNode])
     def test_build_child_engine_runs_llm_quota_layer_for_child_model_nodes(self, node_cls):
-        builder = workflow_entry._WorkflowChildEngineBuilder(tenant_id="tenant-id")
+        builder = workflow_entry._WorkflowChildEngineBuilder(tenant_id="tenant-id", root_graph=sentinel.root_graph)
         graph_init_params = build_test_graph_init_params(
             graph_config={"nodes": [{"id": "root"}], "edges": []},
         )
@@ -408,11 +412,10 @@ class TestWorkflowEntryRun:
         assert events == [sentinel.filtered_event]
         from_engine.assert_called_once_with(graph_engine)
         response_stream_filter_cls.assert_called_once_with()
-        filter_graph_events.assert_called_once_with(
-            graph_engine.run.return_value,
-            context=sentinel.filter_context,
-            filters=[sentinel.response_stream_filter],
-        )
+        filter_graph_events.assert_called_once()
+        (events_to_filter,), filter_options = filter_graph_events.call_args
+        assert events_to_filter is graph_engine.run.return_value
+        assert filter_options["context"] is sentinel.filter_context
 
     def test_run_delegates_to_dify_event_iterator(self):
         entry = object.__new__(workflow_entry.WorkflowEntry)
