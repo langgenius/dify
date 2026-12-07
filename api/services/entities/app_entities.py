@@ -61,6 +61,7 @@ class AppListBaseParams(BaseModel):
     tag_ids: list[str] | None = None
     creator_ids: list[str] | None = None
     is_created_by_me: bool | None = None
+    published: bool | None = None
     accessible_app_ids: list[str] | None = None
     # Credential resource bindings are a strict scope; None means no binding restriction.
     resource_app_ids: list[str] | None = None

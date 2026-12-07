@@ -30,11 +30,11 @@ import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useChatWithHistoryContext } from '../context'
 
-type Props = Readonly<{
+type Props = {
   toggleButtonRef?: Ref<HTMLButtonElement>
   isPanel?: boolean
   panelVisible?: boolean
-}>
+}
 
 const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
   const { t } = useTranslation(['common', 'layout', 'share'])

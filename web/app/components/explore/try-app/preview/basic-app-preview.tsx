@@ -1,6 +1,5 @@
 'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import type { Features as FeaturesData, FileUpload } from '@/app/components/base/features/types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Collection } from '@/app/components/tools/types'
@@ -10,8 +9,7 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { clone } from 'es-toolkit/object'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import Config from '@/app/components/app/configuration/config'
 import Debug from '@/app/components/app/configuration/debug'
 import { FeaturesProvider } from '@/app/components/base/features/context'
@@ -28,6 +26,7 @@ import {
   DEFAULT_COMPLETION_PROMPT_CONFIG,
 } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { tryAppDatasetsQueryOptions } from '@/service/try-app-queries'
@@ -329,7 +328,7 @@ const normalizeAgentTool = (
   }
 }
 
-const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
+const BasicAppPreview = ({ appId, appDetail }: Props) => {
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const { data: collectionListFromServer, isLoading: isLoadingToolProviders } = useQuery(
@@ -608,7 +607,7 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
     setRerankSettingModalOpen: noop,
   }
   return (
-    <ConfigContext.Provider value={value as any}>
+    <ContextSelectorProvider context={ConfigContext} value={value as any}>
       <FeaturesProvider features={featuresData}>
         <div className="flex size-full flex-col bg-components-panel-on-panel-item-bg">
           <div className="relative flex h-50 grow">
@@ -639,7 +638,7 @@ const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {
           </div>
         </div>
       </FeaturesProvider>
-    </ConfigContext.Provider>
+    </ContextSelectorProvider>
   )
 }
-export default React.memo(BasicAppPreview)
+export default memo(BasicAppPreview)

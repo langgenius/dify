@@ -1,4 +1,4 @@
-import type { FC, Ref } from 'react'
+import type { Ref } from 'react'
 import type {
   Credential,
   CustomConfigurationModelFixedFields,
@@ -58,7 +58,7 @@ type ModelModalProps = {
   mode?: ModelModalModeEnum
 }
 
-const ModelModal: FC<ModelModalProps> = ({
+const ModelModal = ({
   provider,
   configurateMethod,
   currentCustomConfigurationModelFixedFields,
@@ -68,7 +68,7 @@ const ModelModal: FC<ModelModalProps> = ({
   credential,
   isModelCredential,
   mode = ModelModalModeEnum.configProviderCredential,
-}) => {
+}: ModelModalProps) => {
   const renderI18nObject = useRenderI18nObject()
   const providerFormSchemaPredefined = configurateMethod === ConfigurationMethodEnum.predefinedModel
   const { isLoading, credentialData } = useCredentialData(

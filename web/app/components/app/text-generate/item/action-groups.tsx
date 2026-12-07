@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { AppSourceType } from '@/service/share'
@@ -40,7 +39,7 @@ type GenerationActionGroupsProps = {
   workflowProcessData?: WorkflowProcess
 }
 
-const GenerationActionGroups: FC<GenerationActionGroupsProps> = ({
+const GenerationActionGroups = ({
   appSourceType,
   content,
   currentTab,
@@ -61,7 +60,7 @@ const GenerationActionGroups: FC<GenerationActionGroupsProps> = ({
   supportFeedback,
   voice,
   workflowProcessData,
-}) => {
+}: GenerationActionGroupsProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'share'])
   const isTryApp = appSourceType === AppSourceTypeEnum.tryApp
   const showCopyAction = (currentTab === 'RESULT' && workflowProcessData?.resultText) || !isWorkflow

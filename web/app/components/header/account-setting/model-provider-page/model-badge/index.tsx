@@ -1,11 +1,11 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 type ModelBadgeProps = {
   className?: string
   children?: ReactNode
 }
-const ModelBadge: FC<ModelBadgeProps> = ({ className, children }) => {
+const ModelBadge = ({ className, children }: ModelBadgeProps) => {
   return (
     <span
       className={cn(

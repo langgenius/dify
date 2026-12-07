@@ -1,7 +1,7 @@
 'use client'
 
 import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
-import { createContext, useContext } from 'use-context-selector'
+import { createContext, useContextSelector } from 'use-context-selector'
 
 /**
  * Typed event object emitted via the shared EventEmitter.
@@ -21,4 +21,4 @@ export const EventEmitterContext = createContext<{
   eventEmitter: null,
 })
 
-export const useEventEmitterContextContext = () => useContext(EventEmitterContext)
+export const useEventEmitterContextContext = () => useContextSelector(EventEmitterContext, (v) => v)

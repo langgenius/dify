@@ -1,8 +1,6 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -65,7 +63,7 @@ function computeTotalInfo(
   }
 }
 
-const ChildSegmentList: FC<IChildSegmentCardProps> = ({
+const ChildSegmentList = ({
   childChunks,
   parentChunkId,
   handleInputChange,
@@ -79,7 +77,7 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
   isLoading,
   isPlaceholderData,
   focused = false,
-}) => {
+}: IChildSegmentCardProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const parentMode = useDocumentContext((s) => s.parentMode)
   const canEdit = useDocumentContext((s) => s.canEdit)
@@ -105,8 +103,15 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
 
   const renderCollapseIcon = () => {
     if (!isParagraphMode) return null
-    const Icon = collapsed ? RiArrowRightSLine : RiArrowDownSLine
-    return <Icon className={cn('me-0.5 size-4 text-text-secondary', collapsed && 'opacity-50')} />
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          'me-0.5 size-4 text-text-secondary',
+          collapsed ? 'i-ri-arrow-right-s-line opacity-50' : 'i-ri-arrow-down-s-line',
+        )}
+      />
+    )
   }
 
   const renderChildChunkItem = (childChunk: ChildChunkResponse) => {

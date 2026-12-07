@@ -20,22 +20,21 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useMutation } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import EndpointModal from './endpoint-modal'
 
-type Props = Readonly<{
+type Props = {
   pluginDetail: PluginDetail
   data: EndpointListItemResponse
-}>
+}
 
 const EndpointCard = ({ pluginDetail, data }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const endpointNameId = React.useId()
+  const endpointNameId = useId()
   const endpointID = data.id
   const [isShowDisableConfirm, { setTrue: showDisableConfirm, setFalse: hideDisableConfirm }] =
     useBoolean(false)

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import type { GenRes } from '@/service/debug'
@@ -7,8 +6,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useBoolean, useSessionStorageState } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -50,7 +48,7 @@ type IGetCodeGeneratorResProps = {
   onFinished: (res: GenRes) => void
 }
 
-export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
+export const GetCodeGeneratorResModal = ({
   flowId,
   nodeId,
   currentCode,
@@ -59,10 +57,10 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
   codeLanguages,
   onClose,
   onFinished,
-}) => {
+}: IGetCodeGeneratorResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const [storedModel, setStoredModel] = useAutoGenModel()
-  const [selectedModel, setSelectedModel] = React.useState<Model>()
+  const [selectedModel, setSelectedModel] = useState<Model>()
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -270,4 +268,4 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
   )
 }
 
-export default React.memo(GetCodeGeneratorResModal)
+export default memo(GetCodeGeneratorResModal)

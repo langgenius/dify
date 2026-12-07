@@ -51,9 +51,8 @@ from services.agent.errors import (
     RosterAgentPackageExportFailedError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_export_store import PackageUploadFile
-from services.agent.package_resource_exporter import AgentPackageResourceExporter, _FileSource, _SkillSource
-from services.agent.package_resource_importer import AgentPackageResourceImporter
+from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.package_store import PackageUploadFile
 from services.app_dsl_service import AppDslService, Import
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
@@ -354,14 +353,7 @@ class TestWorkflowPackageServiceCases:
     def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemoryStorage:
         backend = _MemoryStorage()
         monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
-        monkeypatch.setattr(
-            "services.app_package_service.AgentPackageResourceExporter",
-            lambda: AgentPackageResourceExporter(storage_backend=backend),
-        )
-        monkeypatch.setattr(
-            "services.app_package_service.AgentPackageResourceImporter",
-            lambda: AgentPackageResourceImporter(storage_backend=backend),
-        )
+        monkeypatch.setattr("services.app_package_service.storage", backend)
         monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
         return backend
 
@@ -1258,10 +1250,7 @@ class TestPackageIconsCases:
         sqlite_session.add(source)
         sqlite_session.commit()
         exporter = AgentPackageResourceExporter(storage_backend=backend)
-        monkeypatch.setattr(
-            "services.app_package_service.AgentPackageResourceImporter",
-            lambda: AgentPackageResourceImporter(storage_backend=backend),
-        )
+        monkeypatch.setattr("services.app_package_service.storage", backend)
         metadata = {"mode": "chat", "icon_type": "image", "icon": source_id}
         duplicate = dict(metadata)
         upload_files = read_package_upload_files(sqlite_session, tenant_id="source-tenant", file_ids=[source_id])
@@ -1334,10 +1323,7 @@ class TestPackageIconsCases:
             assert prepared is not None
             with prepared:
                 assert len(prepared.icons) == 2
-                monkeypatch.setattr(
-                    "services.app_package_service.AgentPackageResourceImporter",
-                    lambda: AgentPackageResourceImporter(storage_backend=backend),
-                )
+                monkeypatch.setattr("services.app_package_service.storage", backend)
                 data = yaml.safe_load(prepared.dsl)
                 prepared.materialize_icons(data=data, tenant_id="destination", account_id="account")
                 app_upload = sqlite_session.get_one(UploadFile, data["app"]["icon"])
@@ -1391,7 +1377,7 @@ class TestPackageIconsCases:
         from models.agent_config_entities import AgentSoulConfig
         from models.model import App, AppMode
         from services.agent.dsl_entities import AgentPackage, AgentPackageMetadata, make_agent_app_dsl
-        from services.agent.roster_package_exporter import RosterAgentPackageExporter
+        from services.agent.roster_package import RosterAgentPackageExporter
         from services.agent.roster_package_reader import RosterAgentPackageReader
         from services.entities.site_dsl import SiteDsl
 

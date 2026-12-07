@@ -1,5 +1,5 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { PluginManifestInMarket } from '@/app/components/plugins/types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
@@ -8,8 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
@@ -31,7 +30,7 @@ type QuotaInfotipProps = {
   tipText: string
 }
 
-const QuotaInfotip: FC<QuotaInfotipProps> = ({ tipText }) => {
+const QuotaInfotip = ({ tipText }: QuotaInfotipProps) => {
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
   }
@@ -70,7 +69,7 @@ type MarketplacePluginToInstall = {
   uniqueIdentifier: string
 }
 
-const QuotaPanel: FC<QuotaPanelProps> = ({ providers }) => {
+const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -329,4 +328,4 @@ const QuotaPanel: FC<QuotaPanelProps> = ({ providers }) => {
   )
 }
 
-export default React.memo(QuotaPanel)
+export default memo(QuotaPanel)

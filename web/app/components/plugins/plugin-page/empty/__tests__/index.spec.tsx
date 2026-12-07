@@ -4,6 +4,7 @@ import type { FilterState } from '../../filter-management'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useMemo, useState } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
@@ -64,7 +65,7 @@ function renderEmpty({
       [activeTab],
     )
     return (
-      <PluginPageContext.Provider value={value}>
+      <ContextSelectorProvider context={PluginPageContext} value={value}>
         {activeTab === 'discover' && <section aria-label="Discover marketplace" />}
         {customOpen && <section aria-label="Caller marketplace" />}
         <Empty
@@ -73,7 +74,7 @@ function renderEmpty({
             customNavigation ? () => setCustomOpen(true) : props.onSwitchToMarketplace
           }
         />
-      </PluginPageContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   const queryClient = createConsoleQueryClient()

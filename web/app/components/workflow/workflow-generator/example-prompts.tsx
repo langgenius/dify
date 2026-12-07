@@ -6,10 +6,10 @@ import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState
 import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
 
-type Props = Readonly<{
+type Props = {
   mode: WorkflowGeneratorMode
   onSelect: (prompt: string) => void
-}>
+}
 
 const SUGGESTION_COUNT = 4
 // Placeholder pill widths (px) while suggestions stream in — varied so the

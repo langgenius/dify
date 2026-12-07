@@ -15,10 +15,10 @@ import { useGetLanguage } from '@/context/i18n'
 import { formatNumber } from '@/utils/format'
 import Action from './action'
 
-type Props = Readonly<{
+type Props = {
   marketplace: MarketplaceLinks
   payload: Plugin
-}>
+}
 
 function Item({ marketplace, payload }: Props) {
   const { t } = useTranslation(['plugin'])

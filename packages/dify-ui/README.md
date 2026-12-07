@@ -71,6 +71,13 @@ component contracts, and contributor guidance. Its content lives in Markdown fil
 | [Utilities]    | Composition and React utilities exported from public subpaths.                            |
 | [Contributing] | Public API authoring and package testing for Dify UI maintainers.                         |
 
+For AI assistants and external repositories, version-matched Markdown documentation ships inside the
+published package under `docs/` — start with `node_modules/@langgenius/dify-ui/docs/llms.txt` and
+read only the `.md` pages your task needs instead of inspecting `dist/`. Online, start with
+[`llms.txt`][llms index] and append `.md` to any documentation URL (for example
+`https://ui.langgenius.app/components/button.md`) to fetch its rendered Markdown with examples and
+API tables, or use [`llms-full.txt`][llms full] for the full site in one file.
+
 Upstream behavior remains owned by the [Base UI documentation].
 
 ## Contributing
@@ -86,4 +93,6 @@ For a known contract, go directly to its page in [Guides] or [Components].
 [Utilities]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/utilities
 [component authoring rules]: https://github.com/langgenius/dify/blob/main/packages/dify-ui/AGENTS.md
 [docs site]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs
+[llms full]: https://ui.langgenius.app/llms-full.txt
+[llms index]: https://ui.langgenius.app/llms.txt
 [ui.langgenius.app]: https://ui.langgenius.app

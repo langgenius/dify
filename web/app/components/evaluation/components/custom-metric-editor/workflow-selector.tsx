@@ -12,8 +12,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createWorkflowAppHref } from '@/app/components/apps/query-params'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
@@ -231,4 +230,4 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
   )
 }
 
-export default React.memo(WorkflowSelector)
+export default memo(WorkflowSelector)

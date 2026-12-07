@@ -1,5 +1,5 @@
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
-import type { ComponentPropsWithRef, Dispatch, SetStateAction } from 'react'
+import type { ComponentProps, Dispatch, SetStateAction } from 'react'
 import type { Credential, CustomModel, ModelProvider } from '../declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import { Button } from '@langgenius/dify-ui/button'
@@ -48,7 +48,7 @@ const SwitchCredentialInLoadBalancing = ({
   )
 
   const renderTrigger = useCallback(
-    (_open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
+    (_open: boolean, triggerProps: ComponentProps<'button'>) => {
       const selectedCredentialId = customModelCredential?.credential_id
       const currentCredential = credentials?.find((c) => c.credential_id === selectedCredentialId)
       const empty = !credentials?.length

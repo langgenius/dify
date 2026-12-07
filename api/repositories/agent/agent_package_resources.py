@@ -1,15 +1,19 @@
-"""Read Agent package configuration and resource metadata in the caller's export transaction."""
+"""Read Agent package configuration and register resource metadata without storage I/O."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from enums.creator import CreatorUserRole
+from extensions.storage.storage_type import StorageType
+from libs.uuid_utils import filter_uuid_strings
 from models.agent import Agent, AgentKind
 from models.agent_config_entities import AgentSoulConfig
-from models.model import App
+from models.dataset import Dataset
+from models.model import App, UploadFile
 from models.tools import ToolFile
 from repositories.agent.agent_app_queries import get_app_backing_agent
 from repositories.agent.agent_drafts import find_agent_snapshot
@@ -18,12 +22,15 @@ from repositories.agent.agent_skill_bindings import read_package_workspace_skill
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot
 from repositories.file.upload_file_repository import get_upload_files_in_session
 from services.agent.dsl_entities import agent_package_metadata
-from services.agent.package_export_store import (
+from services.agent.package_store import (
     AgentPackageExportSource,
     AgentPackageFiles,
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     PackageFile,
+    PackageImportedToolFile,
+    PackageImportedUploadFile,
+    PackageSoulFacts,
     PackageUploadFile,
     RosterAgentYamlSource,
     package_icon_ids,
@@ -175,4 +182,111 @@ def read_agent_package_source(
         metadata=metadata,
         soul=soul,
         files=files,
+    )
+
+
+class SQLAlchemyAgentPackageResourceRepository:
+    """Own metadata batch transactions for already stored package members."""
+
+    def __init__(self, session_factory: Callable[[], Session], *, storage_type: StorageType) -> None:
+        """Keep the session factory and destination storage configuration without opening a session."""
+        self._session_factory = session_factory
+        self._storage_type = storage_type
+
+    def persist_resources(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        files: Sequence[PackageImportedToolFile | PackageImportedUploadFile],
+    ) -> None:
+        """Register all supplied file IDs under the destination tenant/account in a single transaction.
+
+        All payloads must already be saved. Failure rolls back metadata only, preserving
+        the existing lifecycle for unreferenced storage objects. No session escapes.
+        """
+        with self._session_factory() as session, session.begin():
+            for file in files:
+                row: ToolFile | UploadFile
+                if isinstance(file, PackageImportedToolFile):
+                    row = ToolFile(
+                        user_id=account_id,
+                        tenant_id=tenant_id,
+                        conversation_id=None,
+                        file_key=file.storage_key,
+                        mimetype=file.mime_type,
+                        name=file.name,
+                        size=file.size,
+                        original_url=None,
+                    )
+                else:
+                    row = UploadFile(
+                        tenant_id=tenant_id,
+                        storage_type=self._storage_type,
+                        key=file.storage_key,
+                        name=file.name,
+                        size=file.size,
+                        extension=file.extension,
+                        mime_type=file.mime_type,
+                        created_by_role=CreatorUserRole.ACCOUNT,
+                        created_by=account_id,
+                        created_at=file.created_at,
+                        used=False,
+                        hash=file.content_hash,
+                    )
+                row.id = file.id
+                session.add(row)
+
+
+def load_package_soul_facts(session: Session, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
+    """Identify existing tenant-owned Soul references without loading ORM entities.
+
+    The caller owns the session, and has already materialized package resources
+    when importing an archive. Invalid UUIDs and foreign or missing resources
+    stay absent from the detached result. The caller decides how to localize
+    these references.
+    """
+    dataset_ids = set(
+        filter_uuid_strings(
+            dataset.id for knowledge_set in soul.knowledge.sets for dataset in knowledge_set.datasets if dataset.id
+        )
+    )
+    tool_ids = {
+        str(UUID(file_id))
+        for file_id in filter_uuid_strings(
+            item.file_id
+            for item in (*soul.config_skills, *soul.config_files)
+            if not item.is_missing and item.file_kind == "tool_file"
+        )
+    }
+    upload_ids = {
+        str(UUID(file_id))
+        for file_id in filter_uuid_strings(
+            item.file_id for item in soul.config_files if not item.is_missing and item.file_kind == "upload_file"
+        )
+    }
+    return PackageSoulFacts(
+        dataset_ids=(
+            frozenset(
+                session.scalars(select(Dataset.id).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(dataset_ids)))
+            )
+            if dataset_ids
+            else frozenset()
+        ),
+        tool_file_ids=(
+            frozenset(
+                session.scalars(select(ToolFile.id).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(tool_ids)))
+            )
+            if tool_ids
+            else frozenset()
+        ),
+        upload_file_ids=(
+            frozenset(
+                session.scalars(
+                    select(UploadFile.id).where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(upload_ids))
+                )
+            )
+            if upload_ids
+            else frozenset()
+        ),
     )

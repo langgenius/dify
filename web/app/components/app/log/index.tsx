@@ -1,13 +1,11 @@
 'use client'
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { QueryParam } from './log-filters'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { parseAsInteger, useQueryState } from 'nuqs'
-import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -42,7 +40,7 @@ type ILogsProps = {
   appDetail: AppDetailWithSite
 }
 
-const Logs: FC<ILogsProps> = ({ appDetail }) => {
+const Logs = ({ appDetail }: ILogsProps) => {
   const { t, ready } = useTranslation(['appLog', 'common'], { useSuspense: false })
   useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
