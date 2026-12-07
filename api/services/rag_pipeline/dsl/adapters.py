@@ -25,6 +25,7 @@ from core.workflow.llm_environment_variable import (
 )
 from core.workflow.nodes.datasource.entities import DatasourceNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
+from domain.plugins.provider_id import InvalidProviderIdError
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
@@ -35,7 +36,11 @@ from services.dsl_source import YamlUrlFetchError
 from services.enterprise.rbac_service import RBACService, try_sync_creator_access_policy_member_bindings
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
-from services.plugin.dependencies_analysis import DependenciesAnalysisService, MissingProviderError
+from services.plugin.dependencies_analysis import (
+    DependenciesAnalysisService,
+    MissingProviderError,
+    UndeclarablePluginError,
+)
 from services.rag_pipeline.dsl.contracts import (
     DeclaredDependencies,
     DslSourceFetcher,
@@ -115,8 +120,8 @@ class PluginPipelineDependencies(PipelineDependencies):
     """Plugin dependencies as the plugin runtime models them.
 
     ``find_missing`` returns the dependencies a workspace has not installed. ``resolve`` turns plugin ids
-    into declarations and raises ``ValueError`` for a plugin that cannot be declared, such as a remote
-    debugging plugin.
+    into declarations and raises ``UndeclarablePluginError`` for a plugin that cannot be declared, such as
+    a remote debugging plugin.
     """
 
     def __init__(
@@ -152,8 +157,7 @@ class PluginPipelineDependencies(PipelineDependencies):
         ]
         try:
             dependencies = self._resolve(workspace_id, plugin_ids)
-        except ValueError as error:
-            # The resolver's own refusals are bare ValueErrors: a remote plugin, or an unknown plugin source.
+        except UndeclarablePluginError as error:
             raise PipelineExportError(str(error)) from error
         return [jsonable_encoder(dependency.model_dump()) for dependency in dependencies]
 
@@ -179,10 +183,9 @@ def _node_plugin_ids(
             ),
             *_typed_node_plugin_ids(node_type, node_data, llm_environment_models),
         ]
-    except ValueError:
-        # Draft nodes are often unfinished. ValueError covers node data its model rejects, a missing
-        # provider (``MissingProviderError``) and a malformed provider id.
-        logger.warning("Skipping a %s node whose plugin dependencies cannot be read", node_type, exc_info=True)
+    except (ValidationError, MissingProviderError, InvalidProviderIdError):
+        # Draft nodes are often unfinished: node data its model rejects, no provider, a malformed provider id.
+        logger.exception("Error extracting node dependency")
         return []
 
 

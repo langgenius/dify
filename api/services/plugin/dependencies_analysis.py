@@ -27,6 +27,10 @@ class MissingProviderError(ValueError):
     """A workflow node names no provider where it needs one."""
 
 
+class UndeclarablePluginError(ValueError):
+    """An installed plugin cannot be declared as a dependency: a remote debugging plugin, or an unknown source."""
+
+
 class DependenciesAnalysisService:
     @classmethod
     def analyze_tool_provider_reference(cls, provider: str) -> str:
@@ -216,12 +220,12 @@ class DependenciesAnalysisService:
                     )
                 )
             elif plugin.source == PluginInstallationSource.Remote:
-                raise ValueError(
+                raise UndeclarablePluginError(
                     f"You used a remote plugin: {plugin.plugin_unique_identifier} in the app, please remove it first"
                     " if you want to export the DSL."
                 )
             else:
-                raise ValueError(f"Unknown plugin source: {plugin.source}")
+                raise UndeclarablePluginError(f"Unknown plugin source: {plugin.source}")
 
         return result
 

@@ -20,6 +20,7 @@ from controllers.console.datasets.rag_pipeline.rag_pipeline_import import (
     RagPipelineImportConfirmApi,
 )
 from controllers.console.wraps import RBACPermission
+from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from services.entities.dsl_import_status import ImportMode, ImportStatus
 from services.rag_pipeline.dsl.contracts import (
@@ -153,6 +154,22 @@ class TestAdmission:
         assert check.scene == permission
         assert isinstance(check.locator, locator)
 
+    @pytest.mark.parametrize(
+        "view",
+        [
+            RagPipelineImportApi.post,
+            RagPipelineImportConfirmApi.post,
+            RagPipelineImportCheckDependenciesApi.get,
+            RagPipelineExportApi.get,
+        ],
+    )
+    def test_each_endpoint_admits_only_editors(self, view: Callable[..., object]) -> None:
+        admission = unwrap(view, stop=lambda layer: "allowed_roles" in getclosurevars(layer).nonlocals)
+
+        assert getclosurevars(admission).nonlocals["allowed_roles"] == frozenset(
+            {TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}
+        )
+
 
 class TestImport:
     def _post(self, app: Flask, payload: dict[str, object]) -> JsonResponseWithStatus:
@@ -262,9 +279,14 @@ class TestImport:
         assert error.value.code == 400
         assert imports.imports == []
 
-    def test_a_payload_without_a_mode_is_unprocessable(self, app: Flask, imports: RecordingImports) -> None:
+    @pytest.mark.parametrize(
+        "payload", [{"yaml_content": "x"}, {"mode": 5}, {"mode": None}], ids=["missing", "number", "null"]
+    )
+    def test_a_mode_that_is_not_text_is_unprocessable(
+        self, app: Flask, imports: RecordingImports, payload: dict[str, object]
+    ) -> None:
         with pytest.raises(UnprocessableEntity):
-            self._post(app, {"yaml_content": "x"})
+            self._post(app, payload)
 
         assert imports.imports == []
 

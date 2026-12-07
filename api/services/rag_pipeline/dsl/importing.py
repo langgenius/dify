@@ -287,5 +287,6 @@ def _inline_content(content: str) -> str:
 
 
 def _failed(import_id: str, error: _ImportRefusal) -> ImportFailed:
-    logger.warning("Knowledge pipeline DSL import %s failed: %s", import_id, error)
+    """Called while the refusal is being handled, so the log carries its traceback, as main's did."""
+    logger.exception("Knowledge pipeline DSL import %s failed: %s", import_id, error)
     return ImportFailed(import_id=import_id, error=str(error), current_dsl_version=CURRENT_PIPELINE_DSL_VERSION)

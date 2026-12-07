@@ -11,7 +11,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper import encrypter
 from domain.rag_pipeline.dsl import PipelineDsl, PipelineIcon, build_export_document
-from domain.rag_pipeline.errors import ChunkStructureConflictError, PipelineDslWorkflowError
+from domain.rag_pipeline.errors import (
+    ChunkStructureConflictError,
+    InvalidPipelineDslError,
+    PipelineDslWorkflowError,
+)
 from models.dataset import Dataset, DatasetCollectionBinding, Pipeline
 from models.enums import DatasetRuntimeMode, DataSourceType
 from models.workflow import Workflow, WorkflowType
@@ -489,6 +493,53 @@ class TestFailedWrites:
         assert str(circular.value) == "Circular reference detected"
         assert sqlite_session.scalars(select(Pipeline)).all() == []
 
+    def test_an_environment_variable_without_an_id_is_a_workflow_error(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        variable = {"id": "", "name": "limit", "value_type": "string", "value": "3"}
+
+        with pytest.raises(PipelineDslWorkflowError) as error:
+            repository.save_import(_write(workflow={"graph": {}, "environment_variables": [variable]}))
+
+        assert str(error.value) == "environment variable require a unique id"
+        assert sqlite_session.scalars(select(Pipeline)).all() == []
+
+    def test_a_conversation_variable_json_cannot_store_is_a_workflow_error(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        variable = {"id": "c1", "name": "memo", "value_type": "object", "value": {"on": date(2024, 1, 1)}}
+
+        with pytest.raises(PipelineDslWorkflowError) as error:
+            repository.save_import(_write(workflow={"graph": {}, "conversation_variables": [variable]}))
+
+        assert str(error.value) == "Object of type date is not JSON serializable"
+        assert sqlite_session.scalars(select(Pipeline)).all() == []
+
+    @pytest.mark.parametrize(
+        ("name", "too_long"),
+        [
+            pytest.param("n" * 256, "pipeline", id="pipeline-name"),
+            pytest.param("n" * 254, "knowledge base", id="numbered-knowledge-base-name"),
+        ],
+    )
+    def test_a_name_longer_than_its_column_is_refused(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session, name: str, too_long: str
+    ) -> None:
+        with pytest.raises(InvalidPipelineDslError) as error:
+            repository.save_import(_write(pipeline={"name": name}))
+
+        assert str(error.value) == (
+            f"Invalid rag_pipeline.name in YAML content: the {too_long} name must be at most 255 characters"
+        )
+        assert sqlite_session.scalars(select(Pipeline)).all() == []
+
+    def test_the_longest_name_that_fits_once_numbered_is_kept(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        repository.save_import(_write(pipeline={"name": "n" * 253}))
+
+        assert _only(sqlite_session, Dataset).name == "n" * 253 + " 1"
+
     def test_an_invalid_pipeline_variable_is_a_workflow_error(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:
@@ -539,7 +590,7 @@ class TestExportSource:
     ) -> None:
         _seed_pipeline(sqlite_session)
 
-        source = repository.read_export_source(WORKSPACE_ID, PIPELINE_ID)
+        source = repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
 
         assert (source.name, source.description, source.icon) == ("Existing knowledge", "old", {"icon": "📙"})
         assert source.workflow["graph"] == {"nodes": [{"id": "old"}], "edges": []}
@@ -553,14 +604,15 @@ class TestExportSource:
         assert source.dependency_source.graph == {"nodes": [{"id": "old"}], "edges": []}
         assert source.dependency_source.llm_environment_models == {}
 
-    def test_the_draft_is_read_with_its_secrets_and_llm_models_are_listed(
-        self, repository: SQLAlchemyPipelineDslRepository
+    @pytest.mark.parametrize(("include_secret", "secret_value"), [(True, "s3cret"), (False, "")])
+    def test_secrets_are_read_only_on_request_and_llm_models_are_listed(
+        self, repository: SQLAlchemyPipelineDslRepository, include_secret: bool, secret_value: str
     ) -> None:
         written = repository.save_import(_write(workflow=WORKFLOW_WITH_SECRET))
 
-        source = repository.read_export_source(WORKSPACE_ID, written.pipeline_id)
+        source = repository.read_export_source(WORKSPACE_ID, written.pipeline_id, include_secret=include_secret)
 
-        assert source.workflow["environment_variables"][0]["value"] == "s3cret"
+        assert source.workflow["environment_variables"][0]["value"] == secret_value
         assert source.workflow["environment_variables"][1]["value_type"] == "llm"
         assert source.dependency_source.llm_environment_models == {
             "shared_model": {"provider": "langgenius/openai/openai", "name": "gpt", "mode": "chat"}
@@ -570,7 +622,7 @@ class TestExportSource:
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:
         written = repository.save_import(_write(workflow=WORKFLOW_WITH_SECRET))
-        source = repository.read_export_source(WORKSPACE_ID, written.pipeline_id)
+        source = repository.read_export_source(WORKSPACE_ID, written.pipeline_id, include_secret=False)
 
         exported = build_export_document(
             name=source.name,
@@ -599,7 +651,7 @@ class TestExportSource:
         _seed_pipeline(sqlite_session)
 
         with pytest.raises(PipelineNotFoundError):
-            repository.read_export_source(workspace_id, pipeline_id)
+            repository.read_export_source(workspace_id, pipeline_id, include_secret=False)
 
     def test_a_pipeline_without_a_knowledge_base_cannot_be_exported(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
@@ -607,7 +659,7 @@ class TestExportSource:
         _seed_pipeline(sqlite_session, dataset_name=None)
 
         with pytest.raises(PipelineExportError) as error:
-            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID)
+            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
 
         assert str(error.value) == "Missing dataset for rag pipeline"
 
@@ -617,7 +669,7 @@ class TestExportSource:
         _seed_pipeline(sqlite_session, with_draft=False)
 
         with pytest.raises(PipelineExportError) as error:
-            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID)
+            repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
 
         assert str(error.value) == "Missing draft workflow configuration, please check."
 

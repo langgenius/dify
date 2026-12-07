@@ -39,7 +39,7 @@ class InMemoryPipelines:
     )
     save_error: Exception | None = None
     writes: list[PipelineImportWrite] = field(default_factory=list)
-    export_reads: list[tuple[str, str]] = field(default_factory=list)
+    export_reads: list[tuple[str, str, bool]] = field(default_factory=list)
 
     def pipeline_exists(self, workspace_id: str, pipeline_id: str) -> bool:
         return (workspace_id, pipeline_id) in self.existing
@@ -50,8 +50,8 @@ class InMemoryPipelines:
         self.writes.append(write)
         return self.written
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str) -> PipelineExportSource:
-        self.export_reads.append((workspace_id, pipeline_id))
+    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
+        self.export_reads.append((workspace_id, pipeline_id, include_secret))
         source = self.export_sources.get((workspace_id, pipeline_id))
         if source is None:
             raise PipelineNotFoundError("Pipeline not found")

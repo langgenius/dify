@@ -31,7 +31,7 @@ class PipelineDslExportService:
         cannot be declared.
         """
         workspace_id = context.active_workspace_id
-        source = self._pipelines.read_export_source(workspace_id, pipeline_id)
+        source = self._pipelines.read_export_source(workspace_id, pipeline_id, include_secret=include_secret)
         document = build_export_document(
             name=source.name,
             description=source.description,

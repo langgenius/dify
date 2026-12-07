@@ -165,8 +165,8 @@ class PipelineExportSource:
     """A pipeline's stored values, read in one short transaction.
 
     ``name`` is the knowledge base name, which is the name the document carries. ``icon`` is the knowledge
-    base's stored icon, or None when it has none. ``workflow`` is the draft workflow's content as stored,
-    secrets included: never export it as it is.
+    base's stored icon, or None when it has none. ``workflow`` is the draft workflow's content, with secret
+    values blanked unless they were asked for.
     """
 
     name: str
@@ -188,13 +188,14 @@ class PipelineDslRepository(Protocol):
 
         On failure nothing is written. Raises ``PipelineNotFoundError`` when the rules require the target
         and it is gone, ``ChunkStructureConflictError`` when the rules protect a published pipeline's
-        chunk structure, and ``PipelineDslWorkflowError`` when a workflow variable is invalid or the
-        workflow references an uploaded file the workspace does not own.
+        chunk structure, ``InvalidPipelineDslError`` when the pipeline or knowledge base name is longer than
+        it can be stored, and ``PipelineDslWorkflowError`` when a workflow variable is invalid, a value cannot
+        be stored as JSON, or the workflow references an uploaded file the workspace does not own.
         """
         ...
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str) -> PipelineExportSource:
-        """Read what an export needs.
+    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
+        """Read what an export needs. Secret values are blanked unless ``include_secret`` is set.
 
         Raises ``PipelineNotFoundError`` when the workspace has no such pipeline, and
         ``PipelineExportError`` when the pipeline has no knowledge base or no draft workflow.

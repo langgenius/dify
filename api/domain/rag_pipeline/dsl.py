@@ -22,12 +22,10 @@ from domain.rag_pipeline.errors import (
     PipelineDslWorkflowError,
 )
 from graphon.enums import BuiltinNodeTypes
-from graphon.variables.types import SegmentType
 
 CURRENT_PIPELINE_DSL_VERSION = "0.1.0"
 PIPELINE_DSL_KIND = "rag_pipeline"
 KNOWLEDGE_INDEX_NODE_TYPE = "knowledge-index"
-MAX_PIPELINE_NAME_LENGTH = 255
 
 _DEFAULT_EXPORT_ICON = "📙"
 _DEFAULT_EXPORT_ICON_TYPE = "emoji"
@@ -38,14 +36,17 @@ type JsonMapping = Mapping[str, Any]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PipelineIcon:
-    """A knowledge base icon as a DSL document or a caller states it. None means the field was not given."""
+    """A knowledge base icon as a DSL document or a caller states it. None means the field was not given.
 
-    icon: str | None = None
-    icon_type: str | None = None
-    icon_background: str | None = None
-    icon_url: str | None = None
+    A document's fields are kept as written, whatever their type, as the knowledge base stores them.
+    """
 
-    def stored(self) -> dict[str, str | None]:
+    icon: object = None
+    icon_type: object = None
+    icon_background: object = None
+    icon_url: object = None
+
+    def stored(self) -> dict[str, object]:
         """The icon as the knowledge base keeps it. Fields that were not given are stored as null."""
         return {
             "icon_type": self.icon_type,
@@ -110,7 +111,7 @@ class PipelineMetadata:
     """What a document says about the pipeline itself.
 
     A ``name`` or ``description`` of None means the document does not have the field: an overwrite keeps
-    the existing value. A field given as null is refused.
+    the existing value. A field given as null is refused, and a number is read as its text.
     """
 
     name: str | None
@@ -141,6 +142,10 @@ class PipelineDsl:
             document = yaml.safe_load(content)
         except yaml.YAMLError as error:
             raise InvalidPipelineDslError(f"Invalid YAML format: {error}") from error
+        except (ValueError, RecursionError) as error:
+            # The loader's own refusals outside YAMLError: a date or time that does not exist, an integer
+            # too long to convert, nesting too deep to construct. Shown as they are, as main did.
+            raise InvalidPipelineDslError(str(error)) from error
         return cls.parse(document)
 
     @classmethod
@@ -169,20 +174,20 @@ class PipelineDsl:
     def metadata(self) -> PipelineMetadata:
         """Validate the pipeline data.
 
-        Raises ``InvalidPipelineDslError`` when it is not a mapping, one of its fields is not text, its name
-        or description is given as null, or its name is longer than a pipeline name can be.
+        Raises ``InvalidPipelineDslError`` when it is not a mapping, or its name or description is given as
+        null or is neither text nor a number.
         """
         source = self.pipeline_source
         if not isinstance(source, Mapping):
             raise InvalidPipelineDslError("Invalid rag_pipeline data in YAML content: must be a mapping")
         return PipelineMetadata(
-            name=_pipeline_name(source),
+            name=_text_when_given(source, "name"),
             description=_text_when_given(source, "description"),
             icon=PipelineIcon(
-                icon=_optional_text(source, "icon"),
-                icon_type=_optional_text(source, "icon_type"),
-                icon_background=_optional_text(source, "icon_background"),
-                icon_url=_optional_text(source, "icon_url"),
+                icon=source.get("icon"),
+                icon_type=source.get("icon_type"),
+                icon_background=source.get("icon_background"),
+                icon_url=source.get("icon_url"),
             ),
         )
 
@@ -240,19 +245,12 @@ def build_export_document(
     """Build the exported document from a pipeline's stored values.
 
     ``icon`` is the knowledge base's stored icon, or None when it has none. ``workflow`` is the draft
-    workflow's content as stored, secrets included. Unless ``include_secret`` is set, the values of secret
-    environment variables are blanked and credential references on tool nodes and agent tools are
-    removed. Knowledge base ids in retrieval nodes are always replaced with ``export_reference`` of the
-    id. Inputs are not changed.
+    workflow's content with secret values already blanked unless ``include_secret`` is set. Unless it is
+    set, credential references on tool nodes and agent tools are removed. Knowledge base ids in retrieval
+    nodes are always replaced with ``export_reference`` of the id. A graph without nodes is exported as it
+    is. Inputs are not changed.
     """
     graph = workflow.get("graph", {})
-    if not include_secret and "environment_variables" in workflow:
-        workflow = {
-            **workflow,
-            "environment_variables": [
-                _without_secret_value(variable) for variable in workflow["environment_variables"]
-            ],
-        }
     return {
         "version": CURRENT_PIPELINE_DSL_VERSION,
         "kind": PIPELINE_DSL_KIND,
@@ -274,11 +272,11 @@ def build_export_document(
                 **graph,
                 "nodes": [
                     _exported_node(node, include_secret=include_secret, export_reference=export_reference)
-                    for node in graph.get("nodes", [])
+                    for node in graph["nodes"]
                 ],
             },
         }
-        if "graph" in workflow
+        if "nodes" in graph
         else dict(workflow),
         "dependencies": list(dependencies),
     }
@@ -299,12 +297,6 @@ def _exported_node(
     if not include_secret and node_type == BuiltinNodeTypes.AGENT:
         exported = _without_agent_tool_credentials(exported)
     return {**node, "data": exported}
-
-
-def _without_secret_value(variable: JsonMapping) -> JsonMapping:
-    if variable.get("value_type") != SegmentType.SECRET:
-        return variable
-    return {**variable, "value": ""}
 
 
 def _without_agent_tool_credentials(data: dict[str, Any]) -> dict[str, Any]:
@@ -338,33 +330,23 @@ def _node_data(node: JsonMapping) -> JsonMapping:
     return node.get("data", {})
 
 
-def _optional_text(pipeline_data: JsonMapping, field: str) -> str | None:
-    value = pipeline_data.get(field)
-    if value is not None and not isinstance(value, str):
-        raise InvalidPipelineDslError(f"Invalid rag_pipeline.{field} in YAML content: must be text")
-    return value
-
-
 def _text_when_given(pipeline_data: JsonMapping, field: str) -> str | None:
-    """A field that must be text when the document has it. None only when the document does not have it."""
+    """A text field, None only when the document does not have it. A number is read as its text, as the
+    database stores it."""
     if field not in pipeline_data:
         return None
     value = pipeline_data[field]
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
     if not isinstance(value, str):
         raise InvalidPipelineDslError(f"Invalid rag_pipeline.{field} in YAML content: must be text")
     return value
 
 
-def _pipeline_name(pipeline_data: JsonMapping) -> str | None:
-    name = _text_when_given(pipeline_data, "name")
-    if name is not None and len(name) > MAX_PIPELINE_NAME_LENGTH:
-        raise InvalidPipelineDslError(
-            f"Invalid rag_pipeline.name in YAML content: must be at most {MAX_PIPELINE_NAME_LENGTH} characters"
-        )
-    return name
-
-
 def _list(value: object, where: str) -> tuple[Any, ...]:
+    """A list of the document. An empty mapping or empty text is read as no items, as main iterated it."""
+    if isinstance(value, (Mapping, str)) and not value:
+        return ()
     if not isinstance(value, Sequence) or isinstance(value, str):
         raise PipelineDslWorkflowError(f"Invalid {where}: must be a list")
     return tuple(value)

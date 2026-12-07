@@ -49,6 +49,21 @@ export const zPipelineTemplateDetailResponse = z.object({
 })
 
 /**
+ * RagPipelineImportPayload
+ */
+export const zRagPipelineImportPayload = z.object({
+  description: z.string().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  mode: z.string(),
+  name: z.string().nullish(),
+  pipeline_id: z.string().nullish(),
+  yaml_content: z.string().nullish(),
+  yaml_url: z.string().nullish(),
+})
+
+/**
  * PipelineNotFoundError
  *
  * Pipeline not found.
@@ -385,26 +400,6 @@ export const zPipelineTemplateItemResponse = z.object({
  */
 export const zPipelineTemplateListResponse = z.object({
   pipeline_templates: z.array(zPipelineTemplateItemResponse),
-})
-
-/**
- * ImportMode
- */
-export const zImportMode = z.enum(['yaml-content', 'yaml-url'])
-
-/**
- * RagPipelineImportPayload
- */
-export const zRagPipelineImportPayload = z.object({
-  description: z.string().nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: z.string().nullish(),
-  mode: zImportMode,
-  name: z.string().nullish(),
-  pipeline_id: z.string().nullish(),
-  yaml_content: z.string().nullish(),
-  yaml_url: z.string().nullish(),
 })
 
 /**

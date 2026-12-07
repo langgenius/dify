@@ -8,6 +8,7 @@ import pytest
 from core.plugin.entities.plugin import PluginDependency
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from services.dsl_source import YamlUrlFetchError
+from services.plugin.dependencies_analysis import UndeclarablePluginError
 from services.rag_pipeline.dsl import adapters as dsl_adapters
 from services.rag_pipeline.dsl.adapters import (
     KnowledgeConfigurationSettingsReader,
@@ -277,7 +278,7 @@ class TestExportedDependencies:
         assert dependencies.runtime.resolve_requests == [("workspace-1", ["langgenius/openai"])]
 
     def test_a_plugin_that_cannot_be_declared_is_an_export_error(self, dependencies: _Dependencies) -> None:
-        dependencies.runtime.resolve_error = ValueError("You used a remote plugin: x in the app")
+        dependencies.runtime.resolve_error = UndeclarablePluginError("You used a remote plugin: x in the app")
 
         with pytest.raises(PipelineExportError, match="You used a remote plugin: x in the app"):
             dependencies.plugin_ids(LLM_NODE)
@@ -440,8 +441,13 @@ class TestExportedDependencies:
             ),
         ],
     )
-    def test_a_node_that_cannot_be_read_is_skipped(self, dependencies: _Dependencies, node: dict[str, object]) -> None:
+    def test_a_node_that_cannot_be_read_is_skipped_and_logged(
+        self, dependencies: _Dependencies, node: dict[str, object], caplog: pytest.LogCaptureFixture
+    ) -> None:
         assert dependencies.plugin_ids(node, LLM_NODE) == ["langgenius/openai"]
+        assert [(record.message, record.exc_info is not None) for record in caplog.records] == [
+            ("Error extracting node dependency", True)
+        ]
 
     def test_an_llm_node_takes_its_model_from_an_environment_variable(self, dependencies: _Dependencies) -> None:
         node = {**LLM_NODE, "model_selector": ["env", "shared_model"]}

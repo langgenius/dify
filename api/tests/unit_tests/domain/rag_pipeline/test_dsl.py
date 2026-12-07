@@ -75,11 +75,23 @@ class TestMetadata:
         assert metadata.description is None
         assert metadata.icon == PipelineIcon(icon="🤖")
 
-    def test_a_field_that_is_not_text_is_refused(self) -> None:
+    def test_a_name_or_description_that_is_neither_text_nor_a_number_is_refused(self) -> None:
         with pytest.raises(InvalidPipelineDslError) as error:
-            PipelineDsl.parse(_document(rag_pipeline={"name": 3})).metadata()
+            PipelineDsl.parse(_document(rag_pipeline={"name": ["FAQ"]})).metadata()
 
         assert str(error.value) == "Invalid rag_pipeline.name in YAML content: must be text"
+
+    def test_a_numeric_name_or_description_is_read_as_text(self) -> None:
+        metadata = PipelineDsl.parse(_document(rag_pipeline={"name": 2024, "description": 1.5})).metadata()
+
+        assert (metadata.name, metadata.description) == ("2024", "1.5")
+
+    def test_icon_fields_are_kept_as_written(self) -> None:
+        pipeline = {"icon": 7, "icon_type": ["emoji"], "icon_background": {"a": 1}, "icon_url": True}
+
+        icon = PipelineDsl.parse(_document(rag_pipeline=pipeline)).metadata().icon
+
+        assert icon == PipelineIcon(icon=7, icon_type=["emoji"], icon_background={"a": 1}, icon_url=True)
 
     @pytest.mark.parametrize(
         ("pipeline", "message"),
@@ -89,11 +101,6 @@ class TestMetadata:
                 {"name": "FAQ", "description": None},
                 "Invalid rag_pipeline.description in YAML content: must be text",
                 id="null-description",
-            ),
-            pytest.param(
-                {"name": "n" * 256},
-                "Invalid rag_pipeline.name in YAML content: must be at most 255 characters",
-                id="name-too-long",
             ),
         ],
     )
@@ -105,8 +112,8 @@ class TestMetadata:
 
         assert str(error.value) == message
 
-    def test_a_name_of_the_longest_length_is_kept(self) -> None:
-        assert PipelineDsl.parse(_document(rag_pipeline={"name": "n" * 255})).metadata().name == "n" * 255
+    def test_the_name_length_is_left_to_where_it_is_stored(self) -> None:
+        assert PipelineDsl.parse(_document(rag_pipeline={"name": "n" * 300})).metadata().name == "n" * 300
 
     def test_the_stored_icon_keeps_absent_fields_as_null(self) -> None:
         assert PipelineIcon(icon="🤖", icon_type="emoji").stored() == {
@@ -125,7 +132,7 @@ class TestWorkflow:
             pytest.param({}, "Missing workflow data for rag pipeline", id="empty"),
             pytest.param("text", "Missing workflow data for rag pipeline", id="not-a-mapping"),
             pytest.param({"graph": []}, "Workflow graph must be a mapping", id="graph-not-a-mapping"),
-            pytest.param({"graph": {"nodes": {}}}, "Invalid workflow.graph.nodes: must be a list", id="nodes"),
+            pytest.param({"graph": {"nodes": {"a": 1}}}, "Invalid workflow.graph.nodes: must be a list", id="nodes"),
             pytest.param(
                 {"graph": {"nodes": ["x"]}}, "Invalid workflow.graph.nodes: every item must be a mapping", id="node"
             ),
@@ -156,6 +163,23 @@ class TestWorkflow:
             PipelineDsl.parse(_document(workflow=workflow)).require_workflow()
 
         assert str(error.value) == message
+
+    @pytest.mark.parametrize("empty", [{}, ""])
+    def test_empty_lists_written_as_an_empty_mapping_or_text_have_no_items(self, empty: object) -> None:
+        workflow = PipelineDsl.parse(
+            _document(
+                workflow={
+                    "graph": {"nodes": empty},
+                    "environment_variables": empty,
+                    "conversation_variables": empty,
+                    "rag_pipeline_variables": empty,
+                }
+            )
+        ).require_workflow()
+
+        assert workflow.nodes == ()
+        assert workflow.environment_variables == workflow.conversation_variables == ()
+        assert workflow.rag_pipeline_variables == ()
 
     def test_the_viewport_is_dropped_without_changing_the_document(self) -> None:
         graph: dict[str, object] = {"nodes": [], "edges": [], "viewport": {"x": 1, "y": 2, "zoom": 3}}
@@ -212,6 +236,18 @@ class TestFromYaml:
     def test_text_that_is_not_yaml_is_refused(self) -> None:
         with pytest.raises(InvalidPipelineDslError, match="^Invalid YAML format: "):
             PipelineDsl.from_yaml("a: [unclosed")
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param("x: 2024-13-45\n", id="date-that-does-not-exist"),
+            pytest.param(f"x: {'9' * 5000}\n", id="integer-too-long"),
+            pytest.param("x: " + "[" * 5000 + "]" * 5000 + "\n", id="nesting-too-deep"),
+        ],
+    )
+    def test_values_the_loader_cannot_build_are_refused(self, content: str) -> None:
+        with pytest.raises(InvalidPipelineDslError):
+            PipelineDsl.from_yaml(content)
 
 
 class TestImportRules:
@@ -315,24 +351,33 @@ class TestExportDocument:
             },
         )
 
-    @pytest.mark.parametrize(("include_secret", "exported_value"), [(False, ""), (True, "s3cret")])
-    def test_secret_variable_values_are_blanked_unless_secrets_are_included(
-        self, include_secret: bool, exported_value: str
-    ) -> None:
-        plain = {"name": "limit", "value_type": "number", "value": 3}
-        secret = {"name": "token", "value_type": "secret", "value": "s3cret"}
+    def test_variables_are_exported_as_given(self) -> None:
+        variables = [{"name": "token", "value_type": "secret", "value": "s3cret"}]
 
         document = build_export_document(
             name="FAQ",
             description="",
             icon=None,
-            workflow={**self._workflow(), "environment_variables": [plain, secret]},
+            workflow={**self._workflow(), "environment_variables": variables},
             dependencies=[],
-            include_secret=include_secret,
+            include_secret=False,
             export_reference=str.upper,
         )
 
-        assert document["workflow"]["environment_variables"] == [plain, {**secret, "value": exported_value}]
+        assert document["workflow"]["environment_variables"] == variables
+
+    def test_a_graph_without_nodes_is_exported_as_it_is(self) -> None:
+        document = build_export_document(
+            name="FAQ",
+            description="",
+            icon=None,
+            workflow={"graph": {"edges": []}, "features": {}},
+            dependencies=[],
+            include_secret=False,
+            export_reference=str.upper,
+        )
+
+        assert document["workflow"] == {"graph": {"edges": []}, "features": {}}
 
     def test_the_input_workflow_is_not_changed(self) -> None:
         workflow = self._workflow()

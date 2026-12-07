@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.name_generator import generate_incremental_name
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
 from domain.rag_pipeline.dsl import PipelineWorkflowDsl, require_chunk_structure_kept
-from domain.rag_pipeline.errors import PipelineDslWorkflowError
+from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from factories import variable_factory
 from graphon.variables.exc import VariableError
 from graphon.variables.variables import VariableBase
@@ -37,6 +37,9 @@ from services.rag_pipeline.dsl.contracts import (
 )
 from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
 from services.workflow.draft_variables.contracts import DraftOwnerReader
+
+_NAME_COLUMN_LENGTH = 255
+"""The width of ``pipelines.name`` and ``datasets.name``."""
 
 
 def _project_dataset_settings_to_graph(graph: str, dataset: Dataset) -> str:
@@ -172,7 +175,7 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
                 pipeline_id=pipeline.id, dataset_id=dataset.id, dataset_created=dataset_created
             )
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str) -> PipelineExportSource:
+    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
         with self._session_factory() as session:
             pipeline = _find_pipeline(session, workspace_id, pipeline_id)
             if pipeline is None:
@@ -183,17 +186,20 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
             workflow = session.scalar(_draft_workflow_query(workspace_id, pipeline.id))
             if workflow is None:
                 raise PipelineExportError("Missing draft workflow configuration, please check.")
+            # One read and decryption of the environment variables serves both the document and the
+            # dependency analysis: LLM variables are not secret, so blanking secrets leaves them intact.
+            content = workflow.to_dict(include_secret=include_secret)
             return PipelineExportSource(
                 name=dataset.name,
                 description=pipeline.description,
                 icon=dataset.icon_info,
-                workflow=workflow.to_dict(include_secret=True),
+                workflow=content,
                 dependency_source=WorkflowDependencySource(
-                    graph=workflow.graph_dict,
+                    graph=content["graph"],
                     llm_environment_models={
-                        variable.name: variable.value
-                        for variable in workflow.environment_variables
-                        if isinstance(variable, LLMEnvironmentVariable)
+                        variable["name"]: variable["value"]
+                        for variable in content["environment_variables"]
+                        if variable.get("value_type") == LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
                     },
                 ),
             )
@@ -217,6 +223,7 @@ def _find_pipeline(session: Session, workspace_id: str, pipeline_id: str) -> Pip
 
 
 def _new_pipeline(session: Session, write: PipelineImportWrite) -> Pipeline:
+    _require_name_fits(write.metadata.name or "", of="pipeline")
     pipeline = Pipeline(
         tenant_id=write.workspace_id,
         name=write.metadata.name or "",
@@ -233,6 +240,7 @@ def _new_pipeline(session: Session, write: PipelineImportWrite) -> Pipeline:
 def _update_pipeline(pipeline: Pipeline, write: PipelineImportWrite) -> None:
     """Take the name and description the document gives. A field it does not give keeps its value."""
     if write.metadata.name is not None:
+        _require_name_fits(write.metadata.name, of="pipeline")
         pipeline.name = write.metadata.name
     if write.metadata.description is not None:
         pipeline.description = write.metadata.description
@@ -243,14 +251,13 @@ def _stage_draft_workflow(session: Session, pipeline: Pipeline, write: PipelineI
     """Create or replace the pipeline's draft workflow with the document's.
 
     The draft row is locked for the rest of the transaction. Raises ``PipelineDslWorkflowError`` when a
-    variable is invalid, the graph holds a value JSON cannot store, or the workflow newly references an
-    uploaded file the workspace does not own.
+    variable is invalid, the graph or a conversation variable holds a value JSON cannot store, or the
+    workflow newly references an uploaded file the workspace does not own.
     """
     environment_variables, conversation_variables = _build_variables(write.workflow)
-    try:
-        graph = json.dumps(write.workflow.graph)
-    except (TypeError, ValueError) as error:
-        raise PipelineDslWorkflowError(str(error)) from error
+    graph = _json(write.workflow.graph)
+    # The conversation variable setter stores the same mapping; a value JSON cannot store fails it here.
+    _json({variable.name: variable.model_dump() for variable in conversation_variables})
     rag_pipeline_variables = list(write.workflow.rag_pipeline_variables)
     workflow = session.scalar(_draft_workflow_query(pipeline.tenant_id, pipeline.id).limit(1).with_for_update())
     try:
@@ -292,15 +299,34 @@ def _stage_draft_workflow(session: Session, pipeline: Pipeline, write: PipelineI
 
 def _build_variables(workflow: PipelineWorkflowDsl) -> tuple[list[VariableBase], list[VariableBase]]:
     try:
-        return (
-            [variable_factory.build_environment_variable_from_mapping(item) for item in workflow.environment_variables],
-            [
-                variable_factory.build_conversation_variable_from_mapping(item)
-                for item in workflow.conversation_variables
-            ],
-        )
+        environment_variables = [
+            variable_factory.build_environment_variable_from_mapping(item) for item in workflow.environment_variables
+        ]
+        conversation_variables = [
+            variable_factory.build_conversation_variable_from_mapping(item) for item in workflow.conversation_variables
+        ]
     except (VariableError, ValidationError) as error:
         raise PipelineDslWorkflowError(str(error)) from error
+    # The workflow's environment variable setter refuses the same with a bare ValueError.
+    if not all(variable.id for variable in environment_variables):
+        raise PipelineDslWorkflowError("environment variable require a unique id")
+    return environment_variables, conversation_variables
+
+
+def _json(value: object) -> str:
+    """Serialize a workflow part as the draft stores it. JSON refuses values YAML can hold, such as dates."""
+    try:
+        return json.dumps(value)
+    except (TypeError, ValueError) as error:
+        raise PipelineDslWorkflowError(str(error)) from error
+
+
+def _require_name_fits(name: str, *, of: str) -> None:
+    """Refuse a name longer than its column stores. Main left that to the database, which failed the import."""
+    if len(name) > _NAME_COLUMN_LENGTH:
+        raise InvalidPipelineDslError(
+            f"Invalid rag_pipeline.name in YAML content: the {of} name must be at most {_NAME_COLUMN_LENGTH} characters"
+        )
 
 
 def _stage_dataset(
@@ -318,9 +344,12 @@ def _stage_dataset(
     rules = write.rules
     if dataset is None:
         name = pipeline.name or rules.fallback_dataset_name
+        if rules.number_dataset_name:
+            name = _unique_dataset_name(session, write.workspace_id, name)
+        _require_name_fits(name, of="knowledge base")
         dataset = Dataset(
             tenant_id=write.workspace_id,
-            name=_unique_dataset_name(session, write.workspace_id, name) if rules.number_dataset_name else name,
+            name=name,
             description=pipeline.description,
             icon_info=write.icon.stored(),
             indexing_technique=IndexTechniqueType(settings.indexing_technique),

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 
 from flask_restx import Resource
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleDataResponse
@@ -45,7 +45,7 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 
 
 class RagPipelineImportPayload(BaseModel):
-    mode: ImportMode
+    mode: str
     yaml_content: str | None = None
     yaml_url: str | None = None
     name: str | None = None
@@ -54,15 +54,6 @@ class RagPipelineImportPayload(BaseModel):
     icon: str | None = None
     icon_background: str | None = None
     pipeline_id: str | None = None
-
-    @field_validator("mode", mode="before")
-    @classmethod
-    def _require_known_mode(cls, value: object) -> ImportMode:
-        """Refuse an unknown mode with the endpoint's own 400 instead of a generic validation error."""
-        try:
-            return ImportMode(value)
-        except ValueError as error:
-            raise InvalidArgumentError(f"Invalid import_mode: {value}") from error
 
 
 class IncludeSecretQuery(BaseModel):
@@ -93,6 +84,14 @@ def _pipeline_dsl_errors() -> Generator[None]:
         raise InvalidArgumentError(str(error)) from error
 
 
+def _import_mode(mode: str) -> ImportMode:
+    """The wire keeps ``mode`` a string, as main does; an unknown one is the endpoint's own 400."""
+    try:
+        return ImportMode(mode)
+    except ValueError as error:
+        raise InvalidArgumentError(f"Invalid import_mode: {mode}") from error
+
+
 def _import_response(result: PipelineImportResult) -> JsonResponseWithStatus:
     """Serialize an import result with the status its variant maps to."""
     match result:
@@ -120,7 +119,7 @@ class RagPipelineImportApi(Resource):
         result = application_services().knowledge.pipeline_dsl.importing.import_pipeline(
             request_context,
             ImportPipelineCommand(
-                mode=payload.mode,
+                mode=_import_mode(payload.mode),
                 yaml_content=payload.yaml_content,
                 yaml_url=payload.yaml_url,
                 target_pipeline_id=payload.pipeline_id,
