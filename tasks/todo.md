@@ -50,8 +50,10 @@
 
 ## Checkpoint: After Tasks 4-6, 9
 
-- [ ] dify-agent `make check/typecheck/test` 全绿；api 定向单测全绿
-- [ ] 假后端 minimal 冒烟：工具面仅 shell_run、无压缩事件、兜底事件可观测、note 可写
+- [x] dify-agent `make check/typecheck/test` 全绿；api 定向单测全绿
+  - 完成：dify-agent 1637 passed/31 skipped + check/typecheck 绿；API 定向 179 passed（clients/agent_backend + test_config_service + controller test_agent_config）
+- [x] 假后端 minimal 冒烟：工具面仅 shell_run、无压缩事件、兜底事件可观测、note 可写
+  - 完成：新增端到端冒烟 `test_minimal_profile_run_records_trimmed_surface_and_still_succeeds`（test_app_runner.py，假后端 FakeAgentBackendRunClient）：minimal soul（profile=minimal, compaction=off）经 app_runner 贯通，断言记录请求 shell `expose_shell_run_only=True`、config `expose_cli_help=False`、llm `compaction="off"`、plugin/core-tools/knowledge/output 层全部裁剪，且 run 仍成功回喂 "hello agent"。兜底事件可观测由 dify-agent test_compaction.py 行为级用例保证（LimitWarningPart/CompactionReceiptPart）；note 可写由 test_config_service.py 写矩阵用例保证。test_app_runner.py 68 passed + ruff 绿
 - [ ] 人工评审兜底阈值与 note 写权限矩阵
 
 ## Phase 3: usage-dashboard
