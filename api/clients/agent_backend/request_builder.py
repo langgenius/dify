@@ -48,6 +48,8 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic_ai.settings import ModelSettings
 
+from models.agent_config_entities import AgentHarnessProfile, AgentSoulHarnessConfig
+
 AGENT_SOUL_PROMPT_LAYER_ID = "agent_soul_prompt"
 WORKFLOW_NODE_JOB_PROMPT_LAYER_ID = "workflow_node_job_prompt"
 WORKFLOW_USER_PROMPT_LAYER_ID = "workflow_user_prompt"
@@ -273,6 +275,7 @@ class AgentBackendAgentAppRunInput(BaseModel):
     config_layer_config: DifyConfigLayerConfig | None = None
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
+    harness: AgentSoulHarnessConfig = Field(default_factory=AgentSoulHarnessConfig)
     session_snapshot: SessionSnapshot | None = None
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
@@ -301,6 +304,11 @@ class AgentBackendRunRequestBuilder:
         prompt.
         """
         layers: list[RunLayerSpec] = []
+        # The minimal harness profile returns decision ownership to the model and
+        # keeps only the core loop: prompt, user turn, execution context, shell,
+        # config, history and the model itself. Optional capability layers are
+        # skipped even when the caller configured them.
+        minimal = run_input.harness.profile is AgentHarnessProfile.MINIMAL
         agent_soul_prompt = _agent_soul_prompt_for_layer(
             run_input.agent_soul_prompt,
             config_version_kind=run_input.agent_config_version_kind,
@@ -377,14 +385,26 @@ class AgentBackendRunRequestBuilder:
                         supported_modalities=run_input.model.supported_modalities,
                     ).model_dump(mode="json"),
                 ),
+            ]
+        )
+
+        if not minimal:
+            layers.append(
                 RunLayerSpec(
                     name=DIFY_READ_MEDIA_LAYER_ID,
                     config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
                         mode="json"
                     ),
-                ),
-            ]
-        )
+                )
+            )
+
+        if minimal:
+            return CreateRunRequest(
+                composition=RunComposition(layers=layers),
+                idempotency_key=run_input.idempotency_key,
+                metadata=run_input.metadata,
+                session_snapshot=run_input.session_snapshot,
+            )
 
         if run_input.tools is not None and run_input.tools.tools:
             layers.append(

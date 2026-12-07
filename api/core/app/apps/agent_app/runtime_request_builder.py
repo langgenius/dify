@@ -241,6 +241,7 @@ class AgentAppRuntimeRequestBuilder:
                 config_layer_config=config_layer_config,
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
                 shell_config=shell_config,
+                harness=agent_soul.harness,
                 session_snapshot=context.session_snapshot,
                 idempotency_key=context.idempotency_key,
                 metadata=metadata,

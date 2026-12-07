@@ -43,7 +43,13 @@ from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelFeature
-from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AppVariableConfig
+from models.agent_config_entities import (
+    AgentHarnessProfile,
+    AgentKnowledgeSpaceConfig,
+    AgentSoulConfig,
+    AgentSoulHarnessConfig,
+    AppVariableConfig,
+)
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
@@ -361,6 +367,28 @@ class TestAgentAppRuntimeRequestBuilder:
         )
         assert "credentials" not in redacted_llm["config"]
         assert result.metadata["conversation_id"] == "conv-1"
+
+    def test_build_minimal_harness_trims_optional_layers(self):
+        builder = AgentAppRuntimeRequestBuilder(
+            dify_tools_builder=_PluginLayerBuilder(),  # type: ignore[arg-type]
+        )
+        soul = _soul_with_model().model_copy(
+            update={"harness": AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL)}
+        )
+
+        result = builder.build(_ctx(soul))
+
+        names = [layer.name for layer in result.request.composition.layers]
+        assert names == [
+            "agent_soul_prompt",
+            "agent_app_user_prompt",
+            "execution_context",
+            "runtime",
+            DIFY_SHELL_LAYER_ID,
+            DIFY_CONFIG_LAYER_ID,
+            "history",
+            "llm",
+        ]
 
     def test_build_sends_images_directly_to_vision_model(
         self, monkeypatch: pytest.MonkeyPatch, model_context_window_calls: list[tuple[object, str, str]]
