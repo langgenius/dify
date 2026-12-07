@@ -14,7 +14,10 @@ import { SearchResultItem } from './result'
 import { StateMessage } from './state-message'
 
 const suggestions = [
-  { label: 'Get started', pages: ['get-started/overview', 'get-started/installation'] },
+  {
+    label: 'Get started',
+    pages: ['get-started/overview', 'get-started/installation', 'get-started/releases'],
+  },
   {
     label: 'Popular components',
     pages: ['components/button', 'components/dialog', 'components/select', 'components/menu'],

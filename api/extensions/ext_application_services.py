@@ -52,6 +52,7 @@ from extensions.application_services.data_sources import (
     build_data_source_services,
 )
 from extensions.application_services.datasets import build_dataset_dependencies
+from extensions.application_services.draft_variables import DraftVariableServices, build_draft_variable_services
 from extensions.application_services.end_user_connections import (
     build_end_user_connection_oauth,
     build_end_user_connection_preflight,
@@ -440,6 +441,7 @@ class ApplicationServices:
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
     snippets: SnippetService
+    draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
@@ -1124,6 +1126,13 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         snippets=snippets,
+        draft_variables=build_draft_variable_services(
+            database_client=database_client,
+            app_owners=console_apps,
+            definition_apps=console_apps,
+            node_executions=workflow_node_execution_repository,
+            storage=storage,
+        ),
         snippet_generation=SnippetGenerateService(
             snippets=snippets,
             workflows=workflow_service,

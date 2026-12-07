@@ -375,6 +375,7 @@ export { patchErrors as 'PATCH /apps/{app_id}/trace-config' } from './apps/error
 export { patchErrors as 'PATCH /data-source/integrates/{binding_id}/{action}' } from './data-source/errors.gen.ts'
 export { patchErrors as 'PATCH /datasets/external-knowledge-api/{external_knowledge_api_id}' } from './datasets/errors.gen.ts'
 export { patchErrors as 'PATCH /installed-apps/{installed_app_id}/conversations/{c_id}/pin' } from './installed-apps/errors.gen.ts'
+export { patchErrors as 'PATCH /snippets/{snippet_id}/workflows/draft/variables/{variable_id}' } from './snippets/errors.gen.ts'
 export { post10Errors as 'POST /agent/{agent_id}/config/files' } from './agent/errors.gen.ts'
 export { post10Errors as 'POST /apps/{app_id}/advanced-chat/workflows/draft/run' } from './apps/errors.gen.ts'
 export { post10Errors as 'POST /installed-apps/{installed_app_id}/text-to-audio' } from './installed-apps/errors.gen.ts'

@@ -1,7 +1,7 @@
 import copy
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from enum import StrEnum
@@ -626,6 +626,17 @@ class Workflow(TypeBase):
 
     @environment_variables.setter
     def environment_variables(self, value: Sequence[VariableBase]):
+        self.set_environment_variables(value)
+
+    def set_environment_variables(
+        self, value: Sequence[VariableBase], *, encrypt_secret: Callable[[str], str] | None = None
+    ) -> None:
+        """Store the environment variables, encrypting secret values.
+
+        ``encrypt_secret`` replaces the default encryption, which looks the tenant's key up through
+        the request session; a caller that writes in a session of its own passes one prepared
+        before its transaction.
+        """
         if not value:
             self._environment_variables = "{}"
             return
@@ -653,7 +664,12 @@ class Workflow(TypeBase):
         # encrypt secret variables value
         def encrypt_func(var: VariableBase) -> VariableBase:
             if isinstance(var, SecretVariable):
-                return var.model_copy(update={"value": encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)})
+                encrypted = (
+                    encrypt_secret(var.value)
+                    if encrypt_secret is not None
+                    else encrypter.encrypt_token(tenant_id=tenant_id, token=var.value)
+                )
+                return var.model_copy(update={"value": encrypted})
             else:
                 return var
 

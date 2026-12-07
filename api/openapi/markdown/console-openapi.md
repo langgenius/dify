@@ -5769,6 +5769,8 @@ Sync draft workflow configuration
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/conversation-variables
+**List the member's conversation draft variables, creating missing ones from the defined defaults**
+
 Get conversation variables for workflow
 
 #### Parameters
@@ -5786,6 +5788,8 @@ Get conversation variables for workflow
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/conversation-variables
+**Replace the conversation variables defined on a chatflow draft**
+
 Update conversation variables for workflow draft
 
 #### Parameters
@@ -5809,8 +5813,6 @@ Update conversation variables for workflow draft
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/environment-variables
-**Get draft workflow**
-
 Get environment variables for workflow
 
 #### Parameters
@@ -5828,6 +5830,8 @@ Get environment variables for workflow
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/environment-variables
+**Replace the environment variables of a draft, or patch them by identifier when ``patch`` is set**
+
 Update environment variables for workflow draft
 
 #### Parameters
@@ -6605,7 +6609,7 @@ Delete all draft workflow variables
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/variables
-**Get draft workflow**
+**List the member's draft variables without values**
 
 Get draft workflow variables
 
@@ -6662,7 +6666,12 @@ Get a specific workflow variable
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /apps/{app_id}/workflows/draft/variables/{variable_id}
+**Rename a draft variable or replace its value**
+
 Update a workflow variable
+A file value is a file description, for example
+``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;
+a file-list variable takes a list of them.
 
 #### Parameters
 
@@ -6683,6 +6692,7 @@ Update a workflow variable
 | ---- | ----------- | ------ |
 | 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 404 | Variable not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ConflictError](#conflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /apps/{app_id}/workflows/draft/variables/{variable_id}/reset
@@ -14820,8 +14830,6 @@ Update account-level Step-by-step Tour state
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/environment-variables
-**Get draft workflow**
-
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -15047,14 +15055,14 @@ Update account-level Step-by-step Tour state
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/variables
-**Get draft workflow**
+**List the member's draft variables without values**
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| page | query |  | No | integer, <br>**Default:** 1 |
+| limit | query | Items per page | No | integer, <br>**Default:** 20 |
+| page | query | Page number | No | integer, <br>**Default:** 1 |
 | pipeline_id | path |  | Yes | string (uuid) |
 
 #### Responses
@@ -15098,6 +15106,12 @@ Update account-level Step-by-step Tour state
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}
+**Rename a draft variable or replace its value**
+
+A file value is a file description, for example
+``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;
+a file-list variable takes a list of them.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -15109,7 +15123,7 @@ Update account-level Step-by-step Tour state
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [WorkflowDraftVariablePatchPayload](#workflowdraftvariablepatchpayload)<br> |
+|  Yes | **application/json**: [WorkflowDraftVariableUpdatePayload](#workflowdraftvariableupdatepayload)<br> |
 
 #### Responses
 
@@ -15117,6 +15131,7 @@ Update account-level Step-by-step Tour state
 | ---- | ----------- | ------ |
 | 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 404 | Not Found | **application/json**: [PipelineNotFoundError](#pipelinenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ConflictError](#conflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}/reset
@@ -16140,6 +16155,8 @@ Get a specific draft workflow variable (snippet scope)
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}
+**Rename a draft variable or replace its value; file values are file descriptions**
+
 Update a draft workflow variable (snippet scope)
 
 #### Parameters
@@ -16161,6 +16178,7 @@ Update a draft workflow variable (snippet scope)
 | ---- | ----------- | ------ |
 | 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 404 | Variable not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ConflictError](#conflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}/reset
@@ -27765,6 +27783,14 @@ Enum class for configurate method of provider model.
 | ---- | ---- | ----------- | -------- |
 | ConfigurateMethod | string | Enum class for configurate method of provider model. |  |
 
+#### ConflictError
+
+The resource changed while the request was being processed. Please retry.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ConflictError |  | The resource changed while the request was being processed. Please retry. |  |
+
 #### ConnectionConfigurationInvalidError
 
 The connection is not compatible with this tool configuration.
@@ -39239,13 +39265,6 @@ Too many owner transfer emails have been sent. Please try again in {minutes} min
 | total_count | integer |  | No |
 | total_pages | integer |  | No |
 
-#### PaginationQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| limit | integer, <br>**Default:** 20 |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-
 #### PaidPlanRequiredError
 
 This feature requires a paid plan.
@@ -45172,13 +45191,6 @@ Data entity
 | ---- | ---- | ----------- | -------- |
 | items | [ [WorkflowDraftVariableWithoutValueResponse](#workflowdraftvariablewithoutvalueresponse) ] |  | Yes |
 | total | integer |  | Yes |
-
-#### WorkflowDraftVariablePatchPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| name | string |  | No |
-| value |  |  | No |
 
 #### WorkflowDraftVariableResponse
 

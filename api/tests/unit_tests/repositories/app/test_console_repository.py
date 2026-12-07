@@ -31,6 +31,7 @@ from services.entities.app_entities import (
     UpdateAppParams,
 )
 from tests.helpers.end_user_api_key import make_harness
+from tests.helpers.unit.model_factories import make_workflow
 
 WORKSPACE = str(uuid4())
 ACTOR = str(uuid4())
@@ -497,3 +498,66 @@ def test_app_list_includes_maintained_apps_outside_whitelist(
     expected = {own.id} if empty_whitelist else {own.id, allowed.id}
     assert {app.id for app in page.data} == expected
     assert page.total == len(expected)
+
+
+def _persist_draft(session: Session, app: App) -> str:
+    workflow = make_workflow(tenant_id=app.tenant_id, app_id=app.id)
+    session.add(workflow)
+    session.commit()
+    return workflow.id
+
+
+@pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+def test_draft_owner_is_a_chatflow_or_workflow_app_with_its_draft_workflow(
+    repository: ConsoleAppRepository, sqlite_session: Session, mode: AppMode
+) -> None:
+    app = persist_app(sqlite_session, mode=mode)
+    without_draft = persist_app(sqlite_session, mode=mode)
+    workflow_id = _persist_draft(sqlite_session, app)
+
+    repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=app.id)
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=app.id) == workflow_id
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=without_draft.id) is None
+
+
+def test_draft_owner_and_definition_lookups_report_a_missing_app(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    foreign = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, tenant_id=str(uuid4()))
+
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=str(uuid4()))
+
+
+def test_an_app_without_a_workflow_draft_owns_no_draft_variables_or_definitions(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT)
+
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+
+
+def test_only_chatflows_hold_conversation_variables_while_workflows_also_hold_environment_variables(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chatflow = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT)
+    workflow = persist_app(sqlite_session, mode=AppMode.WORKFLOW)
+
+    assert repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=workflow.id) == workflow.id
+    with pytest.raises(ConsoleAppNotFoundError, match=r"App mode is not in the supported list: \{'advanced-chat'\}"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=workflow.id)
