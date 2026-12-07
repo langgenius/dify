@@ -3112,16 +3112,6 @@
       "count": 3
     }
   },
-  "web/features/dify-builder/__tests__/attachment-lifecycle.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/features/dify-builder/__tests__/flows.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 10
-    }
-  },
   "web/features/dify-builder/__tests__/retest-canvas.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 12
