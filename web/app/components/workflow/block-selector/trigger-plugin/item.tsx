@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { TriggerPluginActionPreviewCardHandle } from './action-item'
 import type {
   TriggerDefaultValue,
@@ -13,8 +12,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import * as React from 'react'
-import { useMemo, useRef } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CollectionType } from '@/app/components/tools/types'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -36,30 +34,30 @@ const normalizeProviderIcon = (icon?: TriggerWithProvider['icon']) => {
   return icon
 }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: TriggerWithProvider
   hasSearchText: boolean
   previewCardHandle: TriggerPluginActionPreviewCardHandle
   onSelect: (type: BlockEnum, trigger?: TriggerDefaultValue) => void
   disabled?: boolean
-}>
+}
 
-const TriggerPluginItem: FC<Props> = ({
+const TriggerPluginItem = ({
   className,
   payload,
   hasSearchText,
   previewCardHandle,
   onSelect,
   disabled = false,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   const language = useGetLanguage()
   const notShowProvider = payload.type === CollectionType.workflow
   const actions = payload.events
   const hasAction = !notShowProvider
-  const [isFold, setIsFold] = React.useState<boolean>(true)
-  const [isFoldHasSearchText, setIsFoldHasSearchText] = React.useState(hasSearchText)
+  const [isFold, setIsFold] = useState<boolean>(true)
+  const [isFoldHasSearchText, setIsFoldHasSearchText] = useState(hasSearchText)
   const ref = useRef(null)
 
   if (isFoldHasSearchText !== hasSearchText) {
@@ -195,4 +193,4 @@ const TriggerPluginItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(TriggerPluginItem)
+export default memo(TriggerPluginItem)

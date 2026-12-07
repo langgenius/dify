@@ -70,6 +70,12 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message: 'Import Next APIs from the corresponding @/next module instead of next.',
     },
     {
+      name: 'react',
+      importNames: ['FC', 'FunctionComponent', 'VFC', 'SFC'],
+      message:
+        'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.',
+    },
+    {
       name: 'ahooks',
       importNames: ['useLocalStorageState'],
       message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',

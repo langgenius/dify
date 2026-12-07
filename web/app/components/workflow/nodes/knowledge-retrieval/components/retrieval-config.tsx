@@ -1,20 +1,18 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ModelConfig } from '../../../types'
 import type { MultipleRetrievalConfig, SingleRetrievalConfig } from '../types'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigRetrievalContent from '@/app/components/app/configuration/dataset-config/params-config/config-content'
 import { DATASET_DEFAULT } from '@/config'
 import { RETRIEVE_TYPE } from '@/types/app'
 
-type Props = Readonly<{
+type Props = {
   payload: {
     retrieval_mode: RETRIEVE_TYPE
     multiple_retrieval_config?: MultipleRetrievalConfig
@@ -31,9 +29,9 @@ type Props = Readonly<{
   rerankModalOpen: boolean
   onRerankModelOpenChange: (open: boolean) => void
   selectedDatasets: DatasetDetailWithPartialMembersResponse[]
-}>
+}
 
-const RetrievalConfig: FC<Props> = ({
+const RetrievalConfig = ({
   payload,
   onRetrievalModeChange,
   onMultipleRetrievalConfigChange,
@@ -46,7 +44,7 @@ const RetrievalConfig: FC<Props> = ({
   rerankModalOpen,
   onRerankModelOpenChange,
   selectedDatasets,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['dataset'])
   const { retrieval_mode, multiple_retrieval_config } = payload
 
@@ -158,4 +156,4 @@ const RetrievalConfig: FC<Props> = ({
     </Popover>
   )
 }
-export default React.memo(RetrievalConfig)
+export default memo(RetrievalConfig)

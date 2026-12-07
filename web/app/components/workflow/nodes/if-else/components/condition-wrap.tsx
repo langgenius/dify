@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   CaseItem,
@@ -26,8 +25,7 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -37,7 +35,7 @@ import { useGetAvailableVars } from '../../variable-assigner/hooks'
 import ConditionAdd from './condition-add'
 import ConditionList from './condition-list'
 
-type Props = Readonly<{
+type Props = {
   isSubVariable?: boolean
   caseId?: string
   conditionId?: string
@@ -58,11 +56,11 @@ type Props = Readonly<{
   availableNodes: Node[]
   varsIsVarFileAttribute?: Record<string, boolean>
   filterVar: (varPayload: Var) => boolean
-}>
+}
 
 export type ConditionWrapProps = Props
 
-const ConditionWrap: FC<Props> = ({
+const ConditionWrap = ({
   isSubVariable,
   caseId,
   conditionId,
@@ -83,7 +81,7 @@ const ConditionWrap: FC<Props> = ({
   availableNodes = [],
   varsIsVarFileAttribute = {},
   filterVar = () => true,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()
@@ -273,7 +271,7 @@ const ConditionWrap: FC<Props> = ({
     </>
   )
 }
-const MemoConditionWrap = React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
 
 function renderConditionWrap(props: ConditionWrapProps) {
   return <MemoConditionWrap {...props} />

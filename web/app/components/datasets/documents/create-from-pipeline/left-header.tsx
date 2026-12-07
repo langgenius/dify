@@ -1,7 +1,7 @@
 import type { Step } from './step-indicator'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Effect from '@/app/components/base/effect'
 import Link from '@/next/link'
@@ -46,4 +46,4 @@ const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
   )
 }
 
-export default React.memo(LeftHeader)
+export default memo(LeftHeader)

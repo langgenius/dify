@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getValidationErrorMessage, validateSchemaAgainstDraft7 } from '../../../utils'
@@ -18,14 +16,14 @@ type GeneratedResultProps = {
   onApply: () => void
 }
 
-const GeneratedResult: FC<GeneratedResultProps> = ({
+const GeneratedResult = ({
   schema,
   isGenerating,
   onBack,
   onRegenerate,
   onClose,
   onApply,
-}) => {
+}: GeneratedResultProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
   const [parseError, setParseError] = useState<Error | null>(null)
   const [validationError, setValidationError] = useState<string>('')
@@ -118,4 +116,4 @@ const GeneratedResult: FC<GeneratedResultProps> = ({
   )
 }
 
-export default React.memo(GeneratedResult)
+export default memo(GeneratedResult)

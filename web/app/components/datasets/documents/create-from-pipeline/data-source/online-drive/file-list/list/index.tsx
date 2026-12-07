@@ -1,7 +1,6 @@
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useDataSourceStore } from '../../../store'
@@ -114,4 +113,4 @@ const List = ({
   )
 }
 
-export default React.memo(List)
+export default memo(List)

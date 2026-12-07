@@ -1,10 +1,7 @@
 """Application dependencies shared by controller tests."""
 
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from functools import cache
-from types import SimpleNamespace
 from unittest.mock import create_autospec
 
 import pytest
@@ -59,24 +56,6 @@ def error_response_contract(request: pytest.FixtureRequest) -> Iterator[None]:
         request_finished.disconnect(receiver)
     if violations:
         pytest.fail("error responses contradict the documented contract:\n" + "\n".join(violations))
-
-
-@pytest.fixture(autouse=True)
-def datasource_application_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Most controller tests never use these services. Build the mock on demand,
-    # with a fresh cache for each test to preserve mock isolation.
-    @cache
-    def application_services() -> SimpleNamespace:
-        return SimpleNamespace(
-            data_sources=SimpleNamespace(
-                providers=create_autospec(DatasourceProviderService, instance=True, spec_set=True)
-            )
-        )
-
-    for name in ("controllers.console.datasets.website",):
-        module = sys.modules.get(name)
-        if module is not None:
-            monkeypatch.setattr(module, "application_services", application_services)
 
 
 @dataclass(frozen=True)

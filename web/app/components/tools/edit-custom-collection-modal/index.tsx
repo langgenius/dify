@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Credential, CustomCollectionBackend, CustomParamSchema, Emoji } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -18,8 +17,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useDebounce, useGetState } from 'ahooks'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -37,7 +35,7 @@ import ConfigCredentials from './config-credentials'
 import GetSchema from './get-schema'
 import TestApi from './test-api'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   positionLeft?: boolean
   dialogClassName?: string
@@ -46,9 +44,9 @@ type Props = Readonly<{
   onAdd?: (payload: CustomCollectionBackend) => void
   onRemove?: () => void
   onEdit?: (payload: CustomCollectionBackend) => void
-}>
+}
 // Add and Edit
-const EditCustomCollectionModal: FC<Props> = ({
+const EditCustomCollectionModal = ({
   open = true,
   positionLeft,
   dialogClassName = '',
@@ -57,7 +55,7 @@ const EditCustomCollectionModal: FC<Props> = ({
   onAdd,
   onEdit,
   onRemove,
-}) => {
+}: Props) => {
   const isAdd = !payload
 
   return (
@@ -104,9 +102,9 @@ function EditCustomCollectionModalContent({
   onEdit,
   onRemove,
 }: Omit<Props, 'open' | 'positionLeft' | 'dialogClassName'>) {
-  const providerNameInputId = React.useId()
-  const privacyPolicyInputId = React.useId()
-  const customDisclaimerInputId = React.useId()
+  const providerNameInputId = useId()
+  const privacyPolicyInputId = useId()
+  const customDisclaimerInputId = useId()
   const { t } = useTranslation(['common', 'tools'])
   const isAdd = !payload
   const isEdit = !!payload
@@ -533,4 +531,4 @@ function EditCustomCollectionModalContent({
     </>
   )
 }
-export default React.memo(EditCustomCollectionModal)
+export default memo(EditCustomCollectionModal)

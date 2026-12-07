@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { PromptRole, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -9,18 +8,17 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { produce } from 'immer'
-import * as React from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { getNewVar, getVars } from '@/utils/var'
 import ConfirmAddVar from './confirm-add-var'
 import MessageTypeSelector from './message-type-selector'
 import PromptEditorHeightResizeWrap from './prompt-editor-height-resize-wrap'
 import s from './style.module.css'
 
-type Props = Readonly<{
+type Props = {
   type: PromptRole
   isChatMode: boolean
   value: string
@@ -32,9 +30,9 @@ type Props = Readonly<{
   isContextMissing: boolean
   onHideContextMissingTip: () => void
   noResize?: boolean
-}>
+}
 
-const AdvancedPromptInput: FC<Props> = ({
+const AdvancedPromptInput = ({
   type,
   isChatMode,
   value,
@@ -46,8 +44,8 @@ const AdvancedPromptInput: FC<Props> = ({
   isContextMissing,
   onHideContextMissingTip,
   noResize,
-}) => {
-  const promptLabelId = React.useId()
+}: Props) => {
+  const promptLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])
 
@@ -61,10 +59,10 @@ const AdvancedPromptInput: FC<Props> = ({
     dataSets,
     showSelectDataSet,
     externalDataToolsConfig,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
 
   const isChatApp = mode !== 'completion'
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [isCopied, setIsCopied] = useState(false)
 
   const promptVariablesObj = (() => {
     const obj: Record<string, boolean> = {}
@@ -73,8 +71,7 @@ const AdvancedPromptInput: FC<Props> = ({
     })
     return obj
   })()
-  const [newPromptVariables, setNewPromptVariables] =
-    React.useState<PromptVariable[]>(promptVariables)
+  const [newPromptVariables, setNewPromptVariables] = useState<PromptVariable[]>(promptVariables)
   const [isShowConfirmAddVar, { setTrue: showConfirmAddVar, setFalse: hideConfirmAddVar }] =
     useBoolean(false)
   const handlePromptChange = (newValue: string) => {
@@ -112,7 +109,7 @@ const AdvancedPromptInput: FC<Props> = ({
   }
 
   const minHeight = 102
-  const [editorHeight, setEditorHeight] = React.useState(isChatMode ? 200 : 508)
+  const [editorHeight, setEditorHeight] = useState(isChatMode ? 200 : 508)
   const contextMissing = (
     <div
       className="flex h-11 items-center justify-between rounded-t-xl ps-4 pe-3 pt-2 pb-1"
@@ -268,4 +265,4 @@ const AdvancedPromptInput: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(AdvancedPromptInput)
+export default memo(AdvancedPromptInput)

@@ -1,21 +1,19 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Type } from '../../../../../llm/types'
 import TreeIndentLine from '../tree-indent-line'
 
-type Props = Readonly<{
+type Props = {
   name: string
   payload: unknown
   required: boolean
   depth?: number
   rootClassName?: string
-}>
+}
 
-const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName }) => {
+const Field = ({ name, payload, depth = 1, required, rootClassName }: Props) => {
   const { t } = useTranslation(['app'])
   const isRoot = depth === 1
   const schema = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}
@@ -139,4 +137,4 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

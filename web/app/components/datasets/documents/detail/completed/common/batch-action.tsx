@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -14,7 +13,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
@@ -34,7 +33,7 @@ type IBatchActionProps = {
   onCancel: () => void
 }
 
-const BatchAction: FC<IBatchActionProps> = ({
+const BatchAction = ({
   className,
   selectedIds,
   disabled = false,
@@ -47,7 +46,7 @@ const BatchAction: FC<IBatchActionProps> = ({
   onEditMetadata,
   onBatchReIndex,
   onCancel,
-}) => {
+}: IBatchActionProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -169,4 +168,4 @@ const BatchAction: FC<IBatchActionProps> = ({
   )
 }
 
-export default React.memo(BatchAction)
+export default memo(BatchAction)

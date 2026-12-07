@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { DeliveryMethod } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -25,7 +24,7 @@ type MethodSelectorProps = {
   onShowUpgradeTip: () => void
 }
 
-const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip }) => {
+const MethodSelector = ({ data, onAdd, onShowUpgradeTip }: MethodSelectorProps) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),

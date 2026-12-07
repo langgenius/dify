@@ -1,10 +1,9 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { VarGroupItem as VarGroupItemType } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -20,7 +19,7 @@ type Payload = VarGroupItemType & {
   group_name?: string
 }
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   payload: Payload
@@ -30,9 +29,9 @@ type Props = Readonly<{
   canRemove?: boolean
   onRemove?: () => void
   availableVars: NodeOutPutVar[]
-}>
+}
 
-const VarGroupItem: FC<Props> = ({
+const VarGroupItem = ({
   readOnly,
   nodeId,
   payload,
@@ -42,7 +41,7 @@ const VarGroupItem: FC<Props> = ({
   canRemove,
   onRemove,
   availableVars,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'common'])
 
   const handleAddVariable = useCallback(
@@ -194,4 +193,4 @@ const VarGroupItem: FC<Props> = ({
     </Field>
   )
 }
-export default React.memo(VarGroupItem)
+export default memo(VarGroupItem)

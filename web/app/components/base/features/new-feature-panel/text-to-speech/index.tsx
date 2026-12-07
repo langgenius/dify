@@ -1,7 +1,6 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -11,10 +10,10 @@ import { FeatureEnum } from '@/app/components/base/features/types'
 import { languages } from '@/i18n/language'
 import { TtsAutoPlay } from '@/types/app'
 
-type Props = Readonly<{
+type Props = {
   disabled: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const TextToSpeech = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])

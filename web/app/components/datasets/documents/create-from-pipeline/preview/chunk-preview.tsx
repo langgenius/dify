@@ -3,8 +3,7 @@ import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem, CustomFile, DocumentItem } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge'
 import {
@@ -247,4 +246,4 @@ const ChunkPreview = ({
   )
 }
 
-export default React.memo(ChunkPreview)
+export default memo(ChunkPreview)

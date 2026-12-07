@@ -2,8 +2,7 @@ import type { VersionHistoryContextMenuOptions } from '../../types'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import { cn } from '@langgenius/dify-ui/cn'
 import dayjs from 'dayjs'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge/index'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
@@ -58,8 +57,8 @@ function VersionHistoryItem({
   const isDraft = formattedVersion === WorkflowVersion.Draft
   const isLatest = formattedVersion === WorkflowVersion.Latest
   const deployedEnvironments = item.environments || []
-  const titleId = React.useId()
-  const didSelectDraftRef = React.useRef(false)
+  const titleId = useId()
+  const didSelectDraftRef = useRef(false)
 
   useEffect(() => {
     if (!isDraft || didSelectDraftRef.current) return
@@ -173,4 +172,4 @@ function VersionHistoryItem({
   )
 }
 
-export default React.memo(VersionHistoryItem)
+export default memo(VersionHistoryItem)

@@ -2,17 +2,16 @@ import type { AccountWithRoleResponse } from '@dify/contracts/api/console/worksp
 import type { Recipient as RecipientItem } from '../../../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAvatarInitial } from '@/utils/avatar'
 
-type Props = Readonly<{
+type Props = {
   email: string
   data: AccountWithRoleResponse
   disabled?: boolean
   onDelete: (recipient: RecipientItem) => void
   isError: boolean
-}>
+}
 
 const EmailItem = ({ email, data, onDelete, disabled = false, isError }: Props) => {
   const { t } = useTranslation(['workspaceMembers', 'common'])

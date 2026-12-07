@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import type { NodeTracing } from '@/types/workflow'
@@ -35,14 +34,14 @@ type RequestLifetime = {
   tracingSettled: boolean
 }
 
-const RunPanel: FC<RunProps> = ({
+const RunPanel = ({
   appId,
   activeTab = 'RESULT',
   hideResult,
   getResultCallback,
   runOwner,
   runId,
-}) => {
+}: RunProps) => {
   const isListening = useStore((s) => s.isListening)
   const [currentTab, setCurrentTab] = useState<RunTab>(() => (isListening ? 'DETAIL' : activeTab))
   const [prevIsListening, setPrevIsListening] = useState(isListening)

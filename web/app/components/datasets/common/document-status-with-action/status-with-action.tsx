@@ -1,18 +1,18 @@
 'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
+import { memo } from 'react'
 
 type Status = 'success' | 'error' | 'warning' | 'info'
-type Props = Readonly<{
+type Props = {
   type?: Status
   description: string
   actionText?: string
   onAction?: () => void
   disabled?: boolean
-}>
+}
 
-const StatusConfigMap: Record<Status, { icon: React.ReactNode; gradientClass: string }> = {
+const StatusConfigMap: Record<Status, { icon: ReactNode; gradientClass: string }> = {
   success: {
     icon: (
       <span aria-hidden="true" className="i-ri-checkbox-circle-fill size-4 text-text-success" />
@@ -41,13 +41,7 @@ const StatusConfigMap: Record<Status, { icon: React.ReactNode; gradientClass: st
   },
 }
 
-const StatusAction: FC<Props> = ({
-  type = 'info',
-  description,
-  actionText,
-  onAction,
-  disabled,
-}) => {
+const StatusAction = ({ type = 'info', description, actionText, onAction, disabled }: Props) => {
   const { icon, gradientClass } = StatusConfigMap[type]
   return (
     <div className="relative flex h-8.5 items-center rounded-lg border border-components-panel-border bg-components-panel-bg-blur ps-2 pe-3 shadow-xs">
@@ -72,4 +66,4 @@ const StatusAction: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(StatusAction)
+export default memo(StatusAction)

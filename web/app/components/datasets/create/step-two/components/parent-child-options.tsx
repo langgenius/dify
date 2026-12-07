@@ -1,7 +1,7 @@
 'use client'
 
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC, MouseEventHandler } from 'react'
+import type { MouseEventHandler } from 'react'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { ParentMode, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
@@ -25,7 +25,7 @@ type TextLabelProps = {
   children: React.ReactNode
 }
 
-const TextLabel: FC<TextLabelProps> = ({ children }) => {
+const TextLabel = ({ children }: TextLabelProps) => {
   return <label className="system-sm-semibold text-text-secondary">{children}</label>
 }
 
@@ -52,7 +52,7 @@ type ParentChildOptionsProps = {
   showSummaryIndexSetting?: boolean
 }
 
-export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
+export const ParentChildOptions = ({
   parentChildConfig,
   rules,
   summaryIndexSetting,
@@ -70,7 +70,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
   onPreview,
   onReset,
   showSummaryIndexSetting,
-}) => {
+}: ParentChildOptionsProps) => {
   const { t } = useTranslation(['datasetCreation'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),

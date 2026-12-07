@@ -29,12 +29,12 @@ import { parsePluginErrorMessage } from '@/utils/error-parser'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const EditStep = {
   EditCredentials: 'edit_credentials',

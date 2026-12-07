@@ -13,12 +13,12 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { UpdateType } from '../types'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
   docList: DocumentWithSegmentsResponse[]
   selectedDocumentIds?: string[]
   onUpdate: () => void
-}>
+}
 const useBatchEditDocumentMetadata = ({
   datasetId,
   docList,

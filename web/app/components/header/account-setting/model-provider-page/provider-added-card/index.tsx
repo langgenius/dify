@@ -1,5 +1,4 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { ModelProviderPluginSummary } from '../index'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
@@ -42,12 +41,12 @@ type ProviderAddedCardProps = {
   pluginSummary?: ModelProviderPluginSummary
 }
 
-const ProviderAddedCard: FC<ProviderAddedCardProps> = ({
+const ProviderAddedCard = ({
   layout = 'list',
   notConfigured,
   provider,
   pluginSummary,
-}) => {
+}: ProviderAddedCardProps) => {
   const { t } = useTranslation(['modelProvider'])
   const {
     data: { deploymentEdition, rbacEnabled },

@@ -1,5 +1,4 @@
 import type { DocumentResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -29,9 +28,12 @@ type EmbeddingProcessProps = {
 }
 
 // Status header component
-const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
+const StatusHeader = ({
   isEmbedding,
   isCompleted,
+}: {
+  isEmbedding: boolean
+  isCompleted: boolean
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
 
@@ -53,11 +55,15 @@ const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
 }
 
 // Action buttons component
-const ActionButtons: FC<{
+const ActionButtons = ({
+  apiReferenceUrl,
+  documentsHref,
+  onNavigateToDocuments,
+}: {
   apiReferenceUrl: string
   documentsHref: string
   onNavigateToDocuments: () => void
-}> = ({ apiReferenceUrl, documentsHref, onNavigateToDocuments }) => {
+}) => {
   const { t } = useTranslation(['datasetCreation'])
 
   return (
@@ -83,13 +89,13 @@ const ActionButtons: FC<{
   )
 }
 
-const EmbeddingProcess: FC<EmbeddingProcessProps> = ({
+const EmbeddingProcess = ({
   datasetId,
   batchId,
   documents = [],
   indexingType,
   retrievalMethod,
-}) => {
+}: EmbeddingProcessProps) => {
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({

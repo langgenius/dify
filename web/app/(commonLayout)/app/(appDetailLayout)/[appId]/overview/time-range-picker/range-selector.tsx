@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { PeriodParamsWithTimeRange, TimeRange } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import {
@@ -15,8 +14,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import dayjs from 'dayjs'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TimePeriodName = I18nKeysByPrefix<'appLog', 'filter.period.'>
@@ -25,13 +23,13 @@ type TimePeriodOption = {
   name: string
 }
 
-type Props = Readonly<{
+type Props = {
   isCustomRange: boolean
   ranges: { value: number; name: TimePeriodName }[]
   onSelect: (payload: PeriodParamsWithTimeRange) => void
-}>
+}
 
-const RangeSelector: FC<Props> = ({ isCustomRange, ranges, onSelect }) => {
+const RangeSelector = ({ isCustomRange, ranges, onSelect }: Props) => {
   const { t } = useTranslation(['appLog'])
   const items = useMemo<TimePeriodOption[]>(() => {
     return ranges.map((range) => ({
@@ -104,4 +102,4 @@ const RangeSelector: FC<Props> = ({ isCustomRange, ranges, onSelect }) => {
     </Select>
   )
 }
-export default React.memo(RangeSelector)
+export default memo(RangeSelector)

@@ -1,5 +1,4 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { SegmentUpdater } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -26,12 +25,12 @@ type NewChildSegmentModalProps = {
   viewNewlyAddedChildChunk?: () => void
 }
 
-const NewChildSegmentModal: FC<NewChildSegmentModalProps> = ({
+const NewChildSegmentModal = ({
   chunkId,
   onCancel,
   onSave,
   viewNewlyAddedChildChunk,
-}) => {
+}: NewChildSegmentModalProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [content, setContent] = useState('')

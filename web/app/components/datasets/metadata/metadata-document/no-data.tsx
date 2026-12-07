@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   onStart: () => void
-}>
+}
 
-const NoData: FC<Props> = ({ onStart }) => {
+const NoData = ({ onStart }: Props) => {
   const { t } = useTranslation(['dataset'])
   return (
     <div className="rounded-xl bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4 pt-3">
@@ -25,4 +24,4 @@ const NoData: FC<Props> = ({ onStart }) => {
     </div>
   )
 }
-export default React.memo(NoData)
+export default memo(NoData)

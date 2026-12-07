@@ -1,6 +1,5 @@
 'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import type { EmbeddedChatbotContextValue } from '@/app/components/base/chat/embedded-chatbot/context'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -8,8 +7,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { memo, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import ChatWrapper from '@/app/components/base/chat/embedded-chatbot/chat-wrapper'
@@ -17,15 +15,16 @@ import { EmbeddedChatbotContext } from '@/app/components/base/chat/embedded-chat
 import { useEmbeddedChatbot } from '@/app/components/base/chat/embedded-chatbot/hooks'
 import ViewFormDropdown from '@/app/components/base/chat/embedded-chatbot/inputs-form/view-form-dropdown'
 import { createTheme } from '@/app/components/base/chat/embedded-chatbot/theme/theme'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType } from '@/service/share'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   appDetail: TrialAppDetailResponse
   className: string
-}>
+}
 
-const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
+const TryApp = ({ appId, appDetail, className }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
   const { removeConversationIdInfo, ...chatData } = useEmbeddedChatbot(AppSourceType.tryApp, appId)
@@ -45,7 +44,8 @@ const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
     chatData.handleNewConversation()
   }
   return (
-    <EmbeddedChatbotContext.Provider
+    <ContextSelectorProvider
+      context={EmbeddedChatbotContext}
       value={
         {
           ...chatData,
@@ -99,7 +99,7 @@ const TryApp: FC<Props> = ({ appId, appDetail, className }) => {
           <ChatWrapper />
         </div>
       </div>
-    </EmbeddedChatbotContext.Provider>
+    </ContextSelectorProvider>
   )
 }
-export default React.memo(TryApp)
+export default memo(TryApp)

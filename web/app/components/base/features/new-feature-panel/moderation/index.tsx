@@ -11,10 +11,10 @@ import FeatureCard from '@/app/components/base/features/new-feature-panel/featur
 import { codeBasedExtensionsQueryOptions } from '@/service/console/code-based-extension-query'
 import { ModerationDialogContent } from './dialog-content'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const Moderation = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug', 'common'])

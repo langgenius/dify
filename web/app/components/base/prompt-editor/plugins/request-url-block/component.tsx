@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import { useSelectOrDelete } from '../../hooks'
@@ -8,7 +7,7 @@ type RequestURLBlockComponentProps = {
   nodeKey: string
 }
 
-const RequestURLBlockComponent: FC<RequestURLBlockComponentProps> = ({ nodeKey }) => {
+const RequestURLBlockComponent = ({ nodeKey }: RequestURLBlockComponentProps) => {
   const { t } = useTranslation(['common'])
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_REQUEST_URL_BLOCK_COMMAND)
 

@@ -1,6 +1,5 @@
-import type { FC } from 'react'
 import type { WorkflowVersionFilterOptions } from '../../../types'
-import * as React from 'react'
+import { memo } from 'react'
 
 type FilterItemProps = {
   item: {
@@ -11,7 +10,7 @@ type FilterItemProps = {
   onClick: (value: WorkflowVersionFilterOptions) => void
 }
 
-const FilterItem: FC<FilterItemProps> = ({ item, isSelected = false, onClick }) => {
+const FilterItem = ({ item, isSelected = false, onClick }: FilterItemProps) => {
   return (
     <button
       type="button"
@@ -29,4 +28,4 @@ const FilterItem: FC<FilterItemProps> = ({ item, isSelected = false, onClick }) 
   )
 }
 
-export default React.memo(FilterItem)
+export default memo(FilterItem)

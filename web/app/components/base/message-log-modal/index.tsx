@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -27,7 +26,7 @@ type MessageLogModalProps = {
   fixedWidth?: boolean
   onCancel: () => void
 }
-const MessageLogModal: FC<MessageLogModalProps> = ({
+const MessageLogModal = ({
   open,
   appId,
   currentLogItem,
@@ -35,7 +34,7 @@ const MessageLogModal: FC<MessageLogModalProps> = ({
   width,
   fixedWidth,
   onCancel,
-}) => {
+}: MessageLogModalProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
   const hasLog = Boolean(currentLogItem?.workflow_run_id)

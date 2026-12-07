@@ -1,5 +1,5 @@
 'use client'
-import * as React from 'react'
+import { memo } from 'react'
 import ChatWithHistoryWrap from '@/app/components/base/chat/chat-with-history'
 import AuthenticatedLayout from '../../../components/authenticated-layout'
 
@@ -11,4 +11,4 @@ const EnvironmentChat = () => {
   )
 }
 
-export default React.memo(EnvironmentChat)
+export default memo(EnvironmentChat)

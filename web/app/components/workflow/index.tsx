@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
 import type { Shape as HooksStoreShape } from './hooks-store/store'
@@ -141,7 +140,7 @@ export type WorkflowProps = {
   onlineUsers?: OnlineUser[]
 }
 
-export const Workflow: FC<WorkflowProps> = memo(
+export const Workflow = memo(
   ({
     nodes: originalNodes,
     edges: originalEdges,
@@ -153,7 +152,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     cursors,
     myUserId,
     onlineUsers,
-  }) => {
+  }: WorkflowProps) => {
     const { t } = useTranslation(['common', 'workflow', 'workflowHistory', 'workflowComments'])
     const describeRequestError = useRequestErrorDescriber()
     const workflowContainerRef = useRef<HTMLDivElement>(null)

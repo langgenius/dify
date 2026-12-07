@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
@@ -26,7 +25,7 @@ type WorkflowBodyProps = {
   workflowProcessData?: WorkflowProcess
 }
 
-const WorkflowBody: FC<WorkflowBodyProps> = ({
+const WorkflowBody = ({
   content,
   currentTab,
   depth,
@@ -39,7 +38,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
   siteInfo,
   taskId,
   workflowProcessData,
-}) => {
+}: WorkflowBodyProps) => {
   const { t } = useTranslation(['runLog', 'share'])
 
   if (!workflowProcessData) return null

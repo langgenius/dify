@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ToolWithProvider } from '../../../workflow/types'
 import {
   AlertDialog,
@@ -19,7 +18,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
@@ -31,7 +29,7 @@ import ListLoading from './list-loading'
 import OperationMenu from './operation-menu'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
+type Props = {
   detail: ToolWithProvider
   onUpdate: () => void
   onEdit: (providerID: string) => void
@@ -39,9 +37,9 @@ type Props = Readonly<{
   onHide: () => void
   isTriggerAuthorize: boolean
   onFirstCreate: () => void
-}>
+}
 
-const MCPDetailContent: FC<Props> = ({
+const MCPDetailContent = ({
   detail,
   onUpdate,
   onEdit,
@@ -49,7 +47,7 @@ const MCPDetailContent: FC<Props> = ({
   onHide,
   isTriggerAuthorize,
   onFirstCreate,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const canManageMCP = useCanManageMCP()
   const updateButtonRef = useRef<HTMLButtonElement>(null)

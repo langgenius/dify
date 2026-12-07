@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IfElseNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -10,7 +9,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.ifElse'
 
-const Panel: FC<NodePanelProps<IfElseNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<IfElseNodeType>) => {
   const { t } = useTranslation(['workflowLogic'])
   const {
     readOnly,

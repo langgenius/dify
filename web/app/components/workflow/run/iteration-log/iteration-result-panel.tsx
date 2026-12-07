@@ -1,11 +1,10 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ExternalTraceRun } from '../external-trace-row'
 import type { TracingPanelProps } from '../tracing-panel'
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import TracingList from '../tracing-list'
@@ -20,13 +19,13 @@ type Props = {
   readonly renderTracingPanel?: (props: TracingPanelProps) => ReactNode
 }
 
-const IterationResultPanel: FC<Props> = ({
+const IterationResultPanel = ({
   list,
   onBack,
   iterDurationMap,
   externalTraceRun,
   renderTracingPanel,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   const [expandedIterations, setExpandedIterations] = useState<Record<number, boolean>>({})
 
@@ -159,4 +158,4 @@ const IterationResultPanel: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(IterationResultPanel)
+export default memo(IterationResultPanel)

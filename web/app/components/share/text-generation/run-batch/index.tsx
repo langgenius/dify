@@ -1,8 +1,7 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CSVDownload from './csv-download'
 import CSVReader from './csv-reader'
@@ -14,11 +13,11 @@ type IRunBatchProps = {
   isAllFinished: boolean
 }
 
-const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = false }) => {
+const RunBatch = ({ vars, onSend, isAllFinished, disabled = false }: IRunBatchProps) => {
   const { t } = useTranslation(['share'])
 
-  const [csvData, setCsvData] = React.useState<string[][]>([])
-  const [isParsed, setIsParsed] = React.useState(false)
+  const [csvData, setCsvData] = useState<string[][]>([])
+  const [isParsed, setIsParsed] = useState(false)
   const handleParsed = (data: string[][]) => {
     setCsvData(data)
     // console.log(data)
@@ -56,4 +55,4 @@ const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = 
     </div>
   )
 }
-export default React.memo(RunBatch)
+export default memo(RunBatch)

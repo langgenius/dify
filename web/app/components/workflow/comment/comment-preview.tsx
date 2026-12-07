@@ -1,7 +1,6 @@
 'use client'
 
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useMemo } from 'react'
@@ -19,7 +18,7 @@ type CommentPreviewProps = {
   onClick?: () => void
 }
 
-const CommentPreview: FC<CommentPreviewProps> = ({ comment, onClick }) => {
+const CommentPreview = ({ comment, onClick }: CommentPreviewProps) => {
   const { t } = useTranslation(['workflowComments'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const appId = useAtomValue(editorAppIdAtom)

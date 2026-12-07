@@ -1,9 +1,7 @@
 'use client'
-import type { FC } from 'react'
 import type { Var } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import { VarType } from '../../../types'
@@ -19,16 +17,16 @@ const MethodOptions = [
   { label: 'PUT', value: Method.put },
   { label: 'DELETE', value: Method.delete },
 ]
-type Props = Readonly<{
+type Props = {
   nodeId: string
   readonly: boolean
   method: Method
   onMethodChange: (method: Method) => void
   url: string
   onUrlChange: (url: string) => void
-}>
+}
 
-const ApiInput: FC<Props> = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }) => {
+const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   const [isFocus, setIsFocus] = useState(false)
@@ -92,4 +90,4 @@ const ApiInput: FC<Props> = ({ nodeId, readonly, method, onMethodChange, url, on
     </div>
   )
 }
-export default React.memo(ApiInput)
+export default memo(ApiInput)

@@ -3,8 +3,7 @@ import type { ErrorInfo, ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { QueryErrorResetBoundary, useQueryErrorResetBoundary } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { Component, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IS_DEV } from '@/config'
 
@@ -42,7 +41,7 @@ type ErrorBoundaryCopy = {
 }
 
 // Internal class component for error catching
-class ErrorBoundaryInner extends React.Component<
+class ErrorBoundaryInner extends Component<
   ErrorBoundaryProps & {
     copy: ErrorBoundaryCopy
     resetErrorBoundary: () => void
@@ -190,7 +189,7 @@ class ErrorBoundaryInner extends React.Component<
 }
 
 // Functional boundary content wired to a local Query error reset domain
-const ErrorBoundaryContent: React.FC<ErrorBoundaryProps> = (props) => {
+const ErrorBoundaryContent = (props: ErrorBoundaryProps) => {
   const { t } = useTranslation(['common'])
   const { reset: resetQueries } = useQueryErrorResetBoundary()
   const [errorBoundaryKey, setErrorBoundaryKey] = useState(0)
@@ -224,7 +223,7 @@ const ErrorBoundaryContent: React.FC<ErrorBoundaryProps> = (props) => {
 }
 
 // Main functional component wrapper with a scoped Query error reset boundary
-const ErrorBoundary: React.FC<ErrorBoundaryProps> = (props) => (
+const ErrorBoundary = (props: ErrorBoundaryProps) => (
   <QueryErrorResetBoundary>
     <ErrorBoundaryContent {...props} />
   </QueryErrorResetBoundary>

@@ -9,8 +9,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
 import {
@@ -320,4 +319,4 @@ function Annotation({ appDetail }: AnnotationProps) {
     </div>
   )
 }
-export default React.memo(Annotation)
+export default memo(Annotation)

@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { ModelConfig, Node, NodeOutPutVar, Variable } from '../../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -10,8 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useRef } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
@@ -28,13 +27,13 @@ import { CodeLanguage } from '../../../code/types'
 import PromptGeneratorBtn from '../../../llm/components/prompt-generator-btn'
 import Wrap from '../editor/wrap'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   headerClassName?: string
   instanceId?: string
   nodeId?: string
   editorId?: string
-  title: string | React.JSX.Element
+  title: string | JSX.Element
   value: string
   onChange: (value: string) => void
   readOnly?: boolean
@@ -70,9 +69,9 @@ type Props = Readonly<{
   placeholderClassName?: string
   titleClassName?: string
   required?: boolean
-}>
+}
 
-const Editor: FC<Props> = ({
+const Editor = ({
   className,
   headerClassName,
   instanceId,
@@ -109,7 +108,7 @@ const Editor: FC<Props> = ({
   titleClassName,
   editorContainerClassName,
   required,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const { eventEmitter } = useEventEmitterContextContext()
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)
@@ -121,7 +120,7 @@ const Editor: FC<Props> = ({
     ref,
     isInNode: true,
   })
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [isCopied, setIsCopied] = useState(false)
   const handleCopy = useCallback(() => {
     copy(value)
     setIsCopied(true)
@@ -410,4 +409,4 @@ const Editor: FC<Props> = ({
     </Wrap>
   )
 }
-export default React.memo(Editor)
+export default memo(Editor)

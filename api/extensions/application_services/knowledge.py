@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from extensions.application_services.data_sources import WebsiteSourceServices
 from extensions.application_services.rag_pipeline import KnowledgePipelineServices, build_knowledge_pipeline_services
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import generate_text_hash
@@ -29,8 +30,6 @@ from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
     TrustedStoredDatasourceCredentialGateway,
 )
-from services.data_source.provider_service import DatasourceProviderService
-from services.data_source.website_service import WebsiteService
 from services.extraction.contracts import DatasourceType
 from services.feature_service import FeatureService
 from services.file_scan.admission import reject_dataset_upload_file
@@ -148,7 +147,7 @@ def build_knowledge_services(
     actor_credentials: ActorAwareDatasourceCredentialGateway,
     stored_credentials: TrustedStoredDatasourceCredentialGateway,
     credential_queries: CredentialQuery,
-    providers: DatasourceProviderService,
+    website_sources: WebsiteSourceServices,
     redis: RedisClientWrapper,
     tags: TagTargetQuery,
     rbac_members: MemberService,
@@ -168,17 +167,14 @@ def build_knowledge_services(
         stored_credentials=stored_credentials,
     )
     file_sources = FileSourceAdapter(uploads=uploads)
-    website_jobs = WebsiteService(
-        providers=providers,
-    )
-    website_sources = WebsiteSourceAdapter(
-        jobs=website_jobs,
+    website_source_adapter = WebsiteSourceAdapter(
+        claims=website_sources.claims, stored_sources=website_sources.stored_sources
     )
     stored_sources = CompositeStoredSourceResolver(
         adapters={
             DatasourceType.FILE.value: file_sources,
             DatasourceType.NOTION.value: notion_sources,
-            DatasourceType.WEBSITE.value: website_sources,
+            DatasourceType.WEBSITE.value: website_source_adapter,
         }
     )
     segments = SQLAlchemySegmentRepository(
@@ -219,9 +215,9 @@ def build_knowledge_services(
 
     pipeline_generator = PipelineGenerator(
         read_converted_website=partial(
-            website_sources.read_converted_page,
+            website_source_adapter.read_converted_page,
             load_source=documents.get_converted_website_source,
-            website_service=website_jobs,
+            website_pages=website_sources.pages,
         ),
         dispatch=partial(dispatch_pipeline_jobs, files=files),
         run_writer=partial(WorkflowRepositoryFactory.create_workflow_execution_repository, database_client),
@@ -302,7 +298,9 @@ def build_knowledge_services(
             ),
             uploads=document_uploads,
             source_authorization=DocumentSourceAuthorizationAdapter(
-                actor_credentials=actor_credentials, website_jobs=website_jobs
+                actor_credentials=actor_credentials,
+                website_claims=website_sources.claims,
+                website_stored_sources=website_sources.stored_sources,
             ),
             indexing_locks=indexing_locks,
             lifecycle_cache=RedisDocumentLifecycleCache(redis=redis),
@@ -345,11 +343,11 @@ def build_knowledge_services(
             datasets=datasets,
             documents=documents,
             files=file_sources,
-            websites=website_sources,
+            websites=website_source_adapter,
             stored_sources=stored_sources,
             notion=notion_sources,
             process_rules=SQLAlchemyProcessRuleReader(session_factory=database_client),
-            runner=IndexingEstimateAdapter(session_factory=database_client, files=files, website=website_jobs),
+            runner=IndexingEstimateAdapter(session_factory=database_client, files=files, website=website_sources.pages),
         ),
         segments=DatasetSegmentApplicationService(
             presenter=SegmentPresentationAdapter(),

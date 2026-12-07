@@ -29,7 +29,7 @@ import {
   MarketplaceInstallSourceIcon,
 } from './install-source-icons'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onSwitchToMarketplaceTab: () => void
   popupClassName?: string
@@ -39,7 +39,7 @@ type Props = Readonly<{
   triggerVariant?: ButtonProps['variant']
   installContextCategory?: PluginCategoryEnum
   showTriggerArrow?: boolean
-}>
+}
 
 type InstallMethod = {
   icon: React.ComponentType<{ className?: string }>

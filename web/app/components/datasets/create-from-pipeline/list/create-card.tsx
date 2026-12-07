@@ -1,6 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
@@ -62,4 +61,4 @@ const CreateCard = () => {
   )
 }
 
-export default React.memo(CreateCard)
+export default memo(CreateCard)

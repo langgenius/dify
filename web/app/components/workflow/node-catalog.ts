@@ -22,7 +22,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { getNodePersistedType } from '@/app/components/workflow/utils/node'
 import { ENABLE_HITL_IM } from '@/config'
 import { useDocLink } from '@/context/i18n'
-import { isAgentV2Enabled, isAgentV2InChatflowEnabled } from '@/features/agent-v2/feature-flag'
+import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { consoleQuery } from '@/service/console'
 import { isProductlessDocPathWithAnchor } from '@/types/doc-paths'
 
@@ -46,9 +46,6 @@ export const useWorkflowNodeCatalog = () => {
     humanInputDefaultConfig?.version === '2' ? humanInputDefaultConfig.message_template : undefined
   const docLink = useDocLink()
   const agentV2Enabled = isAgentV2Enabled()
-  // Chatflow (advanced-chat) keeps Agent v2 hidden by default; opt in via
-  // NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW. Pure workflows are unaffected.
-  const shouldUseAgentV2 = agentV2Enabled && (!isChatflow || isAgentV2InChatflowEnabled())
   const { data: knowledgeFsEnabled = false } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.enable_knowledge_fs,
@@ -143,11 +140,11 @@ export const useWorkflowNodeCatalog = () => {
           (node.metaData.type !== BlockEnum.HumanInputV2 || !!humanInputV2MessageTemplate) &&
           node.metaData.type !==
             (useLegacyHumanInput ? BlockEnum.HumanInputV2 : BlockEnum.HumanInput) &&
-          (shouldUseAgentV2
+          (agentV2Enabled
             ? node.metaData.type !== BlockEnum.Agent
             : node.metaData.type !== BlockEnum.AgentV2),
       ),
-    [nodesMetaData, shouldUseAgentV2, useLegacyHumanInput, humanInputV2MessageTemplate],
+    [nodesMetaData, agentV2Enabled, useLegacyHumanInput, humanInputV2MessageTemplate],
   )
 
   const nodesMetaDataMap = useMemo(

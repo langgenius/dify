@@ -1,10 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { Field as FieldType } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Type } from '../../../../../llm/types'
 import { getFieldType } from '../../../../../llm/utils'
@@ -12,16 +11,16 @@ import TreeIndentLine from '../tree-indent-line'
 
 const MAX_DEPTH = 10
 
-type Props = Readonly<{
+type Props = {
   valueSelector: ValueSelector
   name: string
   payload: FieldType
   depth?: number
   readonly?: boolean
   onSelect?: (valueSelector: ValueSelector) => void
-}>
+}
 
-const Field: FC<Props> = ({ valueSelector, name, payload, depth = 1, readonly, onSelect }) => {
+const Field = ({ valueSelector, name, payload, depth = 1, readonly, onSelect }: Props) => {
   const { t } = useTranslation(['app'])
   const isLastFieldHighlight = readonly
   const hasChildren = payload.type === Type.object && payload.properties
@@ -90,4 +89,4 @@ const Field: FC<Props> = ({ valueSelector, name, payload, depth = 1, readonly, o
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

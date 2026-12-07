@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
@@ -13,7 +12,7 @@ type ILogDetail = {
   canReplay?: boolean
 }
 
-const DetailPanel: FC<ILogDetail> = ({ appId, runID, onClose, canReplay = false }) => {
+const DetailPanel = ({ appId, runID, onClose, canReplay = false }: ILogDetail) => {
   const { t } = useTranslation(['appLog', 'common'])
   const router = useRouter()
 

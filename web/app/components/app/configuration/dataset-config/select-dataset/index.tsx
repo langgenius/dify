@@ -1,6 +1,5 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -14,8 +13,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import Badge from '@/app/components/base/badge'
@@ -38,13 +36,7 @@ type ISelectDataSetProps = {
   onSelect: (dataSet: DatasetDetailWithPartialMembersResponse[]) => void
 }
 
-const SelectDataSet: FC<ISelectDataSetProps> = ({
-  isShow,
-  modal,
-  onClose,
-  selectedIds,
-  onSelect,
-}) => {
+const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelectDataSetProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'dataset'])
   const [selectedIdsInModal, setSelectedIdsInModal] = useState(() => selectedIds)
   const canSelectMulti = true
@@ -230,4 +222,4 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
     </Dialog>
   )
 }
-export default React.memo(SelectDataSet)
+export default memo(SelectDataSet)

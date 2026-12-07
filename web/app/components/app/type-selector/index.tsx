@@ -1,7 +1,8 @@
+import type { CSSProperties } from 'react'
 import type { AppType } from '@/app/components/apps/app-type'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_TYPES } from '@/app/components/apps/app-type'
 
@@ -72,12 +73,12 @@ export default AppTypeSelector
 
 type AppTypeIconProps = {
   type: string
-  style?: React.CSSProperties
+  style?: CSSProperties
   className?: string
   wrapperClassName?: string
 }
 
-export const AppTypeIcon = React.memo(
+export const AppTypeIcon = memo(
   ({ type, className, wrapperClassName, style }: AppTypeIconProps) => {
     const wrapperClassNames = cn(
       'inline-flex size-5 items-center justify-center rounded-md border border-divider-regular',

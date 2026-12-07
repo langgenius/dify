@@ -1,6 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -49,12 +48,12 @@ const labelClass = `
   flex w-[168px] shrink-0
 `
 
-const SettingsModal: FC<SettingsModalProps> = ({
+const SettingsModal = ({
   currentDataset,
   height = 'calc(100vh - 72px)',
   onCancel,
   onSave,
-}) => {
+}: SettingsModalProps) => {
   const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },

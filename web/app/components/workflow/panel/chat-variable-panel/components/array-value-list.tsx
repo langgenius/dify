@@ -1,21 +1,19 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 
-type Props = Readonly<{
+type Props = {
   isString: boolean
   list: Array<string | number | undefined>
   onChange: (list: Array<string | number | undefined>) => void
-}>
+}
 
-const ArrayValueList: FC<Props> = ({ isString = true, list, onChange }) => {
+const ArrayValueList = ({ isString = true, list, onChange }: Props) => {
   const { t } = useTranslation(['workflow'])
 
   const handleValueChange = useCallback(
@@ -87,4 +85,4 @@ const ArrayValueList: FC<Props> = ({ isString = true, list, onChange }) => {
     </div>
   )
 }
-export default React.memo(ArrayValueList)
+export default memo(ArrayValueList)

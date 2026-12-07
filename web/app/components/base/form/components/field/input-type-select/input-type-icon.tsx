@@ -1,7 +1,7 @@
 import type { InputType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
+import { memo } from 'react'
 
 const inputTypeIconVariants = cva('size-4 shrink-0 text-text-tertiary', {
   variants: {
@@ -26,4 +26,4 @@ const InputTypeIcon = ({ type, className }: InputTypeIconProps) => (
   <span aria-hidden="true" className={cn(inputTypeIconVariants({ type }), className)} />
 )
 
-export default React.memo(InputTypeIcon)
+export default memo(InputTypeIcon)

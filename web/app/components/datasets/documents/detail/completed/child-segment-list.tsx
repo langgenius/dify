@@ -1,5 +1,4 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useState } from 'react'
@@ -64,7 +63,7 @@ function computeTotalInfo(
   }
 }
 
-const ChildSegmentList: FC<IChildSegmentCardProps> = ({
+const ChildSegmentList = ({
   childChunks,
   parentChunkId,
   handleInputChange,
@@ -78,7 +77,7 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
   isLoading,
   isPlaceholderData,
   focused = false,
-}) => {
+}: IChildSegmentCardProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const parentMode = useDocumentContext((s) => s.parentMode)
   const canEdit = useDocumentContext((s) => s.canEdit)

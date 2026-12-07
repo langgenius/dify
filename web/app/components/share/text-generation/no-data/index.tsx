@@ -1,8 +1,7 @@
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-const NoData: FC = () => {
+const NoData = () => {
   const { t } = useTranslation(['share'])
   return (
     <div className="flex size-full flex-col items-center justify-center">
@@ -13,4 +12,4 @@ const NoData: FC = () => {
     </div>
   )
 }
-export default React.memo(NoData)
+export default memo(NoData)

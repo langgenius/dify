@@ -2,11 +2,12 @@ import type { IPromptProps } from '../index'
 import type { PromptItem, PromptVariable } from '@/models/debug'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useState } from 'react'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { MAX_PROMPT_MESSAGE_LENGTH } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptRole } from '@/models/debug'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
@@ -47,10 +48,11 @@ const renderComponent = (
   const contextValue = getContextValue(contextOverrides)
 
   function ControlledPrompt() {
-    const [prompt, setPrompt] = React.useState(contextValue.currentAdvancedPrompt)
+    const [prompt, setPrompt] = useState(contextValue.currentAdvancedPrompt)
     return (
       <EventEmitterContextProvider>
-        <ConfigContext.Provider
+        <ContextSelectorProvider
+          context={ConfigContext}
           value={{
             ...contextValue,
             currentAdvancedPrompt: prompt,
@@ -59,7 +61,7 @@ const renderComponent = (
         >
           <Prompt {...mergedProps} />
           <output aria-label="Configured prompt">{JSON.stringify(prompt)}</output>
-        </ConfigContext.Provider>
+        </ContextSelectorProvider>
       </EventEmitterContextProvider>
     )
   }

@@ -1,10 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -17,7 +15,7 @@ type IConfigSelectProps = {
   errorId?: string
 }
 
-const ConfigSelect: FC<IConfigSelectProps> = ({ options, onChange, errorMessage, errorId }) => {
+const ConfigSelect = ({ options, onChange, errorMessage, errorId }: IConfigSelectProps) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const [focusID, setFocusID] = useState<number | null>(null)
   const [deletingID, setDeletingID] = useState<number | null>(null)
@@ -122,4 +120,4 @@ const ConfigSelect: FC<IConfigSelectProps> = ({ options, onChange, errorMessage,
   )
 }
 
-export default React.memo(ConfigSelect)
+export default memo(ConfigSelect)

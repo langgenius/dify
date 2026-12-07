@@ -6,7 +6,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { toast } from '@/app/components/app/configuration/toast'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
@@ -14,7 +13,7 @@ import {
   useModelListAndDefaultModelAndCurrentProviderAndModel,
 } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { getMultipleRetrievalConfig } from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
 import ConfigContent from './config-content'
@@ -26,7 +25,7 @@ type ParamsConfigProps = {
 const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'dataset'])
   const { datasetConfigs, setDatasetConfigs, rerankSettingModalOpen, setRerankSettingModalOpen } =
-    useContext(ConfigContext)
+    useDebugConfigurationContext()
   const [tempDataSetConfigs, setTempDataSetConfigs] = useState(datasetConfigs)
   const [prevDatasetConfigs, setPrevDatasetConfigs] = useState(datasetConfigs)
   if (prevDatasetConfigs !== datasetConfigs) {
