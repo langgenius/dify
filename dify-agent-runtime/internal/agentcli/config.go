@@ -533,9 +533,6 @@ func RunConfigNotePull(env *Environment, localPath string) error {
 	return nil
 }
 
-// resolveConfigNotePath validates that a note push reads only from the config
-// directory. The note is shared across every end user of an agent, so reading
-// an arbitrary path would let one run copy unrelated local files into it.
 // resolveExistingPath returns the symlink-resolved form of path, or path
 // itself when it (or one of its components) does not exist yet.
 func resolveExistingPath(path string) string {
@@ -545,6 +542,9 @@ func resolveExistingPath(path string) string {
 	return path
 }
 
+// resolveConfigNotePath validates that a note push reads only from the config
+// directory. The note is shared across every end user of an agent, so reading
+// an arbitrary path would let one run copy unrelated local files into it.
 func resolveConfigNotePath(targetPath string) (string, error) {
 	basePath, err := filepath.Abs(defaultConfigBase)
 	if err != nil {

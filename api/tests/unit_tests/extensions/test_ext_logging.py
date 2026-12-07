@@ -40,8 +40,21 @@ def test_agent_audit_logger_survives_a_stricter_root_level(monkeypatch: pytest.M
     audit_logger = logging.getLogger(AGENT_AUDIT_LOGGER_NAME)
     monkeypatch.setattr(root_logger, "level", logging.ERROR)
     monkeypatch.setattr(audit_logger, "level", logging.NOTSET)
+    monkeypatch.setattr(audit_logger, "propagate", True)
 
-    _configure_agent_audit_logger()
+    records: list[logging.LogRecord] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _Capture()
+    root_logger.addHandler(handler)
+    try:
+        _configure_agent_audit_logger()
+        audit_logger.info("audit probe")
+    finally:
+        root_logger.removeHandler(handler)
 
     assert audit_logger.level == logging.INFO
-    assert audit_logger.isEnabledFor(logging.INFO)
+    assert [record.getMessage() for record in records] == ["audit probe"]
