@@ -3069,19 +3069,11 @@
       "count": 1
     }
   },
-  "web/features/app-creation/template-dialog/categories.tsx": {
-    "typescript/no-redundant-type-constituents": {
-      "count": 5
-    }
-  },
   "web/features/app-creation/template-dialog/template-list.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-redundant-type-constituents": {
       "count": 1
     }
   },
