@@ -208,10 +208,8 @@ const FormContent = ({
             i18nKey={($) => $['nodes.humanInput.formContent.hotkeyTip']}
             ns="workflowHumanInput"
             components={{
-              Key: <Kbd className="mx-0.5 text-text-placeholder">/</Kbd>,
-              CtrlKey: (
-                <Kbd className="mx-0.5 text-text-placeholder">{insertInputFieldModifier}</Kbd>
-              ),
+              Key: <Kbd className="mx-0.5">/</Kbd>,
+              CtrlKey: <Kbd className="mx-0.5">{insertInputFieldModifier}</Kbd>,
             }}
           />
         </div>

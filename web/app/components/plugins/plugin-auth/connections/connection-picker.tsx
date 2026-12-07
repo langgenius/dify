@@ -107,8 +107,8 @@ const ConnectionPicker = ({
         >
           <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
             <Avatar size="xs" className="border-[0.5px] border-divider-regular">
-              <AvatarFallback className="bg-components-icon-bg-blue-soft text-xs text-text-accent">
-                {selectedName[0]?.toLocaleUpperCase()}
+              <AvatarFallback className="bg-components-icon-bg-blue-soft text-text-accent">
+                <span className="text-xs">{selectedName[0]?.toLocaleUpperCase()}</span>
               </AvatarFallback>
             </Avatar>
           </span>

@@ -43,7 +43,7 @@ const Placeholder = ({ disableVariableInsertion = false, hideBadge = false }: Pl
         {t(($) => $['nodes.tool.insertPlaceholder1'], { ns: 'workflow' })}
         {!disableVariableInsertion && (
           <>
-            <Kbd className="mx-0.5 text-text-placeholder">/</Kbd>
+            <Kbd className="mx-0.5">/</Kbd>
             <button
               type="button"
               className="rounded-xs border-0 bg-transparent p-0 system-sm-regular text-components-input-text-placeholder underline decoration-dotted decoration-auto underline-offset-auto hover:text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
