@@ -40,24 +40,19 @@ Import `styles.css` once from the consumer's root stylesheet or entrypoint.
 
 ## Primitives
 
-| Category         | Public subpaths                                                                                                                                                                                          |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Actions          | `./button`, `./icon-button`, `./toggle`                                                                                                                                                                  |
-| Controls         | `./segmented-control`                                                                                                                                                                                    |
-| Display          | `./badge`, `./collapsible`, `./kbd`                                                                                                                                                                      |
-| Feedback         | `./alert`, `./meter`, `./progress`, `./spinner`, `./status-dot`, `./toast`                                                                                                                               |
-| Form             | `./form`, `./field`, `./fieldset`, `./input`, `./input-group`, `./password-field`, `./textarea`, `./checkbox`, `./checkbox-group`, `./radio-group`, `./number-field`, `./select`, `./slider`, `./switch` |
-| Layout           | `./scroll-area`, `./separator`                                                                                                                                                                           |
-| Media            | `./avatar`                                                                                                                                                                                               |
-| Navigation       | `./breadcrumb`, `./file-tree`, `./pagination`, `./tabs`                                                                                                                                                  |
-| Overlay and menu | `./alert-dialog`, `./coachmark`, `./context-menu`, `./dialog`, `./drawer`, `./menu`, `./infotip`, `./popover`, `./preview-card`, `./tooltip`                                                             |
-| Search and pick  | `./autocomplete`, `./combobox`, `./select`, `./date-picker`, `./time-picker`, `./date-time-picker`, `./file-drop`                                                                                        |
+Every primitive is published as a kebab-case subpath matching its page slug (for example,
+`@langgenius/dify-ui/button`). Rather than duplicating the full catalog here, use the
+single-source-of-truth index for the complete list of available primitives and utilities:
 
-Utilities:
+- **Published package**: `docs/llms.txt` (generated from the documentation site for the installed version)
+- **Online**: [`llms.txt`][llms index] (`https://ui.langgenius.app/llms.txt`) or [ui.langgenius.app]
+- **Monorepo**: [`packages/dify-ui-docs`][docs site] (under [Components] and [Utilities]) and `package.json#exports`
 
-- `./direction-provider` exports Base UI `DirectionProvider` and `useDirection`. Set HTML `dir` as well for CSS layout; pickers propagate their resolved direction to their trigger and portaled content.
-- `./cn`, `./merge-props`, `./use-render`, `./use-merged-refs`, `./use-ref-with-init`, and `./use-media-query` export composition and React utilities. Each has a page under [Utilities].
+## Utilities
+
 - `./styles.css` provides design tokens, theme variables, the `dark` variant, and shared utilities.
+- `./direction-provider` exports Base UI `DirectionProvider` and `useDirection`. Set HTML `dir` as well for CSS layout; pickers propagate their resolved direction to their trigger and portaled content.
+- Composition and React helper subpaths (such as `./cn`, `./merge-props`, and `./use-render`) are listed in `docs/llms.txt`, [`llms.txt`][llms index], and [Utilities].
 
 ## Documentation
 
