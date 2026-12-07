@@ -63,13 +63,19 @@ Draft variables SHALL be visible only to the member who produced them and only t
 
 ### Requirement: List draft variables
 
-The system SHALL list the member's draft variables of an owner without values, in pages of 1 to 100 items (20 by default), with the total count. It SHALL also list, with values, the variables of one node, the system variables, and the conversation variables. Listing all variables SHALL require that the owner has a draft workflow.
+The system SHALL list the member's draft variables of an owner without values, in pages of 1 to 100 items (20 by default). The total count SHALL be returned with the first page only. It SHALL also list, with values, the variables of one node, the system variables, and the conversation variables. Listing all variables SHALL require that the owner has a draft workflow.
 
 #### Scenario: Paged list
 
 - **GIVEN** 25 draft variables for the member
+- **WHEN** the member lists page 1 with the default page size
+- **THEN** 20 variables are returned without values and the total is 25
+
+#### Scenario: Later pages carry no total
+
+- **GIVEN** 25 draft variables for the member
 - **WHEN** the member lists page 2 with the default page size
-- **THEN** 5 variables are returned without values and the total is 25
+- **THEN** 5 variables are returned without values and the total is empty
 
 #### Scenario: No draft workflow
 
@@ -83,7 +89,7 @@ The system SHALL list the member's draft variables of an owner without values, i
 
 #### Scenario: App conversation variables are created from defaults
 
-- **GIVEN** a chatflow draft that defines conversation variables the member has no draft values for
+- **GIVEN** an app draft that defines conversation variables the member has no draft values for
 - **WHEN** the member lists the conversation variables
 - **THEN** draft values are created from the defined defaults and returned
 
@@ -130,7 +136,7 @@ The system SHALL return one draft variable with its value. When the full value i
 
 - **GIVEN** a draft variable marked truncated whose stored-file record no longer exists
 - **WHEN** the member reads it
-- **THEN** the truncated value is returned without full-content details
+- **THEN** the request is rejected as invalid, stating that the stored value cannot be read
 
 ### Requirement: Edit a draft variable
 
@@ -176,17 +182,17 @@ The system SHALL let the member change the name, the value, or both of an editab
 
 ### Requirement: Reset a draft variable
 
-The system SHALL restore a draft variable to its source: a conversation variable to the default defined on the draft, a node variable to the output of the node's last run. When there is no source, the draft variable SHALL be removed and the response SHALL have no content.
+The system SHALL restore a draft variable to its source: a conversation variable to the default defined on the draft, a node or system variable to the output of the run that produced it. When there is no source, the draft variable SHALL be removed and the response SHALL have no content.
 
 #### Scenario: Node variable is restored
 
-- **GIVEN** an edited node variable whose node has a last run with that output
+- **GIVEN** an edited node variable whose producing run still has that output
 - **WHEN** the member resets it
 - **THEN** the variable is returned with the output value and is no longer marked edited
 
 #### Scenario: No source
 
-- **GIVEN** a node variable whose node has no last run, or a conversation variable no longer defined on the draft
+- **GIVEN** a node variable whose producing run or output no longer exists, or a conversation variable no longer defined on the draft
 - **WHEN** the member resets it
 - **THEN** the variable is removed and the response has no content
 

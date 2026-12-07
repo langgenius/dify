@@ -106,7 +106,6 @@ from services.errors.workflow_service import (
 from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
-from services.workflow.environment_variable_patch import merge_environment_variable_patch
 from services.workflow_ref_service import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
@@ -4576,17 +4575,6 @@ class TestWorkflowServiceCases:
                 assert node.title == "Human Input"
                 assert node.node_data is node_data
                 assert node.variable_pool is variable_pool
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        "upsert",
-        [_env("new-id", "TAKEN"), _env("other-id", "TAKEN")],
-        ids=["new id reuses a name", "rename onto another variable's name"],
-    )
-    def test_environment_patch_rejects_a_name_another_id_uses(upsert: StringVariable) -> None:
-        current = [_env("taken-id", "TAKEN"), _env("other-id", "OTHER")]
-        with pytest.raises(ValueError, match="Environment variable names must be unique"):
-            merge_environment_variable_patch(current, [upsert], [])
 
 
 """Tests for human-input delivery with a persisted draft workflow."""

@@ -1,14 +1,13 @@
 """Records and ports of the draft-variable capability.
 
 Nothing here knows which kind of owner (app, snippet, knowledge pipeline) a draft belongs to.
-Owner use cases resolve their owner first and pass its identifiers in a ``DraftVariableScope``.
+The service resolves the owner first and passes its identifiers in a ``DraftVariableScope``.
 """
 
 from dataclasses import dataclass
 from typing import Protocol
 
 from domain.workflow.draft_variables import DraftVariableGroup
-from machinery.context import RequestContext
 
 type DraftVariableJson = str | int | float | bool | dict[str, "DraftVariableJson"] | list["DraftVariableJson"] | None
 
@@ -20,21 +19,6 @@ class DraftVariablePatch:
     name: str | None
     value: object | None
 
-    @property
-    def is_empty(self) -> bool:
-        return self.name is None and self.value is None
-
-
-@dataclass(frozen=True, slots=True)
-class DraftOwner:
-    """An owner resolved inside the admitted workspace.
-
-    ``workflow_id`` is None when the owner has no draft workflow yet.
-    """
-
-    owner_id: str
-    workflow_id: str | None
-
 
 @dataclass(frozen=True, slots=True)
 class DraftVariableScope:
@@ -44,7 +28,7 @@ class DraftVariableScope:
     lists and are reported as not found when addressed by identifier.
     """
 
-    tenant_id: str
+    workspace_id: str
     owner_id: str
     user_id: str
     hidden_groups: frozenset[DraftVariableGroup] = frozenset()
@@ -164,7 +148,7 @@ class DraftVariableStore(Protocol):
         """Delete every variable of the member and owner, hidden groups included."""
         ...
 
-    def environment_variables(self, *, tenant_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
+    def environment_variables(self, *, workspace_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
         """Raise ``DraftWorkflowMissingError`` when the draft no longer exists."""
         ...
 
@@ -178,10 +162,15 @@ class DraftVariableStore(Protocol):
 
 
 class DraftOwnerReader(Protocol):
-    """Resolves an owner inside the caller's active workspace.
+    """Resolves an owner inside a workspace.
 
-    Implementations raise their owner area's not-found error when the owner does not exist in
-    that workspace or does not support draft variables.
+    Both methods raise their owner area's not-found error when the owner does not exist in
+    that workspace or does not support draft variables. Only operations that need the draft
+    workflow look it up, so the others cost one owner lookup.
     """
 
-    def find_draft_owner(self, context: RequestContext, owner_id: str) -> DraftOwner: ...
+    def require_draft_owner(self, *, workspace_id: str, owner_id: str) -> None: ...
+
+    def find_draft_workflow_id(self, *, workspace_id: str, owner_id: str) -> str | None:
+        """Identifier of the owner's draft workflow, or None when the owner has no draft yet."""
+        ...

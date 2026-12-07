@@ -18,15 +18,14 @@ from models.workflow import Workflow
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.app.draft_definition_contracts import (
     AppDraftDefinitionStore,
-    AppDraftMissingError,
     DraftDefinitionTarget,
-    InvalidVariableDefinitionError,
     VariableDefinition,
 )
+from services.app.draft_definition_errors import AppDraftMissingError, InvalidVariableDefinitionError
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
 
 
-class SQLAlchemyAppDraftDefinitions(AppDraftDefinitionStore):
+class SQLAlchemyAppDraftDefinitionRepository(AppDraftDefinitionStore):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
@@ -42,7 +41,7 @@ class SQLAlchemyAppDraftDefinitions(AppDraftDefinitionStore):
             _mark_edited(workflow, target)
             lock_new_workflow_upload_file_references(
                 session,
-                tenant_id=target.tenant_id,
+                tenant_id=target.workspace_id,
                 previous_payloads=(previous,),
                 current_payloads=(workflow._conversation_variables,),
             )
@@ -88,7 +87,7 @@ def _require_draft(session: Session, target: DraftDefinitionTarget, *, for_updat
     query = (
         select(Workflow)
         .where(
-            Workflow.tenant_id == target.tenant_id,
+            Workflow.tenant_id == target.workspace_id,
             Workflow.app_id == target.app_id,
             Workflow.version == Workflow.VERSION_DRAFT,
         )

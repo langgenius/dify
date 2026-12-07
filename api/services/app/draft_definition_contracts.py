@@ -8,38 +8,29 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from machinery.context import RequestContext
-from services.entities.app_entities import AppReference
-
 type VariableDefinition = Mapping[str, object]
-
-
-class DraftDefinitionRejectedError(Exception):
-    """The requested definitions cannot be stored on the draft."""
-
-
-class AppDraftMissingError(DraftDefinitionRejectedError):
-    def __init__(self) -> None:
-        super().__init__("No draft workflow found.")
-
-
-class InvalidVariableDefinitionError(DraftDefinitionRejectedError):
-    """A definition is malformed, or a patch is ambiguous or leaves duplicate names."""
 
 
 @dataclass(frozen=True, slots=True)
 class DraftDefinitionTarget:
     """The app whose draft is edited, inside the editor's workspace."""
 
-    tenant_id: str
+    workspace_id: str
     app_id: str
     editor_id: str
 
 
 class DraftDefinitionApps(Protocol):
-    """Raises ``ConsoleAppNotFoundError`` when the app is not visible in the caller's workspace."""
+    """Finds the app that holds a kind of variable definition, inside a workspace.
 
-    def get_reference(self, context: RequestContext, app_id: str) -> AppReference: ...
+    Only chatflows hold conversation variables; chatflows and workflows hold environment
+    variables. Both methods return the app identifier and raise ``ConsoleAppNotFoundError``
+    when the app does not exist in the workspace or is of a mode that does not hold that kind.
+    """
+
+    def find_conversation_variable_app(self, *, workspace_id: str, app_id: str) -> str: ...
+
+    def find_environment_variable_app(self, *, workspace_id: str, app_id: str) -> str: ...
 
 
 class AppDraftDefinitionStore(Protocol):

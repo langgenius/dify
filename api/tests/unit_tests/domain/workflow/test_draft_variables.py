@@ -1,8 +1,8 @@
-"""Vocabulary of draft-variable groups."""
+"""Vocabulary of draft-variable groups and owner kinds."""
 
 import pytest
 
-from domain.workflow.draft_variables import DraftVariableGroup
+from domain.workflow.draft_variables import DraftOwnerKind, DraftVariableGroup
 
 
 @pytest.mark.parametrize(
@@ -24,3 +24,15 @@ def test_only_reserved_groups_have_a_node_identifier() -> None:
     assert DraftVariableGroup.NODE.reserved_node_id is None
     assert DraftVariableGroup.SYSTEM.reserved_node_id == "sys"
     assert DraftVariableGroup.CONVERSATION.reserved_node_id == "conversation"
+
+
+def test_a_snippet_hides_system_and_conversation_variables() -> None:
+    assert DraftOwnerKind.SNIPPET.hidden_groups == {DraftVariableGroup.SYSTEM, DraftVariableGroup.CONVERSATION}
+    assert DraftOwnerKind.APP.hidden_groups == frozenset()
+    assert DraftOwnerKind.PIPELINE.hidden_groups == frozenset()
+
+
+def test_only_apps_list_conversation_variables_that_were_never_run() -> None:
+    assert DraftOwnerKind.APP.lists_defined_conversation_variables
+    assert not DraftOwnerKind.SNIPPET.lists_defined_conversation_variables
+    assert not DraftOwnerKind.PIPELINE.lists_defined_conversation_variables

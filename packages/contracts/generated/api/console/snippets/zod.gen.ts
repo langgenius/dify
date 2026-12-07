@@ -220,7 +220,7 @@ export const zWorkflowDraftVariableUpdatePayload = z.object({
 /**
  * ConflictError
  *
- * The variable type changed while you were editing. Refresh and try again.
+ * The resource changed while the request was being processed. Please retry.
  */
 export const zConflictError = zErrorResponse.and(
   z.object({

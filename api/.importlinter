@@ -138,7 +138,7 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.app_model_config
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
-    core.app.apps.pipeline.pipeline_generator -> services.rag_pipeline.rag_pipeline_task_proxy
+    core.app.apps.pipeline.pipeline_generator -> services
     core.app.apps.pipeline.pipeline_generator -> services.data_source.provider_service
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
     core.app.apps.workflow.app_generator -> controllers.console.app.workflow
@@ -2441,15 +2441,11 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
-[importlinter:contract:draft-variable-application-boundary]
-name = Draft-variable capability and its owner use cases are framework and persistence neutral
+[importlinter:contract:draft-variable-service-boundary]
+name = Draft-variable service, contracts and errors are framework and persistence neutral
 type = forbidden
 source_modules =
-    domain.workflow.draft_variables
     services.workflow.draft_variables
-    services.app.draft_variables
-    services.snippet.draft_variables
-    services.rag_pipeline.draft_variables
 forbidden_modules =
     configs
     controllers
@@ -2464,10 +2460,10 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:console-draft-variable-controller-boundary]
-name = Console draft-variable controllers reach the capability only through owner use cases
+name = Console draft-variable controllers reach persistence only through the composition root
 type = forbidden
 source_modules =
-    controllers.console.draft_variable_transport
+    controllers.console.draft_variable_admission
     controllers.console.app.workflow_draft_variable
     controllers.console.snippets.snippet_workflow_draft_variable
     controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable
@@ -2476,75 +2472,28 @@ forbidden_modules =
     extensions.ext_database
     models
     repositories
-    services.workflow.draft_variables.editing
-    services.workflow.draft_variables.owner_use_cases
     services.workflow_draft_variable_service
     sqlalchemy
 # The composition root (extensions.ext_application_services) wires repositories,
 # so only direct imports are checked here.
 allow_indirect_imports = True
 
-[importlinter:contract:app-draft-variable-owner-boundary]
-name = App draft-variable controller calls only the App use case
+[importlinter:contract:app-draft-definition-service-boundary]
+name = App draft definition service, contracts and errors are framework and persistence neutral
 type = forbidden
 source_modules =
-    controllers.console.app.workflow_draft_variable
-forbidden_modules =
-    services.rag_pipeline.draft_variables
-    services.snippet.draft_variables
-allow_indirect_imports = True
-
-[importlinter:contract:snippet-draft-variable-owner-boundary]
-name = Snippet draft-variable controller calls only the Snippet use case
-type = forbidden
-source_modules =
-    controllers.console.snippets.snippet_workflow_draft_variable
-forbidden_modules =
-    services.app.draft_variables
-    services.rag_pipeline.draft_variables
-allow_indirect_imports = True
-
-[importlinter:contract:pipeline-draft-variable-owner-boundary]
-name = Pipeline draft-variable controller calls only the Pipeline use case
-type = forbidden
-source_modules =
-    controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable
-forbidden_modules =
-    services.app.draft_variables
-    services.snippet.draft_variables
-allow_indirect_imports = True
-
-[importlinter:contract:draft-variable-persistence-boundary]
-name = Draft-variable persistence depends on contracts and errors rather than use-case modules
-type = forbidden
-source_modules =
-    repositories.workflow.draft_variable_repository
-    repositories.snippet.draft_owner_repository
-    repositories.app.draft_definition_repository
-forbidden_modules =
-    controllers
-    services.app.draft_definitions
-    services.app.draft_variables
-    services.rag_pipeline.draft_variables
-    services.snippet.draft_variables
-    services.workflow.draft_variables.editing
-    services.workflow.draft_variables.owner_use_cases
-allow_indirect_imports = True
-
-[importlinter:contract:app-draft-definition-boundary]
-name = App draft definition use case and contracts do not import frameworks, persistence or transport
-type = forbidden
-source_modules =
-    services.app.draft_definitions
+    services.app.draft_definition_service
     services.app.draft_definition_contracts
+    services.app.draft_definition_errors
     services.workflow.environment_variable_patch
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
+    models
     repositories
     sqlalchemy
     tasks
     werkzeug
-allow_indirect_imports = True

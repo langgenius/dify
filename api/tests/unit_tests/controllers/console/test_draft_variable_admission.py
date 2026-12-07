@@ -183,6 +183,7 @@ class _Harness:
         node_id: str = "llm",
         user_id: str | None = None,
         editable: bool = True,
+        file_id: str | None = None,
     ) -> str:
         variable = WorkflowDraftVariable.new_node_variable(
             app_id=owner_id,
@@ -192,6 +193,7 @@ class _Harness:
             value=value,
             node_execution_id=str(uuid4()),
             editable=editable,
+            file_id=file_id,
         )
         return self._add(variable)
 
@@ -454,6 +456,19 @@ def test_editing_a_read_only_variable_is_an_invalid_request(harness: _Harness, o
 
     assert (response.status_code, response.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
     assert response.get_json()["message"] == f"variable not support updating, id={variable_id}"
+
+
+@_each_owner
+def test_a_variable_whose_stored_full_content_is_gone_is_an_invalid_request(harness: _Harness, owner: _Owner) -> None:
+    owner_id = harness.create_owner(owner)
+    variable_id = harness.add_variable(owner_id, StringSegment(value="tr..."), file_id=str(uuid4()))
+
+    response = harness.request("GET", owner, owner_id, f"variables/{variable_id}")
+
+    assert (response.status_code, response.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
+    assert response.get_json()["message"] == (
+        f"The stored value of the variable cannot be read, id={variable_id}: the record of its full content is missing"
+    )
 
 
 @_each_owner

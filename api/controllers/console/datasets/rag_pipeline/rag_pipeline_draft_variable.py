@@ -6,14 +6,13 @@ from uuid import UUID
 from flask import Response
 from flask_restx import Resource
 
-from controllers.common.errors import InvalidArgumentError, NotFoundError
+from controllers.common.errors import ConflictError, InvalidArgumentError, NotFoundError
 from controllers.common.rbac import DatasetByPipeline, RBACCheck
 from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.app.error import DraftWorkflowNotExist, SecretVariableResetUnsupportedHTTPError
 from controllers.console.datasets.error import PipelineNotFoundError
-from controllers.console.draft_variable_transport import (
-    DraftVariableChangedHTTPError,
+from controllers.console.draft_variable_admission import (
     WorkflowDraftVariableListQuery,
     WorkflowDraftVariableUpdatePayload,
     draft_variable_admission,
@@ -35,8 +34,8 @@ from fields.workflow_draft_variable_fields import (
 from libs.external_api import error_responses
 from machinery.context import RequestContext
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.rag_pipeline.draft_variables import PipelineDraftVariables
 from services.workflow.draft_variables.errors import DraftWorkflowMissingError
+from services.workflow.draft_variables.service import DraftVariableService
 
 _pipeline_editor = draft_variable_admission(
     rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()),),
@@ -46,7 +45,7 @@ _pipeline_editor = draft_variable_admission(
 )
 
 
-def _draft_variables() -> PipelineDraftVariables:
+def _draft_variables() -> DraftVariableService:
     return application_services().draft_variables.pipelines
 
 
@@ -62,15 +61,17 @@ class RagPipelineVariableCollectionApi(Resource):
     @_pipeline_editor
     @model_validate(WorkflowDraftVariableListQuery)
     def get(
-        self, req_data: WorkflowDraftVariableListQuery, context: RequestContext, pipeline_id: UUID
+        self, req_data: WorkflowDraftVariableListQuery, request_context: RequestContext, pipeline_id: UUID
     ) -> dict[str, Any]:
         """List the member's draft variables without values."""
-        return dump_page(_draft_variables().page(context, str(pipeline_id), page=req_data.page, limit=req_data.limit))
+        return dump_page(
+            _draft_variables().page(request_context, str(pipeline_id), page=req_data.page, limit=req_data.limit)
+        )
 
     @console_ns.response(204, "Workflow variables deleted successfully")
     @_pipeline_editor
-    def delete(self, context: RequestContext, pipeline_id: UUID) -> Response:
-        _draft_variables().delete_all(context, str(pipeline_id))
+    def delete(self, request_context: RequestContext, pipeline_id: UUID) -> Response:
+        _draft_variables().delete_all(request_context, str(pipeline_id))
         return no_content()
 
 
@@ -83,30 +84,30 @@ class RagPipelineNodeVariableCollectionApi(Resource):
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
     @_pipeline_editor
-    def get(self, context: RequestContext, pipeline_id: UUID, node_id: str) -> dict[str, Any]:
-        return dump_variables(_draft_variables().list_node(context, str(pipeline_id), node_id))
+    def get(self, request_context: RequestContext, pipeline_id: UUID, node_id: str) -> dict[str, Any]:
+        return dump_variables(_draft_variables().list_node(request_context, str(pipeline_id), node_id))
 
     @error_responses(InvalidArgumentError)
     @console_ns.response(204, "Node variables deleted successfully")
     @_pipeline_editor
-    def delete(self, context: RequestContext, pipeline_id: UUID, node_id: str) -> Response:
-        _draft_variables().delete_node(context, str(pipeline_id), node_id)
+    def delete(self, request_context: RequestContext, pipeline_id: UUID, node_id: str) -> Response:
+        _draft_variables().delete_node(request_context, str(pipeline_id), node_id)
         return no_content()
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/variables/<uuid:variable_id>")
 class RagPipelineVariableApi(Resource):
-    @error_responses(NotFoundError)
+    @error_responses(NotFoundError, InvalidArgumentError)
     @console_ns.response(
         200,
         "Variable retrieved successfully",
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @_pipeline_editor
-    def get(self, context: RequestContext, pipeline_id: UUID, variable_id: UUID) -> dict[str, Any]:
-        return dump_variable(_draft_variables().get(context, str(pipeline_id), str(variable_id)))
+    def get(self, request_context: RequestContext, pipeline_id: UUID, variable_id: UUID) -> dict[str, Any]:
+        return dump_variable(_draft_variables().get(request_context, str(pipeline_id), str(variable_id)))
 
-    @error_responses(NotFoundError, InvalidArgumentError, DraftVariableChangedHTTPError)
+    @error_responses(NotFoundError, InvalidArgumentError, ConflictError)
     @console_ns.response(
         200,
         "Variable updated successfully",
@@ -118,7 +119,7 @@ class RagPipelineVariableApi(Resource):
     def patch(
         self,
         req_data: WorkflowDraftVariableUpdatePayload,
-        context: RequestContext,
+        request_context: RequestContext,
         pipeline_id: UUID,
         variable_id: UUID,
     ) -> dict[str, Any]:
@@ -129,14 +130,14 @@ class RagPipelineVariableApi(Resource):
         a file-list variable takes a list of them.
         """
         return dump_variable(
-            _draft_variables().update(context, str(pipeline_id), str(variable_id), req_data.to_patch())
+            _draft_variables().update(request_context, str(pipeline_id), str(variable_id), req_data.to_patch())
         )
 
     @error_responses(NotFoundError)
     @console_ns.response(204, "Variable deleted successfully")
     @_pipeline_editor
-    def delete(self, context: RequestContext, pipeline_id: UUID, variable_id: UUID) -> Response:
-        _draft_variables().delete(context, str(pipeline_id), str(variable_id))
+    def delete(self, request_context: RequestContext, pipeline_id: UUID, variable_id: UUID) -> Response:
+        _draft_variables().delete(request_context, str(pipeline_id), str(variable_id))
         return no_content()
 
 
@@ -150,23 +151,24 @@ class RagPipelineVariableResetApi(Resource):
     )
     @console_ns.response(204, "Variable reset (no content)")
     @_pipeline_editor
-    def put(self, context: RequestContext, pipeline_id: UUID, variable_id: UUID) -> dict[str, Any] | Response:
+    def put(self, request_context: RequestContext, pipeline_id: UUID, variable_id: UUID) -> dict[str, Any] | Response:
         try:
-            return dump_reset(_draft_variables().reset(context, str(pipeline_id), str(variable_id)))
+            return dump_reset(_draft_variables().reset(request_context, str(pipeline_id), str(variable_id)))
         except DraftWorkflowMissingError as error:
             raise NotFoundError(f"Draft workflow not found, pipeline_id={pipeline_id}") from error
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/system-variables")
 class RagPipelineSystemVariableCollectionApi(Resource):
+    @error_responses(InvalidArgumentError)
     @console_ns.response(
         200,
         "System variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
     @_pipeline_editor
-    def get(self, context: RequestContext, pipeline_id: UUID) -> dict[str, Any]:
-        return dump_variables(_draft_variables().list_system(context, str(pipeline_id)))
+    def get(self, request_context: RequestContext, pipeline_id: UUID) -> dict[str, Any]:
+        return dump_variables(_draft_variables().list_system(request_context, str(pipeline_id)))
 
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/environment-variables")
@@ -178,5 +180,5 @@ class RagPipelineEnvironmentVariableCollectionApi(Resource):
         console_ns.models[EnvironmentVariableListResponse.__name__],
     )
     @_pipeline_editor
-    def get(self, context: RequestContext, pipeline_id: UUID) -> dict[str, Any]:
-        return dump_environment_variables(_draft_variables().environment_variables(context, str(pipeline_id)))
+    def get(self, request_context: RequestContext, pipeline_id: UUID) -> dict[str, Any]:
+        return dump_environment_variables(_draft_variables().environment_variables(request_context, str(pipeline_id)))

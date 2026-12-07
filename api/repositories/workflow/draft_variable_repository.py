@@ -5,7 +5,8 @@ writes lock the variable row so edits, resets and reruns of the same variable ar
 Stored files of offloaded values are removed only after the deleting transaction commits.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+import logging
+from collections.abc import Mapping, Sequence
 from typing import Any, override
 
 from sqlalchemy import ColumnElement, delete, func, orm, select
@@ -53,13 +54,16 @@ from services.workflow.draft_variables.errors import (
     DraftWorkflowMissingError,
     InvalidDraftVariableValueError,
     SecretDraftVariableResetError,
+    UnreadableDraftVariableError,
 )
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
+
+logger = logging.getLogger(__name__)
 
 _ENVIRONMENT_VARIABLE_TYPE = "env"
 
 
-class SQLAlchemyDraftVariableStore(DraftVariableStore):
+class SQLAlchemyDraftVariableRepository(DraftVariableStore):
     def __init__(
         self,
         *,
@@ -67,13 +71,11 @@ class SQLAlchemyDraftVariableStore(DraftVariableStore):
         node_executions: DifyAPIWorkflowNodeExecutionRepository,
         file_access: FileAccessControllerProtocol,
         storage: Storage,
-        delete_stored_file: Callable[[str], None],
     ) -> None:
         self._session_factory = session_factory
         self._node_executions = node_executions
         self._file_access = file_access
         self._storage = storage
-        self._delete_stored_file = delete_stored_file
 
     @override
     def page(self, scope: DraftVariableScope, *, page: int, limit: int) -> DraftVariablePage:
@@ -125,17 +127,17 @@ class SQLAlchemyDraftVariableStore(DraftVariableStore):
             if patch.name is not None:
                 variable.set_name(patch.name)
             if patch.value is not None:
-                variable.set_value(self._parse(scope.tenant_id, variable.value_type, patch.value))
+                variable.set_value(self._parse(scope.workspace_id, variable.value_type, patch.value))
             variable.last_edited_at = naive_utc_now()
             session.flush()
-            _lock_introduced_upload_files(session, scope.tenant_id, variable, previous)
+            _lock_introduced_upload_files(session, scope.workspace_id, variable, previous)
             return _detail(variable, session)
 
     @override
     def reset(self, scope: DraftVariableScope, variable_id: str, *, workflow_id: str) -> DraftVariableDetail | None:
         removed_files: list[str] = []
         with self._session_factory.begin() as session:
-            workflow = _require_workflow(session, tenant_id=scope.tenant_id, workflow_id=workflow_id)
+            workflow = _require_workflow(session, tenant_id=scope.workspace_id, workflow_id=workflow_id)
             variable = _require(session, scope, variable_id, for_update=True)
             group = DraftVariableGroup.of_node_id(variable.node_id)
             if group is DraftVariableGroup.SYSTEM and not is_system_variable_editable(variable.name):
@@ -151,7 +153,7 @@ class SQLAlchemyDraftVariableStore(DraftVariableStore):
                 detail = None
             else:
                 session.flush()
-                _lock_introduced_upload_files(session, scope.tenant_id, variable, previous)
+                _lock_introduced_upload_files(session, scope.workspace_id, variable, previous)
                 detail = _detail(variable, session)
         self._remove_stored_files(removed_files)
         return detail
@@ -186,7 +188,7 @@ class SQLAlchemyDraftVariableStore(DraftVariableStore):
     @override
     def fill_conversation_defaults(self, scope: DraftVariableScope, *, workflow_id: str) -> None:
         with self._session_factory.begin() as session:
-            workflow = _require_workflow(session, tenant_id=scope.tenant_id, workflow_id=workflow_id)
+            workflow = _require_workflow(session, tenant_id=scope.workspace_id, workflow_id=workflow_id)
             if workflow.app_id != scope.owner_id:
                 raise DraftWorkflowMissingError
             # The runtime writes the same rows before a debug run; its batch upsert is the single writer.
@@ -195,9 +197,9 @@ class SQLAlchemyDraftVariableStore(DraftVariableStore):
             )
 
     @override
-    def environment_variables(self, *, tenant_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
+    def environment_variables(self, *, workspace_id: str, workflow_id: str) -> tuple[EnvironmentVariableView, ...]:
         with self._session_factory() as session:
-            workflow = _require_workflow(session, tenant_id=tenant_id, workflow_id=workflow_id)
+            workflow = _require_workflow(session, tenant_id=workspace_id, workflow_id=workflow_id)
             return tuple(
                 EnvironmentVariableView(
                     id=variable.id,
@@ -276,8 +278,13 @@ class SQLAlchemyDraftVariableStore(DraftVariableStore):
         return True
 
     def _remove_stored_files(self, storage_keys: Sequence[str]) -> None:
+        """Best effort: the variables are already deleted and committed, so an orphaned object is only logged."""
         for key in storage_keys:
-            self._delete_stored_file(key)
+            try:
+                self._storage.delete(key)
+            except Exception:
+                # Storage backends share no error base; any failure here must not fail the request.
+                logger.exception("Failed to remove the stored value of a deleted draft variable, key=%s", key)
 
 
 class _StoredValue:
@@ -365,9 +372,18 @@ def _delete_variable(session: Session, variable: WorkflowDraftVariable) -> list[
         .where(WorkflowDraftVariableFile.id == variable.file_id)
     )
     if variable_file is None:
+        logger.warning(
+            "Associated WorkflowDraftVariableFile not found, draft_var_id=%s, file_id=%s", variable.id, variable.file_id
+        )
         return []
     upload_file = variable_file.upload_file
     if upload_file is None:
+        logger.warning(
+            "Associated UploadFile not found, draft_var_id=%s, file_id=%s, upload_file_id=%s",
+            variable.id,
+            variable.file_id,
+            variable_file.upload_file_id,
+        )
         session.delete(variable_file)
         return []
     session.delete(upload_file)
@@ -407,9 +423,11 @@ def _detail(variable: WorkflowDraftVariable, session: Session) -> DraftVariableD
 
 
 def _offloaded_content(variable: WorkflowDraftVariable) -> OffloadedContent | None:
-    variable_file = variable.variable_file if variable.is_truncated() else None
-    if variable_file is None:
+    if not variable.is_truncated():
         return None
+    variable_file = variable.variable_file
+    if variable_file is None:
+        raise UnreadableDraftVariableError(variable.id, "the record of its full content is missing")
     return OffloadedContent(
         upload_file_id=variable_file.upload_file_id,
         size_bytes=variable_file.size,
@@ -427,30 +445,42 @@ def _decoded_value(variable: WorkflowDraftVariable, session: Session) -> DraftVa
         case ArrayFileSegment():
             for file in value.value:
                 file.remote_url = file.generate_url()
-    return _to_json_value(value)
+    try:
+        return _to_json_value(value)
+    except TypeError as error:
+        raise UnreadableDraftVariableError(variable.id, str(error)) from error
 
 
 def _to_json_value(value: object) -> DraftVariableJson:
-    """Flatten segments and nested file metadata into plain JSON values."""
+    """Flatten segments and nested file metadata into plain JSON values.
+
+    Raise ``TypeError`` for anything JSON cannot carry instead of turning it into text.
+    """
     match value:
         case Segment():
             return _to_json_value(value.value)
         case File():
             return value.model_dump(mode="json")
         case dict():
-            return {str(key): _to_json_value(item) for key, item in value.items()}
+            return {_json_key(key): _to_json_value(item) for key, item in value.items()}
         case list() | tuple():
             return [_to_json_value(item) for item in value]
         case str() | int() | float() | bool() | None:
             return value
         case _:
-            return str(value)
+            raise TypeError(f"a value of type {type(value).__name__} is not JSON")
+
+
+def _json_key(key: object) -> str:
+    if not isinstance(key, str):
+        raise TypeError(f"an object key of type {type(key).__name__} is not JSON")
+    return key
 
 
 def find_draft_workflow_id(
     session: Session, *, tenant_id: str, owner_id: str, kind: WorkflowKind | None = None
 ) -> str | None:
-    """Identifier of the owner's draft workflow, for owner repositories that resolve a ``DraftOwner``."""
+    """Identifier of the owner's draft workflow, for the owner repositories."""
     statement = select(Workflow.id).where(
         Workflow.tenant_id == tenant_id,
         Workflow.app_id == owner_id,

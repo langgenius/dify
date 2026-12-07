@@ -37,6 +37,13 @@ class InvalidDraftVariableValueError(DraftVariableError):
     """The submitted value does not fit the variable's type or references files the workspace cannot use."""
 
 
+class UnreadableDraftVariableError(DraftVariableError):
+    """The stored data of the variable is inconsistent and cannot be returned."""
+
+    def __init__(self, variable_id: str, reason: str) -> None:
+        super().__init__(f"The stored value of the variable cannot be read, id={variable_id}: {reason}")
+
+
 class DraftVariableTypeChangedError(DraftVariableError):
     """A rerun changed the variable's type between the member's read and the write."""
 

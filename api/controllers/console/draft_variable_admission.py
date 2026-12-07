@@ -1,8 +1,8 @@
-"""Transport pieces shared by the draft-variable endpoints of apps, snippets and knowledge pipelines.
+"""Admission shared by the draft-variable endpoints of apps, snippets and knowledge pipelines.
 
-Holds only protocol concerns: request models, the editor role set, the translation of the
-draft-variable capability's errors into HTTP errors, and response serialization. Each owner's
-controller adds its own admission and its own owner-not-found translation.
+Holds only protocol concerns: the editor admission with the translation of the draft-variable
+capability's errors into HTTP errors, the request models, and response serialization. Each
+owner's controller supplies its own RBAC checks and its own owner-not-found translation.
 """
 
 from collections.abc import Callable, Sequence
@@ -13,7 +13,7 @@ from typing import Any, Concatenate
 from flask import Response
 from pydantic import BaseModel, Field
 
-from controllers.common.errors import InvalidArgumentError, NotFoundError
+from controllers.common.errors import ConflictError, InvalidArgumentError, NotFoundError
 from controllers.common.rbac import RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -47,6 +47,7 @@ from services.workflow.draft_variables.errors import (
     InvalidDraftVariableValueError,
     ReservedNodeIdError,
     SecretDraftVariableResetError,
+    UnreadableDraftVariableError,
 )
 
 DRAFT_EDITOR_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
@@ -77,12 +78,6 @@ register_response_schema_models(
 )
 
 
-class DraftVariableChangedHTTPError(BaseHTTPException):
-    error_code = "conflict"
-    description = "The variable type changed while you were editing. Refresh and try again."
-    code = HTTPStatus.CONFLICT
-
-
 def draft_variable_admission[T, **P, R](
     *,
     rbac_checks: Sequence[RBACCheck] | None,
@@ -100,9 +95,9 @@ def draft_variable_admission[T, **P, R](
         view: Callable[Concatenate[T, RequestContext, P], R],
     ) -> Callable[Concatenate[T, P], R | Response]:
         @wraps(view)
-        def translated(self: T, context: RequestContext, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        def translated(self: T, request_context: RequestContext, /, *args: P.args, **kwargs: P.kwargs) -> R:
             try:
-                return view(self, context, *args, **kwargs)
+                return view(self, request_context, *args, **kwargs)
             except owner_not_found as error:
                 raise owner_http_error(error) from error
             except DraftWorkflowMissingError as error:
@@ -110,7 +105,7 @@ def draft_variable_admission[T, **P, R](
             except DraftVariableNotFoundError as error:
                 raise NotFoundError(description=str(error)) from error
             except DraftVariableTypeChangedError as error:
-                raise DraftVariableChangedHTTPError() from error
+                raise ConflictError(description=str(error)) from error
             except SecretDraftVariableResetError as error:
                 raise SecretVariableResetUnsupportedHTTPError() from error
             except (
@@ -118,6 +113,7 @@ def draft_variable_admission[T, **P, R](
                 InvalidDraftVariableValueError,
                 DraftVariableNotEditableError,
                 DraftVariableResetError,
+                UnreadableDraftVariableError,
             ) as error:
                 raise InvalidArgumentError(description=str(error)) from error
 

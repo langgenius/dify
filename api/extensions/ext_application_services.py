@@ -968,7 +968,7 @@ def build_application_services(
         draft_variables=build_draft_variable_services(
             database_client=database_client,
             app_owners=console_apps,
-            app_references=console_apps,
+            definition_apps=console_apps,
             node_executions=workflow_node_execution_repository,
             storage=storage,
         ),
