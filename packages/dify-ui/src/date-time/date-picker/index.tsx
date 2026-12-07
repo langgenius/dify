@@ -70,8 +70,8 @@ type ContextValue = Omit<
   commit: (value: string | null, details: DatePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useDatePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('DatePicker parts require DatePicker.')
   return context
 }
@@ -124,7 +124,7 @@ function DatePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -148,7 +148,7 @@ function DatePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type DatePickerTriggerProps = PickerTriggerProps
@@ -171,7 +171,7 @@ function DatePickerIcon(props: DatePickerIconProps) {
 const DatePickerLabel = PickerLabel
 const DatePickerValue = PickerValue
 function DatePickerContent(props: DatePickerContentProps) {
-  const { value, labels } = useContext()
+  const { value, labels } = useDatePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={value ?? ''} />
@@ -179,7 +179,15 @@ function DatePickerContent(props: DatePickerContentProps) {
   )
 }
 function Session() {
-  const { value, commit, locale = enUS, minDate, maxDate, isDateUnavailable, labels } = useContext()
+  const {
+    value,
+    commit,
+    locale = enUS,
+    minDate,
+    maxDate,
+    isDateUnavailable,
+    labels,
+  } = useDatePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [displayMonth, setDisplayMonth] = React.useState(() =>
     getInitialMonth(value ?? formatDateValue(new Date()), minDate, maxDate),

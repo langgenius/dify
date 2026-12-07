@@ -211,7 +211,5 @@ export const difyUiComponentReactOverride = {
         additionalHooks: 'useIsoLayoutEffect',
       },
     ],
-    'eslint-react/no-context-provider': 'off',
-    'eslint-react/no-use-context': 'off',
   },
 } satisfies OxlintOverride
