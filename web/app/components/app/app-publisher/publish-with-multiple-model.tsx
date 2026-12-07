@@ -6,7 +6,6 @@ import type { FC } from 'react'
 import type { ModelAndParameter } from '../configuration/debug/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -68,7 +67,7 @@ const PublishWithMultipleModel: FC<PublishWithMultipleModelProps> = ({
       >
         <>
           {t(($) => $['operation.applyConfig'], { ns: 'appDebug' })}
-          <RiArrowDownSLine className="size-3" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
         </>
       </MenuTrigger>
       <MenuContent className="w-[288px]">

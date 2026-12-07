@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine, RiSparklingFill } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +36,10 @@ const PromptToast = ({ message, className }: Props) => {
     >
       <div className="my-3 flex h-4 items-center justify-between pe-3">
         <div className="flex items-center space-x-1">
-          <RiSparklingFill className="size-3.5 text-components-input-border-active-prompt-1" />
+          <span
+            aria-hidden="true"
+            className="i-ri-sparkling-fill size-3.5 text-components-input-border-active-prompt-1"
+          />
           <span className={cn(s.optimizationNoteText, 'system-xs-semibold-uppercase')}>
             {t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
           </span>
@@ -49,7 +51,10 @@ const PromptToast = ({ message, className }: Props) => {
           className="flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={toggleFold}
         >
-          <RiArrowDownSLine className={cn('size-4', isFold && '-rotate-90')} aria-hidden />
+          <span
+            aria-hidden="true"
+            className={cn('i-ri-arrow-down-s-line size-4', isFold && '-rotate-90')}
+          />
         </button>
       </div>
       {!isFold && (

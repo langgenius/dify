@@ -1,12 +1,6 @@
 import type { AppType } from '@/app/components/apps/app-type'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  RiArrowDownSLine,
-  RiCloseCircleFill,
-  RiExchange2Fill,
-  RiFilter3Line,
-} from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_TYPES } from '@/app/components/apps/app-type'
@@ -44,7 +38,10 @@ const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
             className="group absolute inset-e-2 top-1/2 size-4 -translate-y-1/2"
             onClick={() => onChange([])}
           >
-            <RiCloseCircleFill className="size-3.5 text-text-quaternary group-hover:text-text-tertiary" />
+            <span
+              aria-hidden="true"
+              className="i-ri-close-circle-fill size-3.5 text-text-quaternary group-hover:text-text-tertiary"
+            />
           </button>
         )}
         <PopoverContent
@@ -129,7 +126,7 @@ export const AppTypeIcon = React.memo(
     if (type === 'workflow') {
       return (
         <div style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-indigo-solid')}>
-          <RiExchange2Fill className={iconClassNames} />
+          <span aria-hidden="true" className={cn('i-ri-exchange-2-fill', iconClassNames)} />
         </div>
       )
     }
@@ -155,11 +152,11 @@ function AppTypeSelectTrigger({ values }: { readonly values: AppSelectorProps['v
   if (!values || values.length === 0) {
     return (
       <div className={cn('flex h-8 items-center justify-between gap-1')}>
-        <RiFilter3Line className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-filter-3-line size-4 text-text-tertiary" />
         <div className="min-w-16.25 grow text-center system-sm-medium text-text-tertiary">
           {t(($) => $['typeSelector.all'], { ns: 'app' })}
         </div>
-        <RiArrowDownSLine className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
       </div>
     )
   }

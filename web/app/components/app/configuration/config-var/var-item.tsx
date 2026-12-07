@@ -4,7 +4,6 @@ import type { IInputTypeIconProps } from './input-type-icon'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine, RiDraggable, RiEditLine } from '@remixicon/react'
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -64,7 +63,7 @@ const VarItem: FC<ItemProps> = ({
           aria-label={dragHandleProps?.['aria-label'] ?? name}
           className="handle pointer-events-none absolute inset-s-1.5 cursor-grab opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 aria-pressed:bg-state-accent-hover"
         >
-          <RiDraggable aria-hidden="true" className="size-4 text-text-tertiary" />
+          <span aria-hidden="true" className="i-ri-draggable size-4 text-text-tertiary" />
         </IconButton>
       )}
       <div className="flex w-0 grow items-center">
@@ -88,7 +87,7 @@ const VarItem: FC<ItemProps> = ({
               className="me-1 flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-black/5 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
               onClick={onEdit}
             >
-              <RiEditLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span aria-hidden="true" className="i-ri-edit-line size-4 text-text-tertiary" />
             </button>
             <button
               type="button"
@@ -100,7 +99,7 @@ const VarItem: FC<ItemProps> = ({
               onMouseLeave={() => setIsDeleting(false)}
               onBlur={() => setIsDeleting(false)}
             >
-              <RiDeleteBinLine className="size-4" aria-hidden="true" />
+              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
             </button>
           </div>
         )}

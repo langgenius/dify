@@ -4,7 +4,6 @@ import type { FC } from 'react'
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { PromptItem, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -160,7 +159,7 @@ const Prompt: FC<IPromptProps> = ({
       {modelModeType === ModelModeType.chat &&
         (currentAdvancedPrompt as PromptItem[]).length < MAX_PROMPT_MESSAGE_LENGTH && (
           <Button onClick={handleAddMessage} className="mt-3 w-full">
-            <RiAddLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             <div>{t(($) => $['promptMode.operation.addMessage'], { ns: 'appDebug' })}</div>
           </Button>
         )}
