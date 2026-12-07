@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, RefObject } from 'react'
+import type { RefObject } from 'react'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
@@ -10,7 +10,7 @@ import { editorResourceKindAtom } from '@/app/components/workflow/editor-resourc
 import { useStore } from '@/app/components/workflow/store/workflow'
 import VarReferenceVars from './var-reference-vars'
 
-type Props = Readonly<{
+type Props = {
   searchInputRef?: RefObject<HTMLInputElement | null>
   vars: NodeOutPutVar[]
   popupFor?: 'assigned' | 'toAssigned'
@@ -18,8 +18,8 @@ type Props = Readonly<{
   itemWidth?: number
   isSupportFileVar?: boolean
   preferSchemaType?: boolean
-}>
-const VarReferencePopup: FC<Props> = ({
+}
+const VarReferencePopup = ({
   searchInputRef,
   vars,
   popupFor,
@@ -27,7 +27,7 @@ const VarReferencePopup: FC<Props> = ({
   itemWidth,
   isSupportFileVar = true,
   preferSchemaType,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'] as const)
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const showManageRagInputFields = resourceKind === 'knowledge-pipeline'

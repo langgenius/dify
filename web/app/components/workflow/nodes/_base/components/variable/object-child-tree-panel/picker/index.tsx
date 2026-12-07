@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,23 +6,23 @@ import { useHover } from 'ahooks'
 import { memo, useRef } from 'react'
 import Field from './field'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   root: { nodeId?: string; nodeName?: string; attrName: string; attrAlias?: string }
   payload: StructuredOutput
   readonly?: boolean
   onSelect?: (valueSelector: ValueSelector) => void
   onHovering?: (value: boolean) => void
-}>
+}
 
-export const PickerPanelMain: FC<Props> = ({
+export const PickerPanelMain = ({
   className,
   root,
   payload,
   readonly,
   onHovering,
   onSelect,
-}) => {
+}: Props) => {
   const ref = useRef<HTMLDivElement>(null)
   useHover(ref, {
     onChange: (hovering) => {
@@ -74,7 +73,7 @@ export const PickerPanelMain: FC<Props> = ({
   )
 }
 
-const PickerPanel: FC<Props> = ({ className, ...props }) => {
+const PickerPanel = ({ className, ...props }: Props) => {
   return (
     <div
       className={cn(

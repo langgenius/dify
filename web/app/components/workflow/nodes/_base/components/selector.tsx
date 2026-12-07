@@ -1,5 +1,5 @@
 'use client'
-import type { FC, JSX } from 'react'
+import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useClickAway } from 'ahooks'
 import { memo, useRef, useState } from 'react'
@@ -8,7 +8,7 @@ type Item = {
   value: string
   label: string
 }
-type Props = Readonly<{
+type Props = {
   className?: string
   trigger?: JSX.Element
   dropdownIconClassName?: string
@@ -24,9 +24,9 @@ type Props = Readonly<{
   itemClassName?: string
   readonly?: boolean
   showChecked?: boolean
-}>
+}
 
-const TypeSelector: FC<Props> = ({
+const TypeSelector = ({
   className,
   trigger,
   dropdownIconClassName = 'i-custom-vender-line-arrows-chevron-selector-vertical',
@@ -42,7 +42,7 @@ const TypeSelector: FC<Props> = ({
   itemClassName,
   readonly,
   showChecked,
-}) => {
+}: Props) => {
   const noValue = value === '' || value === undefined || value === null
   const item = allOptions
     ? allOptions.find((item) => item.value === value)

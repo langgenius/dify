@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { CommonNodeType } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,7 +13,7 @@ import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useStore } from '../store/workflow'
 
-const VariableInspectTrigger: FC = () => {
+const VariableInspectTrigger = () => {
   const { t } = useTranslation(['workflowDebug'])
   const { eventEmitter } = useEventEmitterContextContext()
 

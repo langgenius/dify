@@ -1,5 +1,5 @@
 'use client'
-import type { FC, JSX } from 'react'
+import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import VariableLabelInText from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-text'
@@ -7,15 +7,15 @@ import { useWorkflow } from '../../../hooks/use-workflow'
 import { BlockEnum } from '../../../types'
 import { getNodeInfoById, isSystemVar } from './variable/utils'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   value: string
   className?: string
-}>
+}
 
 const VAR_PLACEHOLDER = '@#!@#!'
 
-const ReadonlyInputWithSelectVar: FC<Props> = ({ nodeId, value, className }) => {
+const ReadonlyInputWithSelectVar = ({ nodeId, value, className }: Props) => {
   const { getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
   const availableNodes = getBeforeNodesInSameBranchIncludeParent(nodeId)
   const startNode = availableNodes.find((node) => {

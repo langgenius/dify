@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { FormInputItem } from '../types'
 import type { ShortcutPopupInsertHandler } from '@/app/components/base/prompt-editor/plugins/shortcuts-popup-plugin'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
@@ -61,7 +60,7 @@ const AddInputFieldShortcutPopup = ({
   )
 }
 
-const FormContent: FC<FormContentProps> = ({
+const FormContent = ({
   nodeId,
   value,
   onChange,
@@ -74,7 +73,7 @@ const FormContent: FC<FormContentProps> = ({
   availableVars,
   availableNodes,
   readonly,
-}) => {
+}: FormContentProps) => {
   const formatForDisplay = useFormatForDisplay()
   const [insertInputFieldModifier] = formatForDisplay(INSERT_INPUT_FIELD_HOTKEY, { parts: true })
   const { t } = useTranslation(['workflow', 'workflowHumanInput'])

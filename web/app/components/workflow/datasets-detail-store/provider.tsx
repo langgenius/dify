@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/types'
 import type { CommonNodeType, Node } from '../types'
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
@@ -12,7 +11,7 @@ type DatasetsDetailProviderProps = {
   children: React.ReactNode
 }
 
-const DatasetsDetailProvider: FC<DatasetsDetailProviderProps> = ({ nodes, children }) => {
+const DatasetsDetailProvider = ({ nodes, children }: DatasetsDetailProviderProps) => {
   const [store] = useState(createDatasetsDetailStore)
 
   const updateDatasetsDetail = useCallback(

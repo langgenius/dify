@@ -1,7 +1,7 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -22,7 +22,7 @@ import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { useKnowledge } from '@/hooks/use-knowledge'
 
-type Props = Readonly<{
+type Props = {
   payload: DatasetDetailWithPartialMembersResponse
   onRemove: () => void
   onChange: (dataSet: DatasetDetailWithPartialMembersResponse) => void
@@ -32,9 +32,9 @@ type Props = Readonly<{
   settingsDrawerBackdropForceRender?: boolean
   settingsDrawerPopupClassName?: string
   settingsModalHeight?: string
-}>
+}
 
-const DatasetItem: FC<Props> = ({
+const DatasetItem = ({
   payload,
   onRemove,
   onChange,
@@ -44,7 +44,7 @@ const DatasetItem: FC<Props> = ({
   settingsDrawerBackdropForceRender,
   settingsDrawerPopupClassName,
   settingsModalHeight,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const [isDeleteHovered, setIsDeleteHovered] = useState(false)

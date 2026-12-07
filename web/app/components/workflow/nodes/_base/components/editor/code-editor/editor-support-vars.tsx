@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Props as EditorProps } from '.'
 import type { NodeOutPutVar, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -11,14 +10,13 @@ import Editor from '.'
 
 const TO_WINDOW_OFFSET = 8
 
-type Props = Readonly<{
+type Props = {
   availableVars: NodeOutPutVar[]
   varList: Variable[]
   onAddVar?: (payload: Variable) => void
-}> &
-  EditorProps
+} & EditorProps
 
-const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProps }) => {
+const CodeEditor = ({ availableVars, varList, onAddVar, ...editorProps }: Props) => {
   const { t } = useTranslation(['workflow'])
 
   const isLeftBraceRef = useRef(false)

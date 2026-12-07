@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Limit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -13,20 +12,20 @@ const LIMIT_SIZE_MIN = 1
 const LIMIT_SIZE_MAX = 20
 const LIMIT_SIZE_DEFAULT = 10
 
-type Props = Readonly<{
+type Props = {
   className?: string
   readonly: boolean
   config: Limit
   onChange: (limit: Limit) => void
   canSetRoleName?: boolean
-}>
+}
 
 const LIMIT_DEFAULT: Limit = {
   enabled: false,
   size: LIMIT_SIZE_DEFAULT,
 }
 
-const LimitConfig: FC<Props> = ({ className, readonly, config = LIMIT_DEFAULT, onChange }) => {
+const LimitConfig = ({ className, readonly, config = LIMIT_DEFAULT, onChange }: Props) => {
   const { t } = useTranslation(['workflowLogic'])
   const payload = config
 

@@ -1,5 +1,5 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { OutputVar } from '../../../code/types'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
@@ -11,15 +11,15 @@ import { checkKey, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 import RemoveButton from '../remove-button'
 import VarTypePicker from './var-type-picker'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   outputs: OutputVar
   outputKeyOrders: string[]
   onChange: (payload: OutputVar, changedIndex?: number, newKey?: string) => void
   onRemove: (index: number) => void
-}>
+}
 
-const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange, onRemove }) => {
+const OutputVarList = ({ readonly, outputs, outputKeyOrders, onChange, onRemove }: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
 
   const list = outputKeyOrders.map((key) => {

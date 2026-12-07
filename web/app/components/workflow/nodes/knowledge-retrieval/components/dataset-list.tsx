@@ -1,7 +1,6 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -12,7 +11,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import Item from './dataset-item'
 
-type Props = Readonly<{
+type Props = {
   list: DatasetDetailWithPartialMembersResponse[]
   onChange: (list: DatasetDetailWithPartialMembersResponse[]) => void
   readonly?: boolean
@@ -20,9 +19,9 @@ type Props = Readonly<{
   settingsDrawerBackdropForceRender?: boolean
   settingsDrawerPopupClassName?: string
   settingsModalHeight?: string
-}>
+}
 
-const DatasetList: FC<Props> = ({
+const DatasetList = ({
   list,
   onChange,
   readonly,
@@ -30,7 +29,7 @@ const DatasetList: FC<Props> = ({
   settingsDrawerBackdropForceRender,
   settingsDrawerPopupClassName,
   settingsModalHeight,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),

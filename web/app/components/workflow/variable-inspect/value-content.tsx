@@ -20,11 +20,11 @@ import {
   validateInspectJsonValue,
 } from './value-content.helpers'
 
-type Props = Readonly<{
+type Props = {
   currentVar: VarInInspect
   handleValueChange: (varId: string, value: unknown) => void
   isTruncated: boolean
-}>
+}
 
 type DraftSource = {
   id: string

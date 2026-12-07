@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Topic } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -27,7 +27,7 @@ import { getDefaultClassLabel, isDefaultClassLabel } from './class-label-utils'
 import { useInlineLabelHintDismissed } from './storage'
 
 const i18nPrefix = 'nodes.questionClassifiers'
-type Props = Readonly<{
+type Props = {
   nodeId: string
   list: Topic[]
   minItems?: number
@@ -46,9 +46,9 @@ type Props = Readonly<{
     defaultLabel: (index: number) => string
   }
   handleSortTopic?: (newTopics: (Topic & { id: string })[]) => void
-}>
+}
 
-const ClassList: FC<Props> = ({
+const ClassList = ({
   nodeId,
   list,
   minItems = 0,
@@ -60,7 +60,7 @@ const ClassList: FC<Props> = ({
   filterVar,
   labels,
   handleSortTopic = noop,
-}) => {
+}: Props) => {
   const labelPrefixId = useId()
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()

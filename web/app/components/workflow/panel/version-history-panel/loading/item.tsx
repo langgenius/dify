@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 
@@ -9,7 +8,7 @@ type ItemProps = {
   isLast: boolean
 }
 
-const Item: FC<ItemProps> = ({ titleWidth, releaseNotesWidth, isFirst, isLast }) => {
+const Item = ({ titleWidth, releaseNotesWidth, isFirst, isLast }: ItemProps) => {
   return (
     <div className="relative flex gap-x-1 p-2">
       {!isLast && (

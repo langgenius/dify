@@ -1,6 +1,6 @@
 'use client'
 import type { OnMount } from '@monaco-editor/react'
-import type { FC, JSX, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
@@ -14,7 +14,7 @@ import './style.css'
 
 const CODE_EDITOR_LINE_HEIGHT = 18
 
-export type Props = Readonly<{
+export type Props = {
   nodeId?: string
   value?: string | object
   placeholder?: JSX.Element | string
@@ -35,9 +35,9 @@ export type Props = Readonly<{
   className?: string
   tip?: JSX.Element
   footer?: ReactNode
-}>
+}
 
-const CodeEditor: FC<Props> = ({
+const CodeEditor = ({
   nodeId,
   value = '',
   placeholder = '',
@@ -58,7 +58,7 @@ const CodeEditor: FC<Props> = ({
   className,
   tip,
   footer,
-}) => {
+}: Props) => {
   const [isFocus, setIsFocus] = useState(false)
   const [isMounted, setIsMounted] = useState(false)
   const minHeight = height || 200

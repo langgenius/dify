@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Field, StructuredOutput, TypeWithArray } from '../../../llm/types'
 import { memo } from 'react'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -7,14 +6,14 @@ import { PickerPanelMain as Panel } from '@/app/components/workflow/nodes/_base/
 import { BlockEnum } from '@/app/components/workflow/types'
 import { Type } from '../../../llm/types'
 
-type Props = Readonly<{
+type Props = {
   nodeName: string
   path: string[]
   varType: TypeWithArray
   nodeType?: BlockEnum
-}>
+}
 
-const VarFullPathPanel: FC<Props> = ({ nodeName, path, varType, nodeType = BlockEnum.LLM }) => {
+const VarFullPathPanel = ({ nodeName, path, varType, nodeType = BlockEnum.LLM }: Props) => {
   const schema: StructuredOutput = (() => {
     const schema: StructuredOutput['schema'] = {
       type: Type.object,

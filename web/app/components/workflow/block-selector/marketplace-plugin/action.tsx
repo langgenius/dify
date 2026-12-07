@@ -9,14 +9,14 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { marketplaceQuery } from '@/service/marketplace'
 import { downloadBlob } from '@/utils/download'
 
-type Props = Readonly<{
+type Props = {
   marketplace: MarketplaceLinks
   open: boolean
   onOpenChange: (v: boolean) => void
   author: string
   name: string
   version: string
-}>
+}
 
 function OperationMenu({ marketplace, open, onOpenChange, author, name, version }: Props) {
   const { t } = useTranslation(['common'])

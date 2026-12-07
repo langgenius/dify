@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -16,12 +15,12 @@ import {
 import { memo } from 'react'
 import { VarType } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   readonly: boolean
   value: VarType
   onChange: (value: VarType) => void
-}>
+}
 
 const TYPES = [
   VarType.string,
@@ -33,7 +32,7 @@ const TYPES = [
   VarType.arrayObject,
   VarType.object,
 ]
-const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange }) => {
+const VarReferencePicker = ({ readonly, className, value, onChange }: Props) => {
   return (
     <div className={cn(className, !readonly && 'cursor-pointer select-none')}>
       <Select<VarType>

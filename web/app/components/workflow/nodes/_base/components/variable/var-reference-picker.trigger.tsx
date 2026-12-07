@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
@@ -29,7 +29,7 @@ export type HoverPopup =
   | { kind: 'full-path'; panel: ReactElement }
   | { kind: 'invalid-variable'; message: string }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   controlFocus: number
   currentProvider?: ToolWithProvider | TriggerWithProvider
@@ -74,9 +74,9 @@ type Props = Readonly<{
   varKindTypes: Array<{ label: string; value: VarKindType }>
   varName: string
   variableCategory: string
-}>
+}
 
-const VarReferencePickerTrigger: FC<Props> = ({
+const VarReferencePickerTrigger = ({
   className,
   controlFocus,
   handleClearVar,
@@ -118,7 +118,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
   varKindTypes,
   varName,
   variableCategory,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common'])
   const handleTriggerReadonlyClick = (e: React.MouseEvent<HTMLElement>) => {
     if (!readonly) return

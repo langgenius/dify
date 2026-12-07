@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -15,12 +14,12 @@ type FilterProps = {
   handleSwitch: (isOnlyShowNamedVersions: boolean) => void
 }
 
-const Filter: FC<FilterProps> = ({
+const Filter = ({
   filterValue,
   isOnlyShowNamedVersions,
   onClickFilterItem,
   handleSwitch,
-}) => {
+}: FilterProps) => {
   const options = useFilterOptions()
 
   const handleOnClick = useCallback(

@@ -1,10 +1,9 @@
-import type { FC } from 'react'
 import type { HttpNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
 import ReadonlyInputWithSelectVar from '../_base/components/readonly-input-with-select-var'
 
-const Node: FC<NodeProps<HttpNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<HttpNodeType>) => {
   const { method, url } = data
   if (!url) return null
 

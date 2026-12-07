@@ -1,4 +1,4 @@
-import type { ChangeEvent, FC, InputHTMLAttributes, KeyboardEvent } from 'react'
+import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useEffect, useRef, useState } from 'react'
 
@@ -11,7 +11,7 @@ type AutoWidthInputProps = {
   maxWidth?: number
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'>
 
-const AutoWidthInput: FC<AutoWidthInputProps> = ({
+const AutoWidthInput = ({
   value,
   placeholder,
   onChange,
@@ -20,7 +20,7 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
   maxWidth = 300,
   className,
   ...props
-}) => {
+}: AutoWidthInputProps) => {
   const [width, setWidth] = useState(minWidth)
   const textRef = useRef<HTMLSpanElement>(null)
 

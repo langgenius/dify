@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SingleRunButton from '../../single-run-button'
 
-type Props = Readonly<{
+type Props = {
   canSingleRun: boolean
   onSingleRun: () => void
   disabledReason?: string
-}>
+}
 
-const NoData: FC<Props> = ({ canSingleRun, onSingleRun, disabledReason }) => {
+const NoData = ({ canSingleRun, onSingleRun, disabledReason }: Props) => {
   const { t } = useTranslation(['workflowDebug'])
   return (
     <div className="flex h-0 grow flex-col items-center justify-center">

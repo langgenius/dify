@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { HumanInputNodeType } from './types'
 import type { NodePanelProps, Var } from '@/app/components/workflow/types'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -9,7 +8,7 @@ import DeliveryMethod from './components/delivery-method'
 import useConfig from './hooks/use-config'
 import HumanInputSharedPanelSections from './shared/panel-sections'
 
-const Panel: FC<NodePanelProps<HumanInputNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<HumanInputNodeType>) => {
   const config = useConfig(id, data)
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,

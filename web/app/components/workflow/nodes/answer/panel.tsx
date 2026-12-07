@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { AnswerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -9,7 +8,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.answer'
 
-const Panel: FC<NodePanelProps<AnswerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<AnswerNodeType>) => {
   const { t } = useTranslation(['workflow'])
 
   const { readOnly, inputs, handleAnswerChange, filterVar } = useConfig(id, data)

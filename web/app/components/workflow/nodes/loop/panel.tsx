@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { LoopNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -13,7 +12,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.loop'
 
-const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<LoopNodeType>) => {
   const { t } = useTranslation(['workflowLogic', 'common'])
 
   const {

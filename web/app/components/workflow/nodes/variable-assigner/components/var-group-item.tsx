@@ -1,5 +1,5 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { VarGroupItem as VarGroupItemType } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { produce } from 'immer'
@@ -19,7 +19,7 @@ type Payload = VarGroupItemType & {
   group_name?: string
 }
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   payload: Payload
@@ -29,9 +29,9 @@ type Props = Readonly<{
   canRemove?: boolean
   onRemove?: () => void
   availableVars: NodeOutPutVar[]
-}>
+}
 
-const VarGroupItem: FC<Props> = ({
+const VarGroupItem = ({
   readOnly,
   nodeId,
   payload,
@@ -41,7 +41,7 @@ const VarGroupItem: FC<Props> = ({
   canRemove,
   onRemove,
   availableVars,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'common'])
 
   const handleAddVariable = useCallback(

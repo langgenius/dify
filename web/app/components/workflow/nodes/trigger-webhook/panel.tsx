@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { HttpMethod, WebhookTriggerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
@@ -98,7 +97,7 @@ const WebhookMethodSelector = ({
   )
 }
 
-const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
   const { t } = useTranslation(['workflowIntegrations'])
   const webhookUrlId = useId()
   const { copied: debugUrlCopied, copy: copyDebugUrl } = useClipboard({ timeout: 2000 })

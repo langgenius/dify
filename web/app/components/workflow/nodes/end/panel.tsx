@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { EndNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -9,7 +8,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.end'
 
-const Panel: FC<NodePanelProps<EndNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<EndNodeType>) => {
   const { t } = useTranslation(['common', 'workflow'])
 
   const { readOnly, inputs, handleVarListChange, handleAddVariable } = useConfig(id, data)

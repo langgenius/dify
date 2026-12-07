@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import {
@@ -45,7 +44,7 @@ const getModelSelectionKey = (
 ) =>
   `${source}:${environmentVariableName}:${provider}:${modelName}:${JSON.stringify(completionParams)}`
 
-const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
   const { t } = useTranslation(['common', 'workflow', 'modelProvider', 'workflowModels'])
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const {

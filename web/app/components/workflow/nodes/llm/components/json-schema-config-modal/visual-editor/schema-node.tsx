@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -51,7 +50,7 @@ const indentLeft: Record<number, string> = {
   10: 'left-[200px]',
 }
 
-const SchemaNode: FC<SchemaNodeProps> = ({
+const SchemaNode = ({
   name,
   required,
   schema,
@@ -59,7 +58,7 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   parentPath,
   depth,
   readOnly,
-}) => {
+}: SchemaNodeProps) => {
   const [isExpanded, setIsExpanded] = useState(true)
   const hoveringProperty = useVisualEditorStore((state) => state.hoveringProperty)
   const setHoveringProperty = useVisualEditorStore((state) => state.setHoveringProperty)

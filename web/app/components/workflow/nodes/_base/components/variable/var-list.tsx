@@ -1,5 +1,5 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { ValueSelector, Var, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -16,7 +16,7 @@ import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var
 import RemoveButton from '../remove-button'
 import VarReferencePicker from './var-reference-picker'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   readonly: boolean
   list: Variable[]
@@ -26,9 +26,9 @@ type Props = Readonly<{
   onlyLeafNodeVar?: boolean
   filterVar?: (payload: Var, valueSelector: ValueSelector) => boolean
   isSupportFileVar?: boolean
-}>
+}
 
-const VarList: FC<Props> = ({
+const VarList = ({
   nodeId,
   readonly,
   list,
@@ -38,7 +38,7 @@ const VarList: FC<Props> = ({
   onlyLeafNodeVar,
   filterVar,
   isSupportFileVar = true,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
   const variableNameLabel = t(($) => $['common.variableNamePlaceholder'], { ns: 'workflow' })
 

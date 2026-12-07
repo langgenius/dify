@@ -1,5 +1,5 @@
 'use client'
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { Condition } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -36,14 +36,14 @@ const VAR_INPUT_SUPPORTED_KEYS: Record<string, VarType> = {
   size: VarType.number,
 }
 
-type Props = Readonly<{
+type Props = {
   condition: Condition
   varType: VarType
   onChange: (condition: Condition) => void
   hasSubVariable: boolean
   readOnly: boolean
   nodeId: string
-}>
+}
 
 const getExpectedVarType = (condition: Condition, varType: VarType) => {
   return condition.key ? VAR_INPUT_SUPPORTED_KEYS[condition.key] : varType
@@ -203,14 +203,14 @@ const ValueInput = ({
   )
 }
 
-const FilterCondition: FC<Props> = ({
+const FilterCondition = ({
   condition = { key: '', comparison_operator: ComparisonOperator.equal, value: '' },
   varType,
   onChange,
   hasSubVariable,
   readOnly,
   nodeId,
-}) => {
+}: Props) => {
   const arrayOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.in,
     ComparisonOperator.notIn,

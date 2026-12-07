@@ -1,5 +1,5 @@
 'use client'
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback, useState } from 'react'
@@ -9,7 +9,7 @@ import RemoveButton from '@/app/components/workflow/nodes/_base/components/remov
 import { VarType } from '@/app/components/workflow/types'
 import useAvailableVarList from '../../../../_base/hooks/use-available-var-list'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   instanceId?: string
   nodeId: string
@@ -21,9 +21,9 @@ type Props = Readonly<{
   readOnly?: boolean
   isSupportFile?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const InputItem: FC<Props> = ({
+const InputItem = ({
   className,
   instanceId,
   nodeId,
@@ -35,7 +35,7 @@ const InputItem: FC<Props> = ({
   readOnly,
   isSupportFile,
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   const hasValue = !!value

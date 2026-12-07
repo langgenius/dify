@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { PluginTriggerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
@@ -10,7 +9,7 @@ import { Type } from '../llm/types'
 import TriggerForm from './components/trigger-form'
 import useConfig from './use-config'
 
-const Panel: FC<NodePanelProps<PluginTriggerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<PluginTriggerNodeType>) => {
   const {
     readOnly,
     triggerParameterSchema,

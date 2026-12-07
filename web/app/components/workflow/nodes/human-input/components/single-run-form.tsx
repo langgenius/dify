@@ -21,7 +21,7 @@ import {
   splitByOutputVar,
 } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
 
-type Props = Readonly<{
+type Props = {
   nodeName: string
   data: HumanInputFormData
   showBackButton?: boolean
@@ -33,7 +33,7 @@ type Props = Readonly<{
     inputs: Record<string, HumanInputFieldValue>
     action: string
   }) => Promise<void>
-}>
+}
 
 const FormContent = ({ nodeName, data, showBackButton, handleBack, onSubmit }: Props) => {
   const { t } = useTranslation(['workflowHumanInput', 'common'])

@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
 import { memo } from 'react'
 import Field from './field'
 
-type Props = Readonly<{
+type Props = {
   payload: { schema: unknown }
   rootClassName?: string
-}>
+}
 
-const ShowPanel: FC<Props> = ({ payload, rootClassName }) => {
+const ShowPanel = ({ payload, rootClassName }: Props) => {
   const schema = payload.schema
   if (!schema || typeof schema !== 'object' || !('properties' in schema)) return null
   const properties = schema.properties

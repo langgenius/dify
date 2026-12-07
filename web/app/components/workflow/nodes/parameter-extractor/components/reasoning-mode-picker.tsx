@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '../../_base/components/field'
@@ -8,12 +7,12 @@ import { ReasoningModeType } from '../types'
 
 const i18nPrefix = 'nodes.parameterExtractor'
 
-type Props = Readonly<{
+type Props = {
   type: ReasoningModeType
   onChange: (type: ReasoningModeType) => void
-}>
+}
 
-const ReasoningModePicker: FC<Props> = ({ type, onChange }) => {
+const ReasoningModePicker = ({ type, onChange }: Props) => {
   const { t } = useTranslation(['workflowModels'])
 
   const handleChange = useCallback(

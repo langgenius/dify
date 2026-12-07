@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { Condition, IfElseNodeType } from '@/app/components/workflow/nodes/if-else/types'
 import { memo, useCallback } from 'react'
@@ -10,7 +9,7 @@ import { NodeSourceHandle } from '../../node-handle'
 
 const i18nPrefix = 'nodes.ifElse'
 
-const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
+const IfElseNode = (props: NodeProps<IfElseNodeType>) => {
   const { data } = props
   const { t } = useTranslation(['workflowLogic'])
   const { cases } = data

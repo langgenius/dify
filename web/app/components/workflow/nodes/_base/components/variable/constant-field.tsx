@@ -1,5 +1,5 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaNumberInput,
@@ -19,25 +19,25 @@ import { FormTypeEnum } from '@/app/components/header/account-setting/model-prov
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
-type Props = Readonly<{
+type Props = {
   schema: Partial<CredentialFormSchema>
   readonly: boolean
   value: string
   onChange: (value: string | number, varKindType: VarKindType, varInfo?: Var) => void
   onOpenChange?: (open: boolean) => void
   isLoading?: boolean
-}>
+}
 
 const DEFAULT_SCHEMA = {} as CredentialFormSchema
 
-const ConstantField: FC<Props> = ({
+const ConstantField = ({
   schema = DEFAULT_SCHEMA,
   readonly,
   value,
   onChange,
   onOpenChange,
   isLoading,
-}) => {
+}: Props) => {
   const language = useLanguage()
   const placeholder = (schema as CredentialFormSchemaSelect).placeholder
   const selectOptions = useMemo(() => {

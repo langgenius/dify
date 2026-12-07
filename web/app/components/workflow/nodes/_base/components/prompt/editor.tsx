@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, JSX, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { ModelConfig, Node, NodeOutPutVar, Variable } from '../../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -27,7 +27,7 @@ import { CodeLanguage } from '../../../code/types'
 import PromptGeneratorBtn from '../../../llm/components/prompt-generator-btn'
 import Wrap from '../editor/wrap'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   headerClassName?: string
   instanceId?: string
@@ -69,9 +69,9 @@ type Props = Readonly<{
   placeholderClassName?: string
   titleClassName?: string
   required?: boolean
-}>
+}
 
-const Editor: FC<Props> = ({
+const Editor = ({
   className,
   headerClassName,
   instanceId,
@@ -108,7 +108,7 @@ const Editor: FC<Props> = ({
   titleClassName,
   editorContainerClassName,
   required,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const { eventEmitter } = useEventEmitterContextContext()
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)

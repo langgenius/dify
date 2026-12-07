@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ArrayType, Type } from '../../../../types'
 import {
   Select,
@@ -24,7 +23,7 @@ type TypeSelectorProps = {
   onSelect: (item: TypeItem) => void
 }
 
-const TypeSelector: FC<TypeSelectorProps> = ({ items, currentValue, onSelect }) => {
+const TypeSelector = ({ items, currentValue, onSelect }: TypeSelectorProps) => {
   return (
     <Select<Type | ArrayType>
       value={currentValue}

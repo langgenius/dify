@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { TriggerPluginActionPreviewCardHandle } from './action-item'
 import type {
   TriggerDefaultValue,
@@ -35,23 +34,23 @@ const normalizeProviderIcon = (icon?: TriggerWithProvider['icon']) => {
   return icon
 }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: TriggerWithProvider
   hasSearchText: boolean
   previewCardHandle: TriggerPluginActionPreviewCardHandle
   onSelect: (type: BlockEnum, trigger?: TriggerDefaultValue) => void
   disabled?: boolean
-}>
+}
 
-const TriggerPluginItem: FC<Props> = ({
+const TriggerPluginItem = ({
   className,
   payload,
   hasSearchText,
   previewCardHandle,
   onSelect,
   disabled = false,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   const language = useGetLanguage()
   const notShowProvider = payload.type === CollectionType.workflow

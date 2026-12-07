@@ -1,5 +1,5 @@
 'use client'
-import type { FC, MouseEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
+import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
 import type { Field, StructuredOutput } from '../../../llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -85,7 +85,7 @@ type ItemProps = {
   filterVar?: (payload: Var, selector: ValueSelector) => boolean
 }
 
-const Item: FC<ItemProps> = ({
+const Item = ({
   nodeId,
   title,
   objPath,
@@ -102,7 +102,7 @@ const Item: FC<ItemProps> = ({
   isSelected,
   onActivate,
   filterVar,
-}) => {
+}: ItemProps) => {
   const nestedVariableTypes: readonly VarType[] = [VarType.object, VarType.file]
 
   const isStructureOutput =
@@ -335,7 +335,7 @@ const Item: FC<ItemProps> = ({
   )
 }
 
-type Props = Readonly<{
+type Props = {
   searchText?: string
   searchBoxClassName?: string
   vars: NodeOutPutVar[]
@@ -351,15 +351,14 @@ type Props = Readonly<{
   searchInputRef?: RefObject<HTMLInputElement | null>
   preferSchemaType?: boolean
   filterVar?: (payload: Var, selector: ValueSelector) => boolean
-}> &
-  (
-    | { hideSearch: true; keyboardTarget: HTMLElement | RefObject<HTMLElement | null> | null }
-    | {
-        hideSearch?: false
-        keyboardTarget?: HTMLElement | RefObject<HTMLElement | null> | null
-      }
-  )
-const VarReferenceVars: FC<Props> = ({
+} & (
+  | { hideSearch: true; keyboardTarget: HTMLElement | RefObject<HTMLElement | null> | null }
+  | {
+      hideSearch?: false
+      keyboardTarget?: HTMLElement | RefObject<HTMLElement | null> | null
+    }
+)
+const VarReferenceVars = ({
   hideSearch,
   keyboardTarget,
   searchText,
@@ -377,7 +376,7 @@ const VarReferenceVars: FC<Props> = ({
   searchInputRef: externalSearchInputRef,
   preferSchemaType,
   filterVar,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
   const [internalSearchValue, setInternalSearchValue] = useState('')
   const listRef = useRef<HTMLDivElement>(null)

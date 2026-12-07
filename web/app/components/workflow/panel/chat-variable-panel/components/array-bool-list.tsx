@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
@@ -8,13 +7,13 @@ import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 import BoolValue from './bool-value'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   list: boolean[]
   onChange: (list: boolean[]) => void
-}>
+}
 
-const ArrayValueList: FC<Props> = ({ className, list, onChange }) => {
+const ArrayValueList = ({ className, list, onChange }: Props) => {
   const { t } = useTranslation(['workflow'])
 
   const handleChange = useCallback(

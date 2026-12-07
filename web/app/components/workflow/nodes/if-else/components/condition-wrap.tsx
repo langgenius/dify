@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   CaseItem,
@@ -36,7 +35,7 @@ import { useGetAvailableVars } from '../../variable-assigner/hooks'
 import ConditionAdd from './condition-add'
 import ConditionList from './condition-list'
 
-type Props = Readonly<{
+type Props = {
   isSubVariable?: boolean
   caseId?: string
   conditionId?: string
@@ -57,11 +56,11 @@ type Props = Readonly<{
   availableNodes: Node[]
   varsIsVarFileAttribute?: Record<string, boolean>
   filterVar: (varPayload: Var) => boolean
-}>
+}
 
 export type ConditionWrapProps = Props
 
-const ConditionWrap: FC<Props> = ({
+const ConditionWrap = ({
   isSubVariable,
   caseId,
   conditionId,
@@ -82,7 +81,7 @@ const ConditionWrap: FC<Props> = ({
   availableNodes = [],
   varsIsVarFileAttribute = {},
   filterVar = () => true,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()

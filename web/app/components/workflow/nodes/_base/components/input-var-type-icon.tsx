@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
 import { memo } from 'react'
 import { InputVarType } from '../../../types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   type: InputVarType
-}>
+}
 
 const INPUT_VAR_TYPE_ICON_VARIANTS = {
   [InputVarType.textInput]: 'i-ri-text-snippet',
@@ -35,7 +34,7 @@ const inputVarTypeIconVariants = cva('', {
 const isSupportedInputVarType = (type: InputVarType): type is SupportedInputVarType =>
   type in INPUT_VAR_TYPE_ICON_VARIANTS
 
-const InputVarTypeIcon: FC<Props> = ({ className, type }) => {
+const InputVarTypeIcon = ({ className, type }: Props) => {
   const resolvedType = isSupportedInputVarType(type) ? type : InputVarType.textInput
   return (
     <span

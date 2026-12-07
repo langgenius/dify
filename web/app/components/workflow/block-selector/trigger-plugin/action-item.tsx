@@ -1,6 +1,5 @@
 'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
-import type { FC } from 'react'
 import type { TriggerDefaultValue, TriggerWithProvider } from '../types'
 import type { Event } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -12,14 +11,14 @@ import BlockIcon from '../../block-icon'
 import { BlockEnum } from '../../types'
 import { BlockSelectorPreviewCardContent } from '../preview-card'
 
-type Props = Readonly<{
+type Props = {
   provider: TriggerWithProvider
   payload: Event
   previewCardHandle: TriggerPluginActionPreviewCardHandle
   disabled?: boolean
   isAdded?: boolean
   onSelect: (type: BlockEnum, trigger?: TriggerDefaultValue) => void
-}>
+}
 
 export type TriggerPluginActionPreviewPayload = {
   provider: TriggerWithProvider
@@ -30,14 +29,14 @@ export type TriggerPluginActionPreviewPayload = {
 export type TriggerPluginActionPreviewCardHandle =
   PreviewCardHandle<TriggerPluginActionPreviewPayload>
 
-const TriggerPluginActionItem: FC<Props> = ({
+const TriggerPluginActionItem = ({
   provider,
   payload,
   previewCardHandle,
   onSelect,
   disabled,
   isAdded,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['tools'])
   const language = useGetLanguage()
   const previewDescriptionId = useId()

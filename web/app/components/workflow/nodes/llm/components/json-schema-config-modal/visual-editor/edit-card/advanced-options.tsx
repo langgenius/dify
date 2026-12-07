@@ -1,4 +1,4 @@
-import type { FC, FocusEvent } from 'react'
+import type { FocusEvent } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { memo, useCallback, useState } from 'react'
@@ -13,7 +13,7 @@ type AdvancedOptionsProps = {
   onChange: (options: AdvancedOptionsType) => void
 }
 
-const AdvancedOptions: FC<AdvancedOptionsProps> = ({ onChange, options }) => {
+const AdvancedOptions = ({ onChange, options }: AdvancedOptionsProps) => {
   const { t } = useTranslation(['workflowModels'])
   // const [showAdvancedOptions, setShowAdvancedOptions] = useState(false)
   const [enumValue, setEnumValue] = useState(options.enum)

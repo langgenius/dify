@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
@@ -204,7 +204,7 @@ const renderCustomCell = (
   return column.render ? column.render(value, row, dataIndex ?? -1, handleChange) : null
 }
 
-const GenericTable: FC<GenericTableProps> = ({
+const GenericTable = ({
   title,
   columns,
   data,
@@ -214,7 +214,7 @@ const GenericTable: FC<GenericTableProps> = ({
   emptyRowData,
   className,
   showHeader = false,
-}) => {
+}: GenericTableProps) => {
   const displayRows = useMemo<DisplayRow[]>(() => {
     return getDisplayRows(data, emptyRowData, readonly)
   }, [data, emptyRowData, readonly])
