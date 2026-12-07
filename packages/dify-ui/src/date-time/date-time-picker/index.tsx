@@ -5,6 +5,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -25,6 +27,8 @@ import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -182,6 +186,16 @@ type DateTimePickerLabelProps = PickerLabelProps
 type DateTimePickerValueProps = PickerValueProps
 const DateTimePickerTrigger = PickerTrigger
 const DateTimePickerClear = PickerClear
+type DateTimePickerGroupProps = PickerGroupProps
+type DateTimePickerIconProps = PickerIconProps
+const DateTimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DateTimePickerIcon(props: DateTimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DateTimePickerLabel = PickerLabel
 const DateTimePickerValue = PickerValue
 function DateTimePickerContent(props: DateTimePickerContentProps) {
@@ -305,7 +319,7 @@ function Session() {
                 onClick={() => changeView('time')}
               >
                 <span
-                  className="i-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                   aria-hidden="true"
                 />
                 {timeText}
@@ -334,7 +348,7 @@ function Session() {
               >
                 <span
                   aria-hidden="true"
-                  className="i-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                 />
                 {labels.backToDate}
               </Button>
@@ -379,6 +393,8 @@ export {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
@@ -388,6 +404,8 @@ export type {
   DateTimePickerChangeEventReason,
   DateTimePickerClearProps,
   DateTimePickerContentProps,
+  DateTimePickerGroupProps,
+  DateTimePickerIconProps,
   DateTimePickerLabelProps,
   DateTimePickerProps,
   DateTimePickerTriggerProps,

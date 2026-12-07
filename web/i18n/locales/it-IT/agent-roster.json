@@ -114,6 +114,7 @@
   "external.filters.disabled": "Disabilitati",
   "external.filters.enabled": "Abilitati",
   "external.filters.label": "Stato dell’agente esterno",
+  "external.list.noAccess": "Il tuo ruolo nel workspace non ti consente di visualizzare gli agenti esterni.",
   "external.monitoring.allApps": "Tutte le app",
   "external.monitoring.apps": "App",
   "external.monitoring.averageCallDuration": "Durata media delle chiamate",

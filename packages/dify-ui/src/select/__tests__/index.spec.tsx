@@ -179,7 +179,8 @@ describe('Select wrappers', () => {
 
       await expect.element(trigger).toHaveAttribute('data-readonly')
       expect(
-        getComputedStyle(trigger.element().querySelector('.i-ri-arrow-down-s-line')!).display,
+        getComputedStyle(trigger.element().querySelector('.i-dify-ui-ri-arrow-down-s-line')!)
+          .display,
       ).not.toBe('none')
     })
   })

@@ -9,9 +9,9 @@ import { hintPopupClassName, positionerClassName } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const iconClassNames = {
-  question: 'i-ri-question-line',
-  information: 'i-ri-information-line',
-  warning: 'i-ri-error-warning-line',
+  question: 'i-dify-ui-ri-question-line',
+  information: 'i-dify-ui-ri-information-line',
+  warning: 'i-dify-ui-ri-error-warning-line',
 } as const
 
 const sizeClassNames = {

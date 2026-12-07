@@ -10,6 +10,7 @@ import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
@@ -370,10 +371,10 @@ it('discards keyboard draft edits on Escape and commits them on OK for a control
     return (
       <TimePicker value={value} onValueChange={setValue}>
         <TimePickerLabel>Start time</TimePickerLabel>
-        <div className="flex items-center gap-1">
+        <TimePickerGroup>
           <TimePickerTrigger />
           <TimePickerClear aria-label="Clear start time" />
-        </div>
+        </TimePickerGroup>
         <TimePickerContent />
       </TimePicker>
     )
@@ -480,10 +481,10 @@ describe('accessibility', () => {
       render: () => (
         <TimePicker defaultValue="13:30">
           <TimePickerLabel>Start time</TimePickerLabel>
-          <div className="flex items-center gap-1">
+          <TimePickerGroup>
             <TimePickerTrigger />
             <TimePickerClear aria-label="Clear start time" />
-          </div>
+          </TimePickerGroup>
           <TimePickerContent />
         </TimePicker>
       ),

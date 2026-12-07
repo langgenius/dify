@@ -114,6 +114,7 @@
   "external.filters.disabled": "Dezactivați",
   "external.filters.enabled": "Activați",
   "external.filters.label": "Starea agentului extern",
+  "external.list.noAccess": "Rolul tău în spațiul de lucru nu îți permite să vezi agenții externi.",
   "external.monitoring.allApps": "Toate aplicațiile",
   "external.monitoring.apps": "Aplicații",
   "external.monitoring.averageCallDuration": "Durata medie a apelurilor",

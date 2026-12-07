@@ -272,6 +272,7 @@ function ConfigCredentialContent({
                   <Input
                     id={apiKeyHeaderValueInputId}
                     value={tempCredential.api_key_value}
+                    autoComplete="off"
                     onChange={(e) =>
                       setTempCredential({
                         ...tempCredential,
@@ -325,6 +326,7 @@ function ConfigCredentialContent({
                   <Input
                     id={apiKeyQueryValueInputId}
                     value={tempCredential.api_key_value}
+                    autoComplete="off"
                     onChange={(e) =>
                       setTempCredential({
                         ...tempCredential,

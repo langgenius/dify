@@ -15,7 +15,10 @@ names. This guide records how those contracts apply to Web pages.
   remove this wrapper. A route outside this layout must establish its own main-content
   boundary in its owning layout or page.
 - Keep the skip link and its target under the same layout owner. Preserve the target ID
-  and focus behavior when changing wrappers; a landmark role alone does not move focus.
+  so native fragment navigation moves the sequential focus starting point into `<main>`,
+  and avoid setting `tabIndex={-1}` on `<main>` itself (clicking blank space inside a
+  focusable `<main>` steals focus onto the container and triggers Chromium caret artifacts
+  on blurred inputs).
 - Keep page and section headings meaningful inside these boundaries. A heading does not
   create a landmark or automatically name its surrounding section.
 
@@ -54,4 +57,4 @@ names. This guide records how those contracts apply to Web pages.
 [MainNavLayout]: ../app/components/main-nav/layout.tsx
 [W3C landmark guide]: https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions
 [Web testing policy]: test.md
-[naming contract]: ../../packages/dify-ui/docs/accessible-names-and-descriptions.md
+[naming contract]: ../../packages/dify-ui-docs/content/guides/accessible-names/index.mdx
