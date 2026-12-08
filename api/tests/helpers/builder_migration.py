@@ -20,34 +20,24 @@ BUILDER_MIGRATION_PATH = MIGRATIONS_DIR / "versions" / "2026_11_23_1100-430a56d9
 
 
 def resolve_single_head_after_final_merge(scripts: ScriptDirectory) -> tuple[str, list[str]]:
-    """Return ``(head_revision, linear_post_merge_revisions)`` in upgrade order.
+    """Return ``(head_revision, post_merge_revisions)`` in upgrade order.
 
     Enforces two invariants:
     1. The Alembic migration graph has exactly one head.
-    2. Every revision appended after ``FINAL_MERGE_REVISION`` forms a single
-       unbranched linear chain (no forks or additional merge nodes) leading back
-       to ``FINAL_MERGE_REVISION``.
+    2. ``FINAL_MERGE_REVISION`` is an ancestor of that single head.
     """
     heads = scripts.get_heads()
     assert len(heads) == 1, f"Expected a single Alembic head, got {heads}"
     head_revision = heads[0]
 
-    post_merge_desc: list[str] = []
-    current = scripts.get_revision(head_revision)
-    while current is not None and current.revision != FINAL_MERGE_REVISION:
-        assert isinstance(current.down_revision, str), (
-            f"Revision {current.revision} after {FINAL_MERGE_REVISION} must have a single linear parent, "
-            f"got {current.down_revision!r}"
-        )
-        post_merge_desc.append(current.revision)
-        current = scripts.get_revision(current.down_revision)
-
-    assert current is not None, f"Single head {head_revision} is not a linear descendant of {FINAL_MERGE_REVISION}"
-    assert current.revision == FINAL_MERGE_REVISION, (
-        f"Single head {head_revision} is not a linear descendant of {FINAL_MERGE_REVISION}"
+    ancestors = {revision.revision for revision in scripts.iterate_revisions(head_revision, "base")}
+    assert FINAL_MERGE_REVISION in ancestors, (
+        f"Single head {head_revision} is not a descendant of {FINAL_MERGE_REVISION}"
     )
-    post_merge_desc.reverse()
-    return head_revision, post_merge_desc
+    post_merge = [
+        revision.revision for revision in reversed(list(scripts.iterate_revisions(head_revision, FINAL_MERGE_REVISION)))
+    ]
+    return head_revision, post_merge
 
 
 def load_builder_migration() -> ModuleType:

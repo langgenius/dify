@@ -296,11 +296,11 @@ describe('http plugin', () => {
         }
         res.end(JSON.stringify({ ok: true }))
       })
-      extraServers.push(server)
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject)
         server.listen(socketPath, () => {
           server.off('error', reject)
+          extraServers.push(server)
           resolve()
         })
       })

@@ -185,7 +185,6 @@ describe('Bun CLI transport', { timeout: 30_000 }, () => {
         res.setHeader('content-type', 'application/json')
         res.end(JSON.stringify(version))
       })
-      servers.push(server)
       server.on('connection', (socket) => {
         sockets.add(socket)
         socket.once('close', () => sockets.delete(socket))
@@ -194,6 +193,7 @@ describe('Bun CLI transport', { timeout: 30_000 }, () => {
         server.once('error', reject)
         server.listen(socketPath, () => {
           server.off('error', reject)
+          servers.push(server)
           resolve()
         })
       })
