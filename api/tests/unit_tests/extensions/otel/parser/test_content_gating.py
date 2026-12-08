@@ -206,3 +206,19 @@ def test_content_attributes_written_when_allowed(
     assert content_keys <= set(attrs)
     for key, value in kept.items():
         assert attrs[key] == value
+
+
+def test_llm_without_prompts_or_text_writes_only_empty_messages(
+    tracer_provider: tuple[TracerProvider, InMemorySpanExporter],
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENTERPRISE_INCLUDE_CONTENT=True)
+    parser, node, _, content_keys, _ = _llm_case()
+
+    attrs = _parse(tracer_provider, parser, node, NodeRunResult())
+
+    assert attrs is not None
+    assert {key: attrs[key] for key in content_keys & set(attrs)} == {
+        "gen_ai.input.messages": "[]",
+        "gen_ai.output.messages": "[]",
+    }
