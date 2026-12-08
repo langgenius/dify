@@ -1,7 +1,7 @@
 'use client'
 
 import type { AgentMonitoringPeriod } from '../../agent-detail/monitoring/time-range-picker'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,6 +20,7 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AgentMonitoringTimeRangePicker } from '../../agent-detail/monitoring/time-range-picker'
 import { ExternalAgentRequestState } from '../request-state'
 import { MonitoringAppsFilter } from './apps-filter'
@@ -43,7 +44,12 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
           ...(appId !== 'all' ? { app_id: appId } : {}),
         },
       },
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.externalAgents.byAgentId.monitoring.get.key({
+          input: { params: { agent_id: agentId } },
+          type: 'query',
+        }),
+      ),
       retry: false,
     }),
   )
