@@ -2,8 +2,8 @@
 
 from dataclasses import asdict
 from datetime import datetime
+from enum import StrEnum
 from http import HTTPStatus
-from typing import Literal
 from uuid import UUID
 
 from flask_restx import Resource
@@ -55,12 +55,19 @@ class LogExportResultsQuery(LogExportResultScopeQuery):
     offset: int = Field(default=0, ge=0, le=2_147_483_647)
 
 
+class LogExportResultStatus(StrEnum):
+    """Only ready and failed task states are exposed as result notifications."""
+
+    READY = LogExportStatus.READY.value
+    FAILED = LogExportStatus.FAILED.value
+
+
 class LogExportResultResponse(ResponseModel):
     kind: LogExportKind
     app_id: str
     app_name: str
     task_id: str
-    status: Literal["ready", "failed"]
+    status: LogExportResultStatus
     expires_at: datetime
     start: datetime | None
     end: datetime | None

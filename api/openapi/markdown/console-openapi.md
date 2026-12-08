@@ -37032,8 +37032,16 @@ The failed log export is no longer available.
 | expires_at | dateTime |  | Yes |
 | kind | [LogExportKind](#logexportkind) |  | Yes |
 | start | string |  | Yes |
-| status | string, <br>**Available values:** "failed", "ready" | *Enum:* `"failed"`, `"ready"` | Yes |
+| status | [LogExportResultStatus](#logexportresultstatus) |  | Yes |
 | task_id | string |  | Yes |
+
+#### LogExportResultStatus
+
+Only ready and failed task states are exposed as result notifications.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportResultStatus | string | Only ready and failed task states are exposed as result notifications. |  |
 
 #### LogExportResultsResponse
 

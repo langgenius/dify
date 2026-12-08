@@ -2312,7 +2312,7 @@ export type LogExportResultResponse = {
   expires_at: string
   kind: LogExportKind
   start: string | null
-  status: 'failed' | 'ready'
+  status: LogExportResultStatus
   task_id: string
 }
 
@@ -3283,6 +3283,8 @@ export type HumanInputNodeData = {
 }
 
 export type LogExportKind = 'agent' | 'conversation' | 'workflow'
+
+export type LogExportResultStatus = 'failed' | 'ready'
 
 export type LogExportStage = 'preparing' | 'uploading' | 'writing'
 

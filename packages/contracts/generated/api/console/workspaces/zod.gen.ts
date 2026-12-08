@@ -3738,6 +3738,13 @@ export const zGetLatestImSyncRunResponse = z.object({
 export const zLogExportKind = z.enum(['agent', 'conversation', 'workflow'])
 
 /**
+ * LogExportResultStatus
+ *
+ * Only ready and failed task states are exposed as result notifications.
+ */
+export const zLogExportResultStatus = z.enum(['failed', 'ready'])
+
+/**
  * LogExportResultResponse
  */
 export const zLogExportResultResponse = z.object({
@@ -3747,7 +3754,7 @@ export const zLogExportResultResponse = z.object({
   expires_at: z.iso.datetime(),
   kind: zLogExportKind,
   start: z.iso.datetime().nullable(),
-  status: z.enum(['failed', 'ready']),
+  status: zLogExportResultStatus,
   task_id: z.string(),
 })
 
