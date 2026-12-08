@@ -2389,6 +2389,7 @@ type = forbidden
 source_modules =
     services.agent.resource_collection_service
     services.agent.resource_collection_store
+    services.agent.retirement_service
 forbidden_modules =
     celery
     clients
@@ -2412,8 +2413,21 @@ source_modules =
     repositories.agent.agent_workspace_repository
 forbidden_modules =
     services.agent.resource_collection_service
+    services.agent.retirement_service
     services.agent.workspace_service
     services.conversation_service
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-agent-retirement-transport-boundary]
+name = Workflow retirement handlers use the assembled retirement service
+type = forbidden
+source_modules =
+    controllers.console.app.workflow
+    controllers.console.datasets.rag_pipeline.rag_pipeline_workflow
+forbidden_modules =
+    repositories.agent.agent_workspace_repository
+    services.agent.retirement_service
+    extensions.application_services.agent_retirement
 allow_indirect_imports = True
 
 [importlinter:contract:agent-resource-collection-task-boundary]

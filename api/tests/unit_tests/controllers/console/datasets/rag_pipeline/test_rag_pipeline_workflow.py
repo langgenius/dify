@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 from typing import Never
 
 import pytest
+from celery import Celery
+from celery import current_app as current_celery_app
+from celery.signals import before_task_publish
 from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -29,6 +32,7 @@ from core.helper import encrypter
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus, WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DataSourceType, IndexingStatus, PermissionEnum
 from models.oauth import DatasourceProvider
@@ -40,6 +44,7 @@ from services.errors.llm import InvokeRateLimitError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
+from tasks.collect_agent_resources_task import collect_agent_resources
 from tests.helpers.unit.core.datasource.factories import datasource_entity
 from tests.helpers.unit.model_factories import make_document, make_upload_file
 
@@ -80,6 +85,57 @@ def test_draft_publish_restore_history(client: FlaskClient) -> None:
     assert client.delete(workflow).status_code == 204
     assert client.get(BASE + "/workflows").get_json()["items"][0]["id"] != active["id"]
     assert client.post(workflow + "/restore").status_code == 404
+
+
+def test_delete_inactive_version_retires_agent_after_commit(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """The composed retirement callback observes the committed workflow and binding deletion."""
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [], "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    workflow_id = client.get(BASE + "/workflows/publish").get_json()["id"]
+    url = BASE + "/workflows/" + workflow_id
+    with sqlite_session_factory.begin() as session:
+        workflow = session.get_one(Workflow, workflow_id)
+        agent = Agent(tenant_id=TENANT, name="Inline", scope=AgentScope.WORKFLOW_ONLY, source=AgentSource.WORKFLOW)
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=TENANT,
+            app_id=PIPELINE,
+            workflow_id=workflow_id,
+            workflow_version=workflow.version,
+            node_id="agent-node",
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+            agent_id=agent.id,
+            node_job_config={},
+        )
+        agent_id, binding_id = agent.id, binding.id
+        session.add_all([agent, binding])
+
+    restore_app = current_celery_app.set_current
+    broker = Celery("pipeline-retirement-test", broker="memory://")
+    broker.conf.update(task_always_eager=False, task_ignore_result=True, task_publish_retry=False)
+    publications: list[tuple[bool, bool, AgentStatus]] = []
+
+    def on_publish(**_kwargs: object) -> None:
+        with sqlite_session_factory() as session:
+            publications.append(
+                (
+                    session.get(Workflow, workflow_id) is None,
+                    session.get(WorkflowAgentNodeBinding, binding_id) is None,
+                    session.get_one(Agent, agent_id).status,
+                )
+            )
+
+    before_task_publish.connect(on_publish, sender=collect_agent_resources.name, weak=True)
+    try:
+        assert client.delete(url).status_code == 400
+        assert publications == []
+        assert client.post(BASE + "/workflows/publish").status_code == 200
+        assert client.delete(url).status_code == 204
+    finally:
+        broker.close()
+        restore_app()
+    assert publications == [(True, True, AgentStatus.ARCHIVED)]
 
 
 def test_publish_keeps_dataset_metadata_filter(

@@ -1,11 +1,10 @@
-from contextlib import nullcontext
-from dataclasses import dataclass
-from unittest.mock import MagicMock
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from models.agent import (
     Agent,
@@ -22,9 +21,10 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.enums import AppStatus
-from models.model import App, AppMode
+from models.enums import AppStatus, CustomizeTokenStrategy
+from models.model import App, AppMode, Site
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from services.agent.retirement_service import WorkflowAgentRetirementService
 
 
@@ -32,40 +32,10 @@ from services.agent.retirement_service import WorkflowAgentRetirementService
 class _OrphanAggregateIds:
     agent_id: str
     app_id: str
+    site_id: str
     home_id: str
     workspace_id: str
     binding_id: str
-
-
-def test_db_phase_failure_persists_nothing_and_publishes_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-) -> None:
-    """C5: an error before commit leaves zero persisted changes and zero publications, and propagates.
-
-    The database rejects the Home Snapshot update after Agent archival and Workspace
-    retirement have started. All of those changes must roll back together.
-    """
-    seeded = _seed_orphan_aggregate(sqlite_session)
-    sqlite_session.execute(
-        text(
-            "CREATE TRIGGER reject_home_snapshot_retirement BEFORE UPDATE ON agent_home_snapshots "
-            "BEGIN SELECT RAISE(ABORT, 'home snapshot retirement blocked'); END"
-        )
-    )
-    sqlite_session.commit()
-    cleanup_app, collect = _celery_boundary_mocks(monkeypatch)
-
-    with pytest.raises(IntegrityError, match="home snapshot retirement blocked"):
-        WorkflowAgentRetirementService.retire_unowned(
-            tenant_id="tenant-1",
-            agent_ids=[seeded.agent_id],
-            account_id="account-1",
-        )
-
-    _assert_aggregate_untouched(sqlite_session, seeded)
-    cleanup_app.assert_not_called()
-    collect.assert_not_called()
 
 
 def _must_get[RowT](session: Session, model: type[RowT], row_id: str) -> RowT:
@@ -122,6 +92,13 @@ def _seed_orphan_aggregate(
         enable_site=True,
         enable_api=True,
     )
+    site = Site(
+        id=f"site-{suffix}",
+        app_id=app.id,
+        title=app.name,
+        default_language="en-US",
+        customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
+    )
     home = AgentHomeSnapshot(
         id=f"home-{suffix}",
         tenant_id=tenant_id,
@@ -152,47 +129,98 @@ def _seed_orphan_aggregate(
         backend_binding_ref=f"binding-ref-{suffix}",
         status=AgentWorkingResourceStatus.ACTIVE,
     )
-    session.add_all([agent, app, home, workspace, binding])
+    session.add_all([agent, app, site, home, workspace, binding])
     session.commit()
     # Return plain ids: the service commits (and may delete rows) in its own session,
     # so holding ORM instances here would raise on refresh after expire_all().
     return _OrphanAggregateIds(
         agent_id=agent.id,
         app_id=app.id,
+        site_id=site.id,
         home_id=home.id,
         workspace_id=workspace.id,
         binding_id=binding.id,
     )
 
 
-def _publication_mocks(monkeypatch: pytest.MonkeyPatch) -> tuple[MagicMock, MagicMock]:
-    cleanup_app = MagicMock()
-    enqueue_collection = MagicMock()
-    monkeypatch.setattr(
-        "services.agent.retirement_service.remove_app_and_related_data_task.delay",
-        cleanup_app,
-    )
-    monkeypatch.setattr(
-        "services.agent.retirement_service.enqueue_agent_resource_collection",
-        enqueue_collection,
-    )
-    return cleanup_app, enqueue_collection
+@dataclass(frozen=True)
+class _AppCleanup:
+    tenant_id: str
+    app_id: str
 
 
-def _celery_boundary_mocks(monkeypatch: pytest.MonkeyPatch) -> tuple[MagicMock, MagicMock]:
-    """Mock the actual celery publication boundaries (enqueue_agent_resource_collection
-    itself short-circuits on an all-empty payload, so 'zero publications' is observed here)."""
-    cleanup_app = MagicMock()
-    collect = MagicMock()
-    monkeypatch.setattr(
-        "services.agent.retirement_service.remove_app_and_related_data_task.delay",
-        cleanup_app,
+@dataclass(frozen=True)
+class _ResourceCollection:
+    tenant_id: str
+    workspace_ids: tuple[str, ...]
+    binding_ids: tuple[str, ...]
+    home_snapshot_ids: tuple[str, ...]
+    purge_agent_ids: tuple[str, ...]
+
+
+@dataclass
+class _Publications:
+    """Record attempts to publish cleanup in order, without running Celery tasks."""
+
+    events: list[_AppCleanup | _ResourceCollection] = field(default_factory=list)
+    app_cleanup_failures: dict[str, RuntimeError] = field(default_factory=dict)
+
+    def publish_app_cleanup(self, *, tenant_id: str, app_id: str) -> None:
+        """Record the hidden-App cleanup, failing once for a configured App."""
+        self.events.append(_AppCleanup(tenant_id, app_id))
+        if error := self.app_cleanup_failures.pop(app_id, None):
+            raise error
+
+    def collect_resources(
+        self,
+        *,
+        tenant_id: str,
+        workspace_ids: Iterable[str],
+        binding_ids: Iterable[str],
+        home_snapshot_ids: Iterable[str],
+        purge_agent_ids: Iterable[str],
+    ) -> None:
+        """Record the collector payload, skipping empty batches like Celery enqueue."""
+        publication = _ResourceCollection(
+            tenant_id, tuple(workspace_ids), tuple(binding_ids), tuple(home_snapshot_ids), tuple(purge_agent_ids)
+        )
+        if any(
+            (
+                publication.workspace_ids,
+                publication.binding_ids,
+                publication.home_snapshot_ids,
+                publication.purge_agent_ids,
+            )
+        ):
+            self.events.append(publication)
+
+
+@pytest.fixture
+def publications() -> _Publications:
+    """Capture post-commit publications from a single retirement service."""
+    return _Publications()
+
+
+@pytest.fixture
+def retirement_service(
+    sqlite_session_factory: sessionmaker[Session], publications: _Publications
+) -> WorkflowAgentRetirementService:
+    """Use an independent real SQLite transaction and explicit publisher boundaries."""
+    return WorkflowAgentRetirementService(
+        store=AgentResourceCollectionRepository(session_factory=sqlite_session_factory),
+        publish_app_cleanup=publications.publish_app_cleanup,
+        collect_resources=publications.collect_resources,
     )
-    monkeypatch.setattr(
-        "tasks.collect_agent_resources_task.collect_agent_resources.delay",
-        collect,
-    )
-    return cleanup_app, collect
+
+
+def _cleanup_events(seeded: _OrphanAggregateIds) -> list[_AppCleanup | _ResourceCollection]:
+    """Expect both task publications in order and a complete tenant-scoped collector payload."""
+    return [
+        _AppCleanup("tenant-1", seeded.app_id),
+        _ResourceCollection(
+            "tenant-1", (seeded.workspace_id,), (seeded.binding_id,), (seeded.home_id,), (seeded.agent_id,)
+        ),
+    ]
 
 
 def _assert_aggregate_untouched(session: Session, seeded: _OrphanAggregateIds) -> None:
@@ -203,9 +231,40 @@ def _assert_aggregate_untouched(session: Session, seeded: _OrphanAggregateIds) -
     assert agent.status is AgentStatus.ACTIVE
     assert agent.archived_by is None
     assert session.get(App, seeded.app_id) is not None
+    assert session.get(Site, seeded.site_id) is not None
     assert _must_get(session, AgentWorkspace, seeded.workspace_id).status is AgentWorkingResourceStatus.ACTIVE
     assert _must_get(session, AgentWorkspaceBinding, seeded.binding_id).status is AgentWorkingResourceStatus.ACTIVE
     assert _must_get(session, AgentHomeSnapshot, seeded.home_id).status is AgentWorkingResourceStatus.ACTIVE
+
+
+def test_db_phase_failure_persists_nothing_and_publishes_nothing(
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
+    sqlite_session: Session,
+) -> None:
+    """C5: an error before commit leaves zero persisted changes and zero publications, and propagates.
+
+    The database rejects the Home Snapshot update after Agent archival and Workspace
+    retirement have started. All of those changes must roll back together.
+    """
+    seeded = _seed_orphan_aggregate(sqlite_session)
+    sqlite_session.execute(
+        text(
+            "CREATE TRIGGER reject_home_snapshot_retirement BEFORE UPDATE ON agent_home_snapshots "
+            "BEGIN SELECT RAISE(ABORT, 'home snapshot retirement blocked'); END"
+        )
+    )
+    sqlite_session.commit()
+
+    with pytest.raises(IntegrityError, match="home snapshot retirement blocked"):
+        retirement_service.retire_unowned(
+            tenant_id="tenant-1",
+            agent_ids=[seeded.agent_id],
+            account_id="account-1",
+        )
+
+    _assert_aggregate_untouched(sqlite_session, seeded)
+    assert publications.events == []
 
 
 @pytest.mark.parametrize(
@@ -221,7 +280,8 @@ def _assert_aggregate_untouched(session: Session, seeded: _OrphanAggregateIds) -
     ],
 )
 def test_retire_unowned_requires_an_exact_persisted_workflow_owner_key(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
     workflow_version: str,
     pointer_to_owner: bool,
@@ -277,115 +337,130 @@ def test_retire_unowned_requires_an_exact_persisted_workflow_owner_key(
     )
     sqlite_session.add_all([agent, app, workflow, binding])
     sqlite_session.commit()
-    monkeypatch.setattr(
-        "services.agent.retirement_service.session_factory.create_session",
-        lambda: nullcontext(sqlite_session),
-    )
-    celery_delay = MagicMock()
-    monkeypatch.setattr("tasks.collect_agent_resources_task.collect_agent_resources.delay", celery_delay)
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[agent.id],
         account_id="account-1",
     )
 
+    sqlite_session.expire_all()
     stored_agent = sqlite_session.get(Agent, agent.id)
     assert stored_agent is not None
     assert stored_agent.status is expected_status
     if expected_status is AgentStatus.ACTIVE:
-        celery_delay.assert_not_called()
+        assert publications.events == []
     else:
-        celery_delay.assert_called_once()
+        assert publications.events == [_ResourceCollection("tenant-1", (), (), (), (agent.id,))]
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [(Agent, App, Workflow, WorkflowAgentNodeBinding, AgentHomeSnapshot, AgentWorkspace, AgentWorkspaceBinding)],
-    indirect=True,
-)
 def test_retire_unowned_archives_orphan_and_retires_resources(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    seeded = _seed_orphan_aggregate(sqlite_session)
+
+    committed: list[bool] = []
+
+    def observe_commit(_session: Session) -> None:
+        """Verify no cleanup tasks have been published when the ledger commits."""
+        assert publications.events == []
+        committed.append(True)
+
+    event.listen(sqlite_session_factory, "after_commit", observe_commit)
+    try:
+        retirement_service.retire_unowned(
+            tenant_id="tenant-1",
+            agent_ids=[seeded.agent_id],
+            account_id="account-1",
+        )
+    finally:
+        event.remove(sqlite_session_factory, "after_commit", observe_commit)
+
+    assert committed == [True]
+
+    sqlite_session.expire_all()
+    assert _must_get(sqlite_session, Agent, seeded.agent_id).status is AgentStatus.ARCHIVED
+    assert sqlite_session.get(App, seeded.app_id) is None
+    assert sqlite_session.get(Site, seeded.site_id) is None
+    assert (
+        _must_get(sqlite_session, AgentWorkspaceBinding, seeded.binding_id).status is AgentWorkingResourceStatus.RETIRED
+    )
+    assert _must_get(sqlite_session, AgentWorkspace, seeded.workspace_id).status is AgentWorkingResourceStatus.RETIRED
+    assert _must_get(sqlite_session, AgentHomeSnapshot, seeded.home_id).status is AgentWorkingResourceStatus.RETIRED
+    assert publications.events == _cleanup_events(seeded)
+
+
+def test_retire_unowned_retires_binding_in_parent_workflow_workspace(
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
-    agent = _workflow_only_agent(backing_app_id="hidden-app-1")
-    hidden_app = App(
-        id="hidden-app-1",
+    """An orphan's binding in a shared Workflow App retires without retiring its active sibling."""
+    seeded = _seed_orphan_aggregate(sqlite_session)
+    parent_app = App(
+        id="parent-workflow-app",
         tenant_id="tenant-1",
-        name="Inline Agent runtime",
-        mode=AppMode.AGENT,
+        name="Workflow",
+        mode=AppMode.WORKFLOW,
         status=AppStatus.NORMAL,
-        enable_site=True,
-        enable_api=True,
+        enable_site=False,
+        enable_api=False,
     )
-    home = AgentHomeSnapshot(
-        id="home-1",
-        tenant_id="tenant-1",
-        agent_id=agent.id,
-        snapshot_ref="home-ref",
-        status=AgentWorkingResourceStatus.ACTIVE,
-    )
-    workspace = AgentWorkspace(
-        id="workspace-1",
-        tenant_id="tenant-1",
-        app_id=hidden_app.id,
-        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
-        owner_id="conversation-1",
-        owner_scope_key="root",
-        backend_workspace_ref="workspace-ref",
-        status=AgentWorkingResourceStatus.ACTIVE,
-        active_guard=1,
-    )
-    binding = AgentWorkspaceBinding(
-        id="binding-1",
-        tenant_id="tenant-1",
-        app_id=hidden_app.id,
-        workspace_id=workspace.id,
-        agent_id=agent.id,
-        base_home_snapshot_id=home.id,
-        agent_config_version_id="config-1",
-        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-        backend_binding_ref="binding-ref",
-        status=AgentWorkingResourceStatus.ACTIVE,
-    )
-    sqlite_session.add_all([agent, hidden_app, home, workspace, binding])
-    sqlite_session.commit()
-    monkeypatch.setattr(
-        "services.agent.retirement_service.session_factory.create_session",
-        lambda: nullcontext(sqlite_session),
-    )
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
+    agent = _must_get(sqlite_session, Agent, seeded.agent_id)
+    agent.app_id = parent_app.id
+    workspace = _must_get(sqlite_session, AgentWorkspace, seeded.workspace_id)
+    workspace.app_id = parent_app.id
+    workspace.owner_type = AgentWorkspaceOwnerType.WORKFLOW_RUN
+    workspace.owner_id = "workflow-run-1"
+    binding = _must_get(sqlite_session, AgentWorkspaceBinding, seeded.binding_id)
+    binding.app_id = parent_app.id
 
-    WorkflowAgentRetirementService.retire_unowned(
+    sibling = _workflow_only_agent(agent_id="sibling-agent")
+    sibling.app_id = parent_app.id
+    sibling_binding = AgentWorkspaceBinding(
+        id="sibling-binding",
         tenant_id="tenant-1",
-        agent_ids=[agent.id],
+        app_id=parent_app.id,
+        workspace_id=workspace.id,
+        agent_id=sibling.id,
+        agent_config_version_id="sibling-config",
+        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+        backend_binding_ref="sibling-binding-ref",
+        status=AgentWorkingResourceStatus.ACTIVE,
+    )
+    sqlite_session.add_all([parent_app, sibling, sibling_binding])
+    sqlite_session.commit()
+
+    retirement_service.retire_unowned(
+        tenant_id="tenant-1",
+        agent_ids=[seeded.agent_id],
         account_id="account-1",
     )
 
-    stored_agent = sqlite_session.get(Agent, agent.id)
-    stored_binding = sqlite_session.get(AgentWorkspaceBinding, binding.id)
-    stored_workspace = sqlite_session.get(AgentWorkspace, workspace.id)
-    stored_home = sqlite_session.get(AgentHomeSnapshot, home.id)
-    assert stored_agent is not None
-    assert stored_binding is not None
-    assert stored_workspace is not None
-    assert stored_home is not None
-    assert sqlite_session.get(App, hidden_app.id) is None
-    assert stored_agent.status is AgentStatus.ARCHIVED
-    assert stored_binding.status is AgentWorkingResourceStatus.RETIRED
-    assert stored_workspace.status is AgentWorkingResourceStatus.RETIRED
-    assert stored_home.status is AgentWorkingResourceStatus.RETIRED
-    cleanup_app.assert_called_once_with(tenant_id="tenant-1", app_id=hidden_app.id)
-    enqueue_collection.assert_called_once_with(
-        tenant_id="tenant-1",
-        workspace_ids=[workspace.id],
-        binding_ids=[binding.id],
-        home_snapshot_ids=[home.id],
-        purge_agent_ids=[agent.id],
-    )
+    sqlite_session.expire_all()
+    assert agent.status is AgentStatus.ARCHIVED
+    assert binding.status is AgentWorkingResourceStatus.RETIRED
+    assert binding.retired_at is not None
+    assert workspace.status is AgentWorkingResourceStatus.ACTIVE
+    assert workspace.active_guard == 1
+    assert sibling.status is AgentStatus.ACTIVE
+    assert sibling_binding.status is AgentWorkingResourceStatus.ACTIVE
+    assert sibling_binding.retired_at is None
+    assert sqlite_session.get(App, parent_app.id) is not None
+    assert sqlite_session.get(App, seeded.app_id) is None
+    assert sqlite_session.get(Site, seeded.site_id) is None
+    assert _must_get(sqlite_session, AgentHomeSnapshot, seeded.home_id).status is AgentWorkingResourceStatus.RETIRED
+    assert publications.events == [
+        _AppCleanup("tenant-1", seeded.app_id),
+        _ResourceCollection("tenant-1", (), (seeded.binding_id,), (seeded.home_id,), (seeded.agent_id,)),
+    ]
 
 
 def test_hidden_app_cleanup_failure_blocks_collector_and_keeps_committed_state(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
     """C6: given two unowned aggregates, a failed second cleanup blocks collection.
@@ -395,19 +470,20 @@ def test_hidden_app_cleanup_failure_blocks_collector_and_keeps_committed_state(
     first = _seed_orphan_aggregate(sqlite_session, suffix="1")
     second = _seed_orphan_aggregate(sqlite_session, suffix="2")
     error = RuntimeError("broker unavailable")
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
-    cleanup_app.side_effect = [None, error]
+    publications.app_cleanup_failures[second.app_id] = error
 
     with pytest.raises(RuntimeError) as exc_info:
-        WorkflowAgentRetirementService.retire_unowned(
+        retirement_service.retire_unowned(
             tenant_id="tenant-1",
             agent_ids=[first.agent_id, second.agent_id],
             account_id="account-1",
         )
 
     assert exc_info.value is error
-    assert [call.kwargs["app_id"] for call in cleanup_app.call_args_list] == ["hidden-app-1", "hidden-app-2"]
-    enqueue_collection.assert_not_called()
+    assert publications.events == [
+        _AppCleanup("tenant-1", first.app_id),
+        _AppCleanup("tenant-1", second.app_id),
+    ]
     sqlite_session.expire_all()
     for seeded in (first, second):
         assert _must_get(sqlite_session, Agent, seeded.agent_id).status is AgentStatus.ARCHIVED
@@ -415,7 +491,8 @@ def test_hidden_app_cleanup_failure_blocks_collector_and_keeps_committed_state(
 
 
 def test_retire_unowned_retry_after_hidden_app_enqueue_failure_preserves_full_collector_payload(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
     agent = _workflow_only_agent(backing_app_id="hidden-app-1")
@@ -466,11 +543,10 @@ def test_retire_unowned_retry_after_hidden_app_enqueue_failure_preserves_full_co
     workspace_id = workspace.id
     binding_id = binding.id
     error = RuntimeError("broker unavailable")
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
-    cleanup_app.side_effect = [error, None]
+    publications.app_cleanup_failures[hidden_app_id] = error
 
     with pytest.raises(RuntimeError) as exc_info:
-        WorkflowAgentRetirementService.retire_unowned(
+        retirement_service.retire_unowned(
             tenant_id="tenant-1",
             agent_ids=[agent_id],
             account_id="account-1",
@@ -491,52 +567,47 @@ def test_retire_unowned_retry_after_hidden_app_enqueue_failure_preserves_full_co
     assert stored_workspace.status is AgentWorkingResourceStatus.RETIRED
     assert stored_binding.status is AgentWorkingResourceStatus.RETIRED
     assert stored_home.status is AgentWorkingResourceStatus.RETIRED
-    enqueue_collection.assert_not_called()
+    assert publications.events == [_AppCleanup("tenant-1", hidden_app_id)]
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[agent_id],
         account_id="account-1",
     )
 
-    assert cleanup_app.call_count == 2
-    enqueue_collection.assert_called_once_with(
-        tenant_id="tenant-1",
-        workspace_ids=[workspace_id],
-        binding_ids=[binding_id],
-        home_snapshot_ids=[home_id],
-        purge_agent_ids=[agent_id],
-    )
+    assert publications.events == [
+        _AppCleanup("tenant-1", hidden_app_id),
+        _AppCleanup("tenant-1", hidden_app_id),
+        _ResourceCollection("tenant-1", (workspace_id,), (binding_id,), (home_id,), (agent_id,)),
+    ]
 
 
 def test_roster_scoped_agent_is_never_touched(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
     """C3: an agent outside WORKFLOW_ONLY scope is never modified, even when passed in and unowned."""
     seeded = _seed_orphan_aggregate(sqlite_session, scope=AgentScope.ROSTER)
-    cleanup_app, collect = _celery_boundary_mocks(monkeypatch)
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[seeded.agent_id],
         account_id="account-1",
     )
 
     _assert_aggregate_untouched(sqlite_session, seeded)
-    cleanup_app.assert_not_called()
-    collect.assert_not_called()
+    assert publications.events == []
 
 
 def test_non_agent_mode_backing_app_is_never_deleted(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
     sqlite_session: Session,
 ) -> None:
     """C3: hidden-App deletion is guarded on mode == AGENT; a backing app of any other mode survives."""
     seeded = _seed_orphan_aggregate(sqlite_session, app_mode=AppMode.CHAT)
-    _publication_mocks(monkeypatch)
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[seeded.agent_id],
         account_id="account-1",
@@ -547,10 +618,12 @@ def test_non_agent_mode_backing_app_is_never_deleted(
     stored_app = sqlite_session.get(App, seeded.app_id)
     assert stored_app is not None
     assert stored_app.mode == AppMode.CHAT
+    assert sqlite_session.get(Site, seeded.site_id) is not None
 
 
 def test_tenant_isolation_leaves_other_tenant_rows_untouched(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
     """C4: retirement for tenant A never touches tenant B rows that share the same
@@ -589,9 +662,8 @@ def test_tenant_isolation_leaves_other_tenant_rows_untouched(
     )
     sqlite_session.add_all([decoy_workspace, decoy_binding, decoy_home])
     sqlite_session.commit()
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[target.agent_id],
         account_id="account-1",
@@ -602,27 +674,20 @@ def test_tenant_isolation_leaves_other_tenant_rows_untouched(
     assert _must_get(sqlite_session, AgentWorkspace, "workspace-b").status is AgentWorkingResourceStatus.ACTIVE
     assert _must_get(sqlite_session, AgentWorkspaceBinding, "binding-b").status is AgentWorkingResourceStatus.ACTIVE
     assert _must_get(sqlite_session, AgentHomeSnapshot, "home-b").status is AgentWorkingResourceStatus.ACTIVE
-    cleanup_app.assert_called_once_with(tenant_id="tenant-1", app_id=target.app_id)
-    enqueue_collection.assert_called_once_with(
-        tenant_id="tenant-1",
-        workspace_ids=[target.workspace_id],
-        binding_ids=[target.binding_id],
-        home_snapshot_ids=[target.home_id],
-        purge_agent_ids=[target.agent_id],
-    )
+    assert publications.events == _cleanup_events(target)
 
 
 def test_repeat_after_success_republishes_full_payload_and_preserves_audit(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
     """C7: rerunning after a fully successful run republishes the complete cleanup and
     collector payloads (duplicate delivery is allowed; consumers are idempotent), and the
     first archival's audit fields are not overwritten."""
     seeded = _seed_orphan_aggregate(sqlite_session)
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[seeded.agent_id],
         account_id="account-1",
@@ -633,23 +698,13 @@ def test_repeat_after_success_republishes_full_payload_and_preserves_audit(
     assert stored_agent.archived_by == "account-1"
     first_archived_at = stored_agent.archived_at
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[seeded.agent_id],
         account_id="account-2",
     )
 
-    assert cleanup_app.call_count == 2
-    assert all(call.kwargs == {"tenant_id": "tenant-1", "app_id": seeded.app_id} for call in cleanup_app.call_args_list)
-    assert enqueue_collection.call_count == 2
-    assert enqueue_collection.call_args_list[0] == enqueue_collection.call_args_list[1]
-    assert enqueue_collection.call_args.kwargs == {
-        "tenant_id": "tenant-1",
-        "workspace_ids": [seeded.workspace_id],
-        "binding_ids": [seeded.binding_id],
-        "home_snapshot_ids": [seeded.home_id],
-        "purge_agent_ids": [seeded.agent_id],
-    }
+    assert publications.events == _cleanup_events(seeded) * 2
     sqlite_session.expire_all()
     stored_agent = _must_get(sqlite_session, Agent, seeded.agent_id)
     assert stored_agent.archived_by == "account-1"
@@ -658,66 +713,58 @@ def test_repeat_after_success_republishes_full_payload_and_preserves_audit(
 
 @pytest.mark.parametrize("candidates", [[], ["", ""]], ids=["empty", "all-blank"])
 def test_blank_candidates_cause_no_side_effects(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     candidates: list[str],
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """C8: empty or all-blank candidate lists open no transaction and publish nothing."""
 
-    def unexpected_session() -> Session:
-        """Fail if empty candidates attempt to open a database session."""
-        pytest.fail("empty candidates must not open a database session")
+    def unexpected_transaction(_session: Session, _transaction: SessionTransaction) -> None:
+        """Fail if an empty candidate list opens a database transaction."""
+        pytest.fail("empty candidates must not open a database transaction")
 
-    monkeypatch.setattr(
-        "services.agent.retirement_service.session_factory.create_session",
-        unexpected_session,
-    )
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
+    event.listen(sqlite_session_factory, "after_transaction_create", unexpected_transaction)
+    try:
+        retirement_service.retire_unowned(
+            tenant_id="tenant-1",
+            agent_ids=candidates,
+            account_id="account-1",
+        )
+    finally:
+        event.remove(sqlite_session_factory, "after_transaction_create", unexpected_transaction)
 
-    WorkflowAgentRetirementService.retire_unowned(
-        tenant_id="tenant-1",
-        agent_ids=candidates,
-        account_id="account-1",
-    )
-
-    cleanup_app.assert_not_called()
-    enqueue_collection.assert_not_called()
+    assert publications.events == []
 
 
 def test_duplicate_candidate_ids_are_processed_once(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
     """C8: duplicate candidate ids collapse to one processing pass and one payload entry each."""
     seeded = _seed_orphan_aggregate(sqlite_session)
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[seeded.agent_id, seeded.agent_id, seeded.agent_id],
         account_id="account-1",
     )
 
-    cleanup_app.assert_called_once_with(tenant_id="tenant-1", app_id=seeded.app_id)
-    enqueue_collection.assert_called_once_with(
-        tenant_id="tenant-1",
-        workspace_ids=[seeded.workspace_id],
-        binding_ids=[seeded.binding_id],
-        home_snapshot_ids=[seeded.home_id],
-        purge_agent_ids=[seeded.agent_id],
-    )
+    assert publications.events == _cleanup_events(seeded)
 
 
 def test_non_candidate_same_tenant_aggregate_is_untouched(
-    monkeypatch: pytest.MonkeyPatch,
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
     sqlite_session: Session,
 ) -> None:
     """C9: a same-tenant orphan that is not in the candidate list keeps its entire aggregate
     active and stays out of every publication payload."""
     target = _seed_orphan_aggregate(sqlite_session, suffix="1")
     bystander = _seed_orphan_aggregate(sqlite_session, suffix="2")
-    cleanup_app, enqueue_collection = _publication_mocks(monkeypatch)
 
-    WorkflowAgentRetirementService.retire_unowned(
+    retirement_service.retire_unowned(
         tenant_id="tenant-1",
         agent_ids=[target.agent_id],
         account_id="account-1",
@@ -726,11 +773,4 @@ def test_non_candidate_same_tenant_aggregate_is_untouched(
     sqlite_session.expire_all()
     assert _must_get(sqlite_session, Agent, target.agent_id).status is AgentStatus.ARCHIVED
     _assert_aggregate_untouched(sqlite_session, bystander)
-    cleanup_app.assert_called_once_with(tenant_id="tenant-1", app_id=target.app_id)
-    enqueue_collection.assert_called_once_with(
-        tenant_id="tenant-1",
-        workspace_ids=[target.workspace_id],
-        binding_ids=[target.binding_id],
-        home_snapshot_ids=[target.home_id],
-        purge_agent_ids=[target.agent_id],
-    )
+    assert publications.events == _cleanup_events(target)

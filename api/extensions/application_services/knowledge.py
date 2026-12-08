@@ -98,6 +98,7 @@ from services.knowledge.segments.application import DatasetSegmentApplicationSer
 from services.knowledge.segments.indexing import SegmentIndexingGateway
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
+from services.rag_pipeline.workflows import RetireWorkflowAgents
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
 from services.workflow_run_agg import WorkflowRunAgg
@@ -153,6 +154,7 @@ def build_knowledge_services(
     rbac_members: MemberService,
     workspaces: WorkspaceRepository,
     subscription_limits: bool,
+    retire_workflow_agents: RetireWorkflowAgents,
 ) -> KnowledgeServices:
     """Build the dataset-controller knowledge use cases."""
 
@@ -325,6 +327,7 @@ def build_knowledge_services(
             rbac_members.dataset_permission_keys,
             credential_queries,
             document_uploads.upload_knowledge_file,
+            retire_workflow_agents=retire_workflow_agents,
         ),
         upgrades=KnowledgeUpgradeApplicationService(
             session_factory=database_client,
