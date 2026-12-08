@@ -226,7 +226,7 @@
   "external.overview.title": "Panoramica",
   "external.overview.tracing": "Tracciamento",
   "external.overview.tracingDescription": "Mostra i passaggi interni restituiti da questo agente.",
-  "external.overview.tracingHint": "Richiede l’estensione A2A Traceability dichiarata nell’Agent Card. Disattivando il tracciamento si interrompe la raccolta per le nuove chiamate. Le tracce raccolte in precedenza restano disponibili.",
+  "external.overview.tracingHint": "Richiede l’estensione A2A Traceability. Disattivando il tracciamento si interrompe la raccolta per le nuove chiamate.",
   "external.overview.tracingOff": "Tracciamento disattivato",
   "external.overview.tracingOn": "Tracciamento attivo",
   "external.overview.type": "Agente esterno",

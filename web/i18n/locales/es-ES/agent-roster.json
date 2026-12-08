@@ -226,7 +226,7 @@
   "external.overview.title": "Resumen",
   "external.overview.tracing": "Seguimiento",
   "external.overview.tracingDescription": "Mostrar los pasos internos devueltos por este agente.",
-  "external.overview.tracingHint": "Requiere la extensión A2A Traceability declarada en la Agent Card. Desactivar el seguimiento detiene la recopilación de nuevas llamadas. Los seguimientos recopilados anteriormente permanecen disponibles.",
+  "external.overview.tracingHint": "Requiere la extensión A2A Traceability. Desactivar el seguimiento detiene la recopilación de nuevas llamadas.",
   "external.overview.tracingOff": "Seguimiento desactivado",
   "external.overview.tracingOn": "Seguimiento activado",
   "external.overview.type": "Agente externo",

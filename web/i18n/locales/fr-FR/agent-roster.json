@@ -226,7 +226,7 @@
   "external.overview.title": "Vue d’ensemble",
   "external.overview.tracing": "Traçage",
   "external.overview.tracingDescription": "Afficher les étapes internes renvoyées par cet agent.",
-  "external.overview.tracingHint": "Nécessite l’extension A2A Traceability déclarée dans la carte de l’agent. Désactiver le traçage arrête la collecte pour les nouveaux appels. Les traces déjà collectées restent disponibles.",
+  "external.overview.tracingHint": "Nécessite l’extension A2A Traceability. Désactiver le traçage arrête la collecte pour les nouveaux appels.",
   "external.overview.tracingOff": "Traçage désactivé",
   "external.overview.tracingOn": "Traçage activé",
   "external.overview.type": "Agent externe",

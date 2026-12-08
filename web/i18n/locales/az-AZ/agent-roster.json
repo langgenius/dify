@@ -223,7 +223,7 @@
   "external.overview.title": "Ümumi baxış",
   "external.overview.tracing": "İzləmə",
   "external.overview.tracingDescription": "Bu agentin qaytardığı daxili addımları göstərin.",
-  "external.overview.tracingHint": "Agent Card-da elan edilmiş A2A Traceability genişləndirməsini tələb edir. İzləməni söndürmək yeni çağırışlar üçün məlumat toplanmasını dayandırır. Əvvəllər toplanmış izləmələr əlçatan qalır.",
+  "external.overview.tracingHint": "A2A Traceability genişləndirməsi tələb olunur. İzləməni söndürmək yeni çağırışlar üçün məlumat toplanmasını dayandırır.",
   "external.overview.tracingOff": "İzləmə deaktivdir",
   "external.overview.tracingOn": "İzləmə aktivdir",
   "external.overview.type": "Xarici agent",
