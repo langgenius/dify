@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -44,7 +43,7 @@ const POLLING_INTERVAL = 2500
 const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
-const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
+const Documents = ({ datasetId }: IDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
@@ -202,7 +201,9 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Render content based on loading and data state
   const renderContent = () => {
-    if (isListLoading && !documentsRes) return <LoadingPlaceholder className="h-full" />
+    // An empty result kept from the previous filter says nothing about the next one.
+    if ((isListLoading && !documentsRes) || (isPlaceholderData && total === 0))
+      return <LoadingPlaceholder className="h-full" />
 
     if (total > 0) {
       return (

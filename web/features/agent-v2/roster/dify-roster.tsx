@@ -4,7 +4,7 @@ import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console
 import type { AgentRosterListState } from './components/agent-roster-list'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
@@ -51,14 +51,13 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   }, [urlTagIds, tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching])
   useEffect(() => {
     if (tagIds.length === urlTagIds.length) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Keep the external URL in sync with the loaded tag catalog.
     void setFilters({ tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const [sortBy] = useQueryState(rosterQueryParamNames.sortBy, rosterSortByQueryParser)
   const trimmedKeyword = keyword.trim()
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const debouncedKeyword = trimmedKeyword ? delayedKeyword : ''
   const resetRosterPagination = (input: ReturnType<typeof buildDifyRosterQueryInput>) => {
     queryClient.removeQueries({

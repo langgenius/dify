@@ -10,9 +10,9 @@ import {
   isRagVariableVar,
   isSystemVar,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInSelect } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInSelect from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-select'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
 
 type VariableTagProps = {
   valueSelector: ValueSelector

@@ -1,11 +1,10 @@
 'use client'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
-import type { FC } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import UsageInfo from '@/app/components/billing/usage-info'
@@ -17,11 +16,13 @@ import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import VectorSpaceInfo from '../usage-info/vector-space-info'
-import { Professional, Sandbox, Team } from './assets'
+import Professional from './assets/professional'
+import Sandbox from './assets/sandbox'
+import Team from './assets/team'
 
-type Props = Readonly<{
+type Props = {
   loc: string
-}>
+}
 
 const selectEducationPlanStatus = ({ allow_refresh, is_student }: EducationStatusResponse) => ({
   isAboutToExpire: allow_refresh,
@@ -34,7 +35,7 @@ export function PlanLoading() {
   )
 }
 
-const PlanComp: FC<Props> = ({ loc }) => {
+const PlanComp = ({ loc }: Props) => {
   const { t } = useTranslation(['billing', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -167,4 +168,4 @@ const PlanComp: FC<Props> = ({ loc }) => {
     </div>
   )
 }
-export default React.memo(PlanComp)
+export default memo(PlanComp)

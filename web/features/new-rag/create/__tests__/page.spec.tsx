@@ -49,13 +49,13 @@ const serviceMock = vi.hoisted(() => ({
 const datasourceQueryMock = vi.hoisted(() => ({
   auth: {
     data: { result: [] as Array<Record<string, unknown>> },
-    error: null as unknown,
+    error: null as Error | null,
     isPending: false,
     refetch: vi.fn(),
   },
   plugins: {
     data: [] as Array<Record<string, unknown>>,
-    error: null as unknown,
+    error: null as Error | null,
     isPending: false,
     refetch: vi.fn(),
   },
@@ -140,7 +140,12 @@ vi.mock('@/service/console', async (importOriginal) => {
       server.inflight -= 1
     }
   }
-  type Resource = { data: unknown; error: unknown; isPending: boolean; refetch: () => unknown }
+  type Resource = {
+    data: unknown
+    error: Error | null | undefined
+    isPending: boolean
+    refetch: () => unknown
+  }
   const datasource = (name: string, state: Resource) => () =>
     state.isPending
       ? new Promise<never>(() => {})
@@ -1204,9 +1209,9 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createTitle' })).toBeDisabled()
     expect(serviceMock.create).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: /Alice alice@example.com/ }))
-    expect(screen.getByRole('button', { name: /Alice alice@example.com/ })).toHaveAttribute(
-      'aria-pressed',
+    await user.click(screen.getByRole('option', { name: /Alice alice@example.com/ }))
+    expect(screen.getByRole('option', { name: /Alice alice@example.com/ })).toHaveAttribute(
+      'aria-selected',
       'true',
     )
     expect(screen.queryByText('knowledgeSettings.settings.membersRequired')).not.toBeInTheDocument()
@@ -1232,7 +1237,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
     await fillRequiredFields(user)
     await choosePermission(user, 'datasetSettings.form.permissionsInvitedMembers')
-    await user.click(screen.getByRole('button', { name: /Alice alice@example.com/ }))
+    await user.click(screen.getByRole('option', { name: /Alice alice@example.com/ }))
     await user.click(
       screen.getByRole('radio', { name: /datasetSettings\.form\.permissionsOnlyMe/ }),
     )
@@ -1252,7 +1257,7 @@ describe('CreateKnowledgePage', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     await choosePermission(user, 'datasetSettings.form.permissionsInvitedMembers')
-    expect(screen.getByRole('button', { name: /Alice alice@example.com/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Alice alice@example.com/ })).toBeInTheDocument()
   })
 
   it('keeps the legacy private default editable when RBAC is disabled', async () => {
@@ -3023,29 +3028,38 @@ describe('CreateKnowledgePage', () => {
     expect(serviceMock.create).not.toHaveBeenCalled()
   })
 
-  it.each(['sandbox', 'professional', 'team'])(
-    'shows the upload rules before file selection for the %s plan',
+  const prepareUploadRulesForPlan = async (plan: string) => {
+    navigationMock.startMode = 'upload'
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await renderPage()
+    expect(serviceMock.stageUpload).not.toHaveBeenCalled()
+    expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
+  }
+
+  it('shows the upload rules and upgrade notice before file selection for the sandbox plan', async () => {
+    await prepareUploadRulesForPlan('sandbox')
+    const title = screen.getByText('billing.upgrade.uploadMultiplePages.title')
+    expect(title).toBeVisible()
+    const notice = title.parentElement!.parentElement!
+    expect(
+      within(notice).getByText(
+        /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
+      ),
+    ).toBeVisible()
+    expect(
+      within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
+    ).toBeVisible()
+    expect(notice).not.toHaveTextContent('50')
+  })
+
+  it.each(['professional', 'team'])(
+    'shows the upload rules without the upgrade notice before file selection for the %s plan',
     async (plan) => {
-      navigationMock.startMode = 'upload'
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await renderPage()
-      expect(serviceMock.stageUpload).not.toHaveBeenCalled()
-      expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
-      const title = screen.queryByText('billing.upgrade.uploadMultiplePages.title')
-      if (plan === 'sandbox') {
-        expect(title).toBeVisible()
-        const notice = title!.parentElement!.parentElement!
-        expect(
-          within(notice).getByText(
-            /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
-          ),
-        ).toBeVisible()
-        expect(
-          within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
-        ).toBeVisible()
-        expect(notice).not.toHaveTextContent('50')
-      } else expect(title).not.toBeInTheDocument()
+      await prepareUploadRulesForPlan(plan)
+      expect(
+        screen.queryByText('billing.upgrade.uploadMultiplePages.title'),
+      ).not.toBeInTheDocument()
     },
   )
 
@@ -3206,37 +3220,40 @@ describe('CreateKnowledgePage', () => {
     await waitFor(() => expect(serviceMock.upload).toHaveBeenCalledTimes(2))
   })
 
-  it.each([
-    ['sandbox', 0],
-    ['sandbox', 1],
-    ['professional', 0],
-    ['professional', 1],
-  ] as const)(
-    'enforces the %s 15MB creation boundary despite legacy 50MB configuration with %s extra bytes',
-    async (plan, extraBytes) => {
-      const user = userEvent.setup()
-      navigationMock.startMode = 'upload'
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await renderPage()
-      await fillRequiredFields(user)
-      const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
-      Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
-      await user.upload(uploadInput(), file)
-      if (extraBytes) {
-        expect(serviceMock.stageUpload).not.toHaveBeenCalled()
+  const uploadCreationBoundaryFile = async (plan: string, extraBytes: number) => {
+    const user = userEvent.setup()
+    navigationMock.startMode = 'upload'
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await renderPage()
+    await fillRequiredFields(user)
+    const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
+    Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
+    await user.upload(uploadInput(), file)
+  }
+
+  it.each(['sandbox', 'professional'] as const)(
+    'allows the %s 15MB creation boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadCreationBoundaryFile(plan, 0)
+      await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
         expect(
           screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }),
-        ).toBeDisabled()
-        expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
-      } else {
-        await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledTimes(1))
-        await waitFor(() =>
-          expect(
-            screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }),
-          ).toBeEnabled(),
-        )
-      }
+        ).toBeEnabled(),
+      )
+    },
+  )
+
+  it.each(['sandbox', 'professional'] as const)(
+    'rejects the %s 15MB+1 creation boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadCreationBoundaryFile(plan, 1)
+      expect(serviceMock.stageUpload).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }),
+      ).toBeDisabled()
+      expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
     },
   )
 

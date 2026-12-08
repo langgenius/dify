@@ -119,18 +119,28 @@ describe('endpoint mutation cache policy', () => {
         expect.any(Object),
         expect.objectContaining({ request: expect.objectContaining({ method }) }),
       )
-      if (method === 'PATCH') {
-        const sentRequest = request.mock.calls[0]?.[2].request
-        expect(await sentRequest?.json()).toEqual({
-          name: 'Renamed',
-          settings: { enabled: false, limit: 0, token: '' },
-        })
-      }
       for (const key of affectedKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
       for (const key of unrelatedKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(false)
       client.clear()
     },
   )
+
+  it('forwards normalized endpoint settings in the update PATCH payload', async () => {
+    const client = createTestQueryClient(undefined, {
+      invalidation: createMutationInvalidation(),
+    })
+    const onSuccess = vi.fn()
+    request.mockResolvedValue(Response.json({ success: true }))
+
+    await mutations[1]!.run(client, onSuccess)
+
+    const sentRequest = request.mock.calls[0]?.[2].request
+    expect(await sentRequest?.json()).toEqual({
+      name: 'Renamed',
+      settings: { enabled: false, limit: 0, token: '' },
+    })
+    client.clear()
+  })
 
   it.each(mutations)(
     '$name invalidates uncertain server state and skips success feedback on failure',

@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DSLConfirmModal from '../dsl-confirm-modal'
-import CreateFromDSLModal, { CreateFromDSLModalTab } from '../index'
+import { CreateFromDSLModalTab } from '../hooks/use-dsl-import'
+import CreateFromDSLModal from '../index'
 
 const mockPush = vi.fn()
 vi.mock('@/next/navigation', () => ({

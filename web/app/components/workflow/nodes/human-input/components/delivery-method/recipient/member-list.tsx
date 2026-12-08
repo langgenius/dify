@@ -1,6 +1,5 @@
 'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { Recipient } from '@/app/components/workflow/nodes/human-input/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -11,7 +10,7 @@ import { getAvatarInitial } from '@/utils/avatar'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   value: Recipient[]
   searchValue: string
   onSearchChange: (value: string) => void
@@ -19,9 +18,9 @@ type Props = Readonly<{
   onSelect: (value: string) => void
   email: string
   hideSearch?: boolean
-}>
+}
 
-export const MemberList: FC<Props> = ({
+export const MemberList = ({
   searchValue,
   list,
   value,
@@ -29,7 +28,7 @@ export const MemberList: FC<Props> = ({
   onSelect,
   email,
   hideSearch,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workspaceMembers', 'workflowHumanInput'])
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
 
@@ -82,7 +81,7 @@ export const MemberList: FC<Props> = ({
                 key={account.id}
                 disabled={isSelected}
                 className={cn(
-                  'group flex w-full appearance-none items-center gap-2 rounded-lg border-none bg-transparent py-1 ps-2 pe-3 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                  'group flex w-full appearance-none items-center gap-2 rounded-lg border-none bg-transparent py-1 ps-2 pe-3 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   isSelected && 'cursor-default bg-transparent hover:bg-transparent',
                 )}
                 onClick={() => onSelect(account.id)}

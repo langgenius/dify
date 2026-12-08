@@ -123,35 +123,41 @@ it('reads the uploaded YAML and waits for version confirmation before navigating
   expect(navigation.router.push).toHaveBeenCalledExactlyOnceWith('/snippets/snippet-2/orchestrate')
 })
 
-it.each(['import', 'confirm'])(
-  'shows the HTTP %s error while preserving the import for retry',
-  async (step) => {
-    const error = apiError({ status: 400, code: 'INVALID_DSL', message: 'Invalid DSL' })
-    imports.post.mockResolvedValue(
-      createSnippetImportResponseFixture({ status: 'pending', snippet_id: null }),
-    )
-    if (step === 'import') imports.post.mockRejectedValueOnce(error)
-    else imports.byImportId.confirm.post.mockRejectedValueOnce(error)
-    const dialog = await setup()
-    await upload(dialog)
-    await dialog.getByRole('button', { name: 'common.operation.create' }).click()
-    if (step === 'confirm')
-      await page.getByRole('button', { name: 'common.operation.confirm' }).click()
-    await expect.element(page.getByText('Invalid DSL', { exact: true }).first()).toBeVisible()
-    if (step === 'confirm') {
-      const confirmation = page.getByRole('alertdialog', {
-        name: 'snippet.dslVersionMismatchTitle',
-      })
-      await expect
-        .element(confirmation.getByRole('button', { name: 'common.operation.confirm' }))
-        .toBeEnabled()
-      await confirmation.getByRole('button', { name: 'common.operation.cancel' }).click()
-      await expect.element(confirmation).not.toBeInTheDocument()
-    }
-    await expect.element(dialog.getByRole('group', { name: 'snippet.yml' })).toBeVisible()
-    expect(navigation.router.push).not.toHaveBeenCalled()
-  },
-)
+async function setupInvalidDslRetry(step: 'import' | 'confirm') {
+  const error = apiError({ status: 400, code: 'INVALID_DSL', message: 'Invalid DSL' })
+  imports.post.mockResolvedValue(
+    createSnippetImportResponseFixture({ status: 'pending', snippet_id: null }),
+  )
+  if (step === 'import') imports.post.mockRejectedValueOnce(error)
+  else imports.byImportId.confirm.post.mockRejectedValueOnce(error)
+  const dialog = await setup()
+  await upload(dialog)
+  await dialog.getByRole('button', { name: 'common.operation.create' }).click()
+  return dialog
+}
+
+it('shows the HTTP import error while preserving the import for retry', async () => {
+  const dialog = await setupInvalidDslRetry('import')
+  await expect.element(page.getByText('Invalid DSL', { exact: true }).first()).toBeVisible()
+  await expect.element(dialog.getByRole('group', { name: 'snippet.yml' })).toBeVisible()
+  expect(navigation.router.push).not.toHaveBeenCalled()
+})
+
+it('shows the HTTP confirm error while preserving the import for retry', async () => {
+  const dialog = await setupInvalidDslRetry('confirm')
+  await page.getByRole('button', { name: 'common.operation.confirm' }).click()
+  await expect.element(page.getByText('Invalid DSL', { exact: true }).first()).toBeVisible()
+  const confirmation = page.getByRole('alertdialog', {
+    name: 'snippet.dslVersionMismatchTitle',
+  })
+  await expect
+    .element(confirmation.getByRole('button', { name: 'common.operation.confirm' }))
+    .toBeEnabled()
+  await confirmation.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect.element(confirmation).not.toBeInTheDocument()
+  await expect.element(dialog.getByRole('group', { name: 'snippet.yml' })).toBeVisible()
+  expect(navigation.router.push).not.toHaveBeenCalled()
+})
 
 it('disables a direct import without create permission even with a URL entered', async () => {
   const dialog = await setup({ permissions: [], direct: true })
@@ -161,4 +167,44 @@ it('disables a direct import without create permission even with a URL entered',
     .element(dialog.getByRole('button', { name: 'common.operation.create' }))
     .toBeDisabled()
   expect(imports.post).not.toHaveBeenCalled()
+})
+
+it('ignores late pending import responses after the dialog is dismissed or reopened', async () => {
+  let resolveFirstImport!: (value: ReturnType<typeof createSnippetImportResponseFixture>) => void
+  imports.post.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveFirstImport = resolve
+      }),
+  )
+
+  const dialog = await setup()
+  await upload(dialog)
+  await dialog.getByRole('button', { name: 'common.operation.create' }).click()
+  await expect.poll(() => imports.post.mock.calls.length).toBe(1)
+
+  await dialog.getByRole('button', { name: 'common.operation.close' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+
+  // Reopen the importer as a fresh session before the dismissed request settles
+  await page.getByRole('button', { name: 'snippet.create', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'snippet.importDSLFile' }).click()
+  const reopenedDialog = page.getByRole('dialog', { name: 'snippet.importDialogTitle' })
+  await expect.element(reopenedDialog).toBeVisible()
+
+  resolveFirstImport(
+    createSnippetImportResponseFixture({
+      id: 'stale-import',
+      status: 'pending',
+      snippet_id: null,
+      imported_dsl_version: '0.8.0',
+    }),
+  )
+
+  await Promise.resolve()
+  await Promise.resolve()
+  await expect
+    .element(page.getByRole('alertdialog', { name: 'snippet.dslVersionMismatchTitle' }))
+    .not.toBeInTheDocument()
+  expect(navigation.router.push).not.toHaveBeenCalled()
 })

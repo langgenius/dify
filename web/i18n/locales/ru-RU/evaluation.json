@@ -171,7 +171,11 @@
   "results.status.passed": "Пройдено",
   "results.title": "Подробности теста",
   "title": "Оценка",
-  "unavailableUntilPublished": "Сначала опубликуйте, чтобы настроить оценку.",
-  "upgradePreview.description": "Перейдите на тариф Professional или Team, чтобы настраивать метрики и запускать пакетные тесты на собственных данных.",
-  "upgradePreview.title": "Вы просматриваете оценку на примере данных"
+  "unpublishedPreview.apps.description": "Оценка выполняется только для опубликованных рабочих процессов.",
+  "unpublishedPreview.apps.title": "Опубликуйте рабочий процесс перед настройкой оценки.",
+  "unpublishedPreview.goToOrchestrate": "Перейти к оркестрации",
+  "unpublishedPreview.snippets.description": "Оценка выполняется только для опубликованных фрагментов.",
+  "unpublishedPreview.snippets.title": "Опубликуйте фрагмент перед настройкой оценки.",
+  "upgradePreview.description": "Запускайте пакетные тесты с несколькими метриками, чтобы оценивать и улучшать производительность.",
+  "upgradePreview.title": "Перейдите на платный план, чтобы оценивать свои приложения, базы знаний и агентов"
 }

@@ -150,6 +150,14 @@
     "mention": "{commenter_name} ໄດ້ກ່າວເຖິງທ່ານໃນ {app_name}.",
     "reply": "[link]ເປີດ {application_title}[/link] ເພື່ອຕອບກັບຄຳເຫັນ."
   },
+  "log_export_ready": {
+    "subject": "ການສົ່ງອອກບັນທຶກສຳເລັດແລ້ວ",
+    "logo_alt": "ໂລໂກ້ Dify",
+    "ready": "ໄຟລ໌ CSV ຂອງບັນທຶກພ້ອມໃຫ້ດາວໂຫຼດແລ້ວ.",
+    "app_ready": "ໄຟລ໌ CSV ຂອງບັນທຶກສຳລັບ «{app_name}» ພ້ອມໃຫ້ດາວໂຫຼດແລ້ວ.",
+    "button": "ດາວໂຫຼດ CSV",
+    "expiration": "ດາວໂຫຼດໄດ້ຈົນເຖິງ {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "ແຈ້ງເຕືອນການປິດໃຊ້ງານເອກະສານໃນຖານຄວາມຮູ້ Dify ໂດຍອັດຕະໂນມັດ",
     "logo_alt": "ໂລໂກ້ Dify",

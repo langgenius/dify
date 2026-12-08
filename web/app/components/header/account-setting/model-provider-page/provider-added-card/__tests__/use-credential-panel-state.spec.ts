@@ -3,7 +3,7 @@ import type { ModelProviderCreditsResponse } from '@dify/contracts/api/console/w
 import { createProviderMeta } from '@/app/components/workflow/__tests__/model-provider-fixtures'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
-import { isDestructiveVariant, useCredentialPanelState } from '../use-credential-panel-state'
+import { isDestructiveVariant, useCredentialPanel } from '../use-credential-panel-state'
 
 type Provider = ReturnType<typeof createProviderMeta>
 const credential = { credential_id: 'cred-1', credential_name: 'My Key' }
@@ -63,14 +63,14 @@ const renderPanelHook = (
     consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(),
     credits,
   )
-  return renderHookWithConsoleQuery(() => useCredentialPanelState(provider), {
+  return renderHookWithConsoleQuery(() => useCredentialPanel(provider), {
     queryClient,
     systemFeatures: { deployment_edition: edition },
     trialModels: ['langgenius/openai/openai'],
   })
 }
 
-describe('useCredentialPanelState', () => {
+describe('useCredentialPanel', () => {
   it.each([
     ['system', 'authorized', false, 'credits-active'],
     ['system', 'authorized', true, 'api-fallback'],

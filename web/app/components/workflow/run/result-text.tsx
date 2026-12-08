@@ -1,9 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import StatusContainer from '@/app/components/workflow/run/status-container'
 
@@ -17,7 +16,7 @@ type ResultTextProps = {
   allFiles?: any[]
 }
 
-const ResultText: FC<ResultTextProps> = ({
+const ResultText = ({
   isRunning,
   isPaused,
   isExternalWaiting,
@@ -25,7 +24,7 @@ const ResultText: FC<ResultTextProps> = ({
   error,
   onClick,
   allFiles,
-}) => {
+}: ResultTextProps) => {
   const { t } = useTranslation(['runLog', 'agentRoster'])
   return (
     <div className="bg-background-section-burn">

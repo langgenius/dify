@@ -1,0 +1,76 @@
+---
+title: File Drop
+description: A drop area that receives local files by drag and drop or the file picker.
+---
+
+import { FileDropDisabledDemo } from './demos/disabled'
+import { FileDropFormDemo } from './demos/form'
+import { FileDropHeroDemo } from './demos/hero'
+import { FileDropSingleFileDemo } from './demos/single-file'
+
+<Demo preview={<FileDropHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Always include a `FileDropTrigger`**: Dragging needs a pointer. The trigger is the keyboard and screen reader path: it is a button that opens the system file picker, while the hidden file input stays out of the tab order.
+- **Name the area and the trigger**: Render the root as a landmark with a name, such as `render={<section aria-label="Knowledge base upload" />}`, and give the trigger visible text that says what it does.
+- **Pick one selection mode**: Without `multiple`, `onFileSelect` receives exactly one file and a selection of several files is rejected as a whole. With `multiple`, `onFilesSelect` receives the accepted files and `maxFiles` keeps the first ones.
+- **Report every rejection**: `accept` filters both dropped and picked files. Files that fail it arrive in `onFilesReject` with reason `type`; files over the limit arrive with reason `count`. Show the message in a `role="alert"` element next to the area. With `multiple`, a mixed drop calls `onFilesSelect` first and `onFilesReject` after it, with the same `eventDetails.event`, so one message can cover the whole selection.
+- **Check file size yourself**: `FileDrop` checks type and count only. State the accepted types and the size limit in visible text, filter oversized files in `onFilesSelect`, and report them with the other rejections. To cap the total across several selections, pass the remaining slots as `maxFiles`.
+- **Keep the files in feature state**: `FileDrop` is not a form control. It does not register with `Field` or `Form`, and its input has no `name`. Store the selected files and send them when the form submits, and validate a missing file in the submit handler.
+- **Style the drop state with data attributes**: The root has no surface styles. Use `data-dragging` for the drag highlight and `data-disabled` for the unavailable state; the trigger receives the same attributes.
+- **Use `disabled` when uploads are unavailable**: The area refuses drops and the trigger becomes a disabled button. Explain why in nearby text.
+- **Folders need `expandDirectories`**: Dropped folders are skipped by default. Set `expandDirectories` to replace each folder with the files inside it, recursively; the same `accept` and count rules apply to the result.
+
+## Anatomy
+
+```tsx
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
+```
+
+```tsx
+<FileDrop>
+  <FileDropTrigger />
+</FileDrop>
+```
+
+`FileDrop` renders a `<div>` with a hidden `<input type="file">` inside it. `accept` and `multiple` configure both that input and the drop validation. A drag that carries no files, such as selected text, passes through untouched.
+
+## Examples
+
+### Single file and rejection feedback
+
+Without `multiple`, the area accepts one file. Once a file is chosen, a second `FileDropTrigger` rendered as a `Button` replaces it.
+
+<Demo preview={<FileDropSingleFileDemo />}>
+  <include meta='title="single-file.tsx"'>./demos/single-file.tsx</include>
+</Demo>
+
+### Inside a form
+
+Keep the chosen file in state and check for it when the form submits. The submit button stays enabled; submitting without a file shows the error and links it to the trigger with `aria-describedby`. While the package installs, the submit button shows `loading`, repeated submits are ignored and the area is disabled. A rejected package reports in the same error message, and success is announced in a status region.
+
+<Demo preview={<FileDropFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
+
+### Disabled
+
+A disabled area ignores drops and disables its trigger. The surrounding text says why uploads are unavailable.
+
+<Demo preview={<FileDropDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                               |
+| ---------------- | -------------------------------------------------------------------- |
+| `Tab`            | Moves focus to the trigger. The hidden file input is not a tab stop. |
+| `Enter`, `Space` | Opens the system file picker from the trigger.                       |
+
+## API reference
+
+<ApiReference module="file-drop" />

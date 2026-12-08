@@ -37,6 +37,11 @@ class RagPipelineTaskPayload(TypedDict):
     tenant_id: str
 
 
+def dispatch_pipeline_jobs(jobs: Sequence[RagPipelineInvokeEntity], *, files: FileService) -> None:
+    first = jobs[0]
+    RagPipelineTaskProxy(first.tenant_id, first.user_id, jobs, files=files).delay()
+
+
 class RagPipelineTaskProxy:
     """Upload the invoke entities of a dispatch and start the pipeline task that consumes them.
 

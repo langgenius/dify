@@ -55,15 +55,15 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 
 vi.mock('../hooks/use-workflow-init', async () => {
-  const React = await import('react')
-  const { useStore, useWorkflowStore } = await import('@/app/components/workflow/store')
+  const { useEffect } = await import('react')
+  const { useStore, useWorkflowStore } = await import('@/app/components/workflow/store/workflow')
 
   return {
     useWorkflowInit: () => {
       useStore((state) => state.syncWorkflowDraftHash)
       const workflowStore = useWorkflowStore()
 
-      React.useEffect(() => {
+      useEffect(() => {
         workflowStore.setState({ syncWorkflowDraftHash: 'initialized-draft' })
       }, [workflowStore])
 
@@ -88,7 +88,7 @@ vi.mock('@/app/components/workflow/persistence/local-storage-bridge', () => ({
 }))
 
 vi.mock('../components/workflow-main', async () => {
-  const { useStore } = await import('@/app/components/workflow/store')
+  const { useStore } = await import('@/app/components/workflow/store/workflow')
   const { useWorkflowHistoryStore } =
     await import('@/app/components/workflow/workflow-history-store')
 

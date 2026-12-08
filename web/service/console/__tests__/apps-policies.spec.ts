@@ -827,7 +827,7 @@ describe('app star optimistic policies', () => {
 
   it('does not cancel newly created filtered catalog queries during star rollback', async () => {
     const { client, consoleQuery, fail, mutate } = await setup()
-    const app = { id: 'app-1', name: 'Chat App', is_starred: false }
+    const app = { id: 'app-1', name: 'Workflow', mode: 'workflow', is_starred: false }
     const unfilteredAppsKey = consoleQuery.apps.get.infiniteKey({
       input: (pageParam) => ({ query: { page: Number(pageParam) } }),
       initialPageParam: 1,
@@ -849,7 +849,7 @@ describe('app star optimistic policies', () => {
       initialPageParam: 1,
     })
     const filteredStarredKey = consoleQuery.apps.starred.get.queryKey({
-      input: { query: { name: 'workflow' } },
+      input: { query: { mode: 'advanced-chat', published: true } },
     })
     const filteredAppsDeferred = createDeferred<unknown>()
     const filteredStarredDeferred = createDeferred<unknown>()
@@ -884,76 +884,50 @@ describe('app star optimistic policies', () => {
     await expect(filteredStarredRead).resolves.toEqual(filteredStarredPage)
   })
 
-  it.each(['unstar-first', 'star-first'] as const)(
-    'restores committed starred state when overlapping unstar and star both fail (%s)',
-    async (failureOrder) => {
-      const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
-      const first = { id: 'app-1', name: 'App One', is_starred: true }
-      const second = { id: 'app-2', name: 'App Two', is_starred: true }
-      const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
-      const infiniteKey = consoleQuery.apps.get.infiniteKey({
-        input: () => ({}),
-        initialPageParam: 1,
-      })
-      const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+  async function setupOverlappingUnstarThenStar() {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
+    const first = { id: 'app-1', name: 'App One', is_starred: true }
+    const second = { id: 'app-2', name: 'App Two', is_starred: true }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const infiniteKey = consoleQuery.apps.get.infiniteKey({
+      input: () => ({}),
+      initialPageParam: 1,
+    })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
 
-      client.setQueryData(appsKey, createPage([first, second]) as never)
-      client.setQueryData(infiniteKey, {
-        pages: [createPage([first, second])],
-        pageParams: [1],
-      } as never)
-      client.setQueryData(starredKey, createPage([first, second]) as never)
+    client.setQueryData(appsKey, createPage([first, second]) as never)
+    client.setQueryData(infiniteKey, {
+      pages: [createPage([first, second])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(starredKey, createPage([first, second]) as never)
 
-      const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
-      const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
-      const variables = { params: { app_id: 'app-1' } }
+    const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
 
-      const unstarSnapshot = await mutate(unstarOptions, variables)
-      expect(client.getQueryData(starredKey)).toMatchObject({
-        data: [{ id: 'app-2', is_starred: true }],
-        total: 1,
-      })
+    const unstarSnapshot = await mutate(unstarOptions, variables)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-2', is_starred: true }],
+      total: 1,
+    })
 
-      const starSnapshot = await mutate(starOptions, variables)
-      expect(client.getQueryData(appsKey)).toMatchObject({
-        data: [
-          { id: 'app-1', is_starred: true },
-          { id: 'app-2', is_starred: true },
-        ],
-      })
-      expect(client.getQueryData(starredKey)).toMatchObject({
-        data: [
-          { id: 'app-1', is_starred: true },
-          { id: 'app-2', is_starred: true },
-        ],
-        total: 2,
-      })
+    const starSnapshot = await mutate(starOptions, variables)
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+      total: 2,
+    })
 
-      if (failureOrder === 'unstar-first') {
-        await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [
-            { id: 'app-1', is_starred: true },
-            { id: 'app-2', is_starred: true },
-          ],
-          total: 2,
-        })
-        await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
-      } else {
-        await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
-        expect(client.getQueryData(appsKey)).toMatchObject({
-          data: [
-            { id: 'app-1', is_starred: false },
-            { id: 'app-2', is_starred: true },
-          ],
-        })
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [{ id: 'app-2', is_starred: true }],
-          total: 1,
-        })
-        await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
-      }
-
+    function expectRestoredStarredState() {
       expect(invalidatedKeys()).toEqual([])
       expect(client.getQueryData(appsKey)).toMatchObject({
         data: [
@@ -978,8 +952,77 @@ describe('app star optimistic policies', () => {
         ],
         total: 2,
       })
-    },
-  )
+    }
+
+    return {
+      client,
+      fail,
+      appsKey,
+      starredKey,
+      unstarOptions,
+      starOptions,
+      variables,
+      unstarSnapshot,
+      starSnapshot,
+      expectRestoredStarredState,
+    }
+  }
+
+  it('restores committed starred state when overlapping unstar and star both fail (unstar-first)', async () => {
+    const {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      starOptions,
+      variables,
+      unstarSnapshot,
+      starSnapshot,
+      expectRestoredStarredState,
+    } = await setupOverlappingUnstarThenStar()
+
+    await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: true },
+        { id: 'app-2', is_starred: true },
+      ],
+      total: 2,
+    })
+    await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
+
+    expectRestoredStarredState()
+  })
+
+  it('restores committed starred state when overlapping unstar and star both fail (star-first)', async () => {
+    const {
+      client,
+      fail,
+      appsKey,
+      starredKey,
+      unstarOptions,
+      starOptions,
+      variables,
+      unstarSnapshot,
+      starSnapshot,
+      expectRestoredStarredState,
+    } = await setupOverlappingUnstarThenStar()
+
+    await fail(starOptions, new Error('Star failed'), variables, starSnapshot)
+    expect(client.getQueryData(appsKey)).toMatchObject({
+      data: [
+        { id: 'app-1', is_starred: false },
+        { id: 'app-2', is_starred: true },
+      ],
+    })
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-2', is_starred: true }],
+      total: 1,
+    })
+    await fail(unstarOptions, new Error('Unstar failed'), variables, unstarSnapshot)
+
+    expectRestoredStarredState()
+  })
 
   it('defers shared list invalidation while another app star is still pending and flushes when it settles', async () => {
     const { client, consoleQuery, fail, invalidatedKeys, mutate, success } = await setup()
@@ -1057,60 +1100,37 @@ describe('app star optimistic policies', () => {
     ])
   })
 
-  it.each(['first-fails-first', 'second-fails-first'] as const)(
-    'restores original starred order [A, B, C] when unstarring A then B both fail (%s)',
-    async (failureOrder) => {
-      const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
-      const appA = { id: 'app-a', name: 'App A', is_starred: true }
-      const appB = { id: 'app-b', name: 'App B', is_starred: true }
-      const appC = { id: 'app-c', name: 'App C', is_starred: true }
-      const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
-      const infiniteKey = consoleQuery.apps.get.infiniteKey({
-        input: () => ({}),
-        initialPageParam: 1,
-      })
-      const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+  async function setupUnstarringAThenB() {
+    const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
+    const appA = { id: 'app-a', name: 'App A', is_starred: true }
+    const appB = { id: 'app-b', name: 'App B', is_starred: true }
+    const appC = { id: 'app-c', name: 'App C', is_starred: true }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const infiniteKey = consoleQuery.apps.get.infiniteKey({
+      input: () => ({}),
+      initialPageParam: 1,
+    })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
 
-      client.setQueryData(appsKey, createPage([appA, appB, appC]) as never)
-      client.setQueryData(infiniteKey, {
-        pages: [createPage([appA, appB, appC])],
-        pageParams: [1],
-      } as never)
-      client.setQueryData(starredKey, createPage([appA, appB, appC]) as never)
+    client.setQueryData(appsKey, createPage([appA, appB, appC]) as never)
+    client.setQueryData(infiniteKey, {
+      pages: [createPage([appA, appB, appC])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(starredKey, createPage([appA, appB, appC]) as never)
 
-      const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
-      const varsA = { params: { app_id: 'app-a' } }
-      const varsB = { params: { app_id: 'app-b' } }
+    const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const varsA = { params: { app_id: 'app-a' } }
+    const varsB = { params: { app_id: 'app-b' } }
 
-      const snapA = await mutate(unstarOptions, varsA)
-      const snapB = await mutate(unstarOptions, varsB)
-      expect(client.getQueryData(starredKey)).toMatchObject({
-        data: [{ id: 'app-c', is_starred: true }],
-        total: 1,
-      })
+    const snapA = await mutate(unstarOptions, varsA)
+    const snapB = await mutate(unstarOptions, varsB)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-c', is_starred: true }],
+      total: 1,
+    })
 
-      if (failureOrder === 'first-fails-first') {
-        await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [
-            { id: 'app-a', is_starred: true },
-            { id: 'app-c', is_starred: true },
-          ],
-          total: 2,
-        })
-        await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
-      } else {
-        await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
-        expect(client.getQueryData(starredKey)).toMatchObject({
-          data: [
-            { id: 'app-b', is_starred: true },
-            { id: 'app-c', is_starred: true },
-          ],
-          total: 2,
-        })
-        await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
-      }
-
+    function expectOriginalOrderRestored() {
       expect(invalidatedKeys()).toEqual([])
       expect(client.getQueryData(starredKey)).toMatchObject({
         data: [
@@ -1138,8 +1158,72 @@ describe('app star optimistic policies', () => {
           },
         ],
       })
-    },
-  )
+    }
+
+    return {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      varsA,
+      varsB,
+      snapA,
+      snapB,
+      expectOriginalOrderRestored,
+    }
+  }
+
+  it('restores original starred order [A, B, C] when unstarring A then B both fail (first-fails-first)', async () => {
+    const {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      varsA,
+      varsB,
+      snapA,
+      snapB,
+      expectOriginalOrderRestored,
+    } = await setupUnstarringAThenB()
+
+    await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-a', is_starred: true },
+        { id: 'app-c', is_starred: true },
+      ],
+      total: 2,
+    })
+    await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
+
+    expectOriginalOrderRestored()
+  })
+
+  it('restores original starred order [A, B, C] when unstarring A then B both fail (second-fails-first)', async () => {
+    const {
+      client,
+      fail,
+      starredKey,
+      unstarOptions,
+      varsA,
+      varsB,
+      snapA,
+      snapB,
+      expectOriginalOrderRestored,
+    } = await setupUnstarringAThenB()
+
+    await fail(unstarOptions, new Error('Unstar B failed'), varsB, snapB)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [
+        { id: 'app-b', is_starred: true },
+        { id: 'app-c', is_starred: true },
+      ],
+      total: 2,
+    })
+    await fail(unstarOptions, new Error('Unstar A failed'), varsA, snapA)
+
+    expectOriginalOrderRestored()
+  })
 
   it('restores original starred order [A, B, C] when unstarring non-adjacent A then C both fail', async () => {
     const { client, consoleQuery, fail, invalidatedKeys, mutate } = await setup()
@@ -1354,6 +1438,266 @@ describe('app star optimistic policies', () => {
     } finally {
       unsubscribeApps()
       appsObserver.destroy()
+    }
+  })
+
+  it.each([
+    { order: 'last read', oldRevision: undefined, newRevision: undefined, oldReadAt: 1 },
+    { order: 'app revision', oldRevision: 10, newRevision: 20, oldReadAt: 3 },
+    { order: 'last read within one revision', oldRevision: 20, newRevision: 20, oldReadAt: 1 },
+  ])(
+    'uses the latest workflow snapshot by $order when adding apps to filtered favorites',
+    async ({ oldRevision, newRevision, oldReadAt }) => {
+      const { client, consoleQuery, mutate } = await setup()
+      const apps = [
+        {
+          id: 'published',
+          name: 'Published',
+          mode: 'workflow',
+          workflow: { id: 'snapshot', type: 'workflow' },
+          updated_at: newRevision,
+        },
+        { id: 'draft', name: 'Draft', mode: 'advanced-chat' },
+        { id: 'chat', name: 'Chatbot', mode: 'chat' },
+      ] as const
+      const starredKey = (published: boolean) =>
+        consoleQuery.apps.starred.get.queryKey({ input: { query: { published } } })
+      const oldDraftKey = consoleQuery.apps.get.infiniteKey({
+        input: (page) => ({ query: { page: Number(page), published: false } }),
+        initialPageParam: 1,
+      })
+      client.setQueryData(
+        oldDraftKey,
+        {
+          pages: [
+            createPage([
+              {
+                ...apps[0],
+                workflow: null,
+                updated_at: oldRevision,
+                icon_url: null,
+                is_starred: false,
+              },
+              {
+                id: 'other',
+                name: 'Other favorite',
+                mode: 'workflow' as const,
+                icon_url: null,
+                is_starred: true,
+              },
+            ]),
+          ],
+          pageParams: [1],
+        },
+        { updatedAt: oldReadAt },
+      )
+      client.setQueryData(
+        consoleQuery.apps.get.queryKey({ input: {} }),
+        createPage(apps.map((app) => ({ ...app, icon_url: null, is_starred: false }))),
+        { updatedAt: 2 },
+      )
+      client.setQueryData(starredKey(true), createPage([]))
+      client.setQueryData(starredKey(false), createPage([]))
+
+      await mutate(consoleQuery.apps.byAppId.star.delete.mutationOptions(), {
+        params: { app_id: 'other' },
+      })
+      const star = consoleQuery.apps.byAppId.star.post.mutationOptions()
+      for (const app of apps) await mutate(star, { params: { app_id: app.id } })
+
+      expect(client.getQueryData(starredKey(true))).toMatchObject({
+        total: 1,
+        data: [{ id: 'published', workflow: apps[0].workflow }],
+      })
+      expect(client.getQueryData(starredKey(false))).toMatchObject({
+        total: 1,
+        data: [{ id: 'draft' }],
+      })
+    },
+  )
+
+  it('moves a favorite to the published list when a collaborator publishes during a failed unstar', async () => {
+    const { client, consoleQuery, fail, mutate } = await setup()
+    const draft = {
+      id: 'app-1',
+      name: 'Workflow',
+      mode: 'workflow',
+      icon_url: null,
+      is_starred: true,
+      workflow: null,
+    } as const
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const starredKey = (published: boolean) =>
+      consoleQuery.apps.starred.get.queryKey({ input: { query: { published } } })
+    client.setQueryData(appsKey, createPage([draft]))
+    client.setQueryData(starredKey(false), createPage([draft]))
+    client.setQueryData(starredKey(true), createPage([]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: draft.id } }
+    const snapshot = await mutate(unstar, variables)
+
+    const workflow = { id: 'new-version', type: 'workflow' }
+    client.setQueryData(appsKey, createPage([{ ...draft, workflow }]))
+    const publishedFavorites = new QueryObserver(client, {
+      queryKey: starredKey(true),
+      queryFn: () => createPage([{ ...draft, workflow }]),
+      staleTime: Infinity,
+    })
+    const unsubscribe = publishedFavorites.subscribe(() => undefined)
+    try {
+      await fail(unstar, new Error('Unstar failed'), variables, snapshot)
+      expect(client.getQueryData(appsKey)).toMatchObject({ data: [{ is_starred: true, workflow }] })
+      expect(client.getQueryData(starredKey(false))).toMatchObject({ data: [], total: 0 })
+      expect(client.getQueryData(starredKey(true))).toMatchObject({
+        data: [{ id: draft.id, workflow }],
+        total: 1,
+      })
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('restores both draft favorites when overlapping unstars and the recovery read fail', async () => {
+    const { client, consoleQuery, mutate, fail } = await setup()
+    const drafts = ['A', 'B'].map((id) => ({
+      id,
+      name: id,
+      mode: 'workflow' as const,
+      workflow: null,
+      icon_url: null,
+      is_starred: true,
+    }))
+    const all = consoleQuery.apps.get.queryKey({ input: {} })
+    const favorites = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { published: false } },
+    })
+    client.setQueryData(all, createPage(drafts))
+    client.setQueryData(favorites, createPage(drafts))
+    const offline = new Error('Offline')
+    const read = vi.fn().mockRejectedValue(offline)
+    const observer = new QueryObserver(client, {
+      queryKey: favorites,
+      queryFn: read,
+      retry: false,
+      staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+      const a = { params: { app_id: 'A' } }
+      const b = { params: { app_id: 'B' } }
+      const first = await mutate(unstar, a)
+      const second = await mutate(unstar, b)
+      await fail(unstar, offline, a, first)
+      await fail(unstar, offline, b, second)
+      expect(read).toHaveBeenCalledOnce()
+      expect(client.getQueryData(favorites)).toEqual(createPage(drafts))
+      expect(client.getQueryData(all)).toEqual(createPage(drafts))
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('restores a favorite when its creator and tag UUID filters use different spellings', async () => {
+    const { client, consoleQuery, mutate, fail } = await setup()
+    const creatorId = 'abcf79b5-8606-4a1c-a3b1-c3f02393307d'
+    const tagId = 'ed50885b-55b8-4e70-a844-b855c660a28d'
+    const chat = {
+      id: 'chat',
+      name: 'Chat',
+      mode: 'chat' as const,
+      icon_url: null,
+      is_starred: true,
+      created_by: creatorId,
+      tags: [{ id: tagId, name: 'Sales', type: 'app' }],
+    }
+    const favorites = consoleQuery.apps.starred.get.queryKey({
+      input: {
+        query: { creator_ids: [creatorId.toUpperCase()], tag_ids: [`{${tagId.toUpperCase()}}`] },
+      },
+    })
+    client.setQueryData(favorites, createPage([chat]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: chat.id } }
+    const token = await mutate(unstar, variables)
+    expect(client.getQueryData(favorites)).toEqual(createPage([]))
+    await fail(unstar, new Error('Offline'), variables, token)
+    expect(client.getQueryData(favorites)).toEqual(createPage([chat]))
+  })
+
+  it('matches the first 30 Unicode code points when restoring or adding a searched favorite', async () => {
+    const { client, consoleQuery, mutate, fail } = await setup()
+    const prefix = '🧭'.repeat(29)
+    const match = {
+      id: 'match',
+      name: `${prefix}A`,
+      mode: 'chat' as const,
+      icon_url: null,
+      is_starred: true,
+    }
+    const other = { ...match, id: 'other', name: `${prefix}B`, is_starred: false }
+    const favorites = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { name: `${match.name}X` } },
+    })
+    client.setQueryData(consoleQuery.apps.get.queryKey({ input: {} }), createPage([match, other]))
+    client.setQueryData(favorites, createPage([match]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: match.id } }
+    const token = await mutate(unstar, variables)
+    await fail(unstar, new Error('Offline'), variables, token)
+    await mutate(consoleQuery.apps.byAppId.star.post.mutationOptions(), {
+      params: { app_id: other.id },
+    })
+    expect(client.getQueryData(favorites)).toEqual(createPage([match]))
+  })
+
+  it('keeps the unpublished lists empty when they both refresh during a failed unstar', async () => {
+    const { client, consoleQuery, fail, mutate } = await setup()
+    const draft = {
+      id: 'app-1',
+      name: 'Workflow',
+      mode: 'workflow',
+      icon_url: null,
+      is_starred: true,
+      workflow: null,
+    } as const
+    const appsKey = consoleQuery.apps.get.infiniteKey({
+      input: (page) => ({ query: { page: Number(page), published: false } }),
+      initialPageParam: 1,
+    })
+    const favoritesKey = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { published: false } },
+    })
+    client.setQueryData(appsKey, { pages: [createPage([draft])], pageParams: [1] })
+    client.setQueryData(favoritesKey, createPage([draft]))
+    const unstar = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: draft.id } }
+    const snapshot = await mutate(unstar, variables)
+
+    const favorites = new QueryObserver(client, {
+      queryKey: favoritesKey,
+      queryFn: () => createPage([]),
+      staleTime: Infinity,
+    })
+    const displayedTotals: number[] = []
+    const unsubscribe = favorites.subscribe(({ data }) => {
+      if (data) displayedTotals.push(data.total)
+    })
+    try {
+      await client.infiniteQuery({
+        queryKey: appsKey,
+        queryFn: () => createPage([]),
+        initialPageParam: 1,
+        getNextPageParam: () => undefined,
+      })
+      await favorites.refetch()
+      await fail(unstar, new Error('Unstar failed'), variables, snapshot)
+
+      expect(client.getQueryData(appsKey)).toMatchObject({ pages: [{ data: [], total: 0 }] })
+      expect(client.getQueryData(favoritesKey)).toMatchObject({ data: [], total: 0 })
+      expect(displayedTotals).not.toContain(1)
+    } finally {
+      unsubscribe()
     }
   })
 

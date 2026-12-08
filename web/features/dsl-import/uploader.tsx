@@ -2,10 +2,10 @@
 import type { MouseEvent, RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { formatFileSize } from '@/utils/format'
 
@@ -15,14 +15,14 @@ const importFormats = {
   pipeline: { accept: '.pipeline', displayName: 'PIPELINE' },
 } as const
 
-type Props = Readonly<{
+type Props = {
   file: File | undefined
   updateFile: (file?: File) => void
   browseButtonRef?: RefObject<HTMLButtonElement | null>
   className?: string
   importType?: 'app' | 'dsl' | 'pipeline'
   disabled?: boolean
-}>
+}
 
 export function Uploader({
   file,
@@ -151,7 +151,7 @@ export function Uploader({
           aria-labelledby={fileNameId}
           aria-describedby={fileMetadataId}
           className={cn(
-            'group flex items-center rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'group flex items-center rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             'hover:bg-components-panel-on-panel-item-bg-hover',
           )}
         >

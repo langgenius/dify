@@ -2,10 +2,9 @@
 import type { DatasetAndDocumentResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiBookOpenLine } from '@remixicon/react'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import EmbeddingProcess from '../embedding-process'
 
@@ -83,7 +82,7 @@ const StepThree = ({
       <div className="shrink-0 px-4 pb-8 text-xs sm:px-8 xl:ps-0 xl:pt-22">
         <div className="flex w-full max-w-82 flex-col gap-3 rounded-xl bg-background-section p-6 text-text-tertiary">
           <div className="flex size-10 items-center justify-center rounded-[10px] bg-components-card-bg shadow-lg">
-            <RiBookOpenLine className="size-5 text-text-accent" />
+            <span aria-hidden="true" className="i-ri-book-open-line size-5 text-text-accent" />
           </div>
           <h2 className="text-base font-semibold text-text-secondary">
             {t(($) => $['stepThree.sideTipTitle'], { ns: 'datasetCreation' })}
@@ -91,14 +90,13 @@ const StepThree = ({
           <div className="text-text-tertiary">
             {t(($) => $['stepThree.sideTipContent'], { ns: 'datasetCreation' })}
           </div>
-          <a
+          <TextLink
             href={docLink('/use-dify/knowledge/integrate-knowledge-within-application')}
             target="_blank"
-            rel="noreferrer noopener"
-            className="system-sm-regular text-text-accent"
+            className="system-sm-regular"
           >
             {t(($) => $['addDocuments.stepThree.learnMore'], { ns: 'datasetPipeline' })}
-          </a>
+          </TextLink>
         </div>
       </div>
     </div>

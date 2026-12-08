@@ -59,12 +59,6 @@ vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => 
   useMarketplacePlugins: vi.fn(),
 }))
 
-vi.mock('ahooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('ahooks')>()),
-  // Searches run on the typed text; the debounce itself is ahooks' behavior.
-  useDebounce: <T>(value: T) => value,
-}))
-
 /** The infinite search result the marketplace plugins hook returns. */
 const searchResult = (plugins?: unknown[], { isLoading = false, isError = false } = {}) => ({
   data: plugins && { pages: [{ plugins }] },
@@ -711,59 +705,68 @@ describe('hooks', () => {
       expect(queryClient.getQueryState(otherProviderKey)?.isInvalidated).toBe(false)
     })
 
+    function setupRefreshModelTest(active: boolean) {
+      const provider = createMockProvider()
+      provider.custom_configuration.status = active
+        ? CustomConfigurationStatusEnum.active
+        : CustomConfigurationStatusEnum.noConfigure
+      const key = consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
+        input: { params: { provider: 'openai' } },
+      })
+      const model = zModelWithProviderEntityResponse.parse({
+        model: 'old',
+        model_type: 'llm',
+        label: { en_US: 'Model' },
+        fetch_from: 'predefined-model',
+        model_properties: {},
+        status: 'active',
+        provider: {
+          provider: 'openai',
+          label: { en_US: 'OpenAI' },
+          tenant_id: 'workspace-1',
+          supported_model_types: ['llm'],
+        },
+      })
+      queryClient.setQueryData(key, { data: [model] })
+      const updatedModels = { data: [{ ...model, model: 'updated' }] }
+      const fetchModels = vi.fn().mockResolvedValue(updatedModels)
+      const observer = new QueryObserver(queryClient, {
+        queryKey: key,
+        queryFn: fetchModels,
+        staleTime: Infinity,
+      })
+      const unsubscribe = observer.subscribe(() => {})
+      const { result } = renderHook(() => ({
+        ...useRefreshModel(),
+        expanded: useModelProviderListExpanded('openai'),
+      }))
+      return { provider, key, updatedModels, fetchModels, unsubscribe, result }
+    }
+
     it.each([
-      { refresh: false, active: true, expected: false },
-      { refresh: true, active: false, expected: false },
-      { refresh: true, active: true, expected: true },
+      { refresh: false, active: true },
+      { refresh: true, active: false },
     ])(
-      'refetches the visible provider only when configured and requested ($refresh, $active)',
-      async ({ refresh, active, expected }) => {
-        const provider = createMockProvider()
-        provider.custom_configuration.status = active
-          ? CustomConfigurationStatusEnum.active
-          : CustomConfigurationStatusEnum.noConfigure
-        const key = consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: { params: { provider: 'openai' } },
-        })
-        const model = zModelWithProviderEntityResponse.parse({
-          model: 'old',
-          model_type: 'llm',
-          label: { en_US: 'Model' },
-          fetch_from: 'predefined-model',
-          model_properties: {},
-          status: 'active',
-          provider: {
-            provider: 'openai',
-            label: { en_US: 'OpenAI' },
-            tenant_id: 'workspace-1',
-            supported_model_types: ['llm'],
-          },
-        })
-        queryClient.setQueryData(key, { data: [model] })
-        const updatedModels = { data: [{ ...model, model: 'updated' }] }
-        const fetchModels = vi.fn().mockResolvedValue(updatedModels)
-        const observer = new QueryObserver(queryClient, {
-          queryKey: key,
-          queryFn: fetchModels,
-          staleTime: Infinity,
-        })
-        const unsubscribe = observer.subscribe(() => {})
-        const { result } = renderHook(() => ({
-          ...useRefreshModel(),
-          expanded: useModelProviderListExpanded('openai'),
-        }))
+      'invalidates without refetching when not both requested and configured ($refresh, $active)',
+      async ({ refresh, active }) => {
+        const { provider, key, fetchModels, unsubscribe, result } = setupRefreshModelTest(active)
         await act(async () => result.current.handleRefreshModel(provider, undefined, refresh))
-        expect(result.current.expanded).toBe(expected)
-        if (expected) {
-          await waitFor(() => expect(queryClient.getQueryData(key)).toEqual(updatedModels))
-          expect(fetchModels).toHaveBeenCalledTimes(1)
-        } else {
-          expect(fetchModels).not.toHaveBeenCalled()
-          expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-        }
+        expect(result.current.expanded).toBe(false)
+        expect(fetchModels).not.toHaveBeenCalled()
+        expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
         unsubscribe()
       },
     )
+
+    it('expands and refetches the visible provider when configured and requested', async () => {
+      const { provider, key, updatedModels, fetchModels, unsubscribe, result } =
+        setupRefreshModelTest(true)
+      await act(async () => result.current.handleRefreshModel(provider, undefined, true))
+      expect(result.current.expanded).toBe(true)
+      await waitFor(() => expect(queryClient.getQueryData(key)).toEqual(updatedModels))
+      expect(fetchModels).toHaveBeenCalledTimes(1)
+      unsubscribe()
+    })
   })
 
   describe('model credential dialog', () => {

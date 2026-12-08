@@ -3,11 +3,10 @@ import type { ChatItem } from '../../types'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { memo, Profiler, useState } from 'react'
-import {
-  MarkdownButton,
-  Link as MarkdownLink,
-  ThinkBlock,
-} from '@/app/components/base/markdown-blocks'
+import MarkdownButton from '@/app/components/base/markdown-blocks/button'
+import MarkdownLink from '@/app/components/base/markdown-blocks/link'
+import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import Answer from '../answer'
@@ -302,10 +301,8 @@ describe('Chat streaming re-render isolation', () => {
     profilerCounts.clear()
     for (let i = 0; i < 4; i++) await user.click(triggerButton)
 
-    for (let i = 0; i < 10; i++) {
-      expect(profilerCounts.get(`question-q-${i}`) ?? 0).toBe(0)
-      if (i < 9) expect(profilerCounts.get(`answer-a-${i}`) ?? 0).toBe(0)
-    }
+    for (let i = 0; i < 10; i++) expect(profilerCounts.get(`question-q-${i}`) ?? 0).toBe(0)
+    for (let i = 0; i < 9; i++) expect(profilerCounts.get(`answer-a-${i}`) ?? 0).toBe(0)
     expect(profilerCounts.get('history-operation') ?? 0).toBe(0)
     expect(profilerCounts.get('history-suggested') ?? 0).toBe(0)
     expect(profilerCounts.get('history-markdown-link') ?? 0).toBe(0)
@@ -342,12 +339,12 @@ describe('Chat streaming re-render isolation', () => {
     expect(summary).toHaveAttribute('data-has-send', 'true')
 
     rerender(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-      <ChatContext.Provider
+      <ContextSelectorProvider
+        context={ChatContext}
         value={{ chatList: createConversation(2), isResponding: false, onSend }}
       >
         <ContextReader />
-      </ChatContext.Provider>,
+      </ContextSelectorProvider>,
     )
 
     expect(screen.getByTestId('ctx-summary')).toHaveAttribute('data-count', '4')

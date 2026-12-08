@@ -6,6 +6,11 @@ import { useNodes, useStoreApi } from 'reactflow'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import {
+  RerankingModeEnum as HybridSearchModeEnum,
+  IndexingType as IndexMethodEnum,
+  WeightedScoreEnum,
+} from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -16,14 +21,9 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import Panel from '../panel'
-import {
-  ChunkStructureEnum,
-  HybridSearchModeEnum,
-  IndexMethodEnum,
-  RetrievalSearchMethodEnum,
-  WeightedScoreEnum,
-} from '../types'
+import { ChunkStructureEnum } from '../types'
 
 const createData = (overrides: Partial<KnowledgeBaseNodeType> = {}): KnowledgeBaseNodeType => ({
   title: 'Knowledge Base',

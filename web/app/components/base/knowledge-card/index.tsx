@@ -24,7 +24,7 @@ export function KnowledgeCard({
     <li
       data-dimmed={dimmed || undefined}
       className={cn(
-        "group/knowledge-card group relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-knowledge-card-entry]:focus-visible]:after:inset-ring-2 has-[>[data-knowledge-card-entry]:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
+        "group/knowledge-card group relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-knowledge-card-entry]:focus-visible]:after:outline-2 has-[>[data-knowledge-card-entry]:focus-visible]:after:-outline-offset-2 has-[>[data-knowledge-card-entry]:focus-visible]:after:outline-state-accent-solid has-[>[data-knowledge-card-entry]:focus-visible]:after:outline-solid motion-reduce:transition-none",
         highlighted
           ? 'border-2 border-state-accent-solid shadow-[0_0_12px_4px_rgba(21,94,239,0.18)]'
           : 'border-[0.5px] border-solid border-components-card-border shadow-xs shadow-shadow-shadow-3',

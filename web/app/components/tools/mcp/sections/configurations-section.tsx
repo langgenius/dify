@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,12 +10,12 @@ type ConfigurationsSectionProps = {
   onSseReadTimeoutChange: (timeout: number) => void
 }
 
-const ConfigurationsSection: FC<ConfigurationsSectionProps> = ({
+const ConfigurationsSection = ({
   timeout,
   onTimeoutChange,
   sseReadTimeout,
   onSseReadTimeoutChange,
-}) => {
+}: ConfigurationsSectionProps) => {
   const { t } = useTranslation(['tools'])
   const timeoutInputId = useId()
   const sseReadTimeoutInputId = useId()

@@ -36,41 +36,41 @@ describe('Workflow tool tracing', () => {
     vi.clearAllMocks()
   })
 
-  it.each([true, false])(
-    'exposes chat tool internals only with console workflow scope: %s',
-    async (hasWorkflowStore) => {
-      const user = userEvent.setup()
-      const root = createTrace('chat-tool-execution', { expand: true })
-      mockRequest.mockImplementation(() => Promise.resolve(Response.json({ data: [] })))
-      const processItem = (
-        <WorkflowProcessItem
-          item={{ id: 'answer', isAnswer: true, content: '', workflow_run_id: 'chat-run' }}
-          data={{ tracing: [root], status: WorkflowRunningStatus.Succeeded }}
-          expand
-        />
-      )
-      if (hasWorkflowStore)
-        renderWorkflowComponent(processItem, {
-          resource: { kind: 'app', appId: 'chat-app', mode: 'advanced-chat' },
-        })
-      else renderWithConsoleQuery(processItem)
+  function createChatToolProcessItem() {
+    const root = createTrace('chat-tool-execution', { expand: true })
+    mockRequest.mockImplementation(() => Promise.resolve(Response.json({ data: [] })))
+    return (
+      <WorkflowProcessItem
+        item={{ id: 'answer', isAnswer: true, content: '', workflow_run_id: 'chat-run' }}
+        data={{ tracing: [root], status: WorkflowRunningStatus.Succeeded }}
+        expand
+      />
+    )
+  }
 
-      if (!hasWorkflowStore) {
-        expect(screen.queryByRole('button', { name: 'runLog.tracing' })).not.toBeInTheDocument()
-        expect(mockRequest).not.toHaveBeenCalled()
-        return
-      }
-      await user.click(screen.getByRole('button', { name: 'runLog.tracing' }))
-      await screen.findByText('common.noData')
-      expect(mockRequest).toHaveBeenCalledWith(
-        expect.stringContaining(
-          '/apps/chat-app/workflow-runs/chat-run/node-executions/chat-tool-execution/children',
-        ),
-        expect.anything(),
-        expect.anything(),
-      )
-    },
-  )
+  it('exposes chat tool internals when console workflow scope is present', async () => {
+    const user = userEvent.setup()
+    renderWorkflowComponent(createChatToolProcessItem(), {
+      resource: { kind: 'app', appId: 'chat-app', mode: 'advanced-chat' },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'runLog.tracing' }))
+    await screen.findByText('common.noData')
+    expect(mockRequest).toHaveBeenCalledWith(
+      expect.stringContaining(
+        '/apps/chat-app/workflow-runs/chat-run/node-executions/chat-tool-execution/children',
+      ),
+      expect.anything(),
+      expect.anything(),
+    )
+  })
+
+  it('hides chat tool internals when console workflow scope is absent', () => {
+    renderWithConsoleQuery(createChatToolProcessItem())
+
+    expect(screen.queryByRole('button', { name: 'runLog.tracing' })).not.toBeInTheDocument()
+    expect(mockRequest).not.toHaveBeenCalled()
+  })
 
   it.each([
     [BlockEnum.Iteration, BlockEnum.Loop],
@@ -286,102 +286,106 @@ describe('Workflow tool tracing', () => {
     expect(screen.queryByText('Human approval')).not.toBeInTheDocument()
   })
 
-  it.each([BlockEnum.Iteration, BlockEnum.Loop])(
-    'refreshes an open source %s after its human input is submitted',
-    async (containerType) => {
-      const user = userEvent.setup()
-      const root = createTrace('root-execution', { title: 'Approval tool', expand: true })
-      const container = createTrace('batch-execution', {
-        node_id: 'batch',
-        title: 'Approval batch',
-        node_type: containerType,
-        status: 'paused',
-        parallel_id: 'parallel',
-        parallel_start_node_id: 'branch',
-      })
-      const branch = createTrace('branch-execution', {
-        node_id: 'branch',
-        node_type: BlockEnum.TemplateTransform,
-        parallel_id: 'parallel',
-        parallel_start_node_id: 'branch',
-      })
-      const approval = createTrace('approval-execution', {
-        index: 2,
-        title: 'Human approval',
-        node_type: BlockEnum.HumanInput,
-        status: 'paused',
-        execution_metadata: {
-          total_tokens: 0,
-          total_price: 0,
-          currency: 'USD',
-          [`${containerType}_id`]: 'batch',
-          [`${containerType}_index`]: 0,
-        },
-      })
-      mockRequest.mockImplementation(() =>
-        Promise.resolve(Response.json({ data: [branch, container, approval] })),
-      )
-      const { rerender } = renderWithConsoleQuery(
-        <TracingPanel
-          list={[root]}
-          workflowRun={{ appId: 'app', runId: 'run', status: 'paused' }}
-        />,
-      )
+  async function refreshOpenContainerAfterHumanInput(
+    containerType: typeof BlockEnum.Iteration | typeof BlockEnum.Loop,
+  ) {
+    const user = userEvent.setup()
+    const root = createTrace('root-execution', { title: 'Approval tool', expand: true })
+    const container = createTrace('batch-execution', {
+      node_id: 'batch',
+      title: 'Approval batch',
+      node_type: containerType,
+      status: 'paused',
+      parallel_id: 'parallel',
+      parallel_start_node_id: 'branch',
+    })
+    const branch = createTrace('branch-execution', {
+      node_id: 'branch',
+      node_type: BlockEnum.TemplateTransform,
+      parallel_id: 'parallel',
+      parallel_start_node_id: 'branch',
+    })
+    const approval = createTrace('approval-execution', {
+      index: 2,
+      title: 'Human approval',
+      node_type: BlockEnum.HumanInput,
+      status: 'paused',
+      execution_metadata: {
+        total_tokens: 0,
+        total_price: 0,
+        currency: 'USD',
+        [`${containerType}_id`]: 'batch',
+        [`${containerType}_index`]: 0,
+      },
+    })
+    mockRequest.mockImplementation(() =>
+      Promise.resolve(Response.json({ data: [branch, container, approval] })),
+    )
+    const { rerender } = renderWithConsoleQuery(
+      <TracingPanel list={[root]} workflowRun={{ appId: 'app', runId: 'run', status: 'paused' }} />,
+    )
 
-      await user.click(await screen.findByRole('button', { name: 'runLog.tracing' }))
-      await user.click(await screen.findByText('Approval batch'))
-      await user.click(
-        screen.getByRole('button', { name: new RegExp(`workflowLogic.nodes.${containerType}`) }),
-      )
-      await user.click(screen.getByText(`workflow.singleRun.${containerType} 1`))
-      await user.click(screen.getByText('Human approval'))
-      expect(
-        screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
-      ).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'runLog.tracing' }))
+    await user.click(await screen.findByText('Approval batch'))
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(`workflowLogic.nodes.${containerType}`) }),
+    )
+    await user.click(screen.getByText(`workflow.singleRun.${containerType} 1`))
+    await user.click(screen.getByText('Human approval'))
+    expect(
+      screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
+    ).toBeInTheDocument()
 
-      mockRequest.mockImplementation(() =>
-        Promise.resolve(
-          Response.json({
-            data: [
-              branch,
-              {
-                ...container,
-                status: 'succeeded',
-                execution_metadata: {
-                  total_tokens: 0,
-                  total_price: 0,
-                  currency: 'USD',
-                  [`${containerType}_duration_map`]: { 0: 2 },
-                  loop_variable_map: { 0: { decision: 'Updated loop variables' } },
-                },
+    mockRequest.mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          data: [
+            branch,
+            {
+              ...container,
+              status: 'succeeded',
+              execution_metadata: {
+                total_tokens: 0,
+                total_price: 0,
+                currency: 'USD',
+                [`${containerType}_duration_map`]: { 0: 2 },
+                loop_variable_map: { 0: { decision: 'Updated loop variables' } },
               },
-              { ...approval, status: 'succeeded', outputs: { decision: 'Approved result' } },
-              createTrace('next-execution', {
-                index: 3,
-                title: 'After approval',
-                node_type: BlockEnum.TemplateTransform,
-                execution_metadata: approval.execution_metadata,
-              }),
-            ],
-          }),
-        ),
-      )
-      rerender(
-        <TracingPanel
-          list={[root]}
-          workflowRun={{ appId: 'app', runId: 'run', status: 'succeeded' }}
-        />,
-      )
+            },
+            { ...approval, status: 'succeeded', outputs: { decision: 'Approved result' } },
+            createTrace('next-execution', {
+              index: 3,
+              title: 'After approval',
+              node_type: BlockEnum.TemplateTransform,
+              execution_metadata: approval.execution_metadata,
+            }),
+          ],
+        }),
+      ),
+    )
+    rerender(
+      <TracingPanel
+        list={[root]}
+        workflowRun={{ appId: 'app', runId: 'run', status: 'succeeded' }}
+      />,
+    )
 
-      expect(await screen.findByText(/Approved result/)).toBeInTheDocument()
-      expect(screen.getByText('After approval')).toBeInTheDocument()
-      expect(screen.getByText('2.00s')).toBeInTheDocument()
-      if (containerType === BlockEnum.Loop)
-        expect(screen.getByText(/Updated loop variables/)).toBeInTheDocument()
-      expect(
-        screen.queryByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
-      ).not.toBeInTheDocument()
-      expect(screen.getByText(`workflow.singleRun.${containerType} 1`)).toBeInTheDocument()
-    },
-  )
+    expect(await screen.findByText(/Approved result/)).toBeInTheDocument()
+    expect(screen.getByText('After approval')).toBeInTheDocument()
+    expect(screen.getByText('2.00s')).toBeInTheDocument()
+    expect(
+      screen.queryByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(`workflow.singleRun.${containerType} 1`)).toBeInTheDocument()
+  }
+
+  it('refreshes an open source iteration after its human input is submitted', async () => {
+    await refreshOpenContainerAfterHumanInput(BlockEnum.Iteration)
+    expect(screen.queryByText(/Updated loop variables/)).not.toBeInTheDocument()
+  })
+
+  it('refreshes an open source loop after its human input is submitted', async () => {
+    await refreshOpenContainerAfterHumanInput(BlockEnum.Loop)
+    expect(screen.getByText(/Updated loop variables/)).toBeInTheDocument()
+  })
 })
