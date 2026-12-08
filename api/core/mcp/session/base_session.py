@@ -9,7 +9,7 @@ from typing import Any, Self
 from httpx import HTTPStatusError
 from pydantic import BaseModel
 
-from core.mcp.error import MCPAuthError, MCPConnectionError
+from core.mcp.error import MCPAuthError, MCPConnectionError, MCPTransportClosedError
 from core.mcp.types import (
     CancelledNotification,
     ClientNotification,
@@ -135,7 +135,9 @@ class BaseSession[
     messages when entered.
     """
 
-    _response_streams: dict[RequestId, queue.Queue[JSONRPCResponse | JSONRPCError | HTTPStatusError | None]]
+    _response_streams: dict[
+        RequestId, queue.Queue[JSONRPCResponse | JSONRPCError | HTTPStatusError | MCPConnectionError | None]
+    ]
     _request_id: int
     _in_flight: dict[RequestId, RequestResponder[ReceiveRequestT, SendResultT]]
     _receive_request_type: type[ReceiveRequestT]
@@ -161,6 +163,7 @@ class BaseSession[
         # Initialize executor and future to None for proper cleanup checks
         self._executor: ThreadPoolExecutor | None = None
         self._receiver_future: Future | None = None
+        self._transport_error: MCPTransportClosedError | None = None
 
     def __enter__(self) -> Self:
         # The thread pool is dedicated to running `_receive_loop`. Setting `max_workers` to 1
@@ -210,16 +213,27 @@ class BaseSession[
 
         Do not use this method to emit notifications! Use send_notification()
         instead.
+
+        A terminal transport failure releases pending requests with their error
+        and rejects subsequent requests without enqueueing another message.
         """
+        if self._transport_error is not None:
+            raise MCPConnectionError(str(self._transport_error))
         self.check_receiver_status()
 
         request_id = self._request_id
         self._request_id = request_id + 1
 
-        response_queue: queue.Queue[JSONRPCResponse | JSONRPCError | HTTPStatusError | None] = queue.Queue()
+        response_queue: queue.Queue[JSONRPCResponse | JSONRPCError | HTTPStatusError | MCPConnectionError | None] = (
+            queue.Queue()
+        )
         self._response_streams[request_id] = response_queue
 
         try:
+            # Registration and terminal delivery can race. Either the receiver
+            # sees this queue, or this check sees the recorded failure.
+            if self._transport_error is not None:
+                raise self._transport_error.error_for(request_id)
             jsonrpc_request = JSONRPCRequest(
                 jsonrpc="2.0",
                 id=request_id,
@@ -241,6 +255,8 @@ class BaseSession[
                     continue
 
             match response_or_error:
+                case MCPConnectionError():
+                    raise response_or_error
                 case None:
                     raise MCPConnectionError(
                         ErrorData(
@@ -278,6 +294,8 @@ class BaseSession[
         Emits a notification, which is a one-way message that does not expect
         a response.
         """
+        if self._transport_error is not None:
+            raise MCPConnectionError(str(self._transport_error))
         self.check_receiver_status()
 
         # Some transport implementations may need to set the related_request_id
@@ -310,6 +328,8 @@ class BaseSession[
         """
         Main message processing loop.
         In a real synchronous implementation, this would likely run in a separate thread.
+        A terminal transport error is recorded before waking every pending request
+        and returning normally, so session cleanup does not re-raise that error.
         """
         while True:
             try:
@@ -318,6 +338,13 @@ class BaseSession[
                 if message is None:
                     break
                 match message:
+                    case MCPTransportClosedError():
+                        # Publish closure before taking the snapshot so a request
+                        # registering concurrently cannot miss both checks.
+                        self._transport_error = message
+                        for request_id, response_queue in list(self._response_streams.items()):
+                            response_queue.put(message.error_for(request_id))
+                        return
                     case HTTPStatusError():
                         response_queue = self._response_streams.get(self._request_id - 1)
                         if response_queue is not None:
