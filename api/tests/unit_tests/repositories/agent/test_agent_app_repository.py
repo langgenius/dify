@@ -11,13 +11,13 @@ from machinery.context import RequestContext
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.model import App, AppMode, AppModelConfig
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.roster_service import AgentRosterService
 from services.entities.app_entities import AppListParams
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.model_factories import make_app
 
-type Resolver = Literal["repository", "roster"]
+type Resolver = Literal["repository", "caller-session"]
 
 
 @pytest.mark.usefixtures("_inline_agent")
@@ -57,9 +57,9 @@ def _inline_agent(sqlite_session_factory: sessionmaker[Session]) -> None:
         )
 
 
-@pytest.fixture(params=["repository", "roster"])
+@pytest.fixture(params=["repository", "caller-session"])
 def resolver(request: pytest.FixtureRequest) -> Resolver:
-    return "repository" if request.param == "repository" else "roster"
+    return "repository" if request.param == "repository" else "caller-session"
 
 
 def resolve_runtime_app(factory: sessionmaker[Session], resolver: Resolver) -> str:
@@ -68,7 +68,9 @@ def resolve_runtime_app(factory: sessionmaker[Session], resolver: Resolver) -> s
             session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ).resolve_runtime_app_id(tenant_id="tenant-1", agent_id="inline-agent")
     with factory() as session:
-        return AgentRosterService(session).get_agent_runtime_app_model(tenant_id="tenant-1", agent_id="inline-agent").id
+        app = resolve_agent_runtime_app(session, tenant_id="tenant-1", agent_id="inline-agent")
+        assert app is not None
+        return app.id
 
 
 @pytest.mark.usefixtures("_inline_agent")
@@ -135,9 +137,7 @@ def test_existing_runtime_app_resolution_does_not_commit_the_callers_transaction
         app = session.get(App, app_id)
         assert app is not None
         app.name = "Uncommitted change"
-        resolved = AgentRosterService(session).get_agent_runtime_app_model(
-            tenant_id="tenant-1", agent_id="inline-agent"
-        )
+        resolved = resolve_agent_runtime_app(session, tenant_id="tenant-1", agent_id="inline-agent")
         assert resolved is app
         session.rollback()
 
