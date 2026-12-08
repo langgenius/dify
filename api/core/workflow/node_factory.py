@@ -3,14 +3,14 @@ import pkgutil
 from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from copy import copy
 from dataclasses import dataclass
-from functools import lru_cache
-from typing import TYPE_CHECKING, Any, cast, final, override
+from functools import lru_cache, partial
+from typing import TYPE_CHECKING, Any, Protocol, cast, final, override
 
 from sqlalchemy import select
 
 from configs import dify_config
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, UserFrom
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
 from core.db.session_factory import get_session_maker, session_factory
@@ -328,6 +328,10 @@ class DefaultWorkflowCodeExecutor:
         return isinstance(error, CodeExecutionError)
 
 
+class _NodeClassResolver(Protocol):
+    def __call__(self, *, node_type: NodeType, node_version: str, node_data: BaseNodeData) -> type[Node]: ...
+
+
 @final
 class DifyNodeFactory(NodeFactory):
     """
@@ -605,9 +609,10 @@ class DifyNodeFactory(NodeFactory):
         node: Node | None = None
         node_init_kwargs_factories: Mapping[NodeType, Callable[[], dict[str, object]]] = {
             BuiltinNodeTypes.DATASOURCE: lambda: {
-                "datasource_credentials": build_data_source_credentials(
-                    database_client=get_session_maker()
-                ).providers.get_datasource_credentials,
+                "datasource_credentials": partial(
+                    build_data_source_credentials(database_client=get_session_maker()).actor.resolve_pipeline_node,
+                    actor_id=self._dify_context.user_id if self._dify_context.user_from == UserFrom.ACCOUNT else None,
+                ),
             },
             BuiltinNodeTypes.CODE: lambda: {
                 "code_executor": self._code_executor,
@@ -714,15 +719,22 @@ class DifyNodeFactory(NodeFactory):
         self,
         node_config: Mapping[str, Any],
     ) -> tuple[dict[str, Any], NodeConfigDict, type[Node], BaseNodeData]:
+        return self.validate_node_config(node_config, resolve=self._resolve_node_class_for_factory)
+
+    @classmethod
+    def validate_node_config(
+        cls,
+        node_config: Mapping[str, Any],
+        *,
+        resolve: _NodeClassResolver | None = None,
+    ) -> tuple[dict[str, Any], NodeConfigDict, type[Node], BaseNodeData]:
+        """Validate saved node data with the execution schema without constructing a node."""
         adapted_node_config = adapt_node_config_for_graph(node_config)
         typed_node_config = NodeConfigDictAdapter.validate_python(adapted_node_config)
         node_data = typed_node_config["data"]
-        node_class = self._resolve_node_class_for_factory(
-            node_type=node_data.type,
-            node_version=str(node_data.version),
-            node_data=node_data,
-        )
-        resolved_node_data = self._validate_resolved_node_data(node_class, node_data)
+        resolve_class = resolve or cls._resolve_node_class
+        node_class = resolve_class(node_type=node_data.type, node_version=str(node_data.version), node_data=node_data)
+        resolved_node_data = cls._validate_resolved_node_data(node_class, node_data)
         return adapted_node_config, typed_node_config, node_class, resolved_node_data
 
     @staticmethod
@@ -803,6 +815,7 @@ class DifyNodeFactory(NodeFactory):
             from core.workflow.nodes.agent_v2.output_file_rebacker import reback_tool_file_output
             from core.workflow.nodes.agent_v2.output_type_checker import PerOutputTypeChecker
             from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
+            from extensions.ext_application_services import application_agent_call_launch, application_services
 
             return {
                 "root_runtime_state": self._root_runtime_state,
@@ -810,6 +823,7 @@ class DifyNodeFactory(NodeFactory):
                 "binding_resolver": WorkflowAgentBindingResolver(),
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),
+                    call_launch=application_agent_call_launch(),
                 ),
                 "agent_backend_client": create_agent_backend_run_client(
                     base_url=dify_config.AGENT_BACKEND_BASE_URL,
@@ -826,6 +840,13 @@ class DifyNodeFactory(NodeFactory):
                 # Stage 4 §5/§7: per-output validation + failure orchestration. The
                 # tenant validator resolves ToolFile (canonical) + UploadFile refs.
                 "type_checker": PerOutputTypeChecker(file_validator=AgentOutputFileTenantValidator()),
+                "output_file_authority": (
+                    lambda scope, native_run_id, candidates: (
+                        application_services().agent_call_files.workflow_output_tool_ids(
+                            scope, native_run_id, candidates
+                        )
+                    )
+                ),
                 "failure_orchestrator": OutputFailureOrchestrator(),
                 "session_store": WorkflowAgentWorkspaceStore(),
             }

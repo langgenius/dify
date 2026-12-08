@@ -30,7 +30,7 @@ from dify_agent.protocol.schemas import (
     RunStatus,
     utc_now,
 )
-from dify_agent.runtime.cancellation import RunCancellationIntent
+from dify_agent.runtime.cancellation import RunCancellationIntent, RunScopeClosed
 from dify_agent.runtime.observability import AgentObservability
 from dify_agent.runtime.event_sink import (
     NonTerminalRunEvent,
@@ -329,6 +329,14 @@ class ControlledRunner(SnapshotlessRunner):
         finally:
             if self.finished is not None:
                 self.finished.set()
+
+
+class ScopeClosingRunner(ControlledRunner):
+    """Raise the layer's trusted closure signal after leaving the runner's resources."""
+
+    async def run(self) -> None:
+        await super().run()
+        raise RunScopeClosed()
 
 
 class PreEnterBlockingRunner(SnapshotlessRunner):
@@ -981,6 +989,60 @@ def test_non_owner_cancel_run_stops_owner_task_and_persists_cancelled_terminal()
             repeated = await remote_scheduler.cancel_run(record.run_id, CancelRunRequest(reason="duplicate"))
             assert repeated.status == "cancelled"
             assert [event.type for event in store.events[record.run_id]] == ["run_cancelled"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "external_reason",
+    [None, "workflow_aborted"],
+    ids=["scope-close-initiates-stop", "earlier-stop-intent-wins"],
+)
+def test_closed_delegation_scope_gets_one_actual_cancellation_after_runner_exit(external_reason: str | None) -> None:
+    async def scenario() -> None:
+        # Keep the observer pending so both cases exercise the runner-first path.
+        # The earlier-intent case places a request through the scheduler's
+        # normal cancel entrypoint before the local closure can be processed.
+        store = TrackingStore(pause_observer=True)
+        started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        usage = AgentRunUsage(prompt_tokens=3, completion_tokens=2)
+        async with httpx.AsyncClient() as client:
+            services = Services(plugin_daemon_http_client=client, dify_api_http_client=client)
+            owner = RunScheduler(
+                store=store,
+                runner_factory=lambda _record, _request: ScopeClosingRunner(
+                    started=started, release=release, finished=finished, usage=usage
+                ),
+                services=services,
+            )
+            record = await owner.create_run(_request())
+            supervisor = owner.active_tasks[record.run_id]
+            await asyncio.wait_for(started.wait(), timeout=1)
+            await asyncio.wait_for(store.observer_started.wait(), timeout=1)
+
+            if external_reason is not None:
+                non_owner = RunScheduler(store=store, services=services)
+                receipt = await non_owner.cancel_run(record.run_id, CancelRunRequest(reason=external_reason))
+                assert receipt.status == "cancelled"
+                # The receipt is independent of a terminal; resources remain live.
+                assert store.statuses[record.run_id] == "running"
+                assert store.events[record.run_id] == []
+                assert not finished.is_set()
+            release.set()
+            await asyncio.wait_for(supervisor, timeout=1)
+
+            assert finished.is_set()
+            assert store.observer_finished.is_set()
+            assert store.statuses[record.run_id] == "cancelled"
+            assert store.errors[record.run_id] == (external_reason or "delegation_scope_closed")
+            (terminal,) = store.events[record.run_id]
+            assert isinstance(terminal, RunCancelledEvent)
+            assert terminal.data.reason == (external_reason or "delegation_scope_closed")
+            assert terminal.data.session_snapshot == SessionSnapshot(layers={})
+            assert terminal.data.usage is not None
+            assert terminal.data.usage.total_tokens == 5
+            await asyncio.sleep(0)
+            assert owner.active_tasks == {}
 
     asyncio.run(scenario())
 

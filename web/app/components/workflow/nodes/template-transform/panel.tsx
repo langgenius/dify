@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { TemplateTransformNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { RiQuestionLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -14,7 +12,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.templateTransform'
 
-const Panel: FC<NodePanelProps<TemplateTransformNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<TemplateTransformNodeType>) => {
   const { t } = useTranslation(['common', 'workflow'])
 
   const {
@@ -39,7 +37,7 @@ const Panel: FC<NodePanelProps<TemplateTransformNodeType>> = ({ id, data }) => {
               <button
                 type="button"
                 aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' })}`}
-                className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={handleAddEmptyVariable}
               >
                 <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -77,7 +75,7 @@ const Panel: FC<NodePanelProps<TemplateTransformNodeType>> = ({ id, data }) => {
                 rel="noopener noreferrer"
               >
                 <span>{t(($) => $[`${i18nPrefix}.codeSupportTip`], { ns: 'workflow' })}</span>
-                <RiQuestionLine className="size-3" />
+                <span aria-hidden="true" className="i-ri-question-line size-3" />
               </a>
               <div className="mx-1.5 h-3 w-px bg-divider-regular"></div>
             </div>
@@ -102,4 +100,4 @@ const Panel: FC<NodePanelProps<TemplateTransformNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

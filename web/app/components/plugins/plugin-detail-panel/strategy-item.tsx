@@ -5,16 +5,15 @@ import type {
   AgentStrategyProviderIdentity,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useId, useState } from 'react'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import StrategyDetailPanel from './strategy-detail'
 
-type Props = Readonly<{
+type Props = {
   provider: AgentStrategyProviderIdentity
   tenantId: string
   detail: AgentStrategyEntity
-}>
+}
 
 const StrategyItem = ({ provider, tenantId, detail }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
@@ -30,7 +29,7 @@ const StrategyItem = ({ provider, tenantId, detail }: Props) => {
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'bg-components-panel-item-bg mb-2 w-full rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'bg-components-panel-item-bg mb-2 w-full rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         )}
         onClick={() => setShowDetail(true)}
       >

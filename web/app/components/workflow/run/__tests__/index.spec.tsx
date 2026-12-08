@@ -145,6 +145,32 @@ describe('RunPanel', () => {
     })
   })
 
+  it('does not offer Fix from any tab of a failed historical run', async () => {
+    const user = userEvent.setup()
+    mockFetchRunDetail.mockResolvedValue(
+      createRunDetail({
+        id: 'failed-run-1',
+        status: 'failed',
+        error: 'Workflow failed',
+      }),
+    )
+
+    renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="failed-run-1" />,
+    )
+
+    await screen.findByText('Workflow failed')
+    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'runLog.detail' }))
+    expect(screen.getByRole('status')).toHaveTextContent('appLog.status.failed')
+    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'runLog.tracing' }))
+    await screen.findByText('Trace Node')
+    expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
+  })
+
   it('shows a static external wait in the history detail instead of a running state', async () => {
     mockFetchRunDetail.mockResolvedValue(createRunDetail({ status: 'paused', outputs: undefined }))
     mockFetchTracingList.mockResolvedValue({
@@ -474,5 +500,22 @@ describe('RunPanel', () => {
       'Refreshed result',
     )
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('does not refetch detail or tracing when rerendered with a new inline runOwner object for the same run', async () => {
+    const { rerender } = renderWorkflowComponent(
+      <RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />,
+    )
+
+    await screen.findByTestId('monaco-editor')
+    expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+    expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+
+    rerender(<RunPanel runOwner={{ kind: 'app', appId: 'app-1' }} runId="run-1" />)
+
+    await waitFor(() => {
+      expect(mockFetchRunDetail).toHaveBeenCalledTimes(1)
+      expect(mockFetchTracingList).toHaveBeenCalledTimes(1)
+    })
   })
 })

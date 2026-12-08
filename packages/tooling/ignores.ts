@@ -30,15 +30,21 @@ export const generatedBuildIgnores = [
   '**/.vinext/**',
   '**/coverage/**',
   '**/dist/**',
-  '**/storybook-static/**',
   'e2e/.auth/**',
   'e2e/cucumber-report/**',
   'web/next/**',
   'web/next-env.d.ts',
 ]
 
+/** Generated TypeScript modules that are excluded from linting and formatting alike. */
+const generatedModuleIgnores = [
+  'packages/dify-ui-docs/.source/**',
+  'packages/dify-ui-docs/src/routeTree.gen.ts',
+]
+
 /** Generated and static asset paths excluded from both ESLint and Oxlint. */
 export const generatedLintIgnores = [
+  ...generatedModuleIgnores,
   'cli/context/**',
   'cli/coverage/**',
   'cli/dist/**',
@@ -53,6 +59,7 @@ export const generatedFormatIgnores = [
   'packages/contracts/generated/enterprise/openapi.gen.json',
   'packages/contracts/generated/enterprise-app-deploy/openapi.gen.json',
   ...generatedBuildIgnores,
+  ...generatedModuleIgnores,
   'oxlint-suppressions.json',
   'web/public/embed.min.js',
   'web/public/pdf.worker.min.mjs',

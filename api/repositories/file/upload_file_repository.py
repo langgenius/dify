@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.storage.storage_type import StorageType
 from models.model import UploadFile
+from models.tools import ToolFile
 from services.entities.upload_file import UploadFileRecord
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_reference_parser import TextLinkedUploadFileId, added_trusted_upload_file_ids
+from services.file_reference_parser import (
+    TextLinkedUploadFileId,
+    added_trusted_upload_file_ids,
+    trusted_upload_file_ids,
+)
 
 
 def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
@@ -55,15 +62,63 @@ def lock_added_upload_file_references(
         )
 
 
+def _snapshot_payload(snapshot: str | None) -> object:
+    """Interpret a serialized snapshot without changing its saved representation."""
+    try:
+        return json.loads(snapshot) if snapshot is not None else None
+    except ValueError:
+        return snapshot
+
+
+def _snapshot_id(value: str) -> bool:
+    """Accept only UUID-shaped candidates for a database lookup."""
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def lock_added_snapshot_upload_references(
+    session: Session, *, tenant_id: str, previous: str | None, current: str
+) -> None:
+    """Lock new UploadFiles while classifying inert tool locators in execution history.
+
+    Structured upload fields require the actual UploadFile even when their ID
+    was previously present as an opaque locator. An opaque locator in shell or
+    tool output can also name a known ToolFile in this tenant. Classification
+    does not grant permission to open that file.
+    """
+    previous_payload, current_payload = _snapshot_payload(previous), _snapshot_payload(current)
+    newly_typed = trusted_upload_file_ids(current_payload, include_opaque_references=False) - trusted_upload_file_ids(
+        previous_payload, include_opaque_references=False
+    )
+    candidates = added_trusted_upload_file_ids(previous=previous_payload, current=current_payload) | newly_typed
+    ambiguous_ids = {
+        file_id
+        for file_id in candidates - newly_typed
+        if not isinstance(file_id, TextLinkedUploadFileId) and _snapshot_id(file_id)
+    }
+    if ambiguous_ids:
+        known_tools = set(
+            session.scalars(select(ToolFile.id).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(ambiguous_ids)))
+        )
+        candidates.difference_update(known_tools)
+    if candidates:
+        lock_and_validate_owned_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=tuple(candidates))
+
+
 def lock_and_validate_owned_upload_files_in_session(
     session: Session,
     *,
     tenant_id: str,
     upload_file_ids: Sequence[str],
+    optional_ids: Sequence[str] = (),
 ) -> dict[str, UploadFile]:
     """Take shared locks before a business owner attaches tenant files.
 
-    Every plain id must be a file of ``tenant_id``; otherwise
+    Optional ids lock portable assets only when present in the workspace.
+    Every plain id in upload_file_ids must be a file of ``tenant_id``; otherwise
     ``UploadFileReferenceNotFoundError`` is raised. ``TextLinkedUploadFileId``
     values come from links in free text, which may name another workspace's or
     a deleted file: those are locked when the tenant owns them and are otherwise
@@ -75,7 +130,7 @@ def lock_and_validate_owned_upload_files_in_session(
     if invalid_ids:
         raise UploadFileReferenceNotFoundError(invalid_ids)
     required_ids = {str(file_id) for file_id in upload_file_ids if not isinstance(file_id, TextLinkedUploadFileId)}
-    ids = tuple(sorted({str(file_id) for file_id in upload_file_ids}))
+    ids = tuple(sorted({str(file_id) for file_id in upload_file_ids}.union(optional_ids)))
     if not ids:
         return {}
     files = session.scalars(

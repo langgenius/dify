@@ -12,6 +12,7 @@ from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+from services.agent_calls.logs import CallLogDetail
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 
@@ -75,6 +76,7 @@ class StreamEvent(StrEnum):
     MESSAGE_FILE = "message_file"
     MESSAGE_REPLACE = "message_replace"
     AGENT_THOUGHT = "agent_thought"
+    AGENT_CALL = "agent_call"
     AGENT_MESSAGE = "agent_message"
     WORKFLOW_STARTED = "workflow_started"
     WORKFLOW_PAUSED = "workflow_paused"
@@ -197,6 +199,13 @@ class MessageReplaceStreamResponse(StreamResponse):
     reason: str
 
 
+class AgentCallStreamResponse(StreamResponse):
+    """Direct Call Thinking update scoped to the current Agent App message."""
+
+    event: StreamEvent = StreamEvent.AGENT_CALL
+    data: CallLogDetail
+
+
 class AgentThoughtStreamResponse(StreamResponse):
     """
     AgentThoughtStreamResponse entity
@@ -308,6 +317,7 @@ class HumanInputRequiredResponse(StreamResponse):
 
         form_version: Literal["1", "2"] = "1"
         form_id: str
+        node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
         node_id: str
         node_title: str
         form_content: str
@@ -333,6 +343,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
     form_version: Literal["1", "2"] = "1"
     form_id: str
+    node_execution_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     node_id: str
     node_title: str
     form_content: str
@@ -349,6 +360,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
         return cls(
             form_version=data.form_version,
             form_id=data.form_id,
+            node_execution_id=data.node_execution_id,
             node_id=data.node_id,
             node_title=data.node_title,
             form_content=data.form_content,

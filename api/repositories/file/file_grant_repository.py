@@ -38,6 +38,8 @@ def find_file_row(
         case _:
             return None
     statement = select(model).where(model.id == file_id)
+    if kind == FileKind.TOOL:
+        statement = statement.where(ToolFile.agent_run_id.is_(None))
     if tenant_id is not None:
         statement = statement.where(model.tenant_id == tenant_id)
     return session.scalar(statement.limit(1))
@@ -229,6 +231,7 @@ class FileGrantRepository:
                 ToolFile.id.in_(file_ids),
                 ToolFile.tenant_id == context.tenant_id,
                 ToolFile.user_id == context.end_user_id,
+                ToolFile.agent_run_id.is_(None),
             )
         ).all()
         return {

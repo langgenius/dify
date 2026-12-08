@@ -1,4 +1,5 @@
 'use client'
+import type { ChangeEvent } from 'react'
 import type { PluginPageContentInset } from '../content-inset'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -6,8 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
@@ -55,7 +55,7 @@ const Empty = ({
   })
   const setActiveTab = usePluginPageContext((v) => v.setActiveTab)
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (!canInstall) {
       setSelectedFile(null)
       return
@@ -209,4 +209,4 @@ const Empty = ({
 
 Empty.displayName = 'Empty'
 
-export default React.memo(Empty)
+export default memo(Empty)

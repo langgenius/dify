@@ -104,6 +104,21 @@ class WorkspaceRepository(
         """Read the current membership role without loading or mutating an Account."""
         return self.get_legacy_role(workspace_id=tenant_id, account_id=account_id)
 
+    def get_active_account_role(self, *, account_id: str, tenant_id: str) -> TenantAccountRole | None:
+        """Resolve live membership for a queued runtime operation in its original tenant."""
+        with self._session_factory() as session:
+            return session.scalar(
+                select(TenantAccountJoin.role)
+                .join(Account, Account.id == TenantAccountJoin.account_id)
+                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+                .where(
+                    TenantAccountJoin.tenant_id == tenant_id,
+                    TenantAccountJoin.account_id == account_id,
+                    Account.status == AccountStatus.ACTIVE,
+                    Tenant.status != TenantStatus.ARCHIVE,
+                )
+            )
+
     def provision(
         self,
         prepare: Callable[[], WorkspaceCreation],
@@ -487,6 +502,21 @@ class WorkspaceRepository(
                     TenantAccountJoin.tenant_id == workspace_id, TenantAccountJoin.account_id == account_id
                 )
             ).scalar_one_or_none()
+
+    def active_member_role(self, workspace_id: str, account_id: str) -> TenantAccountRole | None:
+        """Return the current role only for an active account in an open workspace."""
+        with self._session_factory() as session:
+            return session.scalar(
+                select(TenantAccountJoin.role)
+                .join(Account, Account.id == TenantAccountJoin.account_id)
+                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+                .where(
+                    TenantAccountJoin.tenant_id == workspace_id,
+                    TenantAccountJoin.account_id == account_id,
+                    Account.status == AccountStatus.ACTIVE,
+                    Tenant.status == TenantStatus.NORMAL,
+                )
+            )
 
     def get_legacy_role(self, *, workspace_id: str, account_id: str) -> str | None:
         """Return one member's role without loading the whole workspace roster."""

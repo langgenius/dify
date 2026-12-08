@@ -21,9 +21,9 @@ import { encryptVerificationCode } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
-import Turnstile from '../components/turnstile'
-import { isEndUserSignIn } from '../utils/end-user-login'
-import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
+import Turnstile from '../_components/turnstile'
+import { isEndUserSignIn } from '../_utils/end-user-login'
+import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
 
 type CheckCodeFormValues = {
   code: string
@@ -237,7 +237,7 @@ export default function CheckCode() {
       <button
         type="button"
         onClick={() => router.back()}
-        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="inline-block rounded-full bg-background-default-dimmed p-1">
           <span className="i-ri-arrow-left-line size-3" aria-hidden="true" />

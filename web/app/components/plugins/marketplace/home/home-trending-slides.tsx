@@ -28,7 +28,7 @@ import {
 } from '@/features/marketplace/links'
 import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { marketplaceClient } from '@/service/marketplace'
 import { resolveEmoji } from '@/utils/emoji'
 import {
   rememberMarketplaceSiteReferrer,
@@ -160,7 +160,7 @@ const getCardHref = (card: BannerRecommendCard, isMarketplacePlatform: boolean) 
 
 const recommendCardClassName = cn(
   styles.card,
-  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
 )
 
 const getCardCreator = (card: BannerRecommendCard) => {
@@ -385,7 +385,8 @@ function CloudRecommendPluginCard({
           setOpen(true)
           if (plugin.latest_package_identifier) return
 
-          void fetchPluginInfoFromMarketPlace({ org: plugin.org, name: plugin.name })
+          void marketplaceClient
+            .pluginDetail({ params: { organization: plugin.org, pluginName: plugin.name } })
             .then((response) => {
               const info = response.data.plugin
               setPlugin((current) => ({
@@ -624,7 +625,7 @@ function BlogBannerSlide({
         title: banner.content.blog_title,
       })}
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -740,7 +741,7 @@ function ImageBannerSlide({
       }}
       aria-label={banner.content.alt_text || banner.title}
       className={cn(
-        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.imageSlide,
       )}
     >

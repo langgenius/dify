@@ -6,7 +6,7 @@ import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
@@ -104,7 +104,7 @@ function AllStartBlocks({
     () => ({ query: trimmedSearchText, tags }),
     [tags, trimmedSearchText],
   )
-  const debouncedMarketplaceFilters = useDebounce(marketplaceFilters, { wait: 500 })
+  const debouncedMarketplaceFilters = useDebouncedValue(marketplaceFilters, 500)
   const isMarketplaceFilterSettled = debouncedMarketplaceFilters === marketplaceFilters
   const isMarketplaceSearchEnabled = enableTriggerPlugin && marketplace !== null && hasFilter
   const { data: featuredPlugins = [], isLoading: featuredLoading } = useQuery(
@@ -284,7 +284,7 @@ function AllStartBlocks({
             {isPanelVariant && <MarketplaceFooterDivider />}
             <Link
               className={cn(
-                'inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 isPanelVariant && 'gap-1',
               )}
               href={marketplace.category(PluginCategoryEnum.trigger)}

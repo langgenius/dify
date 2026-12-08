@@ -7,6 +7,7 @@ import type {
 } from './components/external-agent-actions'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
@@ -27,7 +28,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -110,11 +111,10 @@ function ExternalRosterSession() {
   }, [urlTagIds, tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching])
   useEffect(() => {
     if (tagIds.length === urlTagIds.length) return
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Reconcile the shareable filter with the authoritative catalog.
     void setFilters({ external_tag_ids: tagIds })
   }, [tagIds, urlTagIds, setFilters])
   const trimmedKeyword = filters.external_keyword.trim().slice(0, 255)
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const keyword = trimmedKeyword ? delayedKeyword : ''
   const capabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
@@ -232,11 +232,7 @@ function ExternalRosterSession() {
               className="gap-1 data-checked:text-text-secondary"
             >
               <span>{option.label}</span>
-              {'count' in option && (
-                <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
-                  {option.count}
-                </span>
-              )}
+              {'count' in option && <Badge size="xs">{option.count}</Badge>}
             </SegmentedControlItem>
           ))}
         </SegmentedControl>

@@ -3,25 +3,35 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
+import httpx
 import pytest
 from flask import Flask
 from redis.exceptions import LockNotOwnedError, RedisError
 from redis.lock import Lock
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_files import AgentCallFiles
 from controllers.inner_api import bp as inner_api_bp
 from controllers.inner_api.agent import tools as tools_module
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
+from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from core.tools.tool_engine import ToolEngine
+from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
 from extensions.application_services.tools import resolve_tool_credentials
 from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_storage import storage
+from extensions.storage.opendal_storage import OpenDALStorage
 from models.model import App, AppMode
-from models.tools import BuiltinToolProvider
+from models.tools import BuiltinToolProvider, ToolFile
 from repositories.credentials.query_repository import CredentialQueryRepository
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.credentials.refresh import CredentialRefreshUnavailableError
@@ -30,7 +40,11 @@ from services.credentials.tool_runtime_adapters import ProviderToolCredentialRun
 from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 from services.errors.agent_tool_inner import AgentToolInnerServiceError
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.model_factories import make_app
+from tests.unit_tests.controllers.inner_api.agent.test_calls import _Transport
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
+pytest_plugins = ("tests.unit_tests.controllers.inner_api.agent.test_calls",)
 
 
 @dataclass(slots=True)
@@ -50,6 +64,7 @@ class _AgentToolsStub:
 @dataclass(frozen=True, slots=True)
 class _ApplicationServicesStub:
     agent_tools: _AgentToolsStub | AgentToolInnerService
+    agent_call_files: AgentCallFiles | None = None
 
 
 @pytest.fixture
@@ -169,6 +184,97 @@ def test_post_preserves_service_error_status_code_and_description(
     assert body["code"] == "app_tenant_mismatch"
     assert body["message"] == "App does not belong to the caller tenant."
     assert len(agent_tools.calls) == 1
+
+
+def test_scoped_core_tool_records_verified_producer_and_protects_legacy_access(
+    transport: _Transport,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    launch = transport.launch()
+    native_run_id = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id=launch.scope.app_id, tenant_id=launch.scope.tenant_id, mode=AppMode.AGENT))
+
+    services = _ApplicationServicesStub(
+        agent_tools=AgentToolInnerService(knowledge_retrieval=make_knowledge_retriever()),
+        agent_call_files=transport.services.agent_call_files,
+    )
+    monkeypatch.setattr(tools_module, "application_services", lambda: services)
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+
+    @dataclass
+    class ResolvedTool:
+        runtime: ToolRuntime
+
+    provider_url = "https://files.example.test/chart.png?token=provider-only"
+
+    def invoke_provider(**_: object) -> Generator[ToolInvokeMessage]:
+        yield ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.BLOB,
+            message=ToolInvokeMessage.BlobMessage(blob=b"provider bytes"),
+            meta={"mime_type": "text/plain", "filename": "report.txt"},
+        )
+        yield ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.IMAGE,
+            message=ToolInvokeMessage.TextMessage(text=provider_url),
+        )
+
+    def fetch_provider_file(method: str, url: str) -> httpx.Response:
+        assert (method, url) == ("GET", provider_url)
+        return httpx.Response(200, content=b"image bytes", request=httpx.Request(method, url))
+
+    monkeypatch.setattr(
+        ToolManager, "get_agent_tool_runtime", lambda **_: ResolvedTool(ToolRuntime(tenant_id=launch.scope.tenant_id))
+    )
+    monkeypatch.setattr(ToolEngine, "generic_invoke", invoke_provider)
+    monkeypatch.setattr("core.tools.tool_file_manager.remote_fetcher.make_request", fetch_provider_file)
+
+    args = _payload()
+    caller = args["caller"]
+    assert isinstance(caller, dict)
+    caller.update(
+        {
+            "tenant_id": launch.scope.tenant_id,
+            "app_id": launch.scope.app_id,
+            "user_id": launch.scope.principal_id,
+            "agent_call_authority": {"run_id": native_run_id, "capability": launch.layer.config["capability"]},
+        }
+    )
+    url = "/inner/api/agent/tools/invoke"
+    headers = _headers("runtime-transport-key")
+    rejected = transport.client.post(url, headers=headers, json={**args, "caller": {**caller, "user_id": str(uuid4())}})
+    assert rejected.status_code == 403
+    assert rejected.get_json()["code"] == "file_permission_denied"
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(ToolFile.id).where(ToolFile.tenant_id == launch.scope.tenant_id)) is None
+
+    accepted = transport.client.post(url, headers=headers, json=args)
+    assert accepted.status_code == 200
+    body = accepted.get_json()
+    assert "provider-only" not in accepted.get_data(as_text=True)
+    assert "dify-file-ref:" in body["observation"]
+    file_ids = [message["meta"]["tool_file_id"] for message in body["messages"]]
+    with sqlite_session_factory() as session:
+        blob, image = [session.get_one(ToolFile, file_id) for file_id in file_ids]
+    assert blob.agent_run_id == image.agent_run_id == native_run_id
+    assert blob.user_id == image.user_id == launch.scope.principal_id
+    assert blob.original_url is None
+    assert image.original_url == "https://files.example.test"
+    assert storage.load_once(blob.file_key) == b"provider bytes"
+    assert storage.load_once(image.file_key) == b"image bytes"
+    manager = ToolFileManager()
+    assert manager.get_file_binary(blob.id) is None
+    assert manager.get_file_generator_by_tool_file_id(image.id) == (None, None)
+
+    del caller["agent_call_authority"]
+    ordinary = transport.client.post(url, headers=headers, json=args)
+    assert ordinary.status_code == 200
+    ordinary_file_ids = [message["meta"]["tool_file_id"] for message in ordinary.get_json()["messages"]]
+    with sqlite_session_factory() as session:
+        assert all(session.get_one(ToolFile, file_id).agent_run_id is None for file_id in ordinary_file_ids)
+    assert manager.get_file_binary(ordinary_file_ids[0]) == (b"provider bytes", "text/plain")
 
 
 @pytest.mark.parametrize("credential_id", [None, "1a1db43c-e9d8-4ef2-af8f-38b25424a4ad"])

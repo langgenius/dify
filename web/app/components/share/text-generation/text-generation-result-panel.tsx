@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { InputValueTypes, Task, TextGenerationRunControl } from './types'
 import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'
@@ -50,7 +49,7 @@ type TextGenerationResultPanelProps = {
   visionConfig: VisionSettings
 }
 
-const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
+const TextGenerationResultPanel = ({
   runSnapshot,
   onTaskStart,
   connectionsReady = true,
@@ -84,7 +83,7 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
   siteInfo,
   textToSpeechEnabled,
   visionConfig,
-}) => {
+}: TextGenerationResultPanelProps) => {
   const { t } = useTranslation(['share'])
 
   const renderResult = (task?: Task) => (
@@ -138,7 +137,7 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
             ns: 'share',
           })}
           className={cn(
-            'border-0 bg-transparent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             isShowResultPanel
               ? 'flex w-full items-center justify-center p-2 pt-6'
               : 'absolute inset-s-0 top-0 z-10 flex w-full items-center justify-center px-2 pt-0.75 pb-14.25',

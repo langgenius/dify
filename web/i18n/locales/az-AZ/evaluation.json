@@ -169,7 +169,11 @@
   "results.status.passed": "Keçdi",
   "results.title": "Test təfərrüatları",
   "title": "Qiymətləndirmə",
-  "unavailableUntilPublished": "Qiymətləndirməni qurmaq üçün əvvəlcə dərc edin.",
-  "upgradePreview.description": "Metrikləri konfiqurasiya etmək və öz məlumatlarınızla toplu testlər işə salmaq üçün Professional və ya Team planına yüksəldin.",
-  "upgradePreview.title": "Qiymətləndirməni nümunə məlumatlarla önizləyirsiniz"
+  "unpublishedPreview.apps.description": "Qiymətləndirmə yalnız dərc edilmiş iş axınlarında işləyir.",
+  "unpublishedPreview.apps.title": "Qiymətləndirməni qurmazdan əvvəl iş axınınızı dərc edin.",
+  "unpublishedPreview.goToOrchestrate": "Əlaqələndirməyə keçin",
+  "unpublishedPreview.snippets.description": "Qiymətləndirmə yalnız dərc edilmiş fraqmentlərdə işləyir.",
+  "unpublishedPreview.snippets.title": "Qiymətləndirməni qurmazdan əvvəl fraqmentinizi dərc edin.",
+  "upgradePreview.description": "Performansı qiymətləndirmək və yaxşılaşdırmaq üçün bir neçə metrika ilə toplu testlər işə salın.",
+  "upgradePreview.title": "Tətbiqlərinizi, bilik bazalarınızı və agentlərinizi qiymətləndirmək üçün yüksəldin"
 }

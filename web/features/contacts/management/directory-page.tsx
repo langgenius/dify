@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -106,7 +107,7 @@ function ContactRow({
           type="button"
           aria-controls={panelId}
           aria-expanded={expanded}
-          className="flex h-12 w-full min-w-64 items-center gap-2.5 py-1 ps-3 pe-2 text-start after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+          className="flex h-12 w-full min-w-64 items-center gap-2.5 py-1 ps-3 pe-2 text-start after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onOpen}
         >
           <ContactAvatar avatar={contact.avatar_url} name={contact.name} size="md" />
@@ -309,7 +310,6 @@ export function ContactsDirectoryPage() {
 
   useEffect(() => {
     if (platformFilterUnavailable) {
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- The resolved server capability removes unsupported filters from the external URL query state.
       void setBrowsing({ contact_kind: null })
     }
   }, [platformFilterUnavailable, setBrowsing])
@@ -510,11 +510,7 @@ export function ContactsDirectoryPage() {
               <Fragment key={filter}>
                 <SegmentedControlItem value={filter} className="gap-1 px-2.5">
                   <span>{t(($) => $[`filter.${filter}`])}</span>
-                  {filter !== 'all' && (
-                    <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
-                      {contactCounts[filter] ?? '—'}
-                    </span>
-                  )}
+                  {filter !== 'all' && <Badge size="xs">{contactCounts[filter] ?? '—'}</Badge>}
                 </SegmentedControlItem>
                 {index < filters.length - 1 && <SegmentedControlDivider />}
               </Fragment>

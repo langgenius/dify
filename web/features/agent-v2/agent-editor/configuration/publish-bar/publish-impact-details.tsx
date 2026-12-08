@@ -74,7 +74,7 @@ function ReferenceLink({ reference }: { reference: AgentReferencingWorkflowRespo
       href={getWorkflowReferenceHref(reference)}
       target="_blank"
       rel="noopener noreferrer"
-      className="flex min-w-0 items-center gap-2 rounded-lg py-1 ps-2 pe-2.5 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex min-w-0 items-center gap-2 rounded-lg py-1 ps-2 pe-2.5 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
     >
       <span aria-hidden className="shrink-0">
         <AppIcon

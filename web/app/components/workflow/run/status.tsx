@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { skipToken, useQuery } from '@tanstack/react-query'
@@ -30,7 +29,7 @@ type ResultProps = {
   preserveUnknownTokens?: boolean
 }
 
-const StatusPanel: FC<ResultProps> = ({
+const StatusPanel = ({
   status,
   time,
   tokens,
@@ -43,7 +42,7 @@ const StatusPanel: FC<ResultProps> = ({
   humanInputWait = false,
   liveExternalWait = true,
   preserveUnknownTokens = false,
-}) => {
+}: ResultProps) => {
   const { t } = useTranslation([
     'runLog',
     'workflow',
@@ -115,7 +114,7 @@ const StatusPanel: FC<ResultProps> = ({
         tracingLink: onOpenTracingTab ? (
           <button
             type="button"
-            className="rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-sm text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={onOpenTracingTab}
           >
             {t(($) => $.tracing, { ns: 'runLog' })}

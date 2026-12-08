@@ -1,5 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type * as React from 'react'
+import type { ComponentProps } from 'react'
 import type { IndexingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { screen, waitFor } from '@testing-library/react'
@@ -104,7 +104,7 @@ const createDataset = (
 
 const renderItem = (
   config: DatasetDetailWithPartialMembersResponse,
-  props?: Partial<React.ComponentProps<typeof Item>>,
+  props?: Partial<ComponentProps<typeof Item>>,
 ) => {
   const onSave = vi.fn()
   const onRemove = vi.fn()

@@ -147,7 +147,7 @@ function PlatformContactPickerContent({
           contacts.map((contact) => (
             <label
               key={contact.id}
-              className="group flex min-h-8 cursor-pointer items-center gap-2 rounded-lg py-1 ps-2 pe-3 focus-within:ring-2 focus-within:ring-state-accent-solid hover:bg-state-base-hover"
+              className="group flex min-h-8 cursor-pointer items-center gap-2 rounded-lg py-1 ps-2 pe-3 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid hover:bg-state-base-hover"
             >
               <Checkbox
                 aria-label={t(($) => $['platformPicker.selectContact'], { name: contact.name })}

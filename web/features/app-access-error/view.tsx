@@ -80,9 +80,9 @@ function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
             {account ? (
               <a
                 href={`${basePath}/account`}
-                className="inline-flex min-w-0 items-center gap-3 rounded-full py-1 ps-1 pe-4 text-components-main-nav-text hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="inline-flex min-w-0 items-center gap-3 rounded-full py-1 ps-1 pe-4 text-components-main-nav-text hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
-                <Avatar className="size-7 system-sm-semibold" aria-hidden>
+                <Avatar className="size-7 text-[13px] leading-4" aria-hidden>
                   <AvatarImage src={account.avatar_url ?? undefined} alt="" />
                   <AvatarFallback className="font-semibold">
                     {getAvatarInitial(account.name)}
@@ -93,7 +93,7 @@ function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
             ) : (
               <a
                 href={signInHref}
-                className="inline-flex shrink-0 items-center rounded-full p-0.5 text-components-button-secondary-text hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="inline-flex shrink-0 items-center rounded-full p-0.5 text-components-button-secondary-text hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <span
                   aria-hidden

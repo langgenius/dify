@@ -18,6 +18,7 @@ from dify_agent.layers.dify_plugin import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_temporary_plan import InheritedToolGrant
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
@@ -90,6 +91,7 @@ class WorkflowAgentToolLayers:
     core_tools: DifyCoreToolsLayerConfig | None = None
     # API-owned display snapshots; never sent in credential-bearing runtime configs.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    inherited_tool_grants: tuple[InheritedToolGrant, ...] = ()
 
     def exposed_tool_names(self) -> list[str]:
         names: list[str] = []
@@ -122,9 +124,9 @@ def _list_provider_tool_names(
 ) -> list[str]:
     """Tool names a provider currently declares for provider-level Agent entries.
 
-    Preconditions: ``session_maker`` is bound to the application database. Only the
-    workflow branch uses it, to read the ``WorkflowToolProvider`` row in a short-lived
-    read-only session that is closed before the provider controller is built.
+    Preconditions: ``session_maker`` is bound to the application database. The API
+    branch uses it to read the ``ApiToolProvider`` row, and the workflow branch to read
+    the ``WorkflowToolProvider`` row, each in a short-lived read-only session.
 
     Postconditions: returns the declared tool names and writes nothing. Raises
     ``ToolProviderNotFoundError`` when the provider type is unsupported or the
@@ -138,7 +140,8 @@ def _list_provider_tool_names(
             builtin_provider = ToolManager.get_builtin_provider(provider_id, tenant_id)
             return [tool.entity.identity.name for tool in builtin_provider.get_tools() or []]
         case ToolProviderType.API:
-            api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id)
+            with session_maker() as session:
+                api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id, session=session)
             return [tool.entity.identity.name for tool in api_provider.get_tools(tenant_id) or []]
         case ToolProviderType.WORKFLOW:
             with session_maker() as session:
@@ -245,6 +248,7 @@ class WorkflowAgentDifyToolsBuilder:
         prepared_core: list[DifyCoreToolConfig] = []
         tool_labels: dict[str, I18nObjectDict] = {}
         seen_names: set[str] = set()
+        inherited_tool_grants: list[InheritedToolGrant] = []
 
         for tool_config in self._expand_provider_entries(tenant_id=tenant_id, enabled_tools=enabled_tools):
             normalized_tool_config = self._normalized_tool_config(tenant_id=tenant_id, tool_config=tool_config)
@@ -274,6 +278,18 @@ class WorkflowAgentDifyToolsBuilder:
                     tool_config=normalized_tool_config,
                 )
                 tool_labels[exposed_name] = tool_runtime.entity.identity.label.to_dict()
+                runtime = tool_runtime.runtime
+                inherited_tool_grants.append(
+                    InheritedToolGrant(
+                        name=exposed_name,
+                        config=normalized_tool_config,
+                        credential_id=runtime.credential_id if runtime is not None else None,
+                        connection_id=runtime.connection_id if runtime is not None else None,
+                        plugin_installation=(
+                            tool_runtime.plugin_unique_identifier if isinstance(tool_runtime, PluginTool) else None
+                        ),
+                    )
+                )
 
                 if destination == "plugin":
                     prepared_plugin.append(
@@ -298,6 +314,7 @@ class WorkflowAgentDifyToolsBuilder:
             plugin_tools=DifyPluginToolsLayerConfig(tools=prepared_plugin) if prepared_plugin else None,
             core_tools=DifyCoreToolsLayerConfig(tools=prepared_core) if prepared_core else None,
             tool_labels=tool_labels,
+            inherited_tool_grants=tuple(inherited_tool_grants),
         )
 
     def _expand_provider_entries(

@@ -1,0 +1,671 @@
+"""Persist file handoffs and reconstruct their actual execution ownership."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import ColumnElement, String, and_, cast, func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from core.workflow.file_reference import build_file_reference, parse_file_reference
+from libs.datetime_utils import naive_utc_now
+from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage, AgentCallParentRun
+from models.model import Conversation, Message, UploadFile
+from models.tools import ToolFile
+from models.workflow import WorkflowAppLog, WorkflowRun
+from services.agent_calls.contracts import (
+    DispatchInput,
+    MessageKind,
+    ParentScope,
+    ParentSurface,
+    PrincipalKind,
+    TargetKind,
+)
+from services.agent_calls.files import CallFile, CallFileError, RunFileOwner
+
+from .repository import (
+    _call,
+    _effective_call_deadline,
+    _is_feedable,
+    _matching_external_invocation,
+    _parent,
+    _parent_is_active,
+    _read_parent_config,
+    _scope_from_row,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class OwnedFileContent:
+    """A scoped file that may be streamed without opening a new metadata query."""
+
+    description: CallFile
+    storage_key: str
+
+
+def record_id(reference: str) -> str:
+    """Extract UUID identity and reject caller-supplied storage locators."""
+    parsed = parse_file_reference(reference)
+    if parsed is None or parsed.storage_key is not None:
+        raise CallFileError("invalid_material_reference")
+    try:
+        return str(UUID(parsed.record_id))
+    except ValueError as exc:
+        raise CallFileError("invalid_material_reference") from exc
+
+
+def describe_tool_file(file: ToolFile) -> CallFile:
+    """Return stable metadata without exposing private storage or expiring tokens."""
+    return CallFile(
+        file.id, build_file_reference(record_id=file.id), file.name, file.mimetype, file.size, file.original_url
+    )
+
+
+def describe_delivery(file: AgentCallFile) -> CallFile:
+    """Keep previously delivered metadata even after storage deletion."""
+    return CallFile(
+        file.file_id,
+        build_file_reference(record_id=file.file_id),
+        file.name,
+        file.mime_type,
+        file.size,
+        file.source_url,
+    )
+
+
+def _delivery_for_parent(session: Session, scope: ParentScope, file_id: str) -> bool:
+    """A delivery authorizes the Parent that actually received it."""
+    return (
+        session.scalar(
+            select(AgentCallFile.id)
+            .join(AgentCall, (AgentCall.id == AgentCallFile.call_id) & (AgentCall.tenant_id == AgentCallFile.tenant_id))
+            .where(
+                AgentCallFile.tenant_id == scope.tenant_id,
+                AgentCallFile.file_id == file_id,
+                AgentCall.parent_run_id == scope.parent_run_id,
+                AgentCall.root_run_id == scope.root_run_id,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def selected_materials(
+    session: Session,
+    scope: ParentScope,
+    references: tuple[str, ...],
+    *,
+    grants: frozenset[str] | None = None,
+    require_all: bool = True,
+) -> tuple[UploadFile | ToolFile, ...]:
+    """Resolve only uploads already granted to this run or ToolFiles it owns or received."""
+    if not references:
+        return ()
+    ids = tuple(dict.fromkeys(record_id(reference) for reference in references))
+    parent = _parent(session, scope, lock=False) if grants is None or not set(ids).issubset(grants) else None
+    if grants is None:
+        assert parent is not None
+        config = _read_parent_config(parent.config)
+        grants = config.granted_upload_ids if config is not None else frozenset()
+    uploads = {
+        file.id: file
+        for file in session.scalars(
+            select(UploadFile).where(UploadFile.tenant_id == scope.tenant_id, UploadFile.id.in_(set(ids) & grants))
+        )
+    }
+    tools = (
+        {
+            file.id: file
+            for file in session.scalars(
+                select(ToolFile).where(ToolFile.tenant_id == scope.tenant_id, ToolFile.id.in_(set(ids) - grants))
+            )
+            if (parent.native_run_id is not None and file.agent_run_id == parent.native_run_id)
+            or _delivery_for_parent(session, scope, file.id)
+        }
+        if parent is not None and not set(ids).issubset(grants)
+        else {}
+    )
+    result = {**tools, **uploads}
+    if require_all and len(result) != len(ids):
+        reason = (
+            "file_deleted" if set(ids).issubset(set(uploads) | set(tools) | grants) else "material_scope_unavailable"
+        )
+        raise CallFileError(reason)
+    return tuple(result[file_id] for file_id in ids if file_id in result)
+
+
+class AgentCallFileRepository:
+    """Verify Parent, child run and live grants using the existing Call mutex."""
+
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        self._sessions = sessions
+
+    def resolve_owner(self, parent_run_id: str, run_id: str, child_call_id: str | None) -> RunFileOwner:
+        """Resolve persisted identity after verification of a signed download/upload ticket."""
+        with self._sessions() as session:
+            row = session.get(AgentCallParentRun, parent_run_id)
+            if row is None:
+                raise CallFileError("permission_denied")
+            owner = RunFileOwner(_scope_from_row(row), run_id, child_call_id)
+            self._owned_run(session, owner, now=naive_utc_now(), lock=False, writing=False)
+            return owner
+
+    @staticmethod
+    def _owned_run(
+        session: Session, owner: RunFileOwner, *, now: datetime, lock: bool, writing: bool
+    ) -> tuple[AgentCallParentRun, AgentCall | None]:
+        if owner.child_call_id is None:
+            parent = _parent(session, owner.scope, lock=lock)
+            if parent.native_run_id != owner.run_id or (writing and not _parent_is_active(parent, now)):
+                raise CallFileError("permission_denied")
+            return parent, None
+        parent, call, context = _call(session, owner.scope, owner.child_call_id, lock=lock)
+        if call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY) or call.execution_ref not in (
+            owner.run_id,
+            UUID(owner.run_id).hex,
+        ):
+            raise CallFileError("permission_denied")
+        if writing and (
+            not _parent_is_active(parent, now)
+            or now >= _effective_call_deadline(parent, call)
+            or not _is_feedable(call, context)
+        ):
+            raise CallFileError("permission_denied")
+        return parent, call
+
+    def require_live(self, owner: RunFileOwner) -> None:
+        """Reject allocation for expired, revoked or unrelated producer executions."""
+        with self._sessions() as session:
+            self._owned_run(session, owner, now=naive_utc_now(), lock=False, writing=True)
+
+    def content(self, owner: RunFileOwner, file_id: str, *, local_file: bool) -> OwnedFileContent:
+        """Authorize the referenced file against this actual runner before reading bytes."""
+        with self._sessions() as session:
+            now = naive_utc_now()
+            parent, call = self._owned_run(session, owner, now=now, lock=False, writing=False)
+            if call is None:
+                config = _read_parent_config(parent.config)
+                if local_file and config and file_id in config.granted_upload_ids:
+                    return self._upload_content(session, owner.scope, file_id)
+                if not local_file:
+                    if _delivery_for_parent(session, owner.scope, file_id):
+                        return self._tool_content(session, owner.scope, file_id)
+                    own = session.scalar(
+                        select(ToolFile).where(
+                            ToolFile.tenant_id == owner.scope.tenant_id,
+                            ToolFile.id == file_id,
+                            ToolFile.agent_run_id == owner.run_id,
+                        )
+                    )
+                    if own is not None:
+                        return OwnedFileContent(describe_tool_file(own), own.file_key)
+                raise CallFileError("permission_denied")
+
+            nested = session.scalar(
+                select(AgentCallParentRun).where(
+                    AgentCallParentRun.tenant_id == owner.scope.tenant_id,
+                    AgentCallParentRun.root_run_id == owner.scope.root_run_id,
+                    AgentCallParentRun.parent_call_id == call.id,
+                    AgentCallParentRun.native_run_id == owner.run_id,
+                )
+            )
+            if (
+                nested is not None
+                and not local_file
+                and _delivery_for_parent(session, _scope_from_row(nested), file_id)
+            ):
+                return self._tool_content(session, owner.scope, file_id)
+            self._owned_run(session, owner, now=now, lock=False, writing=True)
+            if not local_file:
+                own = session.scalar(
+                    select(ToolFile).where(
+                        ToolFile.tenant_id == owner.scope.tenant_id,
+                        ToolFile.id == file_id,
+                        ToolFile.agent_run_id == owner.run_id,
+                    )
+                )
+                if own is not None:
+                    return OwnedFileContent(describe_tool_file(own), own.file_key)
+            material_sets = session.scalars(
+                select(AgentCallMessage.material_ids).where(
+                    AgentCallMessage.tenant_id == call.tenant_id,
+                    AgentCallMessage.call_id == call.id,
+                    AgentCallMessage.kind == MessageKind.SUPPLEMENT.value,
+                    AgentCallMessage.material_ids.is_not(None),
+                )
+            )
+            selected = {record_id(ref) for ref in call.material_ids}
+            selected.update(record_id(ref) for group in material_sets if group for ref in group)
+            if file_id not in selected:
+                raise CallFileError("permission_denied")
+            (resource,) = selected_materials(session, owner.scope, (file_id,))
+            if local_file and isinstance(resource, UploadFile):
+                return self._upload_content(session, owner.scope, file_id)
+            if not local_file and isinstance(resource, ToolFile):
+                return OwnedFileContent(describe_tool_file(resource), resource.file_key)
+            raise CallFileError("permission_denied")
+
+    def supplement_materials(
+        self, owner: RunFileOwner, references: tuple[str, ...]
+    ) -> tuple[tuple[str, OwnedFileContent], ...]:
+        """Resolve a delivered supplement's members while the original child retains access."""
+        with self._sessions() as session:
+            self._owned_run(session, owner, now=naive_utc_now(), lock=False, writing=True)
+            return tuple(
+                ("local_file", self._upload_content(session, owner.scope, item.id))
+                if isinstance(item, UploadFile)
+                else ("tool_file", OwnedFileContent(describe_tool_file(item), item.file_key))
+                for item in selected_materials(session, owner.scope, references, require_all=False)
+            )
+
+    @staticmethod
+    def _upload_content(session: Session, scope: ParentScope, file_id: str) -> OwnedFileContent:
+        file = session.scalar(
+            select(UploadFile).where(UploadFile.tenant_id == scope.tenant_id, UploadFile.id == file_id)
+        )
+        if file is None:
+            raise CallFileError("file_deleted")
+        item = CallFile(
+            file.id,
+            build_file_reference(record_id=file.id),
+            file.name,
+            file.mime_type or "application/octet-stream",
+            file.size,
+        )
+        return OwnedFileContent(item, file.key)
+
+    @staticmethod
+    def _tool_content(session: Session, scope: ParentScope, file_id: str) -> OwnedFileContent:
+        file = session.scalar(select(ToolFile).where(ToolFile.tenant_id == scope.tenant_id, ToolFile.id == file_id))
+        if file is None:
+            raise CallFileError("file_deleted")
+        return OwnedFileContent(describe_tool_file(file), file.file_key)
+
+    def owned_upload(
+        self, owner: RunFileOwner, file_id: str, *, key: str, name: str, mime_type: str, size: int
+    ) -> CallFile:
+        """Commit an upload only for its live producer. Replaying a ticket preserves its identity."""
+        with self._sessions.begin() as session:
+            self._owned_run(session, owner, now=naive_utc_now(), lock=True, writing=True)
+            file = self._persist_tool(
+                session,
+                owner,
+                file_id,
+                key=key,
+                name=name,
+                mime_type=mime_type,
+                size=size,
+                source_url=None,
+            )
+            return describe_tool_file(file)
+
+    @staticmethod
+    def _persist_tool(
+        session: Session,
+        owner: RunFileOwner,
+        file_id: str,
+        *,
+        key: str,
+        name: str,
+        mime_type: str,
+        size: int,
+        source_url: str | None,
+    ) -> ToolFile:
+        file = session.get(ToolFile, file_id)
+        if file is not None:
+            if (
+                file.tenant_id != owner.scope.tenant_id
+                or file.agent_run_id != owner.run_id
+                or file.file_key.rsplit("/", 1)[0] != key.rsplit("/", 1)[0]
+                or file.name != name
+                or file.mimetype != mime_type
+            ):
+                raise CallFileError("file_receipt_conflict")
+            return file
+        file = ToolFile(
+            tenant_id=owner.scope.tenant_id,
+            user_id=owner.scope.principal_id,
+            conversation_id=owner.scope.conversation_id,
+            file_key=key,
+            name=name,
+            mimetype=mime_type,
+            size=size,
+            original_url=source_url,
+            agent_run_id=owner.run_id,
+        )
+        file.id = file_id
+        session.add(file)
+        session.flush()
+        return file
+
+    def publish_child(self, owner: RunFileOwner, file_id: str) -> CallFile:
+        """Only a child can publish its own stored upload to the Call that started it."""
+        if owner.child_call_id is None:
+            raise CallFileError("permission_denied")
+        with self._sessions.begin() as session:
+            _, call = self._owned_run(session, owner, now=naive_utc_now(), lock=True, writing=True)
+            assert call is not None
+            file = session.scalar(
+                select(ToolFile).where(
+                    ToolFile.id == file_id, ToolFile.tenant_id == call.tenant_id, ToolFile.agent_run_id == owner.run_id
+                )
+            )
+            if file is None:
+                raise CallFileError("permission_denied")
+            return self._link(session, call, file)
+
+    @staticmethod
+    def _link(session: Session, call: AgentCall, file: ToolFile) -> CallFile:
+        linked = session.scalar(
+            select(AgentCallFile).where(
+                AgentCallFile.tenant_id == call.tenant_id,
+                AgentCallFile.call_id == call.id,
+                AgentCallFile.file_id == file.id,
+            )
+        )
+        if linked is None:
+            linked = AgentCallFile(
+                id=str(uuid4()),
+                tenant_id=call.tenant_id,
+                call_id=call.id,
+                file_id=file.id,
+                name=file.name,
+                mime_type=file.mimetype,
+                size=file.size,
+                source_url=file.original_url,
+            )
+            session.add(linked)
+        return describe_delivery(linked)
+
+    def publish_external(
+        self,
+        attempt: DispatchInput,
+        file_id: str,
+        *,
+        key: str,
+        name: str,
+        mime_type: str,
+        size: int,
+        source_url: str | None,
+    ) -> CallFile:
+        """Attach only the original transport's verified output before the Call is settled."""
+        with self._sessions.begin() as session:
+            _, call, _ = _call(session, attempt.scope, attempt.permit.call_id, lock=True)
+            if (
+                call.target_kind != TargetKind.EXTERNAL
+                or call.dispatch_token != attempt.permit.dispatch_token
+                or call.snapshot_id != attempt.permit.snapshot_id
+                or call.terminal_at is not None
+            ):
+                raise CallFileError("permission_denied")
+            invocation = _matching_external_invocation(session, attempt.scope, call, call.id)
+            if invocation is None or invocation.remote_state != "completed":
+                raise CallFileError("permission_denied")
+            file = self._persist_tool(
+                session,
+                RunFileOwner(attempt.scope, call.id),
+                file_id,
+                key=key,
+                name=name,
+                mime_type=mime_type,
+                size=size,
+                source_url=source_url,
+            )
+            return self._link(session, call, file)
+
+    def list_delivered(self, scope: ParentScope, call_id: str) -> tuple[CallFile, ...]:
+        """Project metadata from the exact Parent/Call pair."""
+        with self._sessions() as session:
+            _, call, _ = _call(session, scope, call_id, lock=False)
+            return tuple(
+                describe_delivery(row)
+                for row in session.scalars(
+                    select(AgentCallFile)
+                    .where(AgentCallFile.tenant_id == scope.tenant_id, AgentCallFile.call_id == call.id)
+                    .order_by(AgentCallFile.created_at, AgentCallFile.id)
+                )
+            )
+
+    def is_managed_tool(self, tenant_id: str, file_id: str) -> bool:
+        """Route scoped ToolFiles through this boundary even when another run presents their reference."""
+        with self._sessions() as session:
+            return (
+                session.scalar(
+                    select(ToolFile.id).where(
+                        ToolFile.tenant_id == tenant_id, ToolFile.id == file_id, ToolFile.agent_run_id.is_not(None)
+                    )
+                )
+                is not None
+            )
+
+    def is_own_run_tool(self, owner: RunFileOwner, file_id: str) -> bool:
+        """Return True only when this top-level Parent run itself uploaded the ToolFile."""
+        if owner.child_call_id is not None:
+            return False
+        with self._sessions() as session:
+            return (
+                session.scalar(
+                    select(ToolFile.id).where(
+                        ToolFile.tenant_id == owner.scope.tenant_id,
+                        ToolFile.id == file_id,
+                        ToolFile.agent_run_id == owner.run_id,
+                    )
+                )
+                is not None
+            )
+
+    def has_storage_reference(self, tenant_id: str, key: str) -> bool:
+        """Avoid deleting a committed file when a concurrent replay wins."""
+        with self._sessions() as session:
+            return (
+                session.scalar(
+                    select(ToolFile.id).where(ToolFile.tenant_id == tenant_id, ToolFile.file_key == key).limit(1)
+                )
+                is not None
+            )
+
+    def retired_child_files(self, limit: int = 64) -> tuple[tuple[str, str, str], ...]:
+        """Find only undelivered staged files of confirmed terminal Native children."""
+        normalized_run = func.replace(cast(ToolFile.agent_run_id, String), "-", "")
+        normalized_execution = func.replace(AgentCall.execution_ref, "-", "")
+        delivered = (
+            select(AgentCallFile.id)
+            .where(AgentCallFile.tenant_id == ToolFile.tenant_id, AgentCallFile.file_id == ToolFile.id)
+            .exists()
+        )
+        with self._sessions() as session:
+            records = session.execute(
+                select(ToolFile.tenant_id, ToolFile.id, ToolFile.file_key)
+                .join(
+                    AgentCall,
+                    and_(AgentCall.tenant_id == ToolFile.tenant_id, normalized_execution == normalized_run),
+                )
+                .where(
+                    ToolFile.agent_run_id.is_not(None),
+                    AgentCall.target_kind.in_((TargetKind.DIFY.value, TargetKind.TEMPORARY.value)),
+                    AgentCall.terminal_at.is_not(None),
+                    ~delivered,
+                )
+                .order_by(ToolFile.id)
+                .limit(limit)
+            )
+            return tuple((tenant_id, file_id, key) for tenant_id, file_id, key in records)
+
+    def forget_retired_file(self, tenant_id: str, file_id: str, key: str) -> None:
+        """Clear metadata for the exact deleted staged file while protecting all handoffs."""
+        with self._sessions.begin() as session:
+            file = session.scalar(
+                select(ToolFile)
+                .where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id, ToolFile.file_key == key)
+                .with_for_update()
+            )
+            if file is not None:
+                session.delete(file)
+
+    def agent_log_content(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        app_id: str,
+        agent_id: str,
+        conversation_id: str,
+        message_id: str,
+        root_run_id: str,
+        call_id: str,
+        file_id: str,
+    ) -> OwnedFileContent:
+        """Require the retained Agent App message and its actual delegation root."""
+        with self._sessions() as session:
+            root = session.scalar(
+                select(AgentCallParentRun.id)
+                .join(Conversation, Conversation.id == AgentCallParentRun.conversation_id)
+                .join(Message, Message.conversation_id == Conversation.id)
+                .where(
+                    AgentCallParentRun.id == root_run_id,
+                    AgentCallParentRun.root_run_id == root_run_id,
+                    AgentCallParentRun.tenant_id == tenant_id,
+                    AgentCallParentRun.app_id == app_id,
+                    AgentCallParentRun.parent_agent_id == agent_id,
+                    AgentCallParentRun.principal_kind == PrincipalKind.ACCOUNT,
+                    AgentCallParentRun.principal_id == account_id,
+                    AgentCallParentRun.parent_call_id.is_(None),
+                    AgentCallParentRun.surface == ParentSurface.AGENT_APP,
+                    Conversation.app_id == app_id,
+                    Conversation.id == conversation_id,
+                    Conversation.is_deleted.is_(False),
+                    Message.app_id == app_id,
+                    Message.id == message_id,
+                )
+            )
+            if root is None:
+                raise CallFileError("permission_denied")
+            return self._log_delivery_content(
+                session, tenant_id, account_id, root, call_id, file_id, AgentCallParentRun.id == root
+            )
+
+    def workflow_log_content(
+        self, *, tenant_id: str, account_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
+    ) -> OwnedFileContent:
+        """Require a retained Workflow app log for the actual delegation root."""
+        with self._sessions() as session:
+            root = session.scalar(
+                select(WorkflowRun.id)
+                .join(WorkflowAppLog, WorkflowAppLog.workflow_run_id == WorkflowRun.id)
+                .where(
+                    WorkflowRun.id == workflow_run_id,
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowAppLog.tenant_id == tenant_id,
+                    WorkflowAppLog.app_id == app_id,
+                )
+                .limit(1)
+            )
+            if root is None:
+                raise CallFileError("permission_denied")
+            return self._log_delivery_content(
+                session,
+                tenant_id,
+                account_id,
+                root,
+                call_id,
+                file_id,
+                AgentCallParentRun.app_id == app_id,
+                AgentCallParentRun.workflow_run_id == workflow_run_id,
+                AgentCallParentRun.parent_call_id.is_(None),
+                AgentCallParentRun.surface == ParentSurface.WORKFLOW,
+            )
+
+    def scoped_log_content(
+        self, scope: ParentScope, *, account_id: str, call_id: str, file_id: str
+    ) -> OwnedFileContent:
+        """Read only a direct delivery from an admitted Console log scope.
+
+        The caller must admit the original node or Native target log before
+        resolving its scope. Revalidate that scope and the independent file
+        ownership before returning storage metadata to the download adapter.
+        """
+        with self._sessions() as session:
+            _parent(session, scope, lock=False)
+            return self._log_delivery_content(
+                session,
+                scope.tenant_id,
+                account_id,
+                scope.root_run_id,
+                call_id,
+                file_id,
+                AgentCallParentRun.id == scope.parent_run_id,
+            )
+
+    @staticmethod
+    def _log_delivery_content(
+        session: Session,
+        tenant_id: str,
+        account_id: str,
+        root_run_id: str,
+        call_id: str,
+        file_id: str,
+        *parent_filters: ColumnElement[bool],
+    ) -> OwnedFileContent:
+        """Require the original Account and exact file association independently of log access."""
+        delivery = session.scalar(
+            select(AgentCallFile)
+            .join(AgentCall, (AgentCall.id == AgentCallFile.call_id) & (AgentCall.tenant_id == AgentCallFile.tenant_id))
+            .join(
+                AgentCallParentRun,
+                (AgentCallParentRun.id == AgentCall.parent_run_id)
+                & (AgentCallParentRun.tenant_id == AgentCall.tenant_id),
+            )
+            .where(
+                AgentCallFile.tenant_id == tenant_id,
+                AgentCallFile.call_id == call_id,
+                AgentCallFile.file_id == file_id,
+                AgentCall.root_run_id == root_run_id,
+                AgentCallParentRun.root_run_id == root_run_id,
+                AgentCallParentRun.principal_kind == PrincipalKind.ACCOUNT,
+                AgentCallParentRun.principal_id == account_id,
+                *parent_filters,
+            )
+        )
+        if delivery is None:
+            raise CallFileError("permission_denied")
+        file = session.scalar(select(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id))
+        if file is None:
+            raise CallFileError("file_deleted")
+        if file.user_id != account_id:
+            raise CallFileError("permission_denied")
+        return OwnedFileContent(describe_delivery(delivery), file.file_key)
+
+    def workflow_output_tool_ids(
+        self, scope: ParentScope, native_run_id: str, candidates: frozenset[str]
+    ) -> frozenset[str]:
+        """Resolve scoped outputs against the actual Workflow Parent run and its Call deliveries."""
+        if not candidates:
+            return frozenset()
+        with self._sessions() as session:
+            parent = _parent(session, scope, lock=False)
+            if parent.native_run_id != str(UUID(native_run_id)) or scope.workflow_run_id is None:
+                raise CallFileError("permission_denied")
+            delivered = (
+                select(AgentCallFile.file_id)
+                .join(
+                    AgentCall,
+                    (AgentCall.id == AgentCallFile.call_id) & (AgentCall.tenant_id == AgentCallFile.tenant_id),
+                )
+                .where(
+                    AgentCallFile.tenant_id == scope.tenant_id,
+                    AgentCall.parent_run_id == scope.parent_run_id,
+                    AgentCall.root_run_id == scope.root_run_id,
+                )
+            )
+            return frozenset(
+                session.scalars(
+                    select(ToolFile.id).where(
+                        ToolFile.tenant_id == scope.tenant_id,
+                        ToolFile.id.in_(candidates),
+                        ToolFile.agent_run_id.is_not(None),
+                        (ToolFile.agent_run_id == parent.native_run_id) | ToolFile.id.in_(delivered),
+                    )
+                )
+            )

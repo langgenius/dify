@@ -1,12 +1,44 @@
-"""Validate configuration and assemble candidates for Workflow and Snippet Composer."""
+"""Validate, save, and assemble candidates for Workflow and Snippet Composer."""
+
+from collections.abc import Callable
 
 from machinery.context import RequestContext
-from models.agent_config_entities import DeclaredOutputConfig, effective_declared_outputs
-from services.agent.app_composer import ComposerWorkspaceTools, composer_validation_findings
+from models.agent_config_entities import (
+    AgentSoulConfig,
+    DeclaredOutputConfig,
+    WorkflowNodeJobConfig,
+    effective_declared_outputs,
+)
+from models.agent_soul_state import backfill_cli_tool_ids
+from services.agent.app_composer import (
+    ComposerKnowledgeAuthorization,
+    ComposerWorkspaceTools,
+    composer_validation_findings,
+)
 from services.agent.composer_candidates import previous_node_output_candidates, soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
-from services.agent.workflow_composer_store import WorkflowComposerStore, WorkflowComposerTarget
-from services.entities.agent_entities import ComposerCandidatesResponse, ComposerSavePayload, ComposerVariant
+from services.agent.workflow_composer_store import (
+    WorkflowComposerCreatedApp,
+    WorkflowComposerState,
+    WorkflowComposerStore,
+    WorkflowComposerTarget,
+    render_workflow_composer_state,
+)
+from services.entities.agent_entities import (
+    ComposerCandidatesResponse,
+    ComposerSavePayload,
+    ComposerSaveStrategy,
+    ComposerVariant,
+)
+from services.entities.app_entities import AppCreationSettings, CreateAppParams
+
+_PUBLISH_SAVE_STRATEGIES = frozenset(
+    {
+        ComposerSaveStrategy.SAVE_AS_NEW_VERSION,
+        ComposerSaveStrategy.SAVE_AS_NEW_AGENT,
+        ComposerSaveStrategy.SAVE_TO_ROSTER,
+    }
+)
 
 
 class WorkflowComposerDatasetsMissingError(Exception):
@@ -14,12 +46,93 @@ class WorkflowComposerDatasetsMissingError(Exception):
 
 
 class WorkflowComposer:
-    """Operate on detached Composer metadata and discover tools outside database sessions."""
+    """Operate on detached Composer state with tenant-scoped saves and reads."""
 
-    def __init__(self, *, store: WorkflowComposerStore, workspace_tools: ComposerWorkspaceTools) -> None:
-        """Accept a workspace-scoped store and a tool discovery capability."""
+    def __init__(
+        self,
+        *,
+        store: WorkflowComposerStore,
+        workspace_tools: ComposerWorkspaceTools,
+        authorize_knowledge: ComposerKnowledgeAuthorization,
+        authorize_publication_bindings: Callable[[RequestContext, list[str]], None],
+        prepare_app_creation: Callable[[str, CreateAppParams], AppCreationSettings],
+        resolve_default_model: Callable[[str], tuple[str, str] | None],
+        notify_app_created: Callable[[RequestContext, WorkflowComposerCreatedApp], None],
+        retire_displaced_agent: Callable[[RequestContext, str], None],
+    ) -> None:
+        """Use the store for transactions and invoke discovery and authorization outside them."""
         self._store = store
         self._workspace_tools = workspace_tools
+        self._authorize_knowledge = authorize_knowledge
+        self._authorize_publication_bindings = authorize_publication_bindings
+        self._prepare_app_creation = prepare_app_creation
+        self._resolve_default_model = resolve_default_model
+        self._notify_app_created = notify_app_created
+        self._retire_displaced_agent = retire_displaced_agent
+
+    def save(
+        self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, payload: ComposerSavePayload
+    ) -> dict[str, object]:
+        """Authorize the tenant's edit before writing, and run roster creation effects after commit."""
+        tenant_id = context.active_workspace_id
+        self._store.require_target(tenant_id=tenant_id, target=target)
+        if payload.variant != ComposerVariant.WORKFLOW:
+            raise ValueError("Workflow composer endpoint only accepts workflow variant")
+
+        soul = payload.agent_soul
+        backfill_cli_tool_ids(soul)
+        publishes = payload.save_strategy in _PUBLISH_SAVE_STRATEGIES
+        if publishes:
+            ComposerConfigValidator.validate_publish_payload(payload)
+        else:
+            ComposerConfigValidator.validate_draft_save_payload(payload)
+        if soul is not None:
+            self._authorize_knowledge(tenant_id=tenant_id, account_id=context.account_id, soul=soul)
+            if publishes:
+                self._require_datasets(tenant_id, soul)
+
+        match payload.save_strategy:
+            case ComposerSaveStrategy.ADD_CALL_AGENT:
+                state = self._store.add_call_agent(
+                    tenant_id=tenant_id,
+                    target=target,
+                    node_id=node_id,
+                    account_id=context.account_id,
+                    payload=payload,
+                )
+            case ComposerSaveStrategy.NODE_JOB_ONLY:
+                state = self._store.save_node_job(
+                    tenant_id=tenant_id,
+                    target=target,
+                    node_id=node_id,
+                    account_id=context.account_id,
+                    payload=payload,
+                )
+            case ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION | ComposerSaveStrategy.SAVE_AS_NEW_VERSION:
+                app_id = self._store.version_publication_app_id(
+                    tenant_id=tenant_id, target=target, node_id=node_id, payload=payload
+                )
+                if app_id is not None and soul is not None:
+                    self._authorize_bindings(context, soul)
+                state = self._store.save_version(
+                    tenant_id=tenant_id,
+                    target=target,
+                    node_id=node_id,
+                    account_id=context.account_id,
+                    payload=payload,
+                    expected_publication_app_id=app_id,
+                )
+            case ComposerSaveStrategy.SAVE_AS_NEW_AGENT | ComposerSaveStrategy.SAVE_TO_ROSTER:
+                state = self._save_roster(context, target, node_id=node_id, payload=payload)
+        validation = composer_validation_findings(
+            ComposerSavePayload(
+                variant=ComposerVariant.WORKFLOW,
+                save_strategy=ComposerSaveStrategy.NODE_JOB_ONLY,
+                agent_soul=AgentSoulConfig.model_validate(state.agent_soul),
+                node_job=WorkflowNodeJobConfig.model_validate(state.node_job),
+            )
+        )
+        return {**render_workflow_composer_state(state), "validation": validation}
 
     def validate(
         self, context: RequestContext, target: WorkflowComposerTarget, *, payload: ComposerSavePayload
@@ -28,14 +141,19 @@ class WorkflowComposer:
         tenant_id = context.active_workspace_id
         self._store.require_target(tenant_id=tenant_id, target=target)
         ComposerConfigValidator.validate_publish_payload(payload)
-        if payload.agent_soul is not None and (dataset_ids := payload.agent_soul.knowledge.dataset_ids()):
-            missing = self._store.missing_composer_datasets(tenant_id=tenant_id, dataset_ids=dataset_ids)
+        if payload.agent_soul is not None:
+            self._require_datasets(tenant_id, payload.agent_soul)
+        return {"result": "success", "errors": [], **composer_validation_findings(payload)}
+
+    def _require_datasets(self, tenant_id: str, soul: AgentSoulConfig) -> None:
+        """Require any explicitly referenced Classic Knowledge datasets to belong to the tenant."""
+        if ids := soul.knowledge.dataset_ids():
+            missing = self._store.missing_composer_datasets(tenant_id=tenant_id, dataset_ids=ids)
             if missing:
                 raise WorkflowComposerDatasetsMissingError(
                     "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: "
                     + ", ".join(missing)
                 )
-        return {"result": "success", "errors": [], **composer_validation_findings(payload)}
 
     def candidates(
         self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str
@@ -77,3 +195,35 @@ class WorkflowComposer:
             allowed_soul_candidates=soul_lists,
             truncated=outputs_truncated or soul_truncated,
         )
+
+    def _save_roster(
+        self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, payload: ComposerSavePayload
+    ) -> WorkflowComposerState:
+        """Prepare the authorized roster copy, commit it with the draft, then notify and retire."""
+        tenant_id = context.active_workspace_id
+        source = self._store.roster_save_source(tenant_id=tenant_id, target=target, node_id=node_id, payload=payload)
+        self._authorize_bindings(context, source.soul)
+        settings = self._prepare_app_creation(tenant_id, source.params)
+        default_model = self._resolve_default_model(tenant_id)
+        saved = self._store.save_roster(
+            tenant_id=tenant_id,
+            target=target,
+            node_id=node_id,
+            account_id=context.account_id,
+            payload=payload,
+            source=source,
+            settings=settings,
+            default_model=default_model,
+        )
+        try:
+            self._notify_app_created(context, saved.created_app)
+        finally:
+            # Attempt retirement after the binding commits, including when notification fails.
+            if saved.displaced_inline_agent_id is not None:
+                self._retire_displaced_agent(context, saved.displaced_inline_agent_id)
+        return saved.state
+
+    def _authorize_bindings(self, context: RequestContext, soul: AgentSoulConfig) -> None:
+        """Authorize every space that the roster App will bind, including inherited selections."""
+        if ids := [binding.control_space_id for binding in soul.knowledge.spaces]:
+            self._authorize_publication_bindings(context, ids)

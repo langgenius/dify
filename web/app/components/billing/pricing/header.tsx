@@ -1,6 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DifyLogo } from '../../base/logo/dify-logo'
 import styles from './header.module.css'
@@ -36,4 +36,4 @@ const Header = () => {
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

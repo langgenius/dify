@@ -44,12 +44,14 @@ it('makes the whole card the entry while footer details and tags stay separate c
   screen.getByRole('button', { name: 'Before dataset' }).element().focus()
   await userEvent.keyboard('{Tab}')
   await expect.element(link).toHaveFocus()
-  await expect.poll(() => getComputedStyle(card, '::after').boxShadow).toContain('inset')
+  await expect.poll(() => getComputedStyle(card, '::after').outlineStyle).toBe('solid')
+  expect(getComputedStyle(card, '::after').outlineWidth).toBe('2px')
+  expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
   const tags = screen.getByRole('combobox', { name: /^common.tag/ })
   await expect.element(tags).toHaveFocus()
-  expect(getComputedStyle(card, '::after').boxShadow).toBe('none')
+  expect(getComputedStyle(card, '::after').outlineStyle).toBe('none')
 
   const documents = screen.getByRole('button', { name: /common.datasetMenus.documents$/ })
   for (const control of [tags.element(), documents.element()]) {

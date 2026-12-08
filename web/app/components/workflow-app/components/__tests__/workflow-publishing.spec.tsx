@@ -22,6 +22,7 @@ import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
   createConsoleQueryClient,
@@ -70,6 +71,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': async () => createFeaturesFixture({ workflow_max_tree_depth: 30 }),
       'apps.byAppId.workflows.publish.post': api.publish,
       'apps.byAppId.get': api.app,
       'workspaces.current.toolProvider.workflow.get.get': api.toolDetail,
@@ -81,13 +83,13 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.triggers.get': async () => ({ data: [] }),
       'enterprise.appDeploy.deploymentService.listAppEnvironments': async () => ({ data: [] }),
       'codeBasedExtension.get': async () => undefined,
+      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       // Refetched by the invalidation fallback after a publish.
       'agent.byAgentId.get': async () => createAgentFixture(),
       'agent.byAgentId.referencingWorkflows.get': async () => ({ data: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.workflows.draft.post': api.save,
-      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       'apps.byAppId.workflows.draft.variables.get': async () => ({ items: [], total: 0 }),
       'apps.byAppId.workflow.comments.get': async () => ({ data: [] }),
     }),

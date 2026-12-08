@@ -103,6 +103,27 @@ class TestMessageTerminal:
             due(run, replace(PROGRESS, explicit_error=True), timedelta(seconds=TIMEOUT + 1))
 
     @staticmethod
+    @pytest.mark.parametrize("failed", [False, True])
+    def test_committed_root_terminal_is_recoverable_while_an_optional_call_is_pending(failed: bool) -> None:
+        run = with_invocation(collecting(POLICY), finalized_at=COMMITTED)
+        (parent,) = run.invocations.values()
+        call_id = identifier("optional call")
+        optional = run.open_invocation(
+            agent_id=identifier("subagent"),
+            node_execution_id=None,
+            attempt=0,
+            call_key=call_id,
+            parent_invocation_id=parent.id,
+            agent_call_id=call_id,
+        )
+        progress = replace(PROGRESS, answer_saved=not failed, explicit_error=failed)
+
+        assert due(run, progress, timedelta(seconds=4)) is False
+        assert due(run, progress, timedelta(seconds=5)) is True
+        assert due(run, progress, timedelta(seconds=TIMEOUT + 1)) is True
+        assert not run.invocations[optional.id].finalized
+
+    @staticmethod
     def test_pending_agent_stop_waits_for_the_worker_handoff_until_its_deadline() -> None:
         run = with_invocation(collecting(POLICY), finalized_at=COMMITTED + timedelta(seconds=10))
         stopping = replace(PROGRESS, agent_stop_requested=True)

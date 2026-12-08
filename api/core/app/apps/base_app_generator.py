@@ -1,6 +1,6 @@
 import logging
 import threading
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, final
 
@@ -151,7 +151,9 @@ class BaseAppGenerator:
         variables: Sequence["VariableEntity"],
         tenant_id: str,
         strict_type_validation: bool = False,
+        on_admitted_files: Callable[[Sequence[File]], None] | None = None,
     ) -> Mapping[str, Any]:
+        """Prepare Start inputs and report only files resolved by the admission factory."""
         user_inputs = apply_file_input_defaults(user_inputs, variables)
         # Filter input variables from form configuration, handle required fields, default values, and option values
         user_inputs = {
@@ -218,6 +220,10 @@ class BaseAppGenerator:
         if invalid_list_dict_keys:
             raise ValueError(f"Invalid input type for {invalid_list_dict_keys}")
 
+        if on_admitted_files is not None:
+            on_admitted_files(
+                [*files_inputs.values(), *(file for files in file_list_inputs.values() for file in files)]
+            )
         return user_inputs
 
     def _validate_inputs(
@@ -354,8 +360,9 @@ class BaseAppGenerator:
         account: Account | EndUser,
         *,
         tenant_id: str,
+        write_draft_variables: bool = True,
     ) -> DraftVariableSaverFactory:
-        if invoke_from == InvokeFrom.DEBUGGER:
+        if write_draft_variables and invoke_from == InvokeFrom.DEBUGGER:
             assert isinstance(account, Account)
 
             def draft_var_saver_factory(

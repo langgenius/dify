@@ -11,7 +11,7 @@ from services.billing_service import BillingService
 from services.credit_pool_service import CreditPoolBalance, CreditPoolService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities import feature_entities
-from services.errors.billing import BillingUpstreamUnavailableError
+from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,36 @@ class ProviderCatalogBilling:
         return CreditPoolService.get_pool_if_available(tenant_id=self.tenant_id, pool_type=self.pool_type)
 
 
+@dataclass(frozen=True)
+class WorkflowPublishEntitlement:
+    """Cloud subscription limits needed to publish one workflow without duplicate Billing reads."""
+
+    plan: CloudPlan
+    workflow_max_tree_depth: int
+
+
 class FeatureService:
+    @staticmethod
+    def _validate_workflow_max_tree_depth(limit: int) -> int:
+        if limit < 1:
+            raise BillingUpstreamInvalidResponseError("Expected a positive workflow depth limit")
+        return limit
+
+    @classmethod
+    def get_workflow_publish_entitlement(cls, tenant_id: str) -> WorkflowPublishEntitlement | None:
+        """For an admitted workspace, return its Cloud publish limits or ``None`` outside Cloud.
+
+        On Cloud this makes one subscription read and requires a positive branch depth limit;
+        other editions never consult Billing. Billing failures propagate so callers fail closed.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+        billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
+        return WorkflowPublishEntitlement(
+            plan=CloudPlan(billing_info.subscription.plan),
+            workflow_max_tree_depth=cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth),
+        )
+
     @staticmethod
     def is_mcp_identity_forwarding_enabled() -> bool:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
@@ -115,6 +144,20 @@ class FeatureService:
 
         billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
         return CloudPlan(billing_info.subscription.plan)
+
+    @staticmethod
+    def get_agent_call_concurrent_limit(tenant_id: str) -> int:
+        """Choose the configured self-hosted cap or the Cloud backend's workspace-plan cap.
+
+        Resolve the cached subscription before taking Call database locks. A
+        missing plan or missing configured tier selects the lowest safe limit.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return dify_config.AGENT_CALL_CONCURRENT_LIMIT
+        limits = dify_config.AGENT_CALL_SAAS_CONCURRENT_LIMITS
+        floor = min(limits.values(), default=1)
+        resolved = BillingService.get_plan_bulk_with_cache((tenant_id,)).get(tenant_id)
+        return limits.get(resolved.plan, floor) if resolved is not None else floor
 
     @classmethod
     def get_credit_pool_type(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> ProviderQuotaType | None:
@@ -295,6 +338,7 @@ class FeatureService:
             dify_config.EDUCATION_ENABLED and dify_config.DEPLOYMENT_EDITION in EDUCATION_EDITIONS
         )
         features.enable_skill = dify_config.ENABLE_SKILL
+        features.dify_builder_enabled = dify_config.DIFY_BUILDER_ENABLED
         features.enable_knowledge_fs = get_knowledge_fs_features().enabled
         features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
 
@@ -370,6 +414,7 @@ class FeatureService:
         features.model_load_balancing_enabled = billing_info.model_load_balancing_enabled
         features.knowledge_pipeline.publish_enabled = billing_info.knowledge_pipeline_publish_enabled
         features.next_credit_reset_date = billing_info.next_credit_reset_date
+        features.workflow_max_tree_depth = cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth)
 
     @classmethod
     def _fulfill_vector_space_from_billing_info(

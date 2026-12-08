@@ -5,6 +5,7 @@ from uuid import UUID
 
 from flask_restx import Resource
 
+from controllers.common.call_agent_publication import CALL_AGENT_PUBLICATION_ERRORS, call_agent_publication_http_error
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.wraps import rbac_permission_required
@@ -30,6 +31,10 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.composer_candidate_contracts import (
+    ComposerCandidateUnavailableError,
+    ComposerRevisionConflictError,
+)
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
@@ -42,15 +47,20 @@ from services.agent.errors import (
 from services.agent.workflow_composer import WorkflowComposerDatasetsMissingError
 from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
+    WorkflowComposerBindingChangedError,
     WorkflowComposerCopyRejectedError,
+    WorkflowComposerRosterNameConflictError,
     WorkflowComposerSnippetMissingError,
     WorkflowComposerSourceSnapshotChangedError,
     WorkflowComposerTarget,
     WorkflowComposerTargetKind,
     render_workflow_composer_state,
 )
+from services.agent_call_publication import CallAgentPublicationError
+from services.agent_calls.contracts import TargetKind
 from services.entities.agent_entities import (
     ComposerSavePayload,
+    ComposerSaveStrategy,
     WorkflowAgentComposerQuery,
     WorkflowComposerCopyFromRosterPayload,
 )
@@ -80,22 +90,43 @@ class SnippetNotFoundError(BaseHTTPException):
 
 
 @contextmanager
-def _workflow_composer_errors() -> Generator[None]:
+def _workflow_composer_errors(context: RequestContext | None = None) -> Generator[None]:
     """Map domain failures to the existing workflow and snippet responses."""
     try:
         yield
+    except CallAgentPublicationError as exc:
+        if context is None:
+            raise
+        raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
     except WorkflowComposerAppMissingError as exc:
         raise AppNotFoundError(*exc.args) from exc
     except WorkflowComposerSnippetMissingError as exc:
         raise SnippetNotFoundError from exc
+    except WorkflowComposerRosterNameConflictError as exc:
+        raise AgentNameConflictError from exc
     except AgentComposerAgentMissingError as exc:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
     except (WorkflowComposerCopyRejectedError, WorkflowComposerDatasetsMissingError) as exc:
         raise InvalidComposerConfigError(*exc.args) from exc
-    except WorkflowComposerSourceSnapshotChangedError as exc:
+    except (WorkflowComposerBindingChangedError, WorkflowComposerSourceSnapshotChangedError) as exc:
         raise AgentVersionConflictError from exc
+    except ComposerRevisionConflictError as exc:
+        raise AgentVersionConflictError from exc
+    except ComposerCandidateUnavailableError as exc:
+        raise InvalidComposerConfigError(*exc.args) from exc
+
+
+def _require_visible_call_candidate(context: RequestContext, payload: ComposerSavePayload) -> None:
+    """Enforce RBAC catalog visibility when adding a Call Agent candidate."""
+    if payload.save_strategy != ComposerSaveStrategy.ADD_CALL_AGENT or payload.candidate_agent_id is None:
+        return
+    kind = TargetKind(payload.candidate_kind.value) if payload.candidate_kind is not None else None
+    if not application_services().call_target_catalog.can_select(
+        context, target_id=str(payload.candidate_agent_id), kind=kind
+    ):
+        raise ComposerCandidateUnavailableError
 
 
 def _workflow_composer_response(
@@ -156,9 +187,11 @@ class WorkflowAgentComposerApi(Resource):
         )
 
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -176,7 +209,8 @@ class WorkflowAgentComposerApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
+            _require_visible_call_candidate(context, req_data)
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
@@ -231,7 +265,7 @@ class WorkflowAgentComposerValidateApi(Resource):
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.validate(
+            result = application_services().workflow_composer.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), payload=req_data
             )
         return dump_response(AgentComposerValidateResponse, result)
@@ -247,7 +281,7 @@ class WorkflowAgentComposerCandidatesApi(Resource):
     def get(self, context: RequestContext, app_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.candidates(
+            result = application_services().workflow_composer.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), node_id=node_id
             )
         return dump_response(AgentComposerCandidatesResponse, result)
@@ -278,9 +312,11 @@ class WorkflowAgentComposerImpactApi(Resource):
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/save-to-roster")
 class WorkflowAgentComposerSaveToRosterApi(Resource):
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -302,7 +338,8 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
+            _require_visible_call_candidate(context, req_data)
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
@@ -333,9 +370,11 @@ class SnippetAgentComposerApi(Resource):
         )
 
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -353,7 +392,8 @@ class SnippetAgentComposerApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
+            _require_visible_call_candidate(context, req_data)
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
@@ -403,7 +443,7 @@ class SnippetAgentComposerValidateApi(Resource):
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.validate(
+            result = application_services().workflow_composer.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), payload=req_data
             )
         return dump_response(AgentComposerValidateResponse, result)
@@ -418,7 +458,7 @@ class SnippetAgentComposerCandidatesApi(Resource):
     def get(self, context: RequestContext, snippet_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer_queries.candidates(
+            result = application_services().workflow_composer.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), node_id=node_id
             )
         return dump_response(AgentComposerCandidatesResponse, result)
@@ -448,9 +488,11 @@ class SnippetAgentComposerImpactApi(Resource):
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer/save-to-roster")
 class SnippetAgentComposerSaveToRosterApi(Resource):
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -469,7 +511,8 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _workflow_composer_errors(context):
+            _require_visible_call_candidate(context, req_data)
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
@@ -488,6 +531,10 @@ def _composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
+    except ComposerRevisionConflictError as exc:
+        raise AgentVersionConflictError from exc
+    except ComposerCandidateUnavailableError as exc:
+        raise InvalidComposerConfigError(*exc.args) from exc
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
@@ -506,6 +553,7 @@ class AgentComposerApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -522,6 +570,7 @@ class AgentComposerApi(Resource):
     def put(self, req_data: ComposerSavePayload, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Save the shared draft and return the committed state with validation findings."""
         with _composer_errors():
+            _require_visible_call_candidate(context, req_data)
             result = application_services().agent_apps.composer.save(context, str(agent_id), req_data)
         response = dump_response(AgentAppComposerResponse, result.state)
         response["validation"] = dump_response(ComposerValidationFindingsResponse, result.validation)

@@ -336,6 +336,11 @@ export type AppSettingsInfo = {
   name: string
 }
 
+export type BadRequestError = ErrorBody & {
+  code: 'bad_request'
+  status: 400
+}
+
 export type BinaryFileResponse = Blob | File
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
@@ -935,6 +940,11 @@ export type Import = {
 }
 
 export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
+
+export type InternalServerError = ErrorBody & {
+  code: 'internal_server_error'
+  status: 503
+}
 
 export type InvalidInputError = ErrorBody & {
   code: 'invalid_input'
@@ -4267,8 +4277,10 @@ export type PostAppsByAppIdPublishData = {
 }
 
 export type PostAppsByAppIdPublishErrors = {
+  400: BadRequestError | ErrorBody
   403: PaidPlanRequiredError | ServiceApiDisabledError | ErrorBody
   422: ErrorBody
+  503: InternalServerError | ErrorBody
   default: ErrorBody
 }
 

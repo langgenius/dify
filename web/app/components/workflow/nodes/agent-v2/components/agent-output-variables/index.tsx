@@ -7,11 +7,15 @@ import type {
   EditingState,
 } from './utils'
 import { Button } from '@langgenius/dify-ui/button'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
 import OutputVars from '../../../_base/components/output-vars'
 import { AGENT_V2_RESERVED_OUTPUT_NAMES } from '../../output-variables'
 import { OutputEditCard } from './edit-card'
@@ -138,6 +142,23 @@ function ChildOutputFrame({ children, depth }: { children: ReactNode; depth: num
   )
 }
 
+function ExternalAgentOutputHelp({ titleId }: { titleId: string }) {
+  const { t } = useTranslation(['workflowAgent', 'common'])
+  const docLink = useDocLink({ product: 'self-host' })
+
+  return (
+    <Infotip>
+      <InfotipTrigger aria-label={t(($) => $['nodes.agent.outputVars.help'])} />
+      <InfotipContent aria-labelledby={titleId}>
+        {t(($) => $['nodes.agent.outputVars.tip'])}{' '}
+        <TextLink href={docLink('/use-dify/nodes/agent#external-outputs')} target="_blank">
+          {t(($) => $['operation.learnMore'], { ns: 'common' })}
+        </TextLink>
+      </InfotipContent>
+    </Infotip>
+  )
+}
+
 export function AgentOutputVariables({
   outputs,
   onChange,
@@ -145,9 +166,11 @@ export function AgentOutputVariables({
   collapsed,
   onCollapse,
   disabled,
+  showHelp,
   reservedOutputNames = AGENT_V2_RESERVED_OUTPUT_NAMES,
 }: AgentOutputVariablesProps) {
   const { t } = useTranslation(['workflowAgent'])
+  const titleId = useId()
   const [editingState, setEditingState] = useState<EditingState | null>(null)
   const [internalCollapsed, setInternalCollapsed] = useState(true)
   const isCollapsed = collapsed ?? internalCollapsed
@@ -276,8 +299,13 @@ export function AgentOutputVariables({
     )
   }
   return (
-    <OutputVars collapsed={isCollapsed} onCollapse={handleCollapseChange}>
-      <fieldset disabled={disabled} className="min-w-0 pb-2">
+    <OutputVars
+      collapsed={isCollapsed}
+      onCollapse={handleCollapseChange}
+      titleId={showHelp ? titleId : undefined}
+      help={showHelp && <ExternalAgentOutputHelp titleId={titleId} />}
+    >
+      <Fieldset disabled={disabled} className="pb-2">
         <div className="flex flex-col">
           {outputs.map((output, index) => {
             const editable = !reservedOutputNames.has(output.name)
@@ -359,7 +387,7 @@ export function AgentOutputVariables({
             </div>
           )}
         </div>
-      </fieldset>
+      </Fieldset>
     </OutputVars>
   )
 }

@@ -8,10 +8,14 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zBadRequestError,
+  zConflictError,
   zDraftWorkflowNotExistError,
   zDraftWorkflowNotSyncError,
+  zInternalServerError,
   zInvalidComposerConfigError,
   zPlaintextSecretNotAllowedError,
+  zSecretVariableResetUnsupportedError,
 } from './zod.gen.ts'
 import {
   zDeleteSnippetsBySnippetIdWorkflowsByWorkflowIdPath,
@@ -461,7 +465,10 @@ export const post6 = oc
     agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
     agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+    agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+    bad_request: { status: 400, data: zBadRequestError },
+    internal_server_error: { status: 503, data: zInternalServerError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
     plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
   })
@@ -546,7 +553,10 @@ export const put = oc
     agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
     agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+    agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+    bad_request: { status: 400, data: zBadRequestError },
+    internal_server_error: { status: 503, data: zInternalServerError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
     plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
   })
@@ -726,6 +736,9 @@ export const put2 = oc
   })
   .input(z.object({ params: zPutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetPath }))
   .output(zPutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetResponse)
+  .errors({
+    secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+  })
 
 export const reset = {
   put: put2,
@@ -763,6 +776,8 @@ export const get13 = oc
   .output(zGetSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResponse)
 
 /**
+ * Rename a draft variable or replace its value; file values are file descriptions
+ *
  * Update a draft workflow variable (snippet scope)
  */
 export const patch = oc
@@ -772,6 +787,7 @@ export const patch = oc
     method: 'PATCH',
     operationId: 'patchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableId',
     path: '/snippets/{snippet_id}/workflows/draft/variables/{variable_id}',
+    summary: 'Rename a draft variable or replace its value; file values are file descriptions',
     tags: ['console'],
   })
   .input(
@@ -781,6 +797,7 @@ export const patch = oc
     }),
   )
   .output(zPatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResponse)
+  .errors({ conflict: { status: 409, data: zConflictError } })
 
 export const byVariableId = {
   delete: delete2,
@@ -917,6 +934,10 @@ export const post11 = oc
     }),
   )
   .output(zPostSnippetsBySnippetIdWorkflowsPublishResponse)
+  .errors({
+    bad_request: { status: 400, data: zBadRequestError },
+    internal_server_error: { status: 503, data: zInternalServerError },
+  })
 
 export const publish = {
   get: get16,

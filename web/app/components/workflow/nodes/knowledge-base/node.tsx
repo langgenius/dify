@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { KnowledgeBaseNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -56,7 +55,7 @@ const RETRIEVAL_WARNING_CODES = new Set<KnowledgeBaseValidationIssueCode>([
   KnowledgeBaseValidationIssueCode.rerankingModelInvalid,
 ])
 
-const Node: FC<NodeProps<KnowledgeBaseNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<KnowledgeBaseNodeType>) => {
   const { t } = useTranslation([
     'common',
     'datasetCreation',

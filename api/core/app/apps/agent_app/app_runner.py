@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from decimal import Decimal
 from typing import Any, Literal
@@ -54,6 +54,7 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.entities.queue_entities import (
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueLLMChunkEvent,
@@ -84,6 +85,7 @@ from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Message, MessageAgentThought
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
+from services.agent_calls.logs import CALL_TOOL_NAMES, AgentCallThinking
 
 logger = logging.getLogger(__name__)
 
@@ -285,6 +287,7 @@ class _AgentProcessRecorder:
         message_id: str,
         queue_manager: AppQueueManager,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        use_call_ledger: bool = False,
     ) -> None:
         self._dify_context = dify_context
         self._message_id = message_id
@@ -298,6 +301,8 @@ class _AgentProcessRecorder:
         self._open_tool_by_name: dict[str, set[str]] = {}
         self._knowledge_receipts: set[str] = set()
         self._run_id: str | None = None
+        self._use_call_ledger = use_call_ledger
+        self._call_tool_ids: set[str] = set()
         self._activities: dict[str, AgentToolActivity] = {}
         self._finished_tools: set[str] = set()
         self._restore_tool_identities()
@@ -344,7 +349,10 @@ class _AgentProcessRecorder:
         status: AgentToolActivityStatus,
         part: Mapping[str, JsonValue] | None = None,
     ) -> AgentToolActivity | None:
-        """Build allowlisted metadata from a native call, never from model claims."""
+        """Build allowlisted metadata from a native call, never from model claims.
+
+        A tool retry records the failed attempt against the original call identity.
+        """
         if self._run_id is None or tool_call_id is None:
             return None
         thought_id = self._tool_by_call_id.get(self._call_key(tool_call_id))
@@ -365,7 +373,7 @@ class _AgentProcessRecorder:
                 )
             elif (
                 part.get("part_kind") == "retry-prompt"
-                or part.get("outcome") == "failure"
+                or part.get("outcome") in ("failure", "retried")
                 or runtime_tool_failed(metadata, has_quota=limit is not None)
             ):
                 status = "failed"
@@ -539,16 +547,30 @@ class _AgentProcessRecorder:
             return
         self._update_thought(thought_id, thought_delta=content_delta)
 
+    def _uses_call_ledger(self, name: str | None, call_id: str | None) -> bool:
+        """Keep delegation control tools out of generic Thought payloads."""
+        if not self._use_call_ledger:
+            return False
+        if name in CALL_TOOL_NAMES:
+            if call_id is not None:
+                self._call_tool_ids.add(call_id)
+            return True
+        return call_id is not None and call_id in self._call_tool_ids
+
     def _record_tool_call_delta(self, index: int, delta: dict[str, JsonValue]) -> None:
         """Persist partial tool input, retaining one row for each native identity."""
         self._close_thinking_segments()
         tool_call_id = _native_call_id(delta.get("tool_call_id"))
         tool_name = _string_or_none(delta.get("tool_name_delta"))
         args_delta = delta.get("args_delta")
+        if self._uses_call_ledger(tool_name, tool_call_id):
+            return
         thought_id = self._lookup_tool_thought(index=index, tool_call_id=tool_call_id)
         if thought_id in self._finished_tools:
             if index >= 0 and thought_id is not None:
                 self._tool_by_index[index] = thought_id
+            return
+        if self._use_call_ledger and thought_id is None and tool_name is None:
             return
         activity = self._activity(tool_call_id=tool_call_id, tool_name=tool_name, status="started")
         if thought_id is None:
@@ -573,6 +595,8 @@ class _AgentProcessRecorder:
         self._close_thinking_segments()
         tool_call_id = _native_call_id(part.get("tool_call_id"))
         tool_name = _string_or_none(part.get("tool_name"))
+        if self._uses_call_ledger(tool_name, tool_call_id):
+            return
         thought_id = self._lookup_tool_thought(index=index, tool_call_id=tool_call_id)
         if thought_id in self._finished_tools:
             if index >= 0 and thought_id is not None:
@@ -631,6 +655,8 @@ class _AgentProcessRecorder:
     ) -> None:
         """Complete one known call once, keeping its identity for sequential replay."""
         self._close_thinking_segments()
+        if self._uses_call_ledger(tool_name, tool_call_id):
+            return
         thought_id = self._lookup_observation_thought(tool_call_id=tool_call_id, tool_name=tool_name)
         if thought_id in self._finished_tools:
             return
@@ -891,6 +917,7 @@ class AgentAppRunner:
         message_id: str,
         model_name: str,
         queue_manager: AppQueueManager,
+        app_task_id: str | None = None,
         files: list[File] | None = None,
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         session_scope_snapshot_id: str | None | _DefaultSessionScopeSnapshotId = _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID,
@@ -922,95 +949,122 @@ class AgentAppRunner:
             image_detail_config=image_detail_config,
             idempotency_key=message_id,
             stored=stored,
+            app_task_id=app_task_id,
         )
 
-        create_response = self._agent_backend_client.create_run(runtime.request)
-        terminal, process_recorder = self._consume_stream(
-            create_response.run_id,
-            dify_context=dify_context,
-            message_id=message_id,
-            queue_manager=queue_manager,
-            model_name=model_name,
-            query=query,
-            session_scope=scope,
-            binding_id=runtime.binding_id,
-            tool_labels=runtime.tool_labels,
-        )
+        delegation_closed = False
 
-        terminal_usage = None
-        if isinstance(
-            terminal,
-            AgentBackendRunSucceededInternalEvent
-            | AgentBackendRunFailedInternalEvent
-            | AgentBackendRunCancelledInternalEvent,
-        ):
-            terminal_usage = _llm_usage_from_agent_backend(terminal.usage)
-            self._persist_message_usage(
+        def close_delegation() -> None:
+            """Stop descendants once, even when publishing or native stop races the runner."""
+            nonlocal delegation_closed
+            if runtime.delegation is not None and not delegation_closed:
+                delegation_closed = True
+                runtime.delegation.close()
+
+        try:
+            if runtime.delegation is not None and queue_manager.is_stopped():
+                raise GenerateTaskStoppedError()
+            create_response = self._agent_backend_client.create_run(runtime.request)
+            terminal, process_recorder = self._consume_stream(
+                create_response.run_id,
+                dify_context=dify_context,
                 message_id=message_id,
-                usage=terminal_usage,
+                queue_manager=queue_manager,
+                model_name=model_name,
+                query=query,
+                session_scope=scope,
+                binding_id=runtime.binding_id,
+                tool_labels=runtime.tool_labels,
+                close_delegation=close_delegation,
+                thinking=runtime.delegation.thinking() if runtime.delegation is not None else None,
             )
 
-        if isinstance(terminal, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent):
-            # None means no post-exit snapshot was produced; leave the previously stored session snapshot untouched.
-            if terminal.session_snapshot is not None:
+            terminal_usage = None
+            if isinstance(
+                terminal,
+                AgentBackendRunSucceededInternalEvent
+                | AgentBackendRunFailedInternalEvent
+                | AgentBackendRunCancelledInternalEvent,
+            ):
+                terminal_usage = _llm_usage_from_agent_backend(terminal.usage)
+                self._persist_message_usage(
+                    message_id=message_id,
+                    usage=terminal_usage,
+                )
+
+            if isinstance(terminal, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent):
+                # None means no post-exit snapshot was produced; leave the previously stored session snapshot untouched.
+                if terminal.session_snapshot is not None:
+                    self._save_session(
+                        scope=scope,
+                        binding_id=runtime.binding_id,
+                        snapshot=terminal.session_snapshot,
+                    )
+
+            if not isinstance(terminal, AgentBackendRunSucceededInternalEvent):
+                if isinstance(terminal, AgentBackendRunFailedInternalEvent):
+                    reason = terminal.reason
+                    if terminal.error_type is None and reason == "binding_lost":
+                        raise AgentBackendError("The retained agent working environment is no longer available.")
+                    raise _agent_backend_failure_to_exception(terminal)
+                raise AgentBackendError("Agent backend run did not complete successfully.")
+
+            answer = self._terminal_output_to_answer(terminal.output)
+            try:
+                process_recorder.trim_answer_suffix(answer)
+            except Exception:
+                db.session.rollback()
+                logger.warning(
+                    "Failed to trim Agent App answer text: run_id=%s message_id=%s",
+                    terminal.run_id,
+                    message_id,
+                    exc_info=True,
+                )
+            if runtime.delegation is not None:
+                persisted = self._save_session(
+                    scope=scope,
+                    binding_id=runtime.binding_id,
+                    snapshot=terminal.session_snapshot,
+                )
+                if persisted:
+                    runtime.delegation.acknowledge(create_response.run_id, terminal.session_snapshot)
+                close_delegation()
+            try:
+                self._publish_terminal_answer(
+                    queue_manager=queue_manager,
+                    model_name=model_name,
+                    answer=answer,
+                    query=query,
+                    usage=terminal_usage,
+                )
+            except GenerateTaskStoppedError:
+                # Stop can become visible after stream consumption returned its
+                # success but before the final chunk/end reaches the consumer.
+                self._finish_stopped_terminal(
+                    terminal,
+                    dify_context=dify_context,
+                    session_scope=scope,
+                    binding_id=runtime.binding_id,
+                    message_id=message_id,
+                )
+                raise
+            if runtime.delegation is None:
                 self._save_session(
                     scope=scope,
                     binding_id=runtime.binding_id,
                     snapshot=terminal.session_snapshot,
                 )
-
-        if not isinstance(terminal, AgentBackendRunSucceededInternalEvent):
-            if isinstance(terminal, AgentBackendRunFailedInternalEvent):
-                reason = terminal.reason
-                if terminal.error_type is None and reason == "binding_lost":
-                    raise AgentBackendError("The retained agent working environment is no longer available.")
-                raise _agent_backend_failure_to_exception(terminal)
-            raise AgentBackendError("Agent backend run did not complete successfully.")
-
-        answer = self._terminal_output_to_answer(terminal.output)
-        try:
-            process_recorder.trim_answer_suffix(answer)
-        except Exception:
-            db.session.rollback()
-            logger.warning(
-                "Failed to trim Agent App answer text: run_id=%s message_id=%s",
-                terminal.run_id,
-                message_id,
-                exc_info=True,
-            )
-        try:
-            self._publish_terminal_answer(
-                queue_manager=queue_manager,
-                model_name=model_name,
-                answer=answer,
-                query=query,
-                usage=terminal_usage,
-            )
-        except GenerateTaskStoppedError:
-            # Stop can become visible after stream consumption returned its
-            # success but before the final chunk/end reaches the consumer.
-            self._finish_stopped_terminal(
-                terminal,
-                dify_context=dify_context,
-                session_scope=scope,
-                binding_id=runtime.binding_id,
-                message_id=message_id,
-            )
-            raise
-        self._save_session(
-            scope=scope,
-            binding_id=runtime.binding_id,
-            snapshot=terminal.session_snapshot,
-        )
-        tracing_hooks = application_tracing_hooks()
-        if tracing_hooks is not None:
-            tracing_hooks.capture_agent_app_terminal(
-                tenant_id=dify_context.tenant_id,
-                app_id=dify_context.app_id,
-                message_id=message_id,
-                outcome="succeeded",
-                output=answer,
-            )
+            tracing_hooks = application_tracing_hooks()
+            if tracing_hooks is not None:
+                tracing_hooks.capture_agent_app_terminal(
+                    tenant_id=dify_context.tenant_id,
+                    app_id=dify_context.app_id,
+                    message_id=message_id,
+                    outcome="succeeded",
+                    output=answer,
+                )
+        finally:
+            close_delegation()
 
     def _build_session_scope(
         self,
@@ -1056,6 +1110,7 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None,
         idempotency_key: str,
         stored: StoredAgentAppSession,
+        app_task_id: str | None,
     ) -> AgentAppRuntimeRequest:
         session_snapshot = stored.session_snapshot
         return self._request_builder.build(
@@ -1074,6 +1129,7 @@ class AgentAppRunner:
                 binding_id=binding_id,
                 backend_binding_ref=backend_binding_ref,
                 session_snapshot=session_snapshot,
+                app_task_id=app_task_id,
             )
         )
 
@@ -1089,6 +1145,8 @@ class AgentAppRunner:
         session_scope: AgentAppSessionScope,
         binding_id: str,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        close_delegation: Callable[[], None] | None = None,
+        thinking: AgentCallThinking | None = None,
     ):
         """Consume backend events while preserving raw recorder granularity."""
         terminal = None
@@ -1097,6 +1155,7 @@ class AgentAppRunner:
             message_id=message_id,
             queue_manager=queue_manager,
             tool_labels=tool_labels,
+            use_call_ledger=thinking is not None,
         )
         text_delta_debouncer = _TextDeltaDebouncer(debounce_seconds=self._text_delta_debounce_seconds)
         last_event_id: str | None = None
@@ -1131,6 +1190,8 @@ class AgentAppRunner:
             nonlocal cancellation_attempted
             if not cancellation_attempted:
                 cancellation_attempted = True
+                if close_delegation is not None:
+                    close_delegation()
                 self._cancel_run(
                     run_id,
                     after=last_event_id,
@@ -1162,6 +1223,14 @@ class AgentAppRunner:
                         # becomes visible. Keep the observed runtime result.
                         terminal = internal_event
                         break
+                if thinking is not None and not queue_manager.is_stopped():
+                    force = terminal is not None or any(
+                        isinstance(item, AgentBackendStreamInternalEvent)
+                        and item.event_kind in {"function_tool_call", "function_tool_result"}
+                        for item in internal_events
+                    )
+                    for change in thinking.changes(force=force):
+                        queue_manager.publish(QueueAgentCallEvent(data=change), PublishFrom.APPLICATION_MANAGER)
                 if terminal is not None:
                     break
                 if queue_manager.is_stopped():
@@ -1213,6 +1282,8 @@ class AgentAppRunner:
             flush_pending_agent_message_text()
         except GenerateTaskStoppedError:
             if terminal is not None:
+                if close_delegation is not None:
+                    close_delegation()
                 self._finish_stopped_terminal(
                     terminal,
                     dify_context=dify_context,
@@ -1225,6 +1296,8 @@ class AgentAppRunner:
             raise
         if queue_manager.is_stopped():
             if terminal is not None:
+                if close_delegation is not None:
+                    close_delegation()
                 self._finish_stopped_terminal(
                     terminal,
                     dify_context=dify_context,

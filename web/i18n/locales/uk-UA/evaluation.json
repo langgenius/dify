@@ -171,7 +171,11 @@
   "results.status.passed": "Пройдено",
   "results.title": "Деталі тесту",
   "title": "Оцінювання",
-  "unavailableUntilPublished": "Спершу опублікуйте, щоб налаштувати оцінювання.",
-  "upgradePreview.description": "Перейдіть на план Professional або Team, щоб налаштовувати метрики й запускати пакетні тести на власних даних.",
-  "upgradePreview.title": "Ви переглядаєте оцінювання на прикладі даних"
+  "unpublishedPreview.apps.description": "Оцінювання виконується лише для опублікованих робочих процесів.",
+  "unpublishedPreview.apps.title": "Опублікуйте робочий процес перед налаштуванням оцінювання.",
+  "unpublishedPreview.goToOrchestrate": "Перейти до налаштування",
+  "unpublishedPreview.snippets.description": "Оцінювання виконується лише для опублікованих фрагментів.",
+  "unpublishedPreview.snippets.title": "Опублікуйте фрагмент перед налаштуванням оцінювання.",
+  "upgradePreview.description": "Запускайте пакетні тести з кількома метриками, щоб оцінювати й покращувати продуктивність.",
+  "upgradePreview.title": "Оновіть план, щоб оцінювати свої програми, бази знань і агентів"
 }

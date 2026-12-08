@@ -50,6 +50,14 @@ const zAgentSoulLockedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zBadRequestError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('bad_request'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zInvalidComposerConfigError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -82,6 +90,30 @@ const zAgentVersionConflictError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zInternalServerError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('internal_server_error'),
+      status: z.literal(503),
+    }),
+  ))()
+
+const zConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('secret_variable_reset_unsupported'),
+      status: z.literal(409),
+    }),
+  ))()
+
 export const get7Errors = {
   draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
 }
@@ -97,7 +129,10 @@ export const post6Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+  agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+  bad_request: { status: 400, data: zBadRequestError },
+  internal_server_error: { status: 503, data: zInternalServerError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
 }
@@ -117,10 +152,19 @@ export const putErrors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+  agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+  bad_request: { status: 400, data: zBadRequestError },
+  internal_server_error: { status: 503, data: zInternalServerError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
   plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
 }
+
+export const put2Errors = {
+  secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+}
+
+export const patchErrors = { conflict: { status: 409, data: zConflictError } }
 
 export const get14Errors = {
   draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
@@ -132,4 +176,9 @@ export const get15Errors = {
 
 export const post10Errors = {
   draft_workflow_not_sync: { status: 409, data: zDraftWorkflowNotSyncError },
+}
+
+export const post11Errors = {
+  bad_request: { status: 400, data: zBadRequestError },
+  internal_server_error: { status: 503, data: zInternalServerError },
 }

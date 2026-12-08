@@ -2,17 +2,19 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any, Protocol, cast
-from uuid import UUID
+from typing import Any, cast
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
 from events.app_event import app_model_config_was_updated
+from libs.agent_prompt_tokens import agent_mention_tokens
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.agent import (
@@ -21,20 +23,32 @@ from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
     AgentConfigVersionKind,
     AgentDebugConversation,
     AgentHomeSnapshot,
     AgentIconType,
     AgentScope,
+    AgentSource,
     AgentStatus,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentCallCandidateKind, AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model, build_initial_agent_soul
 from models.enums import ApiTokenType, AppStatus, MessageStatus
-from models.model import ApiToken, App, AppMode, AppModelConfig, AppModelConfigDict, Conversation, Message
+from models.model import (
+    ApiToken,
+    App,
+    AppMode,
+    AppModelConfig,
+    AppModelConfigDict,
+    Conversation,
+    IconType,
+    Message,
+    UploadFile,
+)
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import (
     composer_snapshot,
@@ -56,12 +70,14 @@ from repositories.agent.agent_drafts import (
     get_or_create_agent_draft,
     save_agent_draft,
 )
+from repositories.agent.agent_package_resources import load_package_soul_facts
 from repositories.agent.agent_roster_queries import (
     find_agent_draft,
     load_published_workflows_by_agent_id,
     load_reference_counts_by_agent_id,
     project_agent_draft_summary,
     project_referencing_workflow,
+    unique_roster_name,
 )
 from repositories.agent.agent_runtime_app import (
     create_backing_agent_for_app,
@@ -75,6 +91,16 @@ from repositories.agent.agent_workspace_repository import (
     has_owned_home_snapshot,
     validate_binding_generation,
 )
+from repositories.agent.composer_candidate_repository import (
+    add_call_candidate,
+    advance_composer_revision,
+    agent_composer_scope,
+    check_composer_revision,
+    load_candidate_receipt,
+    merge_composer_call_agents,
+    record_candidate_receipt,
+)
+from repositories.agent_call_publication import require_valid_call_agents
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
@@ -82,7 +108,11 @@ from repositories.app.console_repository import (
     find_console_app,
 )
 from repositories.app.response import app_record
-from repositories.file.upload_file_repository import lock_added_upload_file_references
+from repositories.file.upload_file_repository import (
+    lock_added_upload_file_references,
+    lock_and_validate_owned_upload_files_in_session,
+)
+from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from repositories.tag_repository import TagRepository
 from services.agent.agent_app_contracts import (
@@ -131,11 +161,16 @@ from services.agent.build_session_store import (
     AgentBuildDraft,
     AgentBuildDraftNotFoundError,
     AgentBuildHomeSnapshot,
+    AgentBuildInvalidConfigError,
     AgentBuildRefresh,
     AgentBuildSandbox,
 )
+from services.agent.dsl_entities import AgentPackageMetadata
 from services.agent.errors import AgentNameConflictError
+from services.agent.package_store import PackageSoulFacts
+from services.agent_call_publication import CallAgentCheckSource
 from services.app_audio_service import AgentTextToSpeechSource
+from services.app_creation_records import create_installed_app_record, create_site_record
 from services.audio_types import AudioAppRef
 from services.entities.app_entities import (
     AppCreationSettings,
@@ -146,14 +181,8 @@ from services.entities.app_entities import (
     CreateAppParams,
     UpdateAppParams,
 )
-
-
-class StageAgentPublicationBindings(Protocol):
-    def __call__(
-        self, session: Session, *, tenant_id: str, account_id: str, app_id: str, control_space_ids: list[str]
-    ) -> None:
-        """Stage previously authorized KnowledgeFS bindings in the same publication transaction."""
-        ...
+from services.entities.site_dsl import SiteDsl, apply_site_dsl
+from services.icon_configuration import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE, is_valid_image_icon
 
 
 class AgentAppRepository:
@@ -207,6 +236,140 @@ class AgentAppRepository:
             except IntegrityError as exc:
                 raise AgentAppNameConflictError from exc
             return app_record(app, session=session, projection="detail-with-site")
+
+    def is_valid_image_icon(self, *, tenant_id: str, icon_type: str | None, icon: str | None) -> bool:
+        """Validate an optional imported image against tenant-owned upload records without mutation."""
+        with self._session_factory() as session:
+            return is_valid_image_icon(session=session, tenant_id=tenant_id, icon_type=icon_type, icon=icon)
+
+    def load_package_soul_facts(self, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
+        """Load tenant-scoped reference facts for the supplied Soul and close the read session."""
+        with self._session_factory() as session:
+            return load_package_soul_facts(session, tenant_id=tenant_id, soul=soul)
+
+    def persist_import(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        interface_language: str | None,
+        metadata: AgentPackageMetadata,
+        soul: AgentSoulConfig,
+        allow_premium_site_settings: bool,
+        app_metadata: AgentPackageMetadata,
+        site_data: SiteDsl | None,
+    ) -> tuple[str, str]:
+        """Persist the localized, validated package as a private Roster Agent App.
+
+        Its file records are already committed in the destination workspace.
+        Name selection, reference validation and all aggregate writes run within
+        one transaction. None for site data preserves the default Site. A
+        concurrent duplicate roster name is a conflict; other failures propagate
+        and leave the App and associated records uncommitted.
+        """
+        try:
+            with self._session_factory.begin() as session:
+                name = unique_roster_name(session, tenant_id=tenant_id, requested=metadata.name)
+                app = App(**default_app_templates[AppMode.AGENT]["app"])
+                app.id = str(uuid4())
+                app.tenant_id = tenant_id
+                app.name = name
+                app.description = metadata.description
+                app.icon_type = DEFAULT_ICON_TYPE
+                app.icon = DEFAULT_ICON
+                app.icon_background = DEFAULT_ICON_BACKGROUND
+                if app_metadata.icon_type in {item.value for item in IconType} and is_valid_image_icon(
+                    session=session, tenant_id=tenant_id, icon_type=app_metadata.icon_type, icon=app_metadata.icon
+                ):
+                    app.icon_type = IconType(app_metadata.icon_type)
+                    app.icon = app_metadata.icon or DEFAULT_ICON
+                    app.icon_background = app_metadata.icon_background or DEFAULT_ICON_BACKGROUND
+                app.api_rph = 0
+                app.api_rpm = 0
+                app.max_active_requests = None
+                app.created_by = account_id
+                app.maintainer = account_id
+                app.updated_by = account_id
+                session.add(app)
+
+                app_model_config = AppModelConfig(app_id=app.id, created_by=account_id, updated_by=account_id)
+                session.add(app_model_config)
+                app.app_model_config_id = app_model_config.id
+
+                agent = create_backing_agent_for_app(
+                    session,
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    app_id=app.id,
+                    name=name,
+                    description=metadata.description,
+                    role=metadata.role,
+                    icon_type=AgentIconType(app.icon_type) if app.icon_type is not None else None,
+                    icon=app.icon,
+                    icon_background=app.icon_background,
+                    source=AgentSource.IMPORTED,
+                    initial_soul=soul,
+                    revision_operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
+                )
+                if metadata.icon_type in {item.value for item in AgentIconType} and is_valid_image_icon(
+                    session=session, tenant_id=tenant_id, icon_type=metadata.icon_type, icon=metadata.icon
+                ):
+                    if metadata.icon and metadata.icon != agent.icon:
+                        lock_and_validate_owned_upload_files_in_session(
+                            session,
+                            tenant_id=tenant_id,
+                            upload_file_ids=(metadata.icon,),
+                        )
+                    agent.icon_type = AgentIconType(metadata.icon_type)
+                    agent.icon = metadata.icon
+                    agent.icon_background = metadata.icon_background
+                snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+                if snapshot is None:
+                    raise RuntimeError("Imported Agent snapshot was not created")
+                session.add(
+                    AgentConfigDraft(
+                        tenant_id=tenant_id,
+                        agent_id=agent.id,
+                        draft_type=AgentConfigDraftType.DRAFT,
+                        account_id=None,
+                        draft_owner_key="",
+                        base_snapshot_id=snapshot.id,
+                        home_snapshot_id=snapshot.home_snapshot_id,
+                        config_snapshot=soul,
+                        created_by=account_id,
+                        updated_by=account_id,
+                    )
+                )
+                agent.active_config_is_published = False
+                upload_file_ids = [
+                    item.file_id
+                    for item in soul.config_files
+                    if item.file_kind == "upload_file" and not item.is_missing
+                ]
+                if upload_file_ids:
+                    session.execute(
+                        update(UploadFile)
+                        .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(upload_file_ids))
+                        .values(used=True, used_by=account_id, used_at=naive_utc_now())
+                    )
+                create_site_record(app=app, interface_language=interface_language, session=session)
+                if site_data is not None:
+                    site = app.site_with_session(session=session)
+                    if site is None:
+                        raise RuntimeError("Imported App Site is unavailable")
+                    apply_site_dsl(
+                        site=site,
+                        app=app,
+                        data=site_data,
+                        session=session,
+                        allow_premium_settings=allow_premium_site_settings,
+                    )
+                create_installed_app_record(app=app, session=session)
+                return app.id, agent.id
+        except IntegrityError as exc:
+            if "roster_unique_name" in str(exc):
+                raise AgentAppNameConflictError from exc
+            raise
 
     def copy_agent_app(
         self, context: RequestContext, agent_id: str, overrides: AgentAppCopy, settings: AppCreationSettings
@@ -710,18 +873,144 @@ class AgentAppRepository:
         return AgentConfigSelection(tenant_id, agent_id, account_id, snapshot.id, ConfigSelectionKind.SNAPSHOT)
 
     def get_composer(self, *, tenant_id: str, agent_id: str) -> AgentComposerState:
-        """Return the tenant's Agent configuration without writing a draft."""
+        """Read one consistent Soul/revision pair without creating a draft.
+
+        The tenant-scoped Agent exists. Holding its shared row lock until the
+        read session closes prevents a Composer writer from committing between
+        the effective Soul read and its revision read under READ COMMITTED.
+        Missing Agents raise the existing error, and successful reads write no
+        metadata or draft state.
+        """
         with self._session_factory() as session:
-            agent = require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+            agent = session.scalar(
+                select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update(read=True)
+            )
+            if agent is None:
+                raise AgentComposerAgentMissingError
             return read_composer_state(session, agent=agent)
 
     def save_composer(
-        self, *, tenant_id: str, agent_id: str, account_id: str, soul: AgentSoulConfig
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        account_id: str,
+        soul: AgentSoulConfig,
+        expected_config_revision: str | None = None,
     ) -> AgentComposerState:
-        """Save the normal draft and recalculate the publish flag in one transaction."""
+        """Save a current draft and its revision under the shared Agent write lock.
+
+        The admitted caller owns the supplied tenant Agent. Before any draft
+        write, the expected revision must match the locked scope; legacy saves
+        may omit it only until a candidate operation manages that scope. Omitted
+        candidates retain latest state, and full saves cannot add candidates.
+        Failures roll back the draft, revision, and publication flag together.
+        """
         try:
             with self._session_factory.begin() as session, session.no_autoflush:
-                agent = require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+                agent = session.scalar(
+                    select(Agent)
+                    .where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if agent is None:
+                    raise AgentComposerAgentMissingError
+                scope = agent_composer_scope(agent_id)
+                current = read_composer_state(session, agent=agent)
+                resolved_soul, delegation_changed = merge_composer_call_agents(
+                    session,
+                    tenant_id=tenant_id,
+                    parent_agent_id=agent.id,
+                    current=AgentSoulConfig.model_validate(current.agent_soul),
+                    proposed=soul,
+                )
+                check_composer_revision(
+                    session,
+                    tenant_id=tenant_id,
+                    scope=scope,
+                    expected=expected_config_revision,
+                    require_expected=delegation_changed,
+                )
+                draft = save_agent_draft(
+                    session=session,
+                    tenant_id=tenant_id,
+                    agent=agent,
+                    draft_type=AgentConfigDraftType.DRAFT,
+                    account_id=None,
+                    agent_soul=resolved_soul,
+                    account_id_for_audit=account_id,
+                )
+                agent.updated_by = account_id
+                agent.active_config_is_published = agent_soul_matches_active_config(
+                    session=session,
+                    tenant_id=tenant_id,
+                    agent=agent,
+                    agent_soul=AgentSoulConfig.model_validate(draft.config_snapshot_dict),
+                    home_snapshot_id=draft.home_snapshot_id,
+                )
+                advance_composer_revision(session, tenant_id=tenant_id, scope=scope, managed=delegation_changed)
+                session.flush()
+                return read_composer_state(session, agent=agent)
+        except AgentBuildAgentNotFoundError as exc:
+            raise AgentComposerAgentMissingError from exc
+        except AgentBuildBaseUnavailableError as exc:
+            raise AgentComposerSnapshotMissingError from exc
+
+    def add_call_agent(
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        account_id: str,
+        candidate_agent_id: str,
+        operation_key: str,
+        expected_revision: str,
+        candidate_kind: AgentCallCandidateKind = AgentCallCandidateKind.EXTERNAL,
+    ) -> AgentComposerState:
+        """Add one authorized External target or recover its committed operation.
+
+        The caller has current edit access. The Agent lock serializes receipt
+        lookup, draft mutation, and revision advancement. A matching receipt
+        returns current state without target revalidation or reapplying the Add,
+        so later explicit removal always wins. New Adds, including membership
+        no-ops, atomically persist a managed revision and scoped receipt. Invalid
+        targets, stale revisions, and failed commits leave no partial mutation.
+        """
+        try:
+            with self._session_factory.begin() as session, session.no_autoflush:
+                agent = session.scalar(
+                    select(Agent)
+                    .where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if agent is None:
+                    raise AgentComposerAgentMissingError
+                scope = agent_composer_scope(agent_id)
+                receipt = load_candidate_receipt(
+                    session,
+                    tenant_id=tenant_id,
+                    scope=scope,
+                    account_id=account_id,
+                    operation_key=operation_key,
+                    candidate_agent_id=candidate_agent_id,
+                    expected_revision=expected_revision,
+                    candidate_kind=candidate_kind,
+                )
+                if receipt is not None:
+                    return replace(read_composer_state(session, agent=agent), candidate_operation=receipt)
+                check_composer_revision(session, tenant_id=tenant_id, scope=scope, expected=expected_revision)
+                current = read_composer_state(session, agent=agent)
+                soul, applied = add_call_candidate(
+                    session,
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    soul=AgentSoulConfig.model_validate(current.agent_soul),
+                    candidate_agent_id=candidate_agent_id,
+                    candidate_kind=candidate_kind,
+                    parent_agent_id=agent.id,
+                )
                 draft = save_agent_draft(
                     session=session,
                     tenant_id=tenant_id,
@@ -739,8 +1028,21 @@ class AgentAppRepository:
                     agent_soul=AgentSoulConfig.model_validate(draft.config_snapshot_dict),
                     home_snapshot_id=draft.home_snapshot_id,
                 )
+                revision = advance_composer_revision(session, tenant_id=tenant_id, scope=scope, managed=True)
+                receipt = record_candidate_receipt(
+                    session,
+                    tenant_id=tenant_id,
+                    scope=scope,
+                    account_id=account_id,
+                    operation_key=operation_key,
+                    candidate_agent_id=candidate_agent_id,
+                    expected_revision=expected_revision,
+                    applied=applied,
+                    revision=revision,
+                    candidate_kind=candidate_kind,
+                )
                 session.flush()
-                return read_composer_state(session, agent=agent)
+                return replace(read_composer_state(session, agent=agent), candidate_operation=receipt)
         except AgentBuildAgentNotFoundError as exc:
             raise AgentComposerAgentMissingError from exc
         except AgentBuildBaseUnavailableError as exc:
@@ -767,7 +1069,12 @@ class AgentAppRepository:
         source: AgentPublicationSource,
         version_note: str | None,
     ) -> AgentPublication:
-        """Publish only the validated configuration and atomically commit all associated rows."""
+        """Publish a matching source only after checking its direct Call references under lock.
+
+        A rejected or incomplete check creates no snapshot, draft, KnowledgeFS
+        binding or access change. Existing published versions remain untouched.
+        The source comparison and final gate share this publication transaction.
+        """
         with self._session_factory.begin() as session:
             agent = session.scalar(
                 select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
@@ -776,6 +1083,19 @@ class AgentAppRepository:
                 raise AgentComposerAgentMissingError
             if publication_source(session, agent=agent, for_update=True) != source:
                 raise AgentPublicationChangedError
+            soul = AgentSoulConfig.model_validate(source.soul)
+            require_valid_call_agents(
+                session,
+                tenant_id=tenant_id,
+                sources=(
+                    CallAgentCheckSource(
+                        agent_id=agent.id,
+                        soul=soul,
+                        source_name=agent.name,
+                        maintainer_id=agent.created_by,
+                    ),
+                ),
+            )
             access_was_ready = agent_has_workflow_callable_active_snapshot(session=session, agent=agent)
             draft = get_or_create_agent_draft(
                 session=session,
@@ -785,7 +1105,6 @@ class AgentAppRepository:
                 account_id=None,
                 created_by=account_id,
             )
-            soul = AgentSoulConfig.model_validate(source.soul)
             knowledge_app_id = source.knowledge_app_id
             if knowledge_app_id is not None:
                 if self._stage_publication_bindings is None:
@@ -812,6 +1131,7 @@ class AgentAppRepository:
                 version_note=version_note,
                 previous_snapshot_id=source.active_snapshot_id,
                 home_snapshot_id=source.home_snapshot_id,
+                summary=agent.description or None,
             )
             agent.active_config_snapshot_id = version.id
             agent.active_config_has_model = agent_soul_has_model(soul)
@@ -885,10 +1205,44 @@ class AgentAppRepository:
     def save_build_draft(
         self, *, tenant_id: str, agent_id: str, account_id: str, agent_soul: dict[str, object]
     ) -> AgentBuildDraft:
-        """Persist a validated personal Soul, preserving omitted file references under the draft lock."""
+        """Save ordinary Builder configuration without changing delegation under the draft lock.
+
+        Omitted candidates, temporary creation, and prompt retain the current
+        personal draft values. Explicit delegation edits or changed Agent token
+        sequences fail atomically; ordinary prompt text remains editable.
+        """
         soul = AgentSoulConfig.model_validate(agent_soul)
         with self._session_factory.begin() as session:
             agent = self._require_build_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=False)
+            current = get_or_create_agent_draft(
+                session=session,
+                tenant_id=tenant_id,
+                agent=agent,
+                draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                account_id=account_id,
+                created_by=account_id,
+            )
+            current_soul = AgentSoulConfig.model_validate(current.config_snapshot_dict)
+            if (
+                ("call_agents" in soul.model_fields_set and soul.call_agents != current_soul.call_agents)
+                or (
+                    "allow_temporary_agents" in soul.model_fields_set
+                    and soul.allow_temporary_agents != current_soul.allow_temporary_agents
+                )
+                or (
+                    "prompt" in soul.model_fields_set
+                    and agent_mention_tokens(soul.prompt.system_prompt)
+                    != agent_mention_tokens(current_soul.prompt.system_prompt)
+                )
+            ):
+                raise AgentBuildInvalidConfigError("Builder cannot edit Call agent configuration or references.")
+            soul = soul.model_copy(
+                update={
+                    "call_agents": current_soul.call_agents,
+                    "allow_temporary_agents": current_soul.allow_temporary_agents,
+                    "prompt": soul.prompt if "prompt" in soul.model_fields_set else current_soul.prompt,
+                }
+            )
             draft = save_agent_draft(
                 session=session,
                 tenant_id=tenant_id,
@@ -1045,7 +1399,16 @@ class AgentAppRepository:
         source: AgentBuildApplySource,
         snapshot: AgentBuildHomeSnapshot | None,
     ) -> AgentBuildApplied:
-        """Stage and flush Apply in the caller's transaction if the prepared state still matches."""
+        """Apply a matching Build source without changing Composer-owned candidates.
+
+        The prepared private draft and sandbox must still match under the Agent
+        lock. The latest shared candidates and temporary-creation setting win
+        over the Builder's copy, including removals made since checkout.
+        Agent token sequences must match the latest shared prompt; concurrent
+        reference edits cause a conflict rather than restoring old tokens. Updating the
+        normal draft also advances its Composer revision in this transaction;
+        failures roll back all staged configuration and lifecycle changes.
+        """
         try:
             agent, draft = self._require_build_apply_draft(
                 session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id, for_update=True
@@ -1056,7 +1419,24 @@ class AgentAppRepository:
         if current != source or current.sandbox is None:
             raise AgentBuildApplyChangedError
 
+        current_shared = get_or_create_agent_draft(
+            session=session,
+            tenant_id=tenant_id,
+            agent=agent,
+            draft_type=AgentConfigDraftType.DRAFT,
+            account_id=None,
+            created_by=account_id,
+        )
+        shared_soul = AgentSoulConfig.model_validate(current_shared.config_snapshot_dict)
         soul = AgentSoulConfig.model_validate(source.agent_soul)
+        if agent_mention_tokens(soul.prompt.system_prompt) != agent_mention_tokens(shared_soul.prompt.system_prompt):
+            raise AgentBuildApplyChangedError
+        soul = soul.model_copy(
+            update={
+                "call_agents": shared_soul.call_agents,
+                "allow_temporary_agents": shared_soul.allow_temporary_agents,
+            }
+        )
         shared = save_agent_draft(
             session=session,
             tenant_id=tenant_id,
@@ -1086,6 +1466,7 @@ class AgentAppRepository:
         )
         agent.updated_by = account_id
         session.delete(draft)
+        advance_composer_revision(session, tenant_id=tenant_id, scope=agent_composer_scope(agent_id))
         session.flush()
         return AgentBuildApplied(project_agent_draft_summary(shared), (*retired, binding_id))
 

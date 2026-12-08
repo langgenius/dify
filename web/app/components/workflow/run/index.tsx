@@ -1,10 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import type { NodeTracing } from '@/types/workflow'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
@@ -26,7 +25,6 @@ type RunProps = {
   runOwner: WorkflowRunOwner
   runId?: string
 }
-
 type RunTab = NonNullable<RunProps['activeTab']>
 type RequestLifetime = {
   active: boolean
@@ -36,14 +34,14 @@ type RequestLifetime = {
   tracingSettled: boolean
 }
 
-const RunPanel: FC<RunProps> = ({
+const RunPanel = ({
   appId,
   activeTab = 'RESULT',
   hideResult,
   getResultCallback,
   runOwner,
   runId,
-}) => {
+}: RunProps) => {
   const isListening = useStore((s) => s.isListening)
   const [currentTab, setCurrentTab] = useState<RunTab>(() => (isListening ? 'DETAIL' : activeTab))
   const [prevIsListening, setPrevIsListening] = useState(isListening)
@@ -103,54 +101,80 @@ function RunSession({
     return 'N/A'
   }, [runDetail])
 
-  // RunSession is keyed by the owner and run, so both stay the same for its lifetime.
-  const getResult = async (lifetime: RequestLifetime, runId: string) => {
-    const request = ++lifetime.detailRequest
-    try {
-      const res = await fetchRunDetail(runOwner, runId)
-      if (!lifetime.active || request !== lifetime.detailRequest) return
-      setRunDetail(res)
-      if (getResultCallback) getResultCallback(res)
-    } catch (err) {
-      if (lifetime.active && request === lifetime.detailRequest)
-        toast.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      if (lifetime.active && request === lifetime.detailRequest) {
-        lifetime.detailSettled = true
-        if (lifetime.tracingSettled) setLoading(false)
-      }
+  // RunSession is keyed by the owner and run; reconstruct the owner from primitive identity fields
+  // so inline runOwner objects passed on parent rerenders do not invalidate active request lifetimes.
+  const ownerKind = runOwner.kind
+  const ownerId = getRunOwnerId(runOwner)
+  const stableRunOwner = useMemo<WorkflowRunOwner>(() => {
+    switch (ownerKind) {
+      case 'app':
+        return { kind: 'app', appId: ownerId }
+      case 'knowledge-pipeline':
+        return { kind: 'knowledge-pipeline', pipelineId: ownerId }
+      case 'snippet':
+        return { kind: 'snippet', snippetId: ownerId }
     }
-  }
+  }, [ownerKind, ownerId])
 
-  const getTracingList = async (lifetime: RequestLifetime, runId: string) => {
-    const request = ++lifetime.tracingRequest
-    try {
-      const { data: nodeList } = await fetchTracingList(runOwner, runId)
-      if (lifetime.active && request === lifetime.tracingRequest) setList(nodeList)
-    } catch (err) {
-      if (lifetime.active && request === lifetime.tracingRequest)
-        toast.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      if (lifetime.active && request === lifetime.tracingRequest) {
-        lifetime.tracingSettled = true
-        if (lifetime.detailSettled) setLoading(false)
-      }
-    }
-  }
+  const runDetailRequest = useCallback(
+    (
+      lifetime: RequestLifetime,
+      id: string,
+      onDetail?: (result: WorkflowRunDetailResponse) => void,
+    ) => {
+      const request = ++lifetime.detailRequest
+      return fetchRunDetail(stableRunOwner, id)
+        .then((res) => {
+          if (!lifetime.active || request !== lifetime.detailRequest) return
+          setRunDetail(res)
+          onDetail?.(res)
+        })
+        .catch((err: unknown) => {
+          if (lifetime.active && request === lifetime.detailRequest)
+            toast.error(err instanceof Error ? err.message : String(err))
+        })
+        .finally(() => {
+          if (lifetime.active && request === lifetime.detailRequest) {
+            lifetime.detailSettled = true
+            if (lifetime.tracingSettled) setLoading(false)
+          }
+        })
+    },
+    [stableRunOwner],
+  )
+
+  const runTracingRequest = useCallback(
+    (lifetime: RequestLifetime, id: string) => {
+      const request = ++lifetime.tracingRequest
+      return fetchTracingList(stableRunOwner, id)
+        .then(({ data: nodeList }) => {
+          if (lifetime.active && request === lifetime.tracingRequest) setList(nodeList)
+        })
+        .catch((err: unknown) => {
+          if (lifetime.active && request === lifetime.tracingRequest)
+            toast.error(err instanceof Error ? err.message : String(err))
+        })
+        .finally(() => {
+          if (lifetime.active && request === lifetime.tracingRequest) {
+            lifetime.tracingSettled = true
+            if (lifetime.detailSettled) setLoading(false)
+          }
+        })
+    },
+    [stableRunOwner],
+  )
+
+  const notifyResult = useEffectEvent((result: WorkflowRunDetailResponse) => {
+    getResultCallback?.(result)
+  })
 
   const switchTab = (tab: RunTab) => {
     onTabChange(tab)
     const lifetime = requestLifetimeRef.current
-    if (!lifetime?.active) return
-    if (!runId) return
-    if (tab === 'RESULT') void getResult(lifetime, runId)
-    void getTracingList(lifetime, runId)
+    if (!lifetime?.active || !runId) return
+    if (tab === 'RESULT') void runDetailRequest(lifetime, runId, getResultCallback)
+    void runTracingRequest(lifetime, runId)
   }
-
-  const loadRecord = useEffectEvent((lifetime: RequestLifetime, runId: string) => {
-    void getResult(lifetime, runId)
-    void getTracingList(lifetime, runId)
-  })
 
   useEffect(() => {
     const lifetime: RequestLifetime = {
@@ -161,11 +185,14 @@ function RunSession({
       tracingSettled: false,
     }
     requestLifetimeRef.current = lifetime
-    if (runId) loadRecord(lifetime, runId)
+    if (runId) {
+      void runDetailRequest(lifetime, runId, notifyResult)
+      void runTracingRequest(lifetime, runId)
+    }
     return () => {
       lifetime.active = false
     }
-  }, [runId])
+  }, [runDetailRequest, runId, runTracingRequest])
 
   const [height, setHeight] = useState(0)
   const ref = useRef<HTMLDivElement>(null)

@@ -1,5 +1,5 @@
 import { Kbd, KbdGroup } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 describeVisual('kbd', {
   variants: {

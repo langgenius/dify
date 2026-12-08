@@ -29,13 +29,13 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   positionCenter?: boolean
   credential: Credential
   onChange: (credential: Credential) => void
   onHide: () => void
-}>
+}
 
 type ItemProps<Value = string> = {
   text: string
@@ -51,7 +51,7 @@ function SelectItem<Value = string>({ text, value, isChecked }: ItemProps<Value>
           isChecked
             ? 'border-2 border-util-colors-indigo-indigo-600 bg-components-panel-on-panel-item-bg shadow-sm'
             : 'border border-components-card-border',
-          'flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl bg-components-panel-on-panel-item-bg px-3 text-start outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-hover',
+          'flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl bg-components-panel-on-panel-item-bg px-3 text-start outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid',
         )}
       >
         <Radio<Value> value={value} />
@@ -272,6 +272,7 @@ function ConfigCredentialContent({
                   <Input
                     id={apiKeyHeaderValueInputId}
                     value={tempCredential.api_key_value}
+                    autoComplete="off"
                     onChange={(e) =>
                       setTempCredential({
                         ...tempCredential,
@@ -325,6 +326,7 @@ function ConfigCredentialContent({
                   <Input
                     id={apiKeyQueryValueInputId}
                     value={tempCredential.api_key_value}
+                    autoComplete="off"
                     onChange={(e) =>
                       setTempCredential({
                         ...tempCredential,

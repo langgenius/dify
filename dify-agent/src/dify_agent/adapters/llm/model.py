@@ -51,19 +51,17 @@ from pydantic_ai.messages import (
     FilePart,
     FinishReason,
     ImageUrl,
+    InstructionPart,
     ModelMessage,
     ModelRequest,
     ModelResponse,
     ModelResponsePart,
     ModelResponseStreamEvent,
     MultiModalContent,
-    RetryPromptPart,
-    SpeechPart,
     SystemPromptPart,
     TextContent,
     TextPart,
     ThinkingPart,
-    ToolAvailabilityDeltaPart,
     ToolCallPart,
     ToolReturnPart,
     UploadedFile,
@@ -71,7 +69,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
     VideoUrl,
 )
-from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse, _sendable_request_parts
 from pydantic_ai.profiles import ModelProfileSpec
 from pydantic_ai.providers import Provider
 from pydantic_ai.settings import ModelSettings
@@ -211,12 +209,15 @@ class DifyLLMAdapterModel(Model[DifyLLMClient]):
         shared prompt parts so later requests cannot replay rejected content.
         """
         prepared_settings, prepared_params = self.prepare_request(model_settings, model_request_parameters)
+        instruction_parts = self._get_instruction_parts(messages, prepared_params) or []
 
         def open_chunks() -> AsyncGenerator[LLMResultChunk, None]:
             return self.dify_provider.client.iter_llm_result_chunks(
                 provider=self.model_provider,
                 model=self.model_name,
-                prompt_messages=_map_messages_to_prompt_messages(messages, prepared_params, self._tool_round_messages),
+                prompt_messages=_map_messages_to_prompt_messages(
+                    messages, instruction_parts, self._tool_round_messages
+                ),
                 model_parameters=_map_model_settings_to_parameters(prepared_settings),
                 tools=_map_tool_definitions_to_prompt_tools(prepared_params),
                 stop=_get_stop_sequences(prepared_settings),
@@ -687,7 +688,7 @@ def _next_available_id(
 
 def _map_messages_to_prompt_messages(
     messages: Sequence[ModelMessage],
-    model_request_parameters: ModelRequestParameters,
+    instruction_parts: Sequence[InstructionPart],
     tool_round_messages: Mapping[str, AssistantPromptMessage],
 ) -> list[PromptMessage]:
     prompt_messages: list[PromptMessage] = []
@@ -710,9 +711,7 @@ def _map_messages_to_prompt_messages(
             assert_never(message)
 
     instruction_messages = [
-        SystemPromptMessage(content=part.content)
-        for part in (Model._get_instruction_parts(messages, model_request_parameters) or [])
-        if part.content.strip()
+        SystemPromptMessage(content=part.content) for part in instruction_parts if part.content.strip()
     ]
     prompt_messages = _order_system_messages_first(prompt_messages, instruction_messages)
 
@@ -772,7 +771,7 @@ def _map_model_request_to_prompt_messages(
 ) -> list[PromptMessage]:
     prompt_messages: list[PromptMessage] = []
 
-    for part in message.parts:
+    for part in _sendable_request_parts(message.parts):
         if isinstance(part, SystemPromptPart):
             if part.content.strip():
                 prompt_messages.append(SystemPromptMessage(content=part.content))
@@ -785,21 +784,8 @@ def _map_model_request_to_prompt_messages(
                     tool_call_id=provider_tool_call_ids.get(part.tool_call_id, part.tool_call_id),
                 )
             )
-        elif isinstance(part, RetryPromptPart):
-            if part.tool_name is None:
-                prompt_messages.append(UserPromptMessage(content=part.model_response()))
-            else:
-                prompt_messages.append(
-                    ToolPromptMessage(
-                        content=part.model_response(),
-                        tool_call_id=provider_tool_call_ids.get(part.tool_call_id, part.tool_call_id),
-                        name=part.tool_name,
-                    )
-                )
-        elif isinstance(part, SpeechPart | ToolAvailabilityDeltaPart):
-            raise UnexpectedModelBehavior(f"Unsupported request part for daemon adapter: {type(part).__name__}")
         else:
-            assert_never(part)
+            raise UnexpectedModelBehavior(f"Unsupported request part for daemon adapter: {type(part).__name__}")
 
     return prompt_messages
 
