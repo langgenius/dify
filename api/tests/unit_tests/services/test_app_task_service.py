@@ -1389,15 +1389,23 @@ class TestPausedWorkflowStopCases:
         stop_calls: list[dict[str, str]] = []
         enqueued: list[bool] = []
 
-        def fake_stop_workflow_run(*, tenant_id: str, app_id: str, workflow_run_id: str) -> bool:
-            stop_calls.append({"tenant_id": tenant_id, "app_id": app_id, "workflow_run_id": workflow_run_id})
-            return woke
+        class _StubExternalRuntime:
+            def stop_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> bool:
+                stop_calls.append({"tenant_id": tenant_id, "app_id": app_id, "workflow_run_id": workflow_run_id})
+                return woke
 
-        fake_external = MagicMock()
-        fake_external.runtime.stop_workflow_run.side_effect = fake_stop_workflow_run
-        fake_external.enqueue.side_effect = lambda: enqueued.append(True)
-        fake_services = MagicMock(external_agents=fake_external)
-        monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: fake_services)
+        class _StubExternalAgents:
+            runtime = _StubExternalRuntime()
+
+            def enqueue(self) -> None:
+                enqueued.append(True)
+
+        class _StubApplicationServices:
+            external_agents = _StubExternalAgents()
+
+        monkeypatch.setattr(
+            "extensions.ext_application_services.application_services", lambda: _StubApplicationServices()
+        )
 
         assert AppTaskService.stop_workflow_task(
             tenant_id="tenant-1",
@@ -1408,3 +1416,33 @@ class TestPausedWorkflowStopCases:
         )
         assert stop_calls == [{"tenant_id": "tenant-1", "app_id": "app-1", "workflow_run_id": "run-ext-1"}]
         assert enqueued == ([True] if woke else [])
+
+    @staticmethod
+    @pytest.mark.parametrize("error", [RuntimeError("no flask context"), ValueError("queue broker unavailable")])
+    def test_cancel_stopped_external_agents_logs_unexpected_errors(
+        monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+    ) -> None:
+        class _FailingRuntime:
+            def stop_workflow_run(self, **_kwargs: object) -> bool:
+                raise error
+
+        class _FailingExternalAgents:
+            runtime = _FailingRuntime()
+
+            def enqueue(self) -> None:
+                pytest.fail("enqueue must not be called when stop_workflow_run fails")
+
+        class _FailingServices:
+            external_agents = _FailingExternalAgents()
+
+        monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: _FailingServices())
+
+        AppTaskService._cancel_stopped_external_agents(
+            tenant_id="tenant-1", app_id="app-1", workflow_run_id="run-ext-err"
+        )
+        if isinstance(error, RuntimeError):
+            assert "Failed to schedule external agent cancellation" not in caplog.text
+        else:
+            assert (
+                "Failed to schedule external agent cancellation for stopped workflow_run_id=run-ext-err" in caplog.text
+            )

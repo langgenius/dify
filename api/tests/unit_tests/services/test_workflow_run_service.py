@@ -309,7 +309,12 @@ class TestWorkflowRunServiceCases:
                     invocation_id="inv-1",
                     external_task_id="task-072",
                     cancellation_state="confirmed",
-                )
+                ),
+                "exec-2": SentExternalCancellation(
+                    invocation_id="inv-2",
+                    external_task_id="task-073",
+                    cancellation_state="unconfirmed",
+                ),
             }
             root_trace = WorkflowNodeExecutionTrace(
                 id="exec-1",
@@ -321,6 +326,18 @@ class TestWorkflowRunServiceCases:
                 status=WorkflowNodeExecutionStatus.PAUSED,
                 process_data=None,
                 execution_metadata={"agent_log": {"agent_id": "agent-1"}},
+            )
+            failed_trace = WorkflowNodeExecutionTrace(
+                id="exec-2",
+                tenant_id="tenant-context",
+                app_id="app-1",
+                workflow_id="workflow-1",
+                triggered_from="workflow-run",
+                created_by="account-1",
+                status=WorkflowNodeExecutionStatus.FAILED,
+                error="User requested stop",
+                process_data=None,
+                execution_metadata=None,
             )
             retry_trace = WorkflowNodeExecutionTrace(
                 id="exec-1",
@@ -336,7 +353,7 @@ class TestWorkflowRunServiceCases:
             monkeypatch.setattr(
                 service_module,
                 "assemble_workflow_node_execution_traces",
-                MagicMock(return_value=[retry_trace, root_trace]),
+                lambda *_args, **_kwargs: [retry_trace, root_trace, failed_trace],
             )
 
             result = service.get_workflow_run_node_executions(
@@ -345,7 +362,7 @@ class TestWorkflowRunServiceCases:
                 run_id="run-1",
             )
 
-            assert result == [retry_trace, root_trace]
+            assert result == [retry_trace, root_trace, failed_trace]
             workflow_runs.get_sent_external_cancellations.assert_called_once_with(
                 tenant_id="tenant-context",
                 app_id="app-1",
@@ -360,6 +377,16 @@ class TestWorkflowRunServiceCases:
                     "invocation_id": "inv-1",
                     "external_task_id": "task-072",
                     "cancellation_state": "confirmed",
+                    "cancel_request_sent": True,
+                }
+            }
+            assert failed_trace.status == WorkflowNodeExecutionStatus.FAILED
+            assert failed_trace.error == "User requested stop"
+            assert failed_trace.execution_metadata == {
+                "agent_log": {
+                    "invocation_id": "inv-2",
+                    "external_task_id": "task-073",
+                    "cancellation_state": "unconfirmed",
                     "cancel_request_sent": True,
                 }
             }

@@ -192,8 +192,6 @@ class ExternalInvocationService:
         for value in self._store.list_workflow_run_invocations(
             tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id
         ):
-            if value.deleted:
-                continue
             updated = self._respect_execution_fence(value)
             if updated.version != value.version or (
                 updated.cancel_trigger == CancelTrigger.WORKFLOW_STOP
@@ -442,10 +440,8 @@ class ExternalInvocationService:
             if workflow_cancel and value.cancellation_deadline is not None:
                 timeout = min(
                     self._settings.io_timeout_seconds,
-                    (value.cancellation_deadline - self._clock.now()).total_seconds(),
+                    (value.cancellation_deadline - now).total_seconds(),
                 )
-                if timeout <= 0:
-                    return
             else:
                 timeout = self._io_timeout(value, self._clock.now(), background=command.background)
             if command.kind == CommandKind.CANCEL:

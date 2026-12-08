@@ -45,12 +45,6 @@ export function getExternalAgentCancellationDetails(
   }
 }
 
-export function wasExternalAgentCancellationSent(
-  execution: Pick<WorkflowRunNodeExecutionResponse, 'process_data' | 'execution_metadata'>,
-): boolean {
-  return getExternalAgentCancellationDetails(execution) !== undefined
-}
-
 export function isExternalAgentExecutionForBinding(
   execution: Pick<WorkflowRunNodeExecutionResponse, 'created_at' | 'execution_metadata'>,
   agentId: string | null | undefined,
