@@ -37,6 +37,12 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
   const refreshButtonRef = useRef<HTMLButtonElement>(null)
   const refresh = useExternalAgentCardRefresh(overview.asset.id)
   const refreshLabel = t(($) => $['external.cardRefresh.action'])
+  const capabilities = useQuery(
+    consoleQuery.externalAgents.capabilities.get.queryOptions({ enabled: canEditConnection }),
+  )
+  const executionEnabled = capabilities.data?.enabled === true
+  const executionDisabledReason =
+    capabilities.data?.enabled === false ? t(($) => $['external.api.executionDisabled']) : undefined
   const profile = useQuery(userProfileQueryOptions())
   const members = useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }))
   const connectedMember = members.data?.accounts.find(
@@ -145,8 +151,9 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
                           ref={refreshButtonRef}
                           className="-my-1 ms-auto shrink-0"
                           aria-label={refreshLabel}
+                          aria-description={executionDisabledReason}
                           aria-busy={refresh.pending}
-                          disabled={refresh.pending}
+                          disabled={refresh.pending || !executionEnabled}
                           focusableWhenDisabled
                           onClick={() => refresh.check(overview)}
                         >
@@ -160,7 +167,7 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
                         </IconButton>
                       }
                     />
-                    <TooltipContent>{refreshLabel}</TooltipContent>
+                    <TooltipContent>{executionDisabledReason ?? refreshLabel}</TooltipContent>
                   </Tooltip>
                 )}
               </dd>

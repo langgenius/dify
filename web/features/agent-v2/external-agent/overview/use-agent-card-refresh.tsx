@@ -89,8 +89,8 @@ export function useExternalAgentCardRefresh(agentId: string) {
         },
         onError: (error) => {
           if (isUnknownExternalSaveResult(error)) {
-            // A retry must recover a possible receipt using the original proof and operation key.
-            retryAttemptRef.current = attempt
+            // The dialog holds its own attempt. Only automatic saves can be retried from the button.
+            retryAttemptRef.current = attempt.review.warnings.technical.length ? undefined : attempt
           } else {
             retryAttemptRef.current = undefined
             dialog.close()

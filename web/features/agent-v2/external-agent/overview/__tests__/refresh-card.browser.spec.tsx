@@ -1,4 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { apiError, hold } from '@/test/fake-api'
 import {
   createExternalOperation,
@@ -191,6 +192,61 @@ it('shows both Agent Card field diagnostics in the failure toast without saving'
   await expect.element(refresh).toBeEnabled()
   expect(notifications.getByRole('dialog').all()).toHaveLength(1)
   expect(requests().saveConnection).not.toHaveBeenCalled()
+  await unmountSession()
+})
+
+it('disables checking for updates when external agent execution is disabled', async () => {
+  const { capabilities, verify, saveConnection } = requests()
+  capabilities.mockResolvedValue(createExternalAgentCapabilities({ enabled: false }))
+  const { unmountSession } = await setup()
+
+  const refresh = page.getByRole('button', { name: 'Check for updates', exact: true })
+  await expect.element(refresh).toBeDisabled()
+  await refresh.hover()
+  await expect
+    .element(
+      page.getByText('External Agent execution is disabled in this deployment.', { exact: true }),
+    )
+    .toBeVisible()
+  expect(verify).not.toHaveBeenCalled()
+  expect(saveConnection).not.toHaveBeenCalled()
+  await unmountSession()
+})
+
+it('checks again after canceling a technical update whose save result is unknown', async () => {
+  const { verify, saveConnection } = requests()
+  verify
+    .mockResolvedValueOnce(
+      createExternalVerification({ warnings: { technical: ['streaming_removed'], business: [] } }),
+    )
+    .mockResolvedValueOnce(
+      createExternalVerification({
+        warnings: { technical: ['output_modes_narrowed'], business: [] },
+      }),
+    )
+  const saving = hold(saveConnection)
+  const { unmountSession } = await setup()
+  const review = page.getByRole('dialog', { name: 'Agent Card updates', exact: true })
+
+  const refresh = await checkForAgentCardUpdates()
+  await expect
+    .element(review.getByText('Streaming is no longer supported.', { exact: true }))
+    .toBeVisible()
+  await review.getByRole('button', { name: 'Save changes', exact: true }).click()
+  const cancel = review.getByRole('button', { name: 'Cancel', exact: true })
+  await expect.element(cancel).toBeDisabled()
+  saving.reject(apiError({ status: 503, message: 'Service unavailable' }))
+  await expect.element(cancel).toBeEnabled()
+  await cancel.click()
+  await expect.element(review).not.toBeInTheDocument()
+
+  await refresh.click()
+  await expect
+    .element(review.getByText('Supported output formats have been narrowed.', { exact: true }))
+    .toBeVisible()
+  expect(verify).toHaveBeenCalledTimes(2)
+  expect(saveConnection).toHaveBeenCalledOnce()
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click()
   await unmountSession()
 })
 
