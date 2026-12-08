@@ -46,12 +46,13 @@ from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEv
 from core.db.session_factory import session_factory
 from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
+from enums.creator import CreatorUserRole
 from factories.human_input_v2_form_presentation import build_form_presentation
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
-from models.enums import CreatorUserRole
 from models.model import App
+from services.entities.upload_file import FileUploadActor
 from services.human_input_service import FormNotFoundError, HumanInputService
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
@@ -248,7 +249,12 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
                 _ensure_form_belongs_to_app(v2_form, ctx.app)
                 if body.files:
                     end_read_transaction(ctx.session)
-                inputs = merge_files(body.inputs, body.files, ctx.caller)
+                inputs = merge_files(
+                    body.inputs,
+                    body.files,
+                    actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
+                    tenant_id=ctx.workspace.id,
+                )
                 submitted_form = v2_service.submit_openapi_form(
                     actor=actor, form_token=form_token, action=body.action, inputs=inputs
                 )
@@ -271,7 +277,12 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
 
         if body.files:
             end_read_transaction(ctx.session)
-        inputs = merge_files(body.inputs, body.files, ctx.caller)
+        inputs = merge_files(
+            body.inputs,
+            body.files,
+            actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
+            tenant_id=ctx.workspace.id,
+        )
 
         try:
             service.submit_form_by_token(
@@ -288,11 +299,22 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
         return _form_submit_response(app_id=ctx.app.id, workflow_run_id=form.workflow_run_id)
 
 
+def is_answerable_over_openapi(response: HumanInputRequiredResponse) -> bool:
+    """Report whether a paused form can be answered on this surface.
+
+    Precondition: response was built for ``HumanInputSurface.OPENAPI``, which gives a form a token only when one of
+    its recipients may answer on that surface.
+    Postcondition: true exactly when the form carries a token.
+    """
+    return bool(response.data.form_token)
+
+
 def form_hints(*, op: str, app_id: str, response: HumanInputRequiredResponse) -> list[Hint]:
-    """One hint per action button of a paused form, its `inputs` blanked to the form's fields."""
+    """One hint per action button of a paused form, its `inputs` blanked to the form's fields; none for a form that
+    cannot be answered on this surface."""
 
     data = response.data
-    if not data.form_token:
+    if not is_answerable_over_openapi(response):
         return []
     fields = [field.model_dump(mode="json") for field in data.inputs]
     blank = {field.output_variable_name: None for field in data.inputs}

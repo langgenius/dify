@@ -1,4 +1,5 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ChangeEvent, KeyboardEvent } from 'react'
 import type { Recipient as RecipientItem } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -7,15 +8,14 @@ import {
   PopoverPortal,
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmailItem from './email-item'
-import MemberList from './member-list'
+import { MemberList } from './member-list'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   email: string
   value: RecipientItem[]
   list: AccountWithRoleResponse[]
@@ -23,7 +23,7 @@ type Props = Readonly<{
   onSelect: (value: string) => void
   onAdd: (email: string) => void
   disabled?: boolean
-}>
+}
 
 const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = false }: Props) => {
   const { t } = useTranslation(['workflow', 'workflowHumanInput'])
@@ -59,7 +59,7 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
     inputRef.current?.focus()
   }
 
-  const handleValueChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleValueChange = (e: ChangeEvent<HTMLInputElement>) => {
     setSearchKey(e.target.value)
     if (e.target.value.trim() === '') {
       setOpen(false)
@@ -99,7 +99,7 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
     handleEmailAdd()
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation()
 
     if (e.key === 'Tab') {
@@ -119,6 +119,7 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
 
   return (
     <div className="p-1 pt-0">
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Multi-value input surface delegates background clicks to its text input while nested controls remain independently focusable. */}
       <div
         className={cn(
           'flex max-h-24 min-h-16 flex-wrap overflow-y-auto rounded-lg border border-transparent bg-components-input-bg-normal p-2',
@@ -127,7 +128,9 @@ const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = 
           !disabled &&
             'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
         )}
-        onClick={setInputFocus}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setInputFocus()
+        }}
       >
         {selectedEmails.map((item) => (
           <EmailItem

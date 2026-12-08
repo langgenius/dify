@@ -1,5 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentPropsWithRef, MouseEvent, ReactElement } from 'react'
+import type { ComponentProps, MouseEvent, ReactElement } from 'react'
 import type {
   ConfigurationMethodEnum,
   Credential,
@@ -21,10 +21,11 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { noop } from '@tanstack/react-query'
 import { Fragment, memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { useAuth } from '../hooks'
+import { useAuth } from '../hooks/use-auth'
 import AuthorizedItem from './authorized-item'
 
 type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> & {
@@ -44,7 +45,7 @@ type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> & {
     credentials: Credential[]
   }[]
   disabled?: boolean
-  renderTrigger: (open: boolean, props: ComponentPropsWithRef<'button'>) => ReactElement
+  renderTrigger: (open: boolean, props: ComponentProps<'button'>) => ReactElement
   isOpen?: boolean
   onOpenChange?: (open: boolean) => void
   popupClassName?: string
@@ -99,6 +100,7 @@ const Authorized = ({
     openConfirmDelete,
     closeConfirmDelete,
     doingAction,
+    isDeleting,
     handleActiveCredential,
     handleConfirmDelete,
     deleteCredentialId,
@@ -257,7 +259,14 @@ const Authorized = ({
       </Popover>
       <AlertDialog
         open={!!deleteCredentialId}
-        onOpenChange={(open) => !open && closeConfirmDelete()}
+        onOpenChange={(open, eventDetails) => {
+          if (open) return
+          if (isDeleting) {
+            eventDetails.cancel()
+            return
+          }
+          closeConfirmDelete()
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -266,10 +275,16 @@ const Authorized = ({
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancelButton>
+            <AlertDialogCancelButton disabled={isDeleting}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={doingAction} onClick={handleConfirmDelete}>
+            <AlertDialogConfirmButton
+              loading={isDeleting}
+              disabled={doingAction && !isDeleting}
+              onClick={() => {
+                void handleConfirmDelete().catch(noop)
+              }}
+            >
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

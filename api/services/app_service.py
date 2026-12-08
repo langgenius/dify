@@ -22,6 +22,7 @@ from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from enums import DeploymentEdition
 from events.app_event import app_was_created, app_was_deleted, app_was_updated
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
 from extensions.ext_database import db  # noqa: F401
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
@@ -40,15 +41,14 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig
+from models.agent_config_entities import AgentSoulConfig
+from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
-from models.provider_ids import ModelProviderID
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
-from services.agent.retirement_service import WorkflowAgentRetirementService
-from services.agent.workspace_service import AgentWorkspaceService
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -225,21 +225,7 @@ class AppService:
     def prepare_agent_soul(tenant_id: str, *, session: Session) -> AgentSoulConfig | None:
         """Build the initial Agent Soul from the workspace default model, when available."""
         default_model = ModelProviderService().get_default_model_selection(tenant_id, ModelType.LLM, session=session)
-        if default_model is None:
-            return None
-        agent_provider, agent_model = default_model
-        try:
-            provider_id = ModelProviderID(agent_provider)
-        except ValueError:
-            logger.warning("Invalid Agent default model, tenant_id: %s", tenant_id, exc_info=True)
-            return None
-        return AgentSoulConfig(
-            model=AgentSoulModelConfig(
-                plugin_id=provider_id.plugin_id,
-                model_provider=str(provider_id),
-                model=agent_model,
-            )
-        )
+        return build_initial_agent_soul(tenant_id, default_model)
 
     def create_app(
         self,
@@ -342,6 +328,12 @@ class AppService:
 
         session.add(app)
         session.flush()
+        if app.icon_type == IconType.IMAGE and app.icon:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                upload_file_ids=(app.icon,),
+            )
 
         if default_model_config:
             app_model_config = AppModelConfig(
@@ -531,6 +523,16 @@ class AppService:
         :return: App instance
         """
         assert current_user is not None
+        locked_app = session.scalar(
+            select(App)
+            .where(App.id == app.id, App.tenant_id == app.tenant_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked_app is None:
+            raise ValueError("App not found")
+        app = locked_app
+        previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.name = args["name"]
         app.description = args["description"]
         icon_type = args.get("icon_type")
@@ -538,6 +540,13 @@ class AppService:
 
         app.icon_type = resolved_icon_type
         app.icon = args["icon"]
+        current_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+        if current_icon_id and current_icon_id != previous_icon_id:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=app.tenant_id,
+                upload_file_ids=(current_icon_id,),
+            )
         app.icon_background = args["icon_background"]
         app.use_icon_as_answer_icon = args.get("use_icon_as_answer_icon", False)
         app.max_active_requests = args.get("max_active_requests")
@@ -685,6 +694,7 @@ class AppService:
             backing_agent.updated_by = account_id
             backing_agent.updated_at = now
 
+        workspaces = AgentWorkspaceRepository(session=session)
         retired_binding_ids: list[str] = []
         retired_snapshot_ids: list[str] = []
         if backing_agent is not None:
@@ -696,23 +706,14 @@ class AppService:
             ).all()
             for binding in bindings:
                 if binding.status == AgentWorkingResourceStatus.ACTIVE:
-                    AgentWorkspaceService.retire_binding(
-                        session=session,
-                        tenant_id=app.tenant_id,
-                        binding_id=binding.id,
-                    )
+                    workspaces.retire_binding(tenant_id=app.tenant_id, binding_id=binding.id)
                 retired_binding_ids.append(binding.id)
-            retired_snapshot_ids = AgentHomeSnapshotService.retire_all_for_agent(
-                session=session,
+            retired_snapshot_ids = workspaces.retire_home_snapshots_for_agent(
                 tenant_id=app.tenant_id,
                 agent_id=backing_agent.id,
             )
 
-        retired_workspace_ids = AgentWorkspaceService.retire_all_for_app(
-            session=session,
-            tenant_id=app.tenant_id,
-            app_id=app.id,
-        )
+        retired_workspace_ids = workspaces.retire_all_for_app(tenant_id=app.tenant_id, app_id=app.id)
         build_resource_access_token_cleanup_service(session=session).delete_resource_relations(
             tenant_id=app.tenant_id, resource_type=ResourceAccessTokenResourceType.APP, resource_id=app.id
         )
@@ -728,7 +729,7 @@ class AppService:
             )
             raise
 
-        WorkflowAgentRetirementService.retire_unowned(
+        retire_unowned_workflow_agents(
             tenant_id=app.tenant_id,
             agent_ids=workflow_agent_ids,
             account_id=account_id,
@@ -842,7 +843,7 @@ class AppService:
             )
             raise
 
-        WorkflowAgentRetirementService.retire_unowned(
+        retire_unowned_workflow_agents(
             tenant_id=app.tenant_id,
             agent_ids=deleted.workflow_agent_ids,
             account_id=account_id,

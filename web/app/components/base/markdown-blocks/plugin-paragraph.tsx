@@ -1,19 +1,20 @@
+import type { ReactNode } from 'react'
 import type { ExtraProps } from 'streamdown'
 import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import ImageGallery from '@/app/components/base/image-gallery'
+import { useObjectUrl } from '@/hooks/use-object-url'
 import { pluginAssetQueryOptions } from './plugin-asset-query'
 import { getMarkdownImageURL, hasImageChild } from './utils'
 
 type PluginParagraphProps = {
   pluginInfo?: SimplePluginInfo
   node?: ExtraProps['node']
-  children?: React.ReactNode
+  children?: ReactNode
 }
 
-export const PluginParagraph: React.FC<PluginParagraphProps> = ({ pluginInfo, node, children }) => {
+export const PluginParagraph = ({ pluginInfo, node, children }: PluginParagraphProps) => {
   const { pluginUniqueIdentifier, pluginId } = pluginInfo || {}
   const childrenNode = node?.children
   const firstChild = childrenNode?.[0]
@@ -21,30 +22,15 @@ export const PluginParagraph: React.FC<PluginParagraphProps> = ({ pluginInfo, no
   const imageSrc = isImageParagraph ? firstChild.properties.src : undefined
 
   const { data: assetData } = useQuery(pluginAssetQueryOptions(imageSrc, pluginUniqueIdentifier))
-
-  const [blobUrl, setBlobUrl] = useState<{ data: Blob; url: string }>()
-
-  useEffect(() => {
-    if (!assetData) {
-      setBlobUrl(undefined)
-      return
-    }
-
-    const objectUrl = URL.createObjectURL(assetData)
-    setBlobUrl({ data: assetData, url: objectUrl })
-
-    return () => {
-      URL.revokeObjectURL(objectUrl)
-    }
-  }, [assetData])
+  const blobUrl = useObjectUrl(assetData)
 
   const imageUrl = useMemo(() => {
-    if (blobUrl && blobUrl.data === assetData) return blobUrl.url
+    if (blobUrl) return blobUrl
 
     if (isImageParagraph && imageSrc) return getMarkdownImageURL(imageSrc, pluginId)
 
     return ''
-  }, [assetData, blobUrl, imageSrc, isImageParagraph, pluginId])
+  }, [blobUrl, imageSrc, isImageParagraph, pluginId])
 
   if (isImageParagraph) {
     const remainingChildren =

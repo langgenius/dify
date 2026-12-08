@@ -1,10 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { GeneratorType } from './types'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
@@ -12,7 +11,7 @@ import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 
-type Props = Readonly<{
+type Props = {
   'aria-labelledby'?: string
   editorKey: string
   value: string
@@ -23,11 +22,11 @@ type Props = Readonly<{
   getVarType?: (params: { nodeId: string; valueSelector: ValueSelector }) => Type
   isShowCurrentBlock: boolean
   isShowLastRunBlock: boolean
-}>
+}
 
 const i18nPrefix = 'generate'
 
-const InstructionEditor: FC<Props> = ({
+const InstructionEditor = ({
   'aria-labelledby': ariaLabelledBy,
   editorKey,
   generatorType,
@@ -38,7 +37,7 @@ const InstructionEditor: FC<Props> = ({
   getVarType = () => Type.string,
   isShowCurrentBlock,
   isShowLastRunBlock,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'appGeneration'])
   const { eventEmitter } = useEventEmitterContextContext()
 
@@ -67,7 +66,7 @@ const InstructionEditor: FC<Props> = ({
   )
 
   const handleInsertVariable = () => {
-    eventEmitter?.emit({ type: PROMPT_EDITOR_INSERT_QUICKLY, instanceId: editorKey } as any)
+    eventEmitter?.emit({ type: PROMPT_EDITOR_INSERT_QUICKLY, instanceId: editorKey })
   }
 
   return (
@@ -119,13 +118,13 @@ const InstructionEditor: FC<Props> = ({
         editable
         isSupportFileVar={false}
       />
-      <div className="absolute bottom-0 left-4 flex h-8 items-center space-x-0.5 system-xs-regular text-components-input-text-placeholder">
+      <div className="absolute inset-s-4 bottom-0 flex h-8 items-center space-x-0.5 system-xs-regular text-components-input-text-placeholder">
         <span>{t(($) => $['generate.press'], { ns: 'appGeneration' })}</span>
-        <Kbd className="text-text-placeholder">/</Kbd>
+        <Kbd>/</Kbd>
         <span>{t(($) => $['generate.to'], { ns: 'appGeneration' })}</span>
         <button
           type="button"
-          className="ml-1! cursor-pointer border-none bg-transparent p-0 text-left hover:border-b hover:border-dotted hover:border-text-tertiary hover:text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+          className="ms-1! border-none bg-transparent p-0 text-start hover:border-b hover:border-dotted hover:border-text-tertiary hover:text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           onClick={handleInsertVariable}
         >
           {t(($) => $['generate.insertContext'], { ns: 'appGeneration' })}
@@ -134,4 +133,4 @@ const InstructionEditor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(InstructionEditor)
+export default memo(InstructionEditor)

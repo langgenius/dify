@@ -1,29 +1,33 @@
 import type { consoleClient } from '@/service/console'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { render } from 'vitest-browser-react'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { PricingContent } from '../content'
 
-const api = vi.hoisted(() => ({
-  features: vi.fn<typeof consoleClient.features.get>(),
-  education: vi.fn<typeof consoleClient.account.education.get>(),
+const fake = setupFakeApi(() => ({
+  console: {
+    features: { get: () => createFeaturesFixture() },
+    account: {
+      education: {
+        get: () => ({
+          is_student: false,
+          allow_refresh: false,
+          can_redeem_discount: false,
+          expire_at: null,
+          result: false,
+        }),
+      },
+    },
+  },
 }))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'features.get': api.features,
-      'account.education.get': api.education,
-    }),
-  }
-})
 
 async function setup(options: Parameters<typeof createConsoleQueryWrapper>[0] = {}) {
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     currentWorkspace: { role: 'owner' },
+    features: null,
     ...options,
   })
   onTestFinished(() => queryClient.clear())
@@ -36,18 +40,19 @@ async function setup(options: Parameters<typeof createConsoleQueryWrapper>[0] = 
   )
 }
 
-beforeEach(() => {
-  api.features.mockReset()
-  api.education.mockReset()
-})
+const isBusy = (container: HTMLElement) => container.querySelector('[aria-busy="true"]') !== null
 
 it('keeps prices and interval selection available while purchases wait for features', async () => {
   const request = createDeferred<Awaited<ReturnType<typeof consoleClient.features.get>>>()
-  api.features.mockReturnValue(request.promise)
+  fake.console.features.get.mockReturnValue(request.promise)
   const screen = await setup()
-  await expect.element(screen.getByRole('status')).toHaveTextContent('appApi.loading')
+  await expect.poll(() => isBusy(screen.container)).toBe(true)
   await expect
-    .element(screen.getByRole('link', { name: 'billing.plansCommon.comparePlanAndFeatures' }))
+    .element(
+      screen.getByRole('link', {
+        name: 'billing.plansCommon.comparePlanAndFeatures common.operation.opensInNewTab',
+      }),
+    )
     .toBeVisible()
   const purchase = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
   await expect.element(purchase).toBeDisabled()
@@ -55,12 +60,11 @@ it('keeps prices and interval selection available while purchases wait for featu
   await screen.getByRole('radio', { name: /billing\.pricing\.annually/ }).click()
   await expect.element(screen.getByText('$590', { exact: true })).toBeInTheDocument()
   await expect.element(purchase).toBeDisabled()
-  const { zGetFeaturesResponse } = await import('@dify/contracts/api/console/features/zod.gen')
-  request.resolve(zGetFeaturesResponse.parse({ billing: { subscription: { plan: 'team' } } }))
+  request.resolve(createFeaturesFixture({ billing: { subscription: { plan: 'team' } } }))
   await expect
     .element(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
     .toBeEnabled()
-  await expect.element(screen.getByRole('status')).not.toBeInTheDocument()
+  expect(isBusy(screen.container)).toBe(false)
 })
 
 it('shows the payable annual or monthly price for the selected named interval', async () => {
@@ -80,7 +84,7 @@ it('shows the payable annual or monthly price for the selected named interval', 
 
 it('preserves the chosen monthly interval when education eligibility arrives and refreshes', async () => {
   const request = createDeferred<Awaited<ReturnType<typeof consoleClient.account.education.get>>>()
-  api.education.mockReturnValueOnce(request.promise).mockResolvedValue({
+  fake.console.account.education.get.mockReturnValueOnce(request.promise).mockResolvedValue({
     is_student: true,
     allow_refresh: true,
     can_redeem_discount: true,
@@ -131,14 +135,15 @@ it('starts cached eligible education accounts on annual pricing with the discoun
   await expect
     .element(screen.getByRole('button', { name: 'education.useEducationDiscount' }))
     .toBeEnabled()
-  await expect.element(screen.getByRole('status')).not.toBeInTheDocument()
+  expect(isBusy(screen.container)).toBe(false)
 })
 
 it('keeps prices readable after features fail and restores purchases through Retry', async () => {
-  const { zGetFeaturesResponse } = await import('@dify/contracts/api/console/features/zod.gen')
-  api.features
-    .mockRejectedValueOnce(new Error('Unavailable'))
-    .mockResolvedValue(zGetFeaturesResponse.parse({}))
+  fake.console.features.get
+    .mockRejectedValueOnce(
+      apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }),
+    )
+    .mockResolvedValue(createFeaturesFixture())
   const screen = await setup()
   await expect.element(screen.getByRole('alert')).toMatchTextContent('common.error')
   const purchase = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })

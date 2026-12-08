@@ -1,13 +1,8 @@
+import type { CSSProperties } from 'react'
 import type { AppType } from '@/app/components/apps/app-type'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  RiArrowDownSLine,
-  RiCloseCircleFill,
-  RiExchange2Fill,
-  RiFilter3Line,
-} from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_TYPES } from '@/app/components/apps/app-type'
 
@@ -31,8 +26,8 @@ const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
         <PopoverTrigger
           aria-label={triggerLabel}
           className={cn(
-            'flex cursor-pointer items-center justify-between rounded-md px-2 hover:bg-state-base-hover',
-            value.length > 0 && 'pr-7',
+            'flex items-center justify-between rounded-md px-2 hover:bg-state-base-hover',
+            value.length > 0 && 'pe-7',
           )}
         >
           <AppTypeSelectTrigger values={value} />
@@ -41,10 +36,13 @@ const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
           <button
             type="button"
             aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-            className="group absolute top-1/2 right-2 size-4 -translate-y-1/2"
+            className="group absolute inset-e-2 top-1/2 size-4 -translate-y-1/2"
             onClick={() => onChange([])}
           >
-            <RiCloseCircleFill className="size-3.5 text-text-quaternary group-hover:text-text-tertiary" />
+            <span
+              aria-hidden="true"
+              className="i-ri-close-circle-fill size-3.5 text-text-quaternary group-hover:text-text-tertiary"
+            />
           </button>
         )}
         <PopoverContent
@@ -75,12 +73,12 @@ export default AppTypeSelector
 
 type AppTypeIconProps = {
   type: string
-  style?: React.CSSProperties
+  style?: CSSProperties
   className?: string
   wrapperClassName?: string
 }
 
-export const AppTypeIcon = React.memo(
+export const AppTypeIcon = memo(
   ({ type, className, wrapperClassName, style }: AppTypeIconProps) => {
     const wrapperClassNames = cn(
       'inline-flex size-5 items-center justify-center rounded-md border border-divider-regular',
@@ -129,7 +127,7 @@ export const AppTypeIcon = React.memo(
     if (type === 'workflow') {
       return (
         <div style={style} className={cn(wrapperClassNames, 'bg-components-icon-bg-indigo-solid')}>
-          <RiExchange2Fill className={iconClassNames} />
+          <span aria-hidden="true" className={cn('i-ri-exchange-2-fill', iconClassNames)} />
         </div>
       )
     }
@@ -155,11 +153,11 @@ function AppTypeSelectTrigger({ values }: { readonly values: AppSelectorProps['v
   if (!values || values.length === 0) {
     return (
       <div className={cn('flex h-8 items-center justify-between gap-1')}>
-        <RiFilter3Line className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-filter-3-line size-4 text-text-tertiary" />
         <div className="min-w-16.25 grow text-center system-sm-medium text-text-tertiary">
           {t(($) => $['typeSelector.all'], { ns: 'app' })}
         </div>
-        <RiArrowDownSLine className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
       </div>
     )
   }
@@ -200,7 +198,7 @@ function AppTypeSelectorItem({ checked, type, onClick }: AppTypeSelectorItemProp
     <li>
       <button
         type="button"
-        className="flex w-full items-center space-x-2 rounded-lg py-1 pr-1 pl-2 text-left hover:bg-state-base-hover"
+        className="flex w-full items-center space-x-2 rounded-lg py-1 ps-2 pe-1 text-start hover:bg-state-base-hover"
         aria-pressed={checked}
         onClick={onClick}
       >
@@ -216,7 +214,7 @@ function AppTypeSelectorItem({ checked, type, onClick }: AppTypeSelectorItemProp
           {checked && <span className="i-ri-check-line size-3" />}
         </span>
         <AppTypeIcon type={type} />
-        <div className="grow p-1 pl-0">
+        <div className="grow p-1 ps-0">
           <AppTypeLabel type={type} className="system-sm-medium text-components-menu-item-text" />
         </div>
       </button>

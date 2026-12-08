@@ -100,7 +100,7 @@ describe('PageSelector', () => {
       />,
     )
 
-    expect(screen.getByText('Root 1 / Child 1 / Grandchild 1'))!.toBeInTheDocument()
+    expect(screen.getByText('Root 1 / Child 1 / Grandchild 1')).toBeInTheDocument()
   })
 
   it('should call onPreview when preview button is clicked', async () => {
@@ -138,9 +138,7 @@ describe('PageSelector', () => {
       />,
     )
 
-    expect(
-      screen.getByText('common.dataSource.notion.selector.noSearchResult'),
-    )!.toBeInTheDocument()
+    expect(screen.getByText('common.dataSource.notion.selector.noSearchResult')).toBeInTheDocument()
   })
 
   it('should handle selection when searchValue is present', async () => {
@@ -178,7 +176,7 @@ describe('PageSelector', () => {
 
     const toggleBtn = screen.getByTestId('notion-page-toggle-root-1')
     await user.click(toggleBtn) // Expand
-    await waitFor(() => expect(screen.queryByText('Child 1'))!.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Child 1')).toBeInTheDocument())
 
     await user.click(toggleBtn) // Collapse
     await waitFor(() => expect(screen.queryByText('Child 1')).not.toBeInTheDocument())
@@ -272,12 +270,12 @@ describe('PageSelector', () => {
     // Expand root-1
     let toggle = screen.getByTestId('notion-page-toggle-root-1')
     await user.click(toggle)
-    expect(screen.getByText('Child 1'))!.toBeInTheDocument()
+    expect(screen.getByText('Child 1')).toBeInTheDocument()
 
     // Expand child-1
     toggle = screen.getByTestId('notion-page-toggle-child-1')
     await user.click(toggle)
-    expect(screen.getByText('Grandchild 1'))!.toBeInTheDocument()
+    expect(screen.getByText('Grandchild 1')).toBeInTheDocument()
 
     // Collapse child-1
     await user.click(toggle)
@@ -336,9 +334,7 @@ describe('PageSelector', () => {
       />,
     )
 
-    expect(
-      screen.getByText('common.dataSource.notion.selector.noSearchResult'),
-    )!.toBeInTheDocument()
+    expect(screen.getByText('common.dataSource.notion.selector.noSearchResult')).toBeInTheDocument()
   })
 
   it('should filter search results correctly with partial matches', () => {
@@ -353,9 +349,9 @@ describe('PageSelector', () => {
       />,
     )
 
-    expect(screen.getByRole('checkbox', { name: 'Root 1' }))!.toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'Child 1' }))!.toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'Grandchild 1' }))!.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Root 1' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Child 1' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Grandchild 1' })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Root 2' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Child 2' })).not.toBeInTheDocument()
   })

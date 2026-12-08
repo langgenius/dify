@@ -18,15 +18,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
-from core.repositories.factory import OrderConfig
 from core.repositories.sqlalchemy_workflow_node_execution_repository import (
     SQLAlchemyWorkflowNodeExecutionRepository,
     _deterministic_json_dump,
     _filter_by_offload_type,
     _find_first,
+    _InputsOutputsTruncationResult,
     _replace_or_append_offload,
 )
+from core.workflow.file_reference import build_file_reference
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
+from enums.creator import CreatorUserRole
 from graphon.entities import (
     WorkflowNodeExecution as _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecution,
 )
@@ -42,7 +44,7 @@ from graphon.entities.workflow_node_execution import (
 from graphon.entities.workflow_node_execution import (
     WorkflowNodeExecutionStatus as _workflow_node_execution_truncation_WorkflowNodeExecutionStatus,
 )
-from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
+from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.enums import (
     WorkflowNodeExecutionStatus as _RepositoryExecutionStatus,
 )
@@ -55,16 +57,19 @@ from models import (
 from models import (
     WorkflowNodeExecutionTriggeredFrom as _workflow_node_execution_truncation_WorkflowNodeExecutionTriggeredFrom,
 )
-from models.enums import CreatorUserRole, ExecutionOffLoadType
+from models.enums import ExecutionOffLoadType
 from models.model import UploadFile
+from models.tools import ToolFile
+from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionOffload, WorkflowNodeExecutionTriggeredFrom
 from models.workflow import (
     WorkflowNodeExecutionModel as _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecutionModel,
 )
 from models.workflow import WorkflowNodeExecutionModel as _workflow_node_execution_truncation_WorkflowNodeExecutionModel
-from models.workflow import WorkflowNodeExecutionOffload
 from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom as _RepositoryTriggeredFrom,
 )
+from services.errors.file import UploadFileReferenceNotFoundError
+from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
 
 """SQLite-backed tests for the workflow node execution repository."""
@@ -140,8 +145,33 @@ def _sqlalchemy_workflow_node_execution_repository_execution(
     )
 
 
+_execution = _sqlalchemy_workflow_node_execution_repository_execution
+
+
+def _stored_columns(
+    row: _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecutionModel,
+) -> tuple[object, ...]:
+    """Columns execution persistence writes, excluding the id and creation time that differ between rows."""
+    return (
+        row.inputs,
+        row.process_data,
+        row.outputs,
+        row.status,
+        row.error,
+        row.elapsed_time,
+        row.execution_metadata,
+        row.finished_at,
+        row.index,
+        row.node_id,
+        row.node_type,
+        row.title,
+        row.predecessor_node_id,
+        row.workflow_run_id,
+    )
+
+
 def _repository(
-    monkeypatch: pytest.MonkeyPatch,
+    _monkeypatch: pytest.MonkeyPatch,
     factory: sessionmaker[Session] | Engine,
     *,
     tenant_id: str = "tenant-1",
@@ -149,16 +179,17 @@ def _repository(
     user: Account | EndUser | None = None,
     triggered_from: _RepositoryTriggeredFrom | None = _RepositoryTriggeredFrom.WORKFLOW_RUN,
 ) -> SQLAlchemyWorkflowNodeExecutionRepository:
-    monkeypatch.setattr(
-        "core.repositories.sqlalchemy_workflow_node_execution_repository.FileService",
-        lambda *_args: SimpleNamespace(upload_file=Mock()),
-    )
     return SQLAlchemyWorkflowNodeExecutionRepository(
         session_factory=factory,
         tenant_id=tenant_id,
         user=user or _sqlalchemy_workflow_node_execution_repository_account(tenant_id=tenant_id),
         app_id=app_id,
         triggered_from=triggered_from,
+        files=build_file_service(
+            session_factory=factory
+            if isinstance(factory, sessionmaker)
+            else sessionmaker(bind=factory, expire_on_commit=False)
+        ),
     )
 
 
@@ -243,11 +274,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             )
 
     @staticmethod
-    def test_init_rejects_invalid_factory_and_missing_tenant(monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "core.repositories.sqlalchemy_workflow_node_execution_repository.FileService",
-            lambda *_args: SimpleNamespace(upload_file=Mock()),
-        )
+    def test_init_rejects_invalid_factory_and_missing_tenant() -> None:
         with pytest.raises(ValueError, match="Invalid session_factory type"):
             SQLAlchemyWorkflowNodeExecutionRepository(
                 session_factory=object(),  # type: ignore[arg-type]
@@ -255,6 +282,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
                 user=_sqlalchemy_workflow_node_execution_repository_account(),
                 app_id=None,
                 triggered_from=_RepositoryTriggeredFrom.WORKFLOW_RUN,
+                files=Mock(),
             )
         user = _sqlalchemy_workflow_node_execution_repository_account()
         user._current_tenant = None
@@ -265,6 +293,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
                 user=user,
                 app_id=None,
                 triggered_from=_RepositoryTriggeredFrom.WORKFLOW_RUN,
+                files=Mock(),
             )
 
     @staticmethod
@@ -471,7 +500,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
         existing.outputs = {"result": 2}
         existing.process_data = {"step": 3}
         monkeypatch.setattr(repo, "_truncate_and_upload", lambda *_args, **_kwargs: None)
-        repo.save_execution_data(existing)
+        repo._save_execution_data(existing)
         with sqlite_session_factory() as session:
             persisted = session.get(
                 _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecutionModel, existing.id
@@ -489,7 +518,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
         missing = _sqlalchemy_workflow_node_execution_repository_execution(
             execution_id="missing", node_execution_id="missing-node", inputs={"new": True}
         )
-        repo.save_execution_data(missing)
+        repo._save_execution_data(missing)
         with sqlite_session_factory() as session:
             persisted = session.get(
                 _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecutionModel, missing.id
@@ -543,9 +572,12 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             type_=offload_type,
             file_id="file-1",
         )
+        upload_file = make_upload_file(file_id="file-1", tenant_id="tenant-1")
+        with sqlite_session_factory.begin() as session:
+            session.add(upload_file)
         result = SimpleNamespace(truncated_value={"large": "truncated"}, offload=offload)
         monkeypatch.setattr(repo, "_truncate_and_upload", lambda values, *_args: result if values else None)
-        repo.save_execution_data(execution)
+        repo._save_execution_data(execution)
         with sqlite_session_factory() as session:
             persisted = session.get(
                 _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecutionModel, execution.id
@@ -559,6 +591,170 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             ).all()
             assert [item.type_ for item in offloads] == [offload_type]
         assert read_truncated(execution) == {"large": "truncated"}
+
+    @staticmethod
+    @pytest.mark.parametrize("start_row_exists", [True, False])
+    @pytest.mark.parametrize(
+        "status",
+        [
+            _RepositoryExecutionStatus.SUCCEEDED,
+            _RepositoryExecutionStatus.FAILED,
+            _RepositoryExecutionStatus.EXCEPTION,
+            _RepositoryExecutionStatus.RETRY,
+        ],
+    )
+    def test_save_with_execution_data_stores_what_save_then_save_execution_data_stores(
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session_factory: sessionmaker[Session],
+        start_row_exists: bool,
+        status: _RepositoryExecutionStatus,
+    ) -> None:
+        """The combined save must leave exactly the row the two separate saves leave."""
+        finished_at = datetime(2026, 8, 12, 1, 0, 5)
+
+        def run_node(execution_id: str, *, combined: bool) -> None:
+            repo = _repository(monkeypatch, sqlite_session_factory)
+            node_execution_id = f"node-{execution_id}"
+            if start_row_exists:
+                repo.save(
+                    _sqlalchemy_workflow_node_execution_repository_execution(
+                        execution_id=execution_id,
+                        node_execution_id=node_execution_id,
+                        status=_RepositoryExecutionStatus.RUNNING,
+                        process_data={"workflow_agent_binding_id": "binding-1"},
+                    )
+                )
+            finished = _sqlalchemy_workflow_node_execution_repository_execution(
+                execution_id=execution_id,
+                node_execution_id=node_execution_id,
+                status=status,
+                inputs={"zeta": 1, "alpha": {"b": 2, "a": 1}},
+                outputs={"text": "done", "answer": [3, 1]},
+                process_data={"step": 3, "model": "m"},
+            )
+            finished.finished_at = finished_at
+            if combined:
+                repo.save_with_execution_data(finished)
+            else:
+                repo.save(finished)
+                repo._save_execution_data(finished)
+
+        run_node("two-step", combined=False)
+        run_node("combined", combined=True)
+
+        model = _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecutionModel
+        with sqlite_session_factory() as session:
+            two_step = session.get(model, "two-step")
+            combined = session.get(model, "combined")
+            assert two_step is not None
+            assert combined is not None
+            assert _stored_columns(combined) == _stored_columns(two_step)
+            # The payload keeps the key order it was produced in; it is not rewritten sorted.
+            assert combined.inputs == '{"zeta": 1, "alpha": {"b": 2, "a": 1}}'
+            assert combined.outputs == '{"text": "done", "answer": [3, 1]}'
+            expected_process_data = {"step": 3, "model": "m"}
+            if start_row_exists:
+                expected_process_data["workflow_agent_binding_id"] = "binding-1"
+            assert combined.process_data_dict == expected_process_data
+            assert combined.finished_at == finished_at
+            assert (
+                session.scalars(
+                    select(WorkflowNodeExecutionOffload).where(
+                        WorkflowNodeExecutionOffload.node_execution_id.in_(["two-step", "combined"])
+                    )
+                ).all()
+                == []
+            )
+
+    @staticmethod
+    def test_save_with_execution_data_writes_a_finished_node_once(
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """A finished node whose values need no truncation is one read and one write, in one transaction."""
+        repo = _repository(monkeypatch, sqlite_session_factory)
+        repo.save(_sqlalchemy_workflow_node_execution_repository_execution(status=_RepositoryExecutionStatus.RUNNING))
+        finished = _sqlalchemy_workflow_node_execution_repository_execution(
+            inputs={"question": "hello"}, outputs={"answer": "world"}, process_data={"step": 1}
+        )
+        statements: list[str] = []
+
+        def record(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+            statements.append(statement.split(None, 1)[0].upper())
+
+        event.listen(sqlite_engine, "before_cursor_execute", record)
+        try:
+            repo.save_with_execution_data(finished)
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", record)
+
+        assert statements == ["SELECT", "UPDATE"]
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "offload_type",
+        [ExecutionOffLoadType.OUTPUTS, ExecutionOffLoadType.PROCESS_DATA],
+    )
+    def test_save_with_execution_data_offloads_values_that_need_truncation(
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session_factory: sessionmaker[Session],
+        offload_type: ExecutionOffLoadType,
+    ) -> None:
+        """A value over the truncation limit still goes through _save_execution_data and is offloaded."""
+        monkeypatch.setattr(dify_config, "WORKFLOW_VARIABLE_TRUNCATION_MAX_SIZE", 200)
+        monkeypatch.setattr(dify_config, "WORKFLOW_VARIABLE_TRUNCATION_STRING_LENGTH", 100)
+        repo = _repository(monkeypatch, sqlite_session_factory)
+        large = {"text": "x" * 5000}
+        if offload_type == ExecutionOffLoadType.OUTPUTS:
+            execution = _sqlalchemy_workflow_node_execution_repository_execution(outputs=large)
+        else:
+            execution = _sqlalchemy_workflow_node_execution_repository_execution(process_data=large)
+        assert repo._needs_truncation(large)
+        offload = WorkflowNodeExecutionOffload(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            node_execution_id=execution.id,
+            type_=offload_type,
+            file_id="file-1",
+        )
+        with sqlite_session_factory.begin() as session:
+            session.add(make_upload_file(file_id="file-1", tenant_id="tenant-1"))
+        uploads: list[ExecutionOffLoadType] = []
+
+        def truncate_and_upload(
+            values: Mapping[str, Any] | None, _execution_id: str, type_: ExecutionOffLoadType
+        ) -> _InputsOutputsTruncationResult | None:
+            if not values:
+                return None
+            uploads.append(type_)
+            return _InputsOutputsTruncationResult(truncated_value={"text": "truncated"}, offload=offload)
+
+        monkeypatch.setattr(repo, "_truncate_and_upload", truncate_and_upload)
+
+        repo.save_with_execution_data(execution)
+
+        assert uploads == [offload_type]
+        with sqlite_session_factory() as session:
+            persisted = session.get(
+                _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecutionModel, execution.id
+            )
+            assert persisted is not None
+            assert persisted.status == _RepositoryExecutionStatus.SUCCEEDED
+            if offload_type == ExecutionOffLoadType.OUTPUTS:
+                assert persisted.outputs_dict == {"text": "truncated"}
+            else:
+                assert persisted.process_data_dict == {"text": "truncated"}
+            offloads = session.scalars(
+                select(WorkflowNodeExecutionOffload).where(
+                    WorkflowNodeExecutionOffload.node_execution_id == execution.id
+                )
+            ).all()
+            assert [item.type_ for item in offloads] == [offload_type]
+        if offload_type == ExecutionOffLoadType.OUTPUTS:
+            assert execution.get_truncated_outputs() == {"text": "truncated"}
+        else:
+            assert execution.get_truncated_process_data() == {"text": "truncated"}
 
     @staticmethod
     def test_get_by_workflow_run_filters_tenant_app_trigger_and_paused_and_orders(
@@ -603,21 +799,12 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             )
         )
 
-        models = repo.get_db_models_by_workflow_run(
-            "run-1",
-            OrderConfig(order_by=["missing", "index"], order_direction="desc"),
-        )
-        assert [model.id for model in models] == ["two", "one"]
+        models = repo.get_db_models_by_workflow_run("run-1")
+        assert {model.id for model in models} == {"one", "two"}
         assert set(repo._node_execution_cache) >= {"node-one", "node-two"}
         assert repo.get_db_models_by_workflow_run("missing-run") == []
         no_app_repo = _repository(monkeypatch, sqlite_session_factory, app_id=None)
-        assert (
-            no_app_repo.get_db_models_by_workflow_run(
-                "missing-run",
-                OrderConfig(order_by=["missing"], order_direction="asc"),
-            )
-            == []
-        )
+        assert no_app_repo.get_db_models_by_workflow_run("missing-run") == []
 
     @staticmethod
     def test_get_by_workflow_execution_maps_real_rows_to_domain(
@@ -625,7 +812,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
     ) -> None:
         repo = _repository(monkeypatch, sqlite_session_factory)
         repo.save(_sqlalchemy_workflow_node_execution_repository_execution(inputs={"input": 1}, outputs={"output": 2}))
-        domains = repo.get_by_workflow_execution("run-1", OrderConfig(order_by=["index"], order_direction="asc"))
+        domains = repo.get_by_workflow_execution("run-1")
         assert len(domains) == 1
         assert domains[0].inputs == {"input": 1}
         assert domains[0].outputs == {"output": 2}
@@ -645,6 +832,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             user=user,
             app_id="app-1",
             triggered_from=_RepositoryTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=sqlite_session_factory),
         )
         writer.save_synchronously(
             _sqlalchemy_workflow_node_execution_repository_execution(
@@ -666,6 +854,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             user=user,
             app_id="app-1",
             triggered_from=_RepositoryTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=sqlite_session_factory),
         )
         source_reader = reader.for_workflow_tool("app-1")
         assert {node.id for node in reader.get_by_workflow_execution("run-1")} == {"finished"}
@@ -790,7 +979,7 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
         uploaded.id = "file-1"
         repo = _repository(monkeypatch, sqlite_session_factory)
         upload_file = Mock(return_value=uploaded)
-        monkeypatch.setattr(repo._file_service, "upload_file", upload_file)
+        monkeypatch.setattr(repo._files, "upload_file", upload_file)
 
         class Truncator:
             def truncate_variable_mapping(self, _value: Any) -> tuple[dict[str, bool], bool]:
@@ -801,11 +990,11 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
         assert result is not None
         assert result.truncated_value == {"truncated": True}
         upload_file.assert_called_once_with(
+            actor=repo._file_actor,
+            tenant_id="tenant-1",
             filename="node_execution_execution-1_inputs.json",
             content=b'{"value": 1}',
             mimetype="application/json",
-            user=repo._user,
-            tenant_id="tenant-1",
         )
         assert result.offload.file_id == "file-1"
         assert result.offload.type_ == ExecutionOffLoadType.INPUTS
@@ -1001,6 +1190,7 @@ class TestWorkflowNodeExecutionConflictHandlingCases:
             user=_workflow_node_execution_conflict_handling_account(),
             app_id="test-app-id",
             triggered_from=_workflow_node_execution_conflict_handling_WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=conflict_database.session_factory),
         )
 
     class TestWorkflowNodeExecutionConflictHandling:
@@ -1221,6 +1411,7 @@ class TestWorkflowNodeExecutionTruncationCases:
                 user=mock_user(),
                 app_id="test-app-id",
                 triggered_from=_workflow_node_execution_truncation_WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                files=build_file_service(session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)),
             )
             with repository._session_factory() as session:
                 assert isinstance(session, Session)
@@ -1310,3 +1501,101 @@ class TestWorkflowNodeExecutionTruncationCases:
             assert model.inputs_truncated is False
             assert model.outputs_truncated is False
             assert model.process_data_truncated is False
+
+
+def test_get_by_workflow_run_filters_tenant_app_trigger_and_paused(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    repo = _repository(monkeypatch, sqlite_session_factory)
+    repo.save(_execution(execution_id="two", node_execution_id="node-two", index=2))
+    repo.save(_execution(execution_id="one", node_execution_id="node-one", index=1))
+    repo.save(
+        _execution(
+            execution_id="paused",
+            node_execution_id="node-paused",
+            index=3,
+            status=WorkflowNodeExecutionStatus.PAUSED,
+        )
+    )
+    _repository(monkeypatch, sqlite_session_factory, tenant_id="tenant-2").save(
+        _execution(execution_id="foreign-tenant", node_execution_id="foreign-tenant")
+    )
+    _repository(monkeypatch, sqlite_session_factory, app_id="app-2").save(
+        _execution(execution_id="foreign-app", node_execution_id="foreign-app")
+    )
+    _repository(
+        monkeypatch,
+        sqlite_session_factory,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+    ).save(_execution(execution_id="single-step", node_execution_id="single-step"))
+
+    models = repo.get_db_models_by_workflow_run("run-1")
+    assert {model.id for model in models} == {"two", "one"}
+    assert set(repo._node_execution_cache) >= {"node-one", "node-two"}
+    assert repo.get_db_models_by_workflow_run("missing-run") == []
+    no_app_repo = _repository(monkeypatch, sqlite_session_factory, app_id=None)
+    assert no_app_repo.get_db_models_by_workflow_run("missing-run") == []
+
+
+def test_save_execution_data_locks_reference_hidden_by_truncation(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    repo = _repository(monkeypatch, sqlite_session_factory)
+    execution = _execution(inputs={"value": "before"})
+    repo.save(execution)
+    missing_file_id = "missing-upload"
+    execution.inputs = {
+        "large": "value",
+        "file": {
+            "transfer_method": "local_file",
+            "reference": build_file_reference(record_id=missing_file_id),
+        },
+    }
+    offload = WorkflowNodeExecutionOffload(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        node_execution_id=execution.id,
+        type_=ExecutionOffLoadType.INPUTS,
+        file_id="offload-file",
+    )
+    result = _InputsOutputsTruncationResult(truncated_value={"large": "truncated"}, offload=offload)
+    monkeypatch.setattr(repo, "_truncate_and_upload", lambda values, *_args: result if values else None)
+    with sqlite_session_factory.begin() as session:
+        session.add(make_upload_file(file_id="offload-file", tenant_id="tenant-1"))
+
+    with pytest.raises(UploadFileReferenceNotFoundError) as error:
+        repo._save_execution_data(execution)
+
+    assert error.value.missing_file_ids == (missing_file_id,)
+
+
+def test_save_many_persists_agent_tool_file_output(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    tool_file = ToolFile(
+        user_id="user-1",
+        tenant_id="tenant-1",
+        conversation_id=None,
+        file_key="tool-output/report.pdf",
+        mimetype="application/pdf",
+        name="report.pdf",
+        size=42,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(tool_file)
+
+    output = {
+        "report": {
+            "transfer_method": "tool_file",
+            "reference": build_file_reference(record_id=tool_file.id),
+        }
+    }
+    execution = _execution(outputs=output)
+
+    _repository(monkeypatch, sqlite_session_factory).save_many([execution])
+
+    with sqlite_session_factory() as session:
+        persisted = session.get(WorkflowNodeExecutionModel, execution.id)
+        assert persisted is not None
+        assert persisted.outputs_dict == output

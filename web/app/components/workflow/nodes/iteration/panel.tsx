@@ -1,6 +1,6 @@
-import type { FC } from 'react'
 import type { IterationNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import {
   NumberField,
@@ -28,7 +28,7 @@ import {
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { ErrorHandleMode } from '@/app/components/workflow/types'
@@ -40,7 +40,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.iteration'
 
-const Panel: FC<NodePanelProps<IterationNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<IterationNodeType>) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowLogic'])
   const maxParallelismLabel = t(($) => $[`${i18nPrefix}.MaxParallelismTitle`], {
     ns: 'workflowLogic',
@@ -85,11 +85,7 @@ const Panel: FC<NodePanelProps<IterationNodeType>> = ({ id, data }) => {
         <Field
           title={t(($) => $[`${i18nPrefix}.input`], { ns: 'workflow' })}
           required
-          operations={
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary capitalize">
-              Array
-            </div>
-          }
+          operations={<Badge size="xs">Array</Badge>}
         >
           <VarReferencePicker
             readonly={readOnly}
@@ -106,11 +102,7 @@ const Panel: FC<NodePanelProps<IterationNodeType>> = ({ id, data }) => {
         <Field
           title={t(($) => $[`${i18nPrefix}.output`], { ns: 'workflow' })}
           required
-          operations={
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary capitalize">
-              Array
-            </div>
-          }
+          operations={<Badge size="xs">Array</Badge>}
         >
           <VarReferencePicker
             readonly={readOnly}
@@ -235,4 +227,4 @@ const Panel: FC<NodePanelProps<IterationNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

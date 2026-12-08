@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { SelectItem } from './form-input-item.helpers'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -14,7 +14,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiLoader4Line } from '@remixicon/react'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 
@@ -29,13 +28,13 @@ type MultiSelectFieldProps = {
 }
 
 const LoadingIndicator = () => (
-  <RiLoader4Line
-    className="mr-1 size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
+  <span
     aria-hidden="true"
+    className="me-1 i-ri-loader-4-line size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
   />
 )
 
-export const MultiSelectField: FC<MultiSelectFieldProps> = ({
+export const MultiSelectField = ({
   disabled,
   isLoading = false,
   items,
@@ -43,9 +42,9 @@ export const MultiSelectField: FC<MultiSelectFieldProps> = ({
   placeholder,
   selectedLabel,
   value,
-}) => {
+}: MultiSelectFieldProps) => {
   const textClassName = cn(
-    'block truncate text-left system-sm-regular',
+    'block truncate text-start system-sm-regular',
     isLoading
       ? 'text-components-input-text-placeholder'
       : value.length > 0
@@ -76,7 +75,7 @@ export const MultiSelectField: FC<MultiSelectFieldProps> = ({
                   <DifySelectItem
                     key={item.value}
                     value={item.value}
-                    className="h-auto py-2 pr-9 pl-3"
+                    className="h-auto py-2 ps-3 pe-9"
                   >
                     <div className="flex min-w-0 items-center">
                       {item.icon && (
@@ -85,7 +84,7 @@ export const MultiSelectField: FC<MultiSelectFieldProps> = ({
                           alt=""
                           width={16}
                           height={16}
-                          className="mr-2 size-4 shrink-0"
+                          className="me-2 size-4 shrink-0"
                         />
                       )}
                       <SelectItemText>{item.name}</SelectItemText>
@@ -109,12 +108,12 @@ type JsonEditorFieldProps = {
   value: string
 }
 
-export const JsonEditorField: FC<JsonEditorFieldProps> = ({
+export const JsonEditorField = ({
   onChange,
   placeholder,
   value,
   readOnly,
-}) => {
+}: JsonEditorFieldProps) => {
   return (
     <div className="mt-1 w-full">
       <CodeEditor

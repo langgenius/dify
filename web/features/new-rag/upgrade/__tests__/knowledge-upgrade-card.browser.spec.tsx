@@ -1,33 +1,21 @@
 import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { KnowledgeUpgrade } from '../knowledge-upgrade-context-value'
-import type { consoleClient } from '@/service/console'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { setupFakeApi } from '@/test/fake-api'
 import { upgradeDataset, upgradeJob } from '@/test/new-rag-upgrade'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { KnowledgeUpgradeCard } from '../knowledge-upgrade-card'
 import { KnowledgeUpgradeProvider } from '../knowledge-upgrade-context'
 import { useKnowledgeUpgrade } from '../knowledge-upgrade-context-value'
 
-const api = vi.hoisted(() => ({
-  status: vi.fn<typeof consoleClient.datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get>(),
-}))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get': api.status,
-    }),
-  }
-})
-
+// The upgrade status contract addresses datasets by UUID.
+const datasetId = '3f0b6c8e-2a4d-4e8f-9b1a-7c5d2e6f8a90'
 const job: KnowledgeFsUpgradeJobResponse = {
   ...upgradeJob,
+  old_dataset_id: datasetId,
   completed_documents: 12,
   completed_sources: 1,
   new_control_space_id: 'space-1',
@@ -38,7 +26,14 @@ const job: KnowledgeFsUpgradeJobResponse = {
 }
 const upgrade: KnowledgeUpgrade = {
   canRetry: false,
-  dataset: { ...upgradeDataset, app_count: 2, description: 'Support articles', document_count: 52 },
+  dataset: {
+    ...upgradeDataset,
+    id: datasetId,
+    app_count: 2,
+    description: 'Support articles',
+    document_count: 52,
+    tags: [{ id: 'tag-1', name: 'Support', type: 'knowledge' }],
+  },
   job,
 }
 async function renderCard(value = upgrade) {
@@ -73,10 +68,18 @@ function PollingOwner() {
   )
 }
 
-beforeEach(async ({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
+const fake = setupFakeApi(() => ({
+  console: {
+    datasets: {
+      byDatasetId: {
+        knowledgeFsUpgrades: { byJobId: { get: () => new Promise(() => {}) } },
+      },
+    },
+  },
+}))
+
+beforeEach(async () => {
   await page.viewport(640, 600)
-  api.status.mockReset().mockImplementation(() => new Promise(() => {}))
   // Only the query polling interval is controlled; browser input and rendering stay real.
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
 })
@@ -84,7 +87,9 @@ afterEach(() => vi.useRealTimers())
 
 it('replaces live progress with the completed total and a usable knowledge link after polling settles', async () => {
   const response = createDeferred<KnowledgeFsUpgradeJobResponse>()
-  api.status.mockReturnValue(response.promise)
+  fake.console.datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get.mockReturnValue(
+    response.promise,
+  )
   const { wrapper: QueryProvider } = createConsoleQueryWrapper()
   await render(
     <QueryProvider>
@@ -98,13 +103,28 @@ it('replaces live progress with the completed total and a usable knowledge link 
     .element(page.getByText('knowledgeUpgrade.upgrade.statusUpgrading', { exact: true }))
     .toBeVisible()
   await vi.advanceTimersByTimeAsync(2000)
-  await expect.poll(() => api.status.mock.calls.length).toBe(1)
+  await expect
+    .poll(() => fake.console.datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get.mock.calls.length)
+    .toBe(1)
   response.resolve({ ...job, completed_documents: 52, stage: 'completed', status: 'succeeded' })
 
   const link = page.getByRole('link', { name: 'Support knowledge', exact: true })
   await expect.element(link).toBeVisible()
   await expect.element(link).toHaveAttribute('href', '/datasets/new/space-1')
-  await expect.element(link.getByLabelText('knowledgeSpace.documents: 52')).toBeVisible()
+  const completedTotal = page.getByLabelText('knowledgeSpace.documents: 52')
+  await expect.element(completedTotal).toBeVisible()
+  const totalRect = completedTotal.element().getBoundingClientRect()
+  const totalTarget = document.elementFromPoint(
+    totalRect.left + totalRect.width / 2,
+    totalRect.top + totalRect.height / 2,
+  )
+  expect(link.element().contains(totalTarget)).toBe(true)
+  const tagRect = page.getByText('Support', { exact: true }).element().getBoundingClientRect()
+  const tagTarget = document.elementFromPoint(
+    tagRect.left + tagRect.width / 2,
+    tagRect.top + tagRect.height / 2,
+  )
+  expect(link.element().contains(tagTarget)).toBe(true)
   await expect
     .element(page.getByText('knowledgeUpgrade.upgrade.statusUpgrading', { exact: true }))
     .not.toBeInTheDocument()
@@ -128,7 +148,7 @@ it.each(['failed', 'succeeded'] as const)(
     })
     await expect.element(page.getByLabelText('knowledgeSpace.documents: 52')).toBeVisible()
     await vi.advanceTimersByTimeAsync(4000)
-    expect(api.status).not.toHaveBeenCalled()
+    expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.byJobId.get).not.toHaveBeenCalled()
   },
 )
 

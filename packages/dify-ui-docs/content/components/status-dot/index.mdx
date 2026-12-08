@@ -1,0 +1,61 @@
+---
+title: Status Dot
+description: A decorative dot that marks a status beside its visible text.
+---
+
+import { StatusDotHeroDemo } from './demos/hero'
+import { StatusDotSizesDemo } from './demos/sizes'
+import { StatusDotSkeletonDemo } from './demos/skeleton'
+import { StatusDotStatusesDemo } from './demos/statuses'
+
+<Demo preview={<StatusDotHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Pair the dot with visible text**: `StatusDot` is always hidden from assistive technology and accepts no ARIA props or role. The text next to it carries the status for every user.
+- **Map the status, not the color**: `success`, `warning`, `error`, `normal` and `disabled` set the fill, border and glow together for both themes. Do not recolor the dot with classes.
+- **Keep announcements with the feature**: A status that changes while the user watches is announced by the feature's live region or status owner, not by the dot.
+- **Show a skeleton while the status loads**: `StatusDotSkeleton` takes the same size and stays decorative. Keep a text label such as "Checking" beside it; any pulse comes from the caller.
+
+## Anatomy
+
+```tsx
+import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
+```
+
+```tsx
+<StatusDot />
+<StatusDotSkeleton />
+```
+
+## Examples
+
+### Statuses
+
+Five statuses cover run results and availability. Each row keeps its label next to the dot.
+
+<Demo preview={<StatusDotStatusesDemo />}>
+  <include meta='title="statuses.tsx"'>./demos/statuses.tsx</include>
+</Demo>
+
+### Sizes
+
+`small` (6px) suits extra-small text, and `medium` (8px, the default) suits regular labels.
+
+<Demo preview={<StatusDotSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### Skeleton
+
+`StatusDotSkeleton` holds the place of a dot while the status loads, and the label says so. The pulse is a caller class that stops when the user prefers reduced motion.
+
+<Demo preview={<StatusDotSkeletonDemo />}>
+  <include meta='title="skeleton.tsx"'>./demos/skeleton.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="status-dot" />

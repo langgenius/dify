@@ -1,6 +1,6 @@
-import type { FC, ReactNode } from 'react'
-import type { CodeBasedExtensionItem } from '@/models/common'
+import type { ReactNode } from 'react'
 import type { ModerationConfig, ModerationContentConfig } from '@/models/debug'
+import type { CodeBasedExtensionItem } from '@/service/console/code-based-extension-query'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -28,8 +28,8 @@ import {
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import { codeBasedExtensionsQueryOptions } from '@/features/code-based-extension/query'
 import { LanguagesSupported } from '@/i18n/language'
+import { codeBasedExtensionsQueryOptions } from '@/service/console/code-based-extension-query'
 import FormGeneration from './form-generation'
 import ModerationContent from './moderation-content'
 
@@ -65,7 +65,7 @@ type ModerationSettingModalProps = {
   onSave: (moderationConfig: ModerationConfig) => void
 }
 
-const ModerationSettingModal: FC<ModerationSettingModalProps> = ({ data, onSave }) => {
+const ModerationSettingModal = ({ data, onSave }: ModerationSettingModalProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'navigation'])
   const docLink = useDocLink()
   const locale = useLocale()
@@ -343,7 +343,7 @@ const ModerationSettingModal: FC<ModerationSettingModalProps> = ({ data, onSave 
                   type="button"
                   key={provider.key}
                   className={cn(
-                    'flex min-h-17 flex-col items-start justify-center gap-1.5 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-start text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                    'flex min-h-17 flex-col items-start justify-center gap-1.5 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-start text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                     localeData.type !== provider.key &&
                       'hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                     localeData.type === provider.key &&
@@ -372,7 +372,7 @@ const ModerationSettingModal: FC<ModerationSettingModalProps> = ({ data, onSave 
                     })}
                     <button
                       type="button"
-                      className="cursor-pointer text-text-accent"
+                      className="text-text-accent"
                       onClick={handleOpenSettingsModal}
                     >
                       &nbsp;

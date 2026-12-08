@@ -4,7 +4,7 @@ import type { ToolCategory } from '@/app/components/integrations/routes'
 import type { ToolsContentInset } from '@/app/components/tools/content-inset'
 import type { Collection } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
@@ -31,7 +31,8 @@ import {
 } from '@/app/components/tools/utils/query-select'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
-import { useCheckInstalled, useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { useToolProviderCategory } from './hooks/use-tool-provider-category'
 import ToolProviderCreateAction from './tool-provider-create-action'
 import { ToolProviderToolbar } from './tool-provider-toolbar'
@@ -98,7 +99,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
       select: selectToolsWithProvider,
     }),
   )
-  const { refetch: refetchMcpTools } = allToolProvidersQuery
   const activeToolsQuery =
     activeTab === 'api'
       ? customToolsQuery
@@ -108,9 +108,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   const collectionList = activeToolsQuery.data ?? EMPTY_COLLECTIONS
   const isCollectionListLoading = activeToolsQuery.isLoading
   const refetch = activeToolsQuery.refetch
-  const refreshMcpTools = useCallback(async () => {
-    await refetchMcpTools()
-  }, [refetchMcpTools])
   const activeTabCollectionList = useMemo(() => {
     return collectionList.filter((collection) => collection.type === activeTab)
   }, [activeTab, collectionList])
@@ -148,11 +145,13 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   const currentProvider = useMemo<Collection | undefined>(() => {
     return filteredCollectionList.find((collection) => collection.id === currentProviderId)
   }, [currentProviderId, filteredCollectionList])
-  const { data: checkedInstalledData } = useCheckInstalled({
-    pluginIds: currentProvider?.plugin_id ? [currentProvider.plugin_id] : [],
-    enabled: !!currentProvider?.plugin_id,
-  })
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
+  const { data: checkedInstalledData } = useQuery(
+    installedPluginsByIdsQueryOptions({
+      pluginIds: currentProvider?.plugin_id ? [currentProvider.plugin_id] : [],
+      enabled: !!currentProvider?.plugin_id,
+    }),
+  )
+  const queryClient = useQueryClient()
   const currentPluginDetail = useMemo(() => {
     return checkedInstalledData?.plugins?.[0]
   }, [checkedInstalledData])
@@ -242,7 +241,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
               contentInset={contentInset}
               createdProviderId={createdMCPProviderId}
               showCreateCard={shouldShowMCPCreateCard}
-              onRefresh={refreshMcpTools}
               onCreatedProviderHandled={handleCreatedMCPProviderHandled}
             />
           )}
@@ -258,7 +256,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
       <PluginDetailPanel
         detail={currentPluginDetail}
         onUpdate={() => {
-          invalidateInstalledPluginList(PluginCategoryEnum.tool)
+          void invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
         }}
         onHide={() => setCurrentProviderId(undefined)}
         canDeletePlugin={canDeletePlugin}

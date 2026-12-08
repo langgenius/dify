@@ -8,10 +8,11 @@ from http import HTTPStatus
 from typing import Any, Final
 
 from flask_restx import Resource
-from werkzeug.exceptions import BadRequest, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
 from constants import HIDDEN_VALUE
 from constants.oauth_bearer import Scope
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACPermission
@@ -19,6 +20,8 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
     DraftNotFound,
+    EndUserAuthInTriggerWorkflow,
+    EndUserAuthInWorkflowTool,
     EnvVariableNotFound,
     NodeNotFound,
     RunNotFound,
@@ -69,11 +72,20 @@ from libs.external_api import error_responses
 from libs.helper import to_timestamp
 from models import App, AppMode
 from models.workflow import Workflow, WorkflowDataError, WorkflowRun
+from services.entities.upload_file import FileUploadActor
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
 from services.workflow.graph_diff import draft_token
+from services.workflow.tool_credentials import (
+    WorkflowToolEndUserAuthError,
+    WorkflowTriggerEndUserAuthError,
+)
 from services.workflow_run_service import WorkflowRunListArgs
 from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
@@ -105,6 +117,7 @@ def _require_run(ctx: Context, run_id: str) -> WorkflowRun:
 class AppRunListApi(Resource):
     @endpoint(
         op="get.run",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="List runs of a workflow or advanced-chat app, newest first",
         examples=(
@@ -147,6 +160,7 @@ class AppRunListApi(Resource):
 class AppRunDescribeApi(Resource):
     @endpoint(
         op="describe.run",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="One run: inputs, outputs, error, tokens and timing",
         examples=(Example(title="Read one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
@@ -162,6 +176,7 @@ class AppRunDescribeApi(Resource):
 class AppRunNodeListApi(Resource):
     @endpoint(
         op="get.run.node",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Each node step of a run, to find the one that failed",
         examples=(Example(title="Node steps of one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
@@ -181,6 +196,7 @@ class AppPublishApi(Resource):
     @error_responses(PaidPlanRequiredError, ServiceApiDisabled)
     @endpoint(
         op="publish.console_app",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Publish the draft as a new version and make the app use it",
         examples=(
@@ -203,8 +219,14 @@ class AppPublishApi(Resource):
                 marked_name=body.marked_name,
                 marked_comment=body.marked_comment,
             )
+        except WorkflowToolEndUserAuthError as exc:
+            raise EndUserAuthInWorkflowTool(str(exc)) from exc
+        except WorkflowTriggerEndUserAuthError as exc:
+            raise EndUserAuthInTriggerWorkflow(str(exc)) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
@@ -225,6 +247,7 @@ class AppPublishApi(Resource):
 class AppVersionListApi(Resource):
     @endpoint(
         op="get.console_app.version",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="List published versions, newest first",
         examples=(
@@ -267,6 +290,7 @@ class AppVersionListApi(Resource):
 class AppVersionRestoreApi(Resource):
     @endpoint(
         op="restore.console_app.version",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
         summary="Copy a published version into the draft; publish again to make it live",
@@ -330,6 +354,7 @@ def _patch_env(ctx: Context, *, upserts: list[VariableBase], deletions: list[str
 class AppEnvListApi(Resource):
     @endpoint(
         op="get.console_app.env",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Environment variables of the draft. Each has an id, which set and delete take, "
         "and a name, which nodes use. Secrets with a value are masked; empty secrets read as empty",
@@ -345,6 +370,7 @@ class AppEnvListApi(Resource):
 class AppEnvItemApi(Resource):
     @endpoint(
         op="set.console_app.env",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Add or replace one environment variable of the draft, keyed by its id from get console_app env, "
         "not its name. A new id (e.g. a fresh UUID) adds a variable. Others are left alone",
@@ -380,6 +406,7 @@ class AppEnvItemApi(Resource):
 
     @endpoint(
         op="delete.console_app.env",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Remove one environment variable from the draft, keyed by its id from get console_app env, "
         "not its name. Others are left alone",
@@ -411,11 +438,14 @@ def run_draft_node(
         raise BadRequest(str(exc)) from exc
     if Workflow.get_node_type_from_node_config(node) in CONTAINER_NODE_TYPES:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
+    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
+    tenant_id = ctx.workspace.id
     if files:
         end_read_transaction(ctx.session)
-    user_inputs = merge_files(inputs, files, ctx.caller)
+    user_inputs = merge_files(inputs, files, actor=actor, tenant_id=tenant_id)
     try:
         execution = workflow_service.run_draft_workflow_node(
+            knowledge_retrieval=application_services().knowledge.retrieval,
             app_model=ctx.app,
             draft_workflow=draft,
             node_id=node_id,
@@ -434,6 +464,7 @@ def run_draft_node(
 class WorkflowDraftNodeRunApi(Resource):
     @endpoint(
         op="test.node.workflow",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of a workflow draft, reusing what the last draft run saved",
         examples=(
@@ -455,6 +486,7 @@ class WorkflowDraftNodeRunApi(Resource):
 class AdvancedChatDraftNodeRunApi(Resource):
     @endpoint(
         op="test.node.advanced_chat",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of an advanced-chat draft, reusing what the last draft run saved",
         examples=(Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>", "query": "Hi"}),),

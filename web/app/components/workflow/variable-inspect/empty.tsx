@@ -1,8 +1,8 @@
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 
-const Empty: FC = () => {
+const Empty = () => {
   const { t } = useTranslation(['workflowDebug'])
   const docLink = useDocLink()
 
@@ -21,14 +21,13 @@ const Empty: FC = () => {
         <div className="system-xs-regular text-text-tertiary">
           {t(($) => $['debug.variableInspect.emptyTip'], { ns: 'workflowDebug' })}
         </div>
-        <a
-          className="cursor-pointer system-xs-regular text-text-accent"
+        <TextLink
+          className="system-xs-regular"
           href={docLink('/use-dify/debug/variable-inspect')}
           target="_blank"
-          rel="noopener noreferrer"
         >
           {t(($) => $['debug.variableInspect.emptyLink'], { ns: 'workflowDebug' })}
-        </a>
+        </TextLink>
       </div>
     </div>
   )

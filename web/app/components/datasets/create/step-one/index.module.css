@@ -27,18 +27,16 @@
 }
 
 .comingTag {
-  @apply flex items-center justify-center bg-white;
+  @apply flex items-center justify-center border border-divider-accent bg-components-panel-bg text-util-colors-indigo-indigo-600;
   position: absolute;
   right: 8px;
   top: -10px;
   padding: 1px 6px;
   height: 20px;
-  border: 1px solid #e0eaff;
   border-radius: 6px;
   font-weight: 500;
   font-size: 12px;
   line-height: 18px;
-  color: #444ce7;
 }
 
 .datasetIcon {

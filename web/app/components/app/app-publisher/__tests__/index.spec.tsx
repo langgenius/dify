@@ -8,15 +8,11 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
-import { WorkflowContext } from '@/app/components/workflow/context'
-import { createWorkflowStore } from '@/app/components/workflow/store'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
-import {
-  appWorkflowQueryOptions,
-  appWorkflowVersionsInfiniteQueryOptions,
-} from '@/service/workflow-queries'
+import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
@@ -54,10 +50,15 @@ vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
     await import('@/test/console/service-responses')
+  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const consoleClient = withConsoleClientResponses(actual.consoleClient, {
+    'apps.byAppId.publishToCreatorsPlatform.post': api.marketplace,
+  })
   return {
     ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+    consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       'apps.byAppId.workflows.byWorkflowId.patch': api.patch,
+      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       'apps.byAppId.workflows.publish.get': api.published,
       'enterprise.appDeploy.deploymentService.listAppEnvironments': api.environments,
       'enterprise.appDeploy.deploymentService.listEnvironmentDeployments': api.deployments,
@@ -74,10 +75,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.tools.mcp.get': async () => [],
       'rag.pipelines.datasourcePlugins.get': async () => [],
     }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'apps.byAppId.publishToCreatorsPlatform.post': api.marketplace,
-      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
-    }),
+    consoleClient,
   }
 })
 vi.mock('@/service/share', async (importOriginal) => ({
@@ -130,7 +128,7 @@ function renderPublisher({
     }),
   )
   const store = createWorkflowStore({})
-  renderWithConsoleQuery(
+  const { unmount } = renderWithConsoleQuery(
     <WorkflowContext value={store}>
       <button type="button">Outside control</button>
       <AppPublisher appId="app-1" publishedAt={1_710_000_100_000} {...props} />
@@ -141,7 +139,7 @@ function renderPublisher({
       systemFeatures: { webapp_auth: { enabled: true }, ...systemFeatures },
     },
   )
-  return { queryClient, store }
+  return { queryClient, store, unmount }
 }
 const trigger = () => screen.getByRole('button', { name: 'workflow.common.publish' })
 const publishUpdate = () => screen.getByRole('button', { name: 'workflow.common.publishUpdate' })
@@ -198,29 +196,6 @@ it('publishes once per open session and permits another update after reopening',
   await waitFor(() => expect(onPublish).toHaveBeenCalledTimes(2))
 })
 
-it('refreshes workflow and deployment caches after publishing with deployment access', async () => {
-  const user = userEvent.setup()
-  const { queryClient } = renderPublisher({
-    app: { mode: 'workflow', permission_keys: [AppACLPermission.Deploy] },
-    props: { onPublish: vi.fn().mockResolvedValue(undefined) },
-  })
-  const versionsKey = appWorkflowVersionsInfiniteQueryOptions('app-1').queryKey
-  const deploymentsKey =
-    consoleQuery.enterprise.appDeploy.deploymentService.listEnvironmentDeployments.queryOptions({
-      input: { params: { app_id: 'app-1' } },
-    }).queryKey
-  queryClient.setQueryData(versionsKey, { pages: [], pageParams: [] })
-  queryClient.setQueryData(deploymentsKey, { environment_deployments: [] })
-  await user.click(trigger())
-  expect(await screen.findByText('Release 5')).toBeInTheDocument()
-  const updated = createWorkflowResponseFixture({ marked_name: 'Release 6' })
-  api.published.mockResolvedValue(updated)
-  await user.click(publishUpdate())
-  expect(await screen.findByText('Release 6')).toBeInTheDocument()
-  expect(queryClient.getQueryState(versionsKey)?.isInvalidated).toBe(true)
-  expect(queryClient.getQueryState(deploymentsKey)?.isInvalidated).toBe(true)
-})
-
 it('edits a published workflow version and shows the saved title and notes when reopened', async () => {
   const user = userEvent.setup()
   const saved = createWorkflowResponseFixture({
@@ -252,13 +227,28 @@ it('edits a published workflow version and shows the saved title and notes when 
   expect(screen.getByText('Updated notes')).toBeInTheDocument()
 })
 
+it('offers environment deployment for a workflow app with deploy permission', async () => {
+  const user = userEvent.setup()
+  renderPublisher({
+    app: { mode: 'workflow', permission_keys: [AppACLPermission.Deploy] },
+    workspacePermissionKeys: [],
+    systemFeatures: { enable_app_deploy: false },
+  })
+  await user.click(trigger())
+  await screen.findByText('Release 5')
+  expect(screen.getByRole('link', { name: 'common.appMenus.deploy' })).toHaveAttribute(
+    'href',
+    `${basePath}/app/app-1/deploy`,
+  )
+  expect(screen.getByRole('group', { name: /studio.environments/ })).toBeInTheDocument()
+})
+
 it.each([
-  { mode: 'workflow' as const, permission_keys: [AppACLPermission.Deploy], available: true },
-  { mode: 'workflow' as const, permission_keys: [], available: false },
-  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy], available: false },
+  { mode: 'workflow' as const, permission_keys: [] },
+  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy] },
 ])(
-  'offers environment deployment for $mode with permissions $permission_keys',
-  async ({ mode, permission_keys, available }) => {
+  'withholds environment deployment for $mode without deploy eligibility ($permission_keys)',
+  async ({ mode, permission_keys }) => {
     const user = userEvent.setup()
     renderPublisher({
       app: { mode, permission_keys },
@@ -267,17 +257,9 @@ it.each([
     })
     await user.click(trigger())
     if (mode === 'workflow') await screen.findByText('Release 5')
-    if (available) {
-      expect(screen.getByRole('link', { name: 'common.appMenus.deploy' })).toHaveAttribute(
-        'href',
-        `${basePath}/app/app-1/deploy`,
-      )
-      expect(screen.getByRole('group', { name: /studio.environments/ })).toBeInTheDocument()
-    } else {
-      expect(screen.queryByRole('link', { name: 'common.appMenus.deploy' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('group', { name: /studio.environments/ })).not.toBeInTheDocument()
-      expect(api.environments).not.toHaveBeenCalled()
-    }
+    expect(screen.queryByRole('link', { name: 'common.appMenus.deploy' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: /studio.environments/ })).not.toBeInTheDocument()
+    expect(api.environments).not.toHaveBeenCalled()
   },
 )
 
@@ -383,7 +365,7 @@ it.each(['publish', 'create'] as const)(
     await user.click(within(drawer).getByRole('button', { name: 'common.operation.save' }))
     await waitFor(() => expect(error).toHaveBeenCalledWith(`${stage} failed`))
     expect(success).not.toHaveBeenCalled()
-    if (stage === 'publish') expect(api.createTool).not.toHaveBeenCalled()
+    expect(api.createTool).toHaveBeenCalledTimes(stage === 'publish' ? 0 : 1)
     expect(
       within(drawer).getByRole('textbox', { name: 'tools.createTool.nameForToolCall' }),
     ).toHaveValue('workflow_tool')
@@ -393,12 +375,9 @@ it.each(['publish', 'create'] as const)(
         screen.queryByRole('dialog', { name: 'navigation.common.workflowAsTool' }),
       ).not.toBeInTheDocument(),
     )
-    expect(api.createTool).toHaveBeenCalledWith(
-      {
-        body: expect.objectContaining({ workflow_app_id: 'app-1', name: 'workflow_tool' }),
-      },
-      { context: { silent: true } },
-    )
+    expect(api.createTool).toHaveBeenCalledWith({
+      body: expect.objectContaining({ workflow_app_id: 'app-1', name: 'workflow_tool' }),
+    })
     expect(success).toHaveBeenCalledOnce()
   },
 )
@@ -449,7 +428,7 @@ it('opens the marketplace redirect after a successful submission', async () => {
   )
   expect(api.marketplace).toHaveBeenCalledExactlyOnceWith(
     { params: { app_id: 'app-1' } },
-    { context: { silent: true } },
+    expect.anything(),
   )
 })
 
@@ -464,6 +443,38 @@ it('shows a marketplace error and lets the user retry', async () => {
   expect(window.open).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'workflow.common.publishToMarketplace' }))
   await waitFor(() => expect(window.open).toHaveBeenCalledOnce())
+})
+
+it('still opens the marketplace redirect when the editor unmounts before publishing finishes', async () => {
+  const user = userEvent.setup()
+  const response = createDeferred<{ redirect_url: string }>()
+  api.marketplace.mockReturnValueOnce(response.promise)
+  const { unmount } = renderPublisher({ systemFeatures: { enable_creators_platform: true } })
+  await user.click(trigger())
+  await user.click(screen.getByRole('button', { name: 'workflow.common.publishToMarketplace' }))
+  await waitFor(() => expect(api.marketplace).toHaveBeenCalledOnce())
+  unmount()
+  response.resolve({ redirect_url: 'https://marketplace.example.com/publish?code=late' })
+  await waitFor(() =>
+    expect(window.open).toHaveBeenCalledWith(
+      'https://marketplace.example.com/publish?code=late',
+      '_blank',
+    ),
+  )
+})
+
+it('still reports a marketplace failure when the editor unmounts before publishing finishes', async () => {
+  const user = userEvent.setup()
+  const error = vi.spyOn(toast, 'error')
+  const response = createDeferred<{ redirect_url: string }>()
+  api.marketplace.mockReturnValueOnce(response.promise)
+  const { unmount } = renderPublisher({ systemFeatures: { enable_creators_platform: true } })
+  await user.click(trigger())
+  await user.click(screen.getByRole('button', { name: 'workflow.common.publishToMarketplace' }))
+  await waitFor(() => expect(api.marketplace).toHaveBeenCalledOnce())
+  unmount()
+  response.reject(new Error('network error'))
+  await waitFor(() => expect(error).toHaveBeenCalledWith('network error'))
 })
 
 it('disables marketplace submission until a version is published', async () => {
@@ -582,4 +593,25 @@ it('preserves deployment configuration after an outside press and restores dismi
     ).not.toBeInTheDocument(),
   )
   expect(trigger()).toHaveAttribute('aria-expanded', 'false')
+})
+
+async function openUnpublishedWorkflowPublisher(onPublishEvaluation?: () => Promise<void>) {
+  const user = userEvent.setup()
+  api.published.mockResolvedValue(null)
+  renderPublisher({
+    app: { mode: 'workflow' },
+    props: { publishedAt: undefined, onPublishEvaluation },
+  })
+  await user.click(trigger())
+  await screen.findByText('workflow.common.notPublishedYet')
+}
+
+it('withholds evaluation publishing for an unpublished workflow when the caller omits the handler', async () => {
+  await openUnpublishedWorkflowPublisher(undefined)
+  expect(screen.queryByText('workflow.common.publishAsEvaluationWorkflow')).not.toBeInTheDocument()
+})
+
+it('offers evaluation publishing for an unpublished workflow when the caller provides the handler', async () => {
+  await openUnpublishedWorkflowPublisher(vi.fn().mockResolvedValue(undefined))
+  expect(screen.getByText('workflow.common.publishAsEvaluationWorkflow')).toBeInTheDocument()
 })

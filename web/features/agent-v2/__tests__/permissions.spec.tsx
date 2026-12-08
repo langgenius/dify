@@ -25,13 +25,13 @@ describe('Agent creation and package import permissions', () => {
         workspacePermissionKeys: canCreate ? [AgentPermission.Create] : [],
       })
       const key = consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey()
-      queryClient.setQueryData(key, {
-        ...queryClient.getQueryData(key),
+      queryClient.setQueryData(key, (current) => ({
+        ...current,
         agent: {
           default_permission_keys: hasImportPermission ? [AgentPermission.ImportExportDSL] : [],
           overrides: [],
         },
-      })
+      }))
       const { result } = renderHook(
         () => ({ canCreate: useCanCreateAgents(), canImport: useCanImportAgents() }),
         { wrapper },

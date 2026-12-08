@@ -28,7 +28,7 @@ export function ExternalApiDialogContent(props: ComponentProps<typeof ExternalAp
         {datasetBindings.length > 0 && (
           <div className="flex items-center system-xs-regular text-text-tertiary">
             {t(($) => $['editExternalAPIFormWarning.front'], { ns: 'dataset' })}
-            <span className="flex cursor-pointer items-center text-text-accent">
+            <span className="flex items-center text-text-accent">
               &nbsp;
               {datasetBindings.length}{' '}
               {t(($) => $['editExternalAPIFormWarning.end'], { ns: 'dataset' })}

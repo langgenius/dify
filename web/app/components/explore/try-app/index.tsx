@@ -1,13 +1,13 @@
 'use client'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
+import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { Suspense, useId, useRef } from 'react'
+import { lazy, memo, Suspense, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TrialAppAccessBoundary from '@/features/app-access-error/trial-boundary'
@@ -16,9 +16,10 @@ import AppInfo from './app-info'
 import Preview from './preview'
 import { TypeEnum } from './types'
 
-const App = React.lazy(() => import('./app'))
+const App = lazy(() => import('./app'))
 
-type Props = Readonly<{
+type Props = {
+  open?: boolean
   appId: RecommendedAppResponse['app_id']
   canTrial: RecommendedAppResponse['can_trial']
   categories?: RecommendedAppResponse['categories']
@@ -28,7 +29,7 @@ type Props = Readonly<{
   createButtonStepByStepTourTarget?: string
   onClose: () => void
   onCreate: () => void
-}>
+}
 
 function TryAppContent({
   appId,
@@ -41,7 +42,7 @@ function TryAppContent({
   onClose,
   onCreate,
   detailTabRef,
-}: Props & { detailTabRef: React.RefObject<HTMLButtonElement | null> }) {
+}: Props & { detailTabRef: RefObject<HTMLButtonElement | null> }) {
   const { t } = useTranslation(['common', 'explore'])
   const {
     data: appDetail,
@@ -111,11 +112,7 @@ function TryAppContent({
       <Tabs defaultValue={TypeEnum.DETAIL} className="flex h-full flex-col">
         <div className="flex shrink-0 ps-4 pe-10">
           <TabsList>
-            <TabsTab
-              ref={detailTabRef}
-              value={TypeEnum.DETAIL}
-              className="pt-2 data-active:border-util-colors-blue-brand-blue-brand-500"
-            >
+            <TabsTab ref={detailTabRef} value={TypeEnum.DETAIL} className="pt-2">
               <span className="system-md-semibold-uppercase">
                 {t(($) => $['tryApp.tabHeader.detail'], { ns: 'explore' })}
               </span>
@@ -124,13 +121,14 @@ function TryAppContent({
               <TabsTab
                 value={TypeEnum.TRY}
                 disabled={!appDetail || hasLoadError || agentLoading}
-                className="pt-2 data-active:border-util-colors-blue-brand-blue-brand-500"
+                className="pt-2"
               >
                 <span className="system-md-semibold-uppercase">
                   {t(($) => $['tryApp.tabHeader.try'], { ns: 'explore' })}
                 </span>
               </TabsTab>
             )}
+            <TabsIndicator />
           </TabsList>
         </div>
         <div className="mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -240,13 +238,13 @@ function TryAppContent({
   )
 }
 
-function TryApp(props: Props) {
+function TryApp({ open = true, ...props }: Props) {
   const detailTabRef = useRef<HTMLButtonElement>(null)
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) props.onClose()
       }}
       disablePointerDismissal
     >
@@ -262,4 +260,4 @@ function TryApp(props: Props) {
     </Dialog>
   )
 }
-export default React.memo(TryApp)
+export default memo(TryApp)

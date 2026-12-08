@@ -54,8 +54,8 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
   const {
     mutate: updateAppAutomaticIncludeWorkspaceMembers,
     isPending: isUpdatingAppAutomaticIncludeWorkspaceMembers,
-  } = useUpdateAppAutomaticIncludeWorkspaceMembers(appId)
-  const { mutate: updateAppUserAccessSettings } = useUpdateAppUserAccessSettings(appId)
+  } = useUpdateAppAutomaticIncludeWorkspaceMembers()
+  const { mutate: updateAppUserAccessSettings } = useUpdateAppUserAccessSettings()
   const {
     mutate: removeAppAccessPolicyMemberBindings,
     mutateAsync: removeAppAccessPolicyMemberBindingsAsync,
@@ -85,23 +85,32 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
 
       if (!nextValue) setCurrentPage(1)
       setOptimisticAutomaticIncludeWorkspaceMembers(nextValue)
-      updateAppAutomaticIncludeWorkspaceMembers(nextValue, {
-        onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
-        onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
-      })
+      updateAppAutomaticIncludeWorkspaceMembers(
+        {
+          params: { app_id: appId },
+          body: { automatic_include_workspace_members: nextValue },
+        },
+        {
+          onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+          onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+        },
+      )
     },
-    [automaticIncludeWorkspaceMembers, updateAppAutomaticIncludeWorkspaceMembers],
+    [appId, automaticIncludeWorkspaceMembers, updateAppAutomaticIncludeWorkspaceMembers],
   )
 
   const handleUserAccessPoliciesChange = useCallback(
     (accountId: string, accessPolicyIds: string[]) => {
       setUpdatingAccountId(accountId)
       updateAppUserAccessSettings(
-        { accountId, accessPolicyIds },
+        {
+          params: { app_id: appId, target_account_id: accountId },
+          body: { access_policy_ids: accessPolicyIds },
+        },
         { onSettled: () => setUpdatingAccountId(null) },
       )
     },
-    [updateAppUserAccessSettings],
+    [appId, updateAppUserAccessSettings],
   )
 
   const handleAddAccessSubject = useCallback(
@@ -116,7 +125,10 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
 
       setUpdatingAccountId(accountId)
       updateAppUserAccessSettings(
-        { accountId, accessPolicyIds },
+        {
+          params: { app_id: appId, target_account_id: accountId },
+          body: { access_policy_ids: accessPolicyIds },
+        },
         {
           onSuccess: () => setCurrentPage(lastPageAfterAdd),
           onSettled: () => setUpdatingAccountId(null),
@@ -124,6 +136,7 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
       )
     },
     [
+      appId,
       appResourceWhitelist?.account_ids?.length,
       appUserAccessSettingsPagination?.total_count,
       automaticIncludeWorkspaceMembers,
@@ -202,7 +215,7 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
           {t(($) => $['accessRule.appDescription'], { ns: 'permission' })}
         </p>
       </header>
-      <div className="flex min-h-0 w-full max-w-240 flex-1 flex-col px-6 pt-8 pb-10 sm:pr-20 sm:pl-12.5">
+      <div className="flex min-h-0 w-full max-w-240 flex-1 flex-col px-6 pt-8 pb-10 sm:ps-12.5 sm:pe-20">
         <AccessRulesEditor
           className="min-h-0 w-full flex-1"
           rules={appAccessRules}

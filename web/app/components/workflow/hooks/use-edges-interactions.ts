@@ -2,7 +2,7 @@ import type { EdgeMouseHandler, OnEdgesChange } from 'reactflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import {
   applyConnectedHandleNodeData,
@@ -40,7 +40,7 @@ export const useEdgesInteractions = () => {
       if (
         clearEdgeMenuIfNeeded({
           contextMenuTarget: workflowStore.getState().contextMenuTarget,
-          edgeIds: [currentEdge!.id],
+          edgeIds: [currentEdge.id],
         })
       )
         workflowStore.setState({ contextMenuTarget: undefined })
@@ -54,20 +54,20 @@ export const useEdgesInteractions = () => {
     (_, edge) => {
       if (getNodesReadOnly()) return
 
-      const { edges, setEdges } = store.getState()
-      setEdges(updateEdgeHoverState(edges, edge.id, true))
+      const { edges } = store.getState()
+      collaborativeWorkflow.setEdges(updateEdgeHoverState(edges, edge.id, true), false)
     },
-    [getNodesReadOnly, store],
+    [collaborativeWorkflow, getNodesReadOnly, store],
   )
 
   const handleEdgeLeave = useCallback<EdgeMouseHandler>(
     (_, edge) => {
       if (getNodesReadOnly()) return
 
-      const { edges, setEdges } = store.getState()
-      setEdges(updateEdgeHoverState(edges, edge.id, false))
+      const { edges } = store.getState()
+      collaborativeWorkflow.setEdges(updateEdgeHoverState(edges, edge.id, false), false)
     },
-    [getNodesReadOnly, store],
+    [collaborativeWorkflow, getNodesReadOnly, store],
   )
 
   // The caller owns draft synchronization and history for the complete user action.

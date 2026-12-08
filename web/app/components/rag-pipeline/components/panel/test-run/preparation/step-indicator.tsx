@@ -1,6 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
+import { memo } from 'react'
 
 type Step = {
   label: string
@@ -49,4 +49,4 @@ const StepIndicator = ({ currentStep, steps }: StepIndicatorProps) => {
   )
 }
 
-export default React.memo(StepIndicator)
+export default memo(StepIndicator)

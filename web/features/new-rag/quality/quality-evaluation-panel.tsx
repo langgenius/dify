@@ -4,8 +4,10 @@ import type {
   KnowledgeFsQualityReplayEvidenceItem,
   KnowledgeFsQualityReplayResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { BadgeTone } from '@langgenius/dify-ui/badge'
 import type { RetrievalMode } from '../components/retrieval-mode-segmented-control'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -28,6 +30,7 @@ import {
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { v4 as uuid4 } from 'uuid'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -45,11 +48,11 @@ const goldenQuestionPageSize = 100
 const replayRefreshInterval = 1000
 const activeReplayStates = new Set<ReplayState>(['queued', 'running'])
 
-function evaluationStateClassName(state: ReplayState) {
-  if (state === 'passed') return 'border-state-success-solid text-text-success'
-  if (state === 'failed') return 'border-state-destructive-solid text-text-destructive'
-  if (state === 'canceled') return 'border-divider-deep text-text-tertiary'
-  return 'border-state-accent-solid text-text-accent'
+function evaluationStateTone(state: ReplayState): BadgeTone {
+  if (state === 'passed') return 'success'
+  if (state === 'failed') return 'destructive'
+  if (state === 'canceled') return 'neutral'
+  return 'accent'
 }
 
 function percent(value: number, locale: string) {
@@ -79,14 +82,9 @@ function keepLatestReplay(
 function EvaluationState({ state }: { state: ReplayState }) {
   const { t } = useTranslation(['knowledgeQuality'])
   return (
-    <span
-      className={cn(
-        'inline-flex w-fit items-center rounded-[5px] border bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase',
-        evaluationStateClassName(state),
-      )}
-    >
+    <Badge tone={evaluationStateTone(state)}>
       {t(($) => $[`qualityPage.evaluation.state.${state}`], { ns: 'knowledgeQuality' })}
-    </span>
+    </Badge>
   )
 }
 
@@ -150,7 +148,7 @@ export function EvaluationReport({
       <div className="flex h-6 items-center">
         <button
           type="button"
-          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onBack}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-4" />
@@ -226,7 +224,7 @@ export function EvaluationReport({
       <div className="mt-4 overflow-x-auto">
         <table
           aria-label={t(($) => $['qualityPage.evaluation.reportTitle'], { ns: 'knowledgeQuality' })}
-          className="w-full min-w-190 table-fixed border-collapse text-start"
+          className="w-full min-w-190 table-fixed border-collapse"
         >
           <colgroup>
             <col />
@@ -236,16 +234,16 @@ export function EvaluationReport({
           </colgroup>
           <thead>
             <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-              <th scope="col" className="pe-3 text-start font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
               </th>
-              <th scope="col" className="pe-3 text-start font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="pe-3 text-start font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.evaluation.evidenceHit'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="text-start font-medium">
+              <th scope="col">
                 {t(($) => $['qualityPage.evaluation.duration'], { ns: 'knowledgeQuality' })}
               </th>
             </tr>
@@ -255,10 +253,7 @@ export function EvaluationReport({
               const diff = item.result?.evidence_diff
               return (
                 <tr key={item.id} className="h-12 border-t border-divider-subtle">
-                  <th
-                    scope="row"
-                    className="truncate pe-3 text-start system-sm-medium text-text-primary"
-                  >
+                  <th scope="row" className="truncate pe-3 system-sm-medium text-text-primary">
                     {item.question}
                   </th>
                   <td className="pe-3">
@@ -398,16 +393,9 @@ function EvidenceDetailsContent({ item, runId }: { item: ReplayItem; runId: stri
               <section key={String(group.matched)} aria-label={group.title}>
                 <div className="mb-2 flex items-center gap-2">
                   <h3 className="system-sm-semibold text-text-primary">{group.title}</h3>
-                  <span
-                    className={cn(
-                      'inline-flex min-w-4 items-center justify-center rounded-[5px] border bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium',
-                      group.matched
-                        ? 'border-state-success-solid text-text-success'
-                        : 'border-state-destructive-solid text-text-destructive',
-                    )}
-                  >
+                  <Badge tone={group.matched ? 'success' : 'destructive'} size="xs">
                     {group.items.length}
-                  </span>
+                  </Badge>
                 </div>
                 {group.items.length === 0 ? (
                   <p className="rounded-lg border border-divider-subtle px-3 py-3 system-sm-regular text-text-tertiary">
@@ -495,7 +483,7 @@ function RunEvaluationDialog({
 }
 
 // The run evaluates every active question, so count across all pages before describing it.
-// Both the count and its pages sit under goldenQuestionQueriesKey, which mutations invalidate.
+// Both the count and its pages sit under goldenQuestions.get for the space, which mutations invalidate.
 function useActiveGoldenQuestionCount(knowledgeSpaceId: string) {
   const queryClient = useQueryClient()
   const pageOptions = (cursor?: string) =>
@@ -533,7 +521,6 @@ function RunEvaluationForm({
   const { t } = useTranslation(['knowledgeQuality'])
   const { space } = useKnowledgeSpace()
   const knowledgeSpaceId = space.control_space_id
-  const queryClient = useQueryClient()
   const [mode, setMode] = useState<RetrievalMode>('fast')
   const activeCountQuery = useActiveGoldenQuestionCount(knowledgeSpaceId)
   // A retry after an unknown outcome must replay the same operation, so the key stays bound to
@@ -541,7 +528,7 @@ function RunEvaluationForm({
   const submissionRef = useRef<{ idempotencyKey: string; mode: RetrievalMode }>(undefined)
   const createMutation = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
 
@@ -549,7 +536,7 @@ function RunEvaluationForm({
     const submission =
       submissionRef.current?.mode === mode
         ? submissionRef.current
-        : { idempotencyKey: crypto.randomUUID(), mode }
+        : { idempotencyKey: uuid4(), mode }
     submissionRef.current = submission
     try {
       const run = await createMutation.mutateAsync({
@@ -561,21 +548,6 @@ function RunEvaluationForm({
         params: { control_space_id: knowledgeSpaceId },
       })
       submissionRef.current = undefined
-      const detailOptions =
-        consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.byRunId.get.queryOptions(
-          {
-            context: { silent: true },
-            input: { params: { control_space_id: knowledgeSpaceId, run_id: run.id } },
-          },
-        )
-      queryClient.setQueryData(detailOptions.queryKey, (current) => keepLatestReplay(current, run))
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.get.key({
-          input: { params: { control_space_id: knowledgeSpaceId } },
-          type: 'infinite',
-        }),
-        refetchType: 'none',
-      })
       onClose()
       onRunStarted(run.id)
       toast.success(t(($) => $['qualityPage.evaluation.startedToast'], { ns: 'knowledgeQuality' }))
@@ -727,7 +699,7 @@ export function QualityEvaluationPanel({
           <div className="mt-2.5 overflow-x-auto pt-3">
             <table
               aria-label={t(($) => $['qualityPage.evaluationTab'], { ns: 'knowledgeQuality' })}
-              className="w-full min-w-185 table-fixed border-collapse text-start"
+              className="w-full min-w-185 table-fixed border-collapse"
             >
               <colgroup>
                 <col className="w-40.5" />
@@ -739,19 +711,19 @@ export function QualityEvaluationPanel({
               </colgroup>
               <thead>
                 <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.createdAt'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.modeLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.hitRate'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.progress'], { ns: 'knowledgeQuality' })}
                   </th>
                   <td />
@@ -760,10 +732,7 @@ export function QualityEvaluationPanel({
               <tbody>
                 {runs.map((run) => (
                   <tr key={run.id} className="h-12 border-t border-divider-subtle">
-                    <th
-                      scope="row"
-                      className="pe-3 text-start system-xs-regular font-normal text-text-secondary"
-                    >
+                    <th scope="row" className="pe-3 system-xs-regular text-text-secondary">
                       {formatQualityEvaluationCreatedAt(
                         run.created_at,
                         t(($) => $['retrievalTest.justNow'], { ns: 'knowledgeSpace' }),
