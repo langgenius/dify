@@ -16,11 +16,13 @@ import { startGatedModel } from '../../../support/gated-model.ts'
 import { createE2EResourceName } from '../../../support/naming.ts'
 
 Given(
-  'a published Chatflow repeats an Answer in a {string} with a controlled streaming model',
+  'a published Chatflow repeats a {string} Answer in a {string} with a controlled streaming model',
   { timeout: 360_000 },
-  async function (this: DifyWorld, container: string) {
+  async function (this: DifyWorld, template: string, container: string) {
     if (container !== 'Loop' && container !== 'Iteration')
       throw new Error(`Unknown container: ${container}`)
+    if (template !== 'simple' && template !== 'skipped outer value')
+      throw new Error(`Unknown Answer template: ${template}`)
     const client = this.getConsoleClient()
     const server = await getFakeModelServer()
     const model = await startGatedModel(server)
@@ -42,7 +44,7 @@ Given(
     this.createdAppIds.push(app.id)
     await client.apps.byAppId.workflows.draft.post({
       params: { app_id: app.id },
-      body: containerAnswerDraft(container),
+      body: containerAnswerDraft(container, template),
     })
     await client.apps.byAppId.workflows.publish.post({
       params: { app_id: app.id },
@@ -61,7 +63,7 @@ Then(
     const answer = this.getPage()
       .getByTestId('chat-answer-container')
       .last()
-      .getByTestId('basic-content-markdown')
+      .getByTestId('markdown-body')
     for (const gate of scenario.model.gates) {
       await expect
         .poll(() => gate.entered, {
@@ -101,11 +103,15 @@ Then(
     const expected = 'result: round-0 tail;\nresult: round-1 tail;\nresult: round-2 tail;\ndone'
     expect(chunks.map((event) => event.answer ?? '').join('')).toBe(expected)
     expect(events.slice(terminalIndex + 1).filter((event) => event.answer)).toEqual([])
-    expect(events.slice(0, terminalIndex).some((event) => event.answer?.includes('done'))).toBe(
-      true,
-    )
+    expect(
+      events
+        .slice(0, terminalIndex)
+        .filter((event) => event.event === 'message' || event.event === 'text_chunk')
+        .map((event) => event.answer ?? '')
+        .join(''),
+    ).toBe(expected)
     const answer = this.getPage().getByTestId('chat-answer-container').last()
-    await expect(answer.getByTestId('basic-content-markdown')).toHaveText(expected, {
+    await expect(answer.getByTestId('markdown-body')).toHaveText(expected, {
       useInnerText: true,
     })
     await expect(answer.getByRole('alert')).toHaveCount(0)

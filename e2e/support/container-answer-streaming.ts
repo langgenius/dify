@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { fakeModel } from './fake-model.ts'
 
 export type AnswerContainer = 'Loop' | 'Iteration'
+export type AnswerTemplate = 'simple' | 'skipped outer value'
 
 /** Script unique selected content with a separately gated first frame and tail. */
 export function scriptContainerReplies(server: LLMock) {
@@ -25,8 +26,12 @@ export type ContainerAnswerStreamingScenario = {
 }
 
 /** Build a published-chat fixture using ordinary nodes and a real model-plugin boundary. */
-export function containerAnswerDraft(container: AnswerContainer): SyncDraftWorkflowPayload {
+export function containerAnswerDraft(
+  container: AnswerContainer,
+  template: AnswerTemplate,
+): SyncDraftWorkflowPayload {
   const isLoop = container === 'Loop'
+  const skipsOuterValue = template === 'skipped outer value'
   const round = isLoop ? '{{#repeat.counter#}}' : '{{#repeat.item#}}'
   const node = (id: string, data: Record<string, unknown>, child = false) => ({
     id,
@@ -60,7 +65,14 @@ export function containerAnswerDraft(container: AnswerContainer): SyncDraftWorkf
       true,
     )
   const connections = [
-    ['start', 'repeat'],
+    ...(skipsOuterValue
+      ? [
+          ['start', 'choose-outer-value'],
+          ['choose-outer-value', 'outer-value', 'true'],
+          ['choose-outer-value', 'repeat', 'false'],
+          ['outer-value', 'repeat'],
+        ]
+      : [['start', 'repeat']]),
     ['repeat', 'root-answer'],
     ['body-start', 'producer'],
     ['producer', 'child-answer'],
@@ -70,6 +82,33 @@ export function containerAnswerDraft(container: AnswerContainer): SyncDraftWorkf
     graph: {
       nodes: [
         node('start', { type: 'start', variables: [] }),
+        ...(skipsOuterValue
+          ? [
+              node('choose-outer-value', {
+                type: 'if-else',
+                cases: [
+                  {
+                    case_id: 'true',
+                    logical_operator: 'and',
+                    conditions: [
+                      {
+                        id: 'unselected-branch',
+                        variable_selector: ['sys', 'query'],
+                        comparison_operator: 'is',
+                        value: 'take-the-unused-branch',
+                        varType: 'string',
+                      },
+                    ],
+                  },
+                ],
+              }),
+              node('outer-value', {
+                type: 'template-transform',
+                template: 'unselected-outer',
+                variables: [],
+              }),
+            ]
+          : []),
         node('repeat', {
           type: isLoop ? 'loop' : 'iteration',
           start_node_id: 'body-start',
@@ -93,7 +132,14 @@ export function containerAnswerDraft(container: AnswerContainer): SyncDraftWorkf
         }),
         node('body-start', { type: isLoop ? 'loop-start' : 'iteration-start' }, true),
         llm('producer'),
-        node('child-answer', { type: 'answer', answer: 'result: {{#producer.text#}};\n' }, true),
+        node(
+          'child-answer',
+          {
+            type: 'answer',
+            answer: `result: {{#producer.text#}}${skipsOuterValue ? '{{#outer-value.output#}}' : ''};\n`,
+          },
+          true,
+        ),
         ...(isLoop
           ? [
               node(
@@ -116,12 +162,12 @@ export function containerAnswerDraft(container: AnswerContainer): SyncDraftWorkf
           : []),
         node('root-answer', { type: 'answer', answer: 'done' }),
       ],
-      edges: connections.map(([source, target]) => ({
+      edges: connections.map(([source, target, sourceHandle = 'source']) => ({
         id: `${source}-${target}`,
         type: 'custom',
         source,
         target,
-        sourceHandle: 'source',
+        sourceHandle,
         targetHandle: 'target',
       })),
       viewport: { x: 0, y: 0, zoom: 1 },
