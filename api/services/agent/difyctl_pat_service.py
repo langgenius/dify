@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from enum import StrEnum
 
 import sqlalchemy as sa
 from sqlalchemy import select
@@ -27,7 +27,11 @@ from services.personal_access_token_service import (
 
 logger = logging.getLogger(__name__)
 
-AgentDifyctlPatHealth = Literal["active", "access_issue", "revoked"]
+
+class AgentDifyctlPatHealth(StrEnum):
+    ACTIVE = "active"
+    ACCESS_ISSUE = "access_issue"
+    REVOKED = "revoked"
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +224,7 @@ class AgentDifyctlPatService:
         if row is None:
             return AgentDifyctlPatStatus(
                 enabled=True,
-                status="revoked",
+                status=AgentDifyctlPatHealth.REVOKED,
                 secret_last_four=None,
                 last_used_at=None,
                 is_owner=False,
@@ -228,11 +232,11 @@ class AgentDifyctlPatService:
             )
 
         if row.revoked_at is not None:
-            health: AgentDifyctlPatHealth = "revoked"
+            health = AgentDifyctlPatHealth.REVOKED
         elif row.issuer_status != AccountStatus.ACTIVE or row.membership_id is None:
-            health = "access_issue"
+            health = AgentDifyctlPatHealth.ACCESS_ISSUE
         else:
-            health = "active"
+            health = AgentDifyctlPatHealth.ACTIVE
 
         return AgentDifyctlPatStatus(
             enabled=True,

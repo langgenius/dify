@@ -458,18 +458,6 @@ export const zAgentDebugConversationRefreshResponse = z.object({
 })
 
 /**
- * AgentDifyctlPatResponse
- */
-export const zAgentDifyctlPatResponse = z.object({
-  enabled: z.boolean(),
-  is_owner: z.boolean().nullish(),
-  issuer_name: z.string().nullish(),
-  last_used_at: z.iso.datetime().nullish(),
-  secret_last_four: z.string().nullish(),
-  status: z.enum(['access_issue', 'active', 'revoked']).nullish(),
-})
-
-/**
  * AgentArchivedError
  *
  * Archived agent cannot be modified.
@@ -1342,6 +1330,23 @@ export const zAgentConfigSkillInspectResponse = z.object({
   skill_md: zAgentConfigSkillMarkdownResponse,
   source: z.literal('config_skill_zip'),
   warnings: z.array(z.string()).optional(),
+})
+
+/**
+ * AgentDifyctlPatHealth
+ */
+export const zAgentDifyctlPatHealth = z.enum(['access_issue', 'active', 'revoked'])
+
+/**
+ * AgentDifyctlPatResponse
+ */
+export const zAgentDifyctlPatResponse = z.object({
+  enabled: z.boolean(),
+  is_owner: z.boolean().nullish(),
+  issuer_name: z.string().nullish(),
+  last_used_at: z.iso.datetime().nullish(),
+  secret_last_four: z.string().nullish(),
+  status: zAgentDifyctlPatHealth.nullish(),
 })
 
 /**

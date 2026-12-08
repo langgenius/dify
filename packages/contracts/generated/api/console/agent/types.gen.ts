@@ -440,7 +440,7 @@ export type AgentDifyctlPatResponse = {
   issuer_name?: string | null
   last_used_at?: string | null
   secret_last_four?: string | null
-  status?: 'access_issue' | 'active' | 'revoked' | null
+  status?: AgentDifyctlPatHealth | null
 }
 
 export type AgentArchivedError = ErrorResponse & {
@@ -1234,6 +1234,8 @@ export type AgentConfigSkillMarkdownResponse = {
   text: string
   truncated: boolean
 }
+
+export type AgentDifyctlPatHealth = 'access_issue' | 'active' | 'revoked'
 
 export type AgentFeatureToggleConfig = {
   enabled?: boolean

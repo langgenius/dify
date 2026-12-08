@@ -23205,6 +23205,12 @@ Stable Agent Soul reference to one normalized skill archive.
 | debug_conversation_id | string |  | Yes |
 | debug_conversation_message_count | integer |  | No |
 
+#### AgentDifyctlPatHealth
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentDifyctlPatHealth | string |  |  |
+
 #### AgentDifyctlPatResponse
 
 | Name | Type | Description | Required |
@@ -23214,7 +23220,7 @@ Stable Agent Soul reference to one normalized skill archive.
 | issuer_name | string |  | No |
 | last_used_at | string |  | No |
 | secret_last_four | string |  | No |
-| status | string, <br>**Available values:** "access_issue", "active", "revoked" |  | No |
+| status | [AgentDifyctlPatHealth](#agentdifyctlpathealth) |  | No |
 
 #### AgentEnvVariableConfig
 
