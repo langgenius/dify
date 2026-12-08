@@ -79,8 +79,8 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
-# Draft only: use the upstream ExternalWait implementation until a release contains it.
-graphon = { url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" }
+# Pre-release pin: include the container Answer streaming fixes from graphon#356.
+graphon = { url = "https://github.com/langgenius/graphon/archive/804a0a55539b105a73c715124f4bc841e00f1108.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }
