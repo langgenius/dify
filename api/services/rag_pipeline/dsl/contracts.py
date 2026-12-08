@@ -112,7 +112,8 @@ class PipelineImportWrite:
     """Everything one import writes, validated before the write transaction opens.
 
     ``icon`` is the icon of a knowledge base this import creates. ``knowledge_index_settings`` holds the
-    settings of each Knowledge Index node in graph order and is never empty.
+    settings of each Knowledge Index node in graph order and is never empty. A confirmed overwrite
+    sets ``replace_dataset_settings`` to replace the unpublished dataset's index configuration.
     """
 
     workspace_id: str
@@ -121,6 +122,7 @@ class PipelineImportWrite:
     expected_dataset_id: str | None = None
     dataset_name: str | None = None
     selected_icon: bool = False
+    replace_dataset_settings: bool = False
     metadata: PipelineMetadata
     icon: PipelineIcon
     workflow: PipelineWorkflowDsl

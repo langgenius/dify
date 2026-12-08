@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rbac import RBACPermission
 from models.dataset import Dataset, Pipeline
-from models.enums import PermissionEnum
+from models.enums import DatasetRuntimeMode, PermissionEnum
 from models.workflow import Workflow
 from services.enterprise.rbac_service import RBACService
 from services.rag_pipeline.dsl import adapters as dsl
@@ -193,6 +193,46 @@ def test_confirmation_blocks_a_second_request_until_the_first_commits(
         )
 
 
+@pytest.mark.usefixtures("pending_cache")
+def test_confirmed_overwrite_replaces_unpublished_dataset_index_settings(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.indexing_technique = "economy"
+        dataset.retrieval_model = {"search_method": "keyword_search", "top_k": 2}
+        dataset.chunk_structure = "text_model"
+
+    payload = dsl_payload("1.0.0")
+    spec = json.loads(payload["yaml_content"])
+    spec["workflow"]["graph"]["nodes"][0]["data"].update(
+        indexing_technique="high_quality",
+        embedding_model_provider="langgenius/openai/openai",
+        embedding_model="text-embedding-3",
+        retrieval_model={"search_method": "semantic_search", "top_k": 6},
+        chunk_structure="hierarchical_model",
+    )
+    pending = client.post(IMPORTS, json={**payload, "pipeline_id": PIPELINE, "yaml_content": json.dumps(spec)})
+    assert pending.status_code == 202, pending.get_json()
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        assert dataset.indexing_technique == "economy"
+        assert dataset.embedding_model is None
+
+    response = client.post(IMPORTS + "/" + pending.get_json()["id"] + "/confirm")
+    assert response.status_code == 200, response.get_json()
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        assert dataset.indexing_technique == "high_quality"
+        assert dataset.embedding_model == "text-embedding-3"
+        assert dataset.embedding_model_provider == "langgenius/openai/openai"
+        assert dataset.collection_binding_id is not None
+        assert dataset.retrieval_model["search_method"] == "semantic_search"
+        assert dataset.retrieval_model["top_k"] == 6
+        assert dataset.chunk_structure == "hierarchical_model"
+        assert dataset.runtime_mode == DatasetRuntimeMode.RAG_PIPELINE
+
+
 def test_confirmed_import_caches_declared_plugin_dependencies(
     client: FlaskClient, pending_cache: dict[str, str]
 ) -> None:
@@ -214,10 +254,15 @@ def test_confirmed_import_caches_declared_plugin_dependencies(
 
 
 @pytest.mark.parametrize("missing_draft", [False, True])
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.usefixtures("pending_cache")
 def test_import_into_published_pipeline_changes_only_draft_until_publication(
-    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], missing_draft: bool
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    missing_draft: bool,
+    confirm: bool,
 ) -> None:
-    payload = dsl_payload()
+    payload = dsl_payload("1.0.0" if confirm else "0.1.0")
     spec = json.loads(payload["yaml_content"])
     config = spec["workflow"]["graph"]["nodes"][0]["data"]
     config["keyword_number"] = 19
@@ -233,6 +278,9 @@ def test_import_into_published_pipeline_changes_only_draft_until_publication(
 
     config["keyword_number"] = 5
     response = client.post(IMPORTS, json={**payload, "pipeline_id": PIPELINE, "yaml_content": json.dumps(spec)})
+    if confirm:
+        assert response.status_code == 202, response.get_json()
+        response = client.post(IMPORTS + "/" + response.get_json()["id"] + "/confirm")
     assert response.status_code == 200, response.get_json()
     with sqlite_session_factory() as session:
         assert session.get_one(Pipeline, PIPELINE).workflow_id == active_id

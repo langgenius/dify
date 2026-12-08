@@ -176,6 +176,7 @@ class PipelineDslImportService:
                     expected_dataset_id=dataset_id,
                     dataset_name=pending.dataset_name,
                     icon=pending.icon,
+                    replace_dataset_settings=pending.target_pipeline_id is not None,
                 )
             except PipelineImportCommitUnknownError:
                 lease.pop_all()
@@ -264,6 +265,7 @@ class PipelineDslImportService:
             expected_dataset_id=expected_dataset_id,
             dataset_name=dataset_name,
             icon=icon,
+            replace_dataset_settings=False,
         )
 
     def _complete_import(
@@ -277,6 +279,7 @@ class PipelineDslImportService:
         expected_dataset_id: str | None,
         dataset_name: str | None,
         icon: DatasetIconChoice | None,
+        replace_dataset_settings: bool,
     ) -> ImportCompleted:
         """Validate the same document and persist its dependencies for direct and confirmed imports."""
         declared = self._dependencies.validate(dsl.dependencies)
@@ -287,6 +290,7 @@ class PipelineDslImportService:
             expected_dataset_id=expected_dataset_id,
             dataset_name=dataset_name,
             icon=icon,
+            replace_dataset_settings=replace_dataset_settings,
         )
         if declared:
             self._dependencies.remember(written.pipeline_id, declared)
@@ -309,6 +313,7 @@ class PipelineDslImportService:
         icon: DatasetIconChoice | None,
         expected_dataset_id: str | None,
         dataset_name: str | None,
+        replace_dataset_settings: bool,
     ) -> PipelineImportWritten:
         """Validate the document's parts and write them. ``icon`` None uses the document's icon."""
         metadata = dsl.metadata()
@@ -325,6 +330,7 @@ class PipelineDslImportService:
                 expected_dataset_id=expected_dataset_id,
                 dataset_name=dataset_name,
                 selected_icon=icon is not None,
+                replace_dataset_settings=replace_dataset_settings,
                 target_pipeline_id=target_pipeline_id,
                 metadata=metadata,
                 icon=metadata.icon

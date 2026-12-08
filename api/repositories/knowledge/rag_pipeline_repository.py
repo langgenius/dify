@@ -741,25 +741,27 @@ def _stage_dataset(
     upload_id: str | None,
     locked_files: set[str],
 ) -> Dataset:
-    """Apply one Knowledge Index configuration to a new or unpublished dataset."""
+    """Stage one node for a new or unpublished dataset. Creation and confirmed overwrites apply its full settings."""
+    configure_index = dataset is None or write.replace_dataset_settings
     if dataset is None:
         assert name is not None
         _require_name_fits(name, of="knowledge base")
         icon = _dataset_icon(write, upload_id, locked_files)
         _json(icon, refusal=InvalidPipelineDslError, part="rag_pipeline icon")
-        _require_fits("chunk_structure", settings.chunk_structure)
         dataset = Dataset(
             tenant_id=write.workspace_id,
             name=name,
             description=pipeline.description,
             icon_info=icon,
-            indexing_technique=IndexTechniqueType(settings.indexing_technique),
             created_by=write.account_id,
             maintainer=write.account_id,
-            retrieval_model=settings.retrieval_model,
-            runtime_mode=DatasetRuntimeMode.RAG_PIPELINE,
-            chunk_structure=settings.chunk_structure,
         )
+    if configure_index:
+        _require_fits("chunk_structure", settings.chunk_structure)
+        dataset.indexing_technique = IndexTechniqueType(settings.indexing_technique)
+        dataset.retrieval_model = settings.retrieval_model
+        dataset.runtime_mode = DatasetRuntimeMode.RAG_PIPELINE
+        dataset.chunk_structure = settings.chunk_structure
 
     match IndexTechniqueType(settings.indexing_technique):
         case IndexTechniqueType.HIGH_QUALITY:
