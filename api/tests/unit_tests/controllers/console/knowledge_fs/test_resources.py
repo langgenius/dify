@@ -5,7 +5,6 @@ import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from hashlib import sha256
 from http import HTTPStatus
 from inspect import unwrap
 from pathlib import Path
@@ -60,12 +59,10 @@ from models.enums import ApiTokenType
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType, KnowledgeFSControlSpaceState
 from models.model import ApiToken
 from services.enterprise.rbac_service import RBACService
-from services.knowledge_fs import source_edit_service
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceIntentConflictError
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
-    KnowledgeFSAtomicSourceUpdatePayload,
     KnowledgeFSNamespacePreviewJobResponse,
     KnowledgeFSNamespacePreviewPageResponse,
     KnowledgeFSOverviewBaseStatsResponse,
@@ -75,11 +72,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSQueryAdmissionResponse,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSQueryStreamCapabilityResponse,
-    KnowledgeFSSourceImportConfigurationPayload,
-    KnowledgeFSSourceResponse,
-    KnowledgeFSSourceSyncPolicyResponse,
-    KnowledgeFSSourceUpdatePayload,
-    KnowledgeFSSourceWorkflowResponse,
     KnowledgeFSSpaceCreatePayload,
     KnowledgeFSSpaceCreateResponse,
     KnowledgeFSStreamCapabilityPayload,
@@ -1284,41 +1276,6 @@ class TestKnowledgeFsProductControllersCases:
 _RAW_RESULT = object()
 
 
-def source_response(**overrides: object) -> KnowledgeFSSourceResponse:
-    return KnowledgeFSSourceResponse.model_validate(
-        {
-            "id": "source-1",
-            "created_at": datetime(2026, 1, 1, tzinfo=UTC),
-            "updated_at": datetime(2026, 1, 1, tzinfo=UTC),
-            "knowledge_space_id": "space-1",
-            "name": "Source",
-            "permission_scope": [],
-            "status": "active",
-            "metadata": {},
-            "type": "web",
-            "uri": "https://example.com",
-            "version": 1,
-            **overrides,
-        }
-    )
-
-
-def sync_policy_response(revision: int) -> KnowledgeFSSourceSyncPolicyResponse:
-    return KnowledgeFSSourceSyncPolicyResponse.model_validate(
-        {
-            "created_at": datetime(2026, 1, 1, tzinfo=UTC),
-            "enabled": True,
-            "expected_source_version": 1,
-            "id": "policy-1",
-            "knowledge_space_id": "space-1",
-            "mode": "interval",
-            "revision": revision,
-            "source_id": "source-1",
-            "updated_at": datetime(2026, 1, 1, tzinfo=UTC),
-        }
-    )
-
-
 def issued_capability() -> KnowledgeFSIssuedProductCapability:
     return KnowledgeFSIssuedProductCapability(
         token="capability-token",
@@ -1511,62 +1468,6 @@ _CONSOLE_DELEGATION_CASES = (
         "facade",
         "get_overview_health",
         {"control_space_id": "space-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSourcesApi,
-        console_resources.KnowledgeFSSpaceSourcesApi.get,
-        ("space-1",),
-        "facade",
-        "list_sources",
-        {"control_space_id": "space-1", "limit": 50},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSourcesApi,
-        console_resources.KnowledgeFSSpaceSourcesApi.post,
-        ("space-1",),
-        "facade",
-        "create_source",
-        {"control_space_id": "space-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSourceApi,
-        console_resources.KnowledgeFSSpaceSourceApi.get,
-        ("space-1", "source-1"),
-        "facade",
-        "get_source",
-        {"control_space_id": "space-1", "source_id": "source-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSourceApi,
-        console_resources.KnowledgeFSSpaceSourceApi.patch,
-        ("space-1", "source-1"),
-        "facade",
-        "update_source",
-        {"control_space_id": "space-1", "source_id": "source-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSourceApi,
-        console_resources.KnowledgeFSSpaceSourceApi.delete,
-        ("space-1", "source-1"),
-        "facade",
-        "delete_source",
-        {"control_space_id": "space-1", "source_id": "source-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSourceTestApi,
-        console_resources.KnowledgeFSSpaceSourceTestApi.post,
-        ("space-1", "source-1"),
-        "facade",
-        "test_source",
-        {"control_space_id": "space-1", "source_id": "source-1"},
-    ),
-    (
-        console_resources.KnowledgeFSSpaceSourceSyncApi,
-        console_resources.KnowledgeFSSpaceSourceSyncApi.post,
-        ("space-1", "source-1"),
-        "facade",
-        "sync_source",
-        {"control_space_id": "space-1", "source_id": "source-1"},
     ),
     (
         console_resources.KnowledgeFSSpaceSourceWorkflowImportApi,
@@ -1906,11 +1807,7 @@ class TestKnowledgeFsResourceDelegationCases:
         delegate_name: str,
         expected_fields: dict[str, object],
     ) -> None:
-        payload = (
-            KnowledgeFSSourceUpdatePayload(name="Renamed")
-            if class_name.__name__ == "KnowledgeFSSpaceSourceApi" and method_name.__name__ == "patch"
-            else _MembersPayload(members=("member-1",))
-        )
+        payload = _MembersPayload(members=("member-1",))
         delegate = Recorder(_RAW_RESULT)
         components = {name: FakeComponent() for name in ("application", "control_plane", "app_bindings", "facade")}
         components[component_name] = FakeComponent(**{delegate_name: delegate})
@@ -1939,12 +1836,7 @@ class TestKnowledgeFsResourceDelegationCases:
         for field_name, expected in expected_fields.items():
             assert call_fields[field_name] == expected
         if "payload" in call_fields:
-            if class_name.__name__ == "KnowledgeFSSpaceSourceApi" and method_name.__name__ == "patch":
-                forwarded = narrowed(call_fields["payload"], BaseModel)
-                source_update = narrowed(payload, KnowledgeFSSourceUpdatePayload)
-                assert forwarded.model_dump(exclude_none=True) == source_update.model_dump(exclude_none=True)
-            else:
-                assert call_fields["payload"] is payload
+            assert call_fields["payload"] is payload
         if "members" in call_fields:
             assert call_fields["members"] == ("member-1",)
         if "idempotency_key" in call_fields:
@@ -2034,354 +1926,6 @@ class TestKnowledgeFsResourceDelegationCases:
             )
         ]
         assert result is _RAW_RESULT
-
-    @staticmethod
-    def test_console_source_update_does_not_start_sync_before_resource_selection(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        facade = FakeComponent(update_source=Recorder(_RAW_RESULT))
-        runtime = FakeRuntime(facade=facade)
-        payload = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "expectedVersion": 3,
-                "status": "disabled",
-                "uri": "https://new.example.com",
-            }
-        )
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: runtime)
-        monkeypatch.setattr(console_resources, "_payload", lambda _: payload)
-        monkeypatch.setattr(console_resources, "dump_response", lambda _schema, raw: raw)
-        app = Flask(__name__)
-
-        with app.test_request_context("/", method="PATCH"):
-            result = _invoke(
-                console_resources.KnowledgeFSSpaceSourceApi,
-                console_resources.KnowledgeFSSpaceSourceApi.patch,
-                "space-1",
-                "source-1",
-            )
-
-        forwarded = narrowed(facade.update_source.last_call.kwargs["payload"], KnowledgeFSAtomicSourceUpdatePayload)
-        assert forwarded is not payload
-        assert forwarded.status == "disabled"
-        assert forwarded.sync_after_update is None
-        assert result is _RAW_RESULT
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        ("selection", "expected_import_kind"),
-        [
-            (
-                {"kind": "website_crawl", "sourceUrls": ["https://new.example.com/a"]},
-                "website-crawl-import",
-            ),
-            (
-                {
-                    "kind": "online_document",
-                    "items": [
-                        {
-                            "pageId": "page-1",
-                            "providerItemId": "provider-page-1",
-                            "type": "page",
-                            "workspaceId": "workspace-1",
-                        }
-                    ],
-                },
-                "online-document-import",
-            ),
-            (
-                {
-                    "kind": "online_drive",
-                    "items": [{"id": "file-1", "name": "Plan.pdf", "providerItemId": "provider-file-1"}],
-                },
-                "online-drive-import",
-            ),
-        ],
-    )
-    def test_console_source_update_commits_complete_edit_selection(
-        monkeypatch: pytest.MonkeyPatch,
-        selection: dict[str, object],
-        expected_import_kind: str,
-    ) -> None:
-        selection_kind = selection["kind"]
-        assert isinstance(selection_kind, str)
-        provider_kind = {"online_document": "online-document", "online_drive": "online-drive"}.get(selection_kind)
-        original = source_response(
-            metadata={"providerKind": provider_kind} if provider_kind is not None else {},
-            type="web" if selection_kind == "website_crawl" else "connector",
-            uri="https://old.example.com",
-        )
-        updated = source_response(sync_workflow=None)
-        facade = FakeComponent(
-            get_source=Recorder(results=[original, updated]),
-            update_source=Recorder(source_response(version=4)),
-        )
-        workflow = KnowledgeFSSourceWorkflowResponse.model_validate(
-            {
-                "checkpoint": "queued",
-                "created_at": datetime(2026, 1, 1, tzinfo=UTC),
-                "execution_attempts": 0,
-                "id": "workflow-1",
-                "knowledge_space_id": "space-1",
-                "kind": "source-import",
-                "max_execution_attempts": 3,
-                "progress_completed": 0,
-                "progress_failed": 0,
-                "progress_skipped": 0,
-                "state": "queued",
-                "updated_at": datetime(2026, 1, 1, tzinfo=UTC),
-            }
-        )
-        runtime = FakeRuntime(facade=facade)
-        payload = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "expectedVersion": 3,
-                "name": "Edited source",
-                "selection": selection,
-                "syncPolicy": {"enabled": True, "mode": "interval"},
-            }
-        )
-        commit = Recorder(workflow)
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: runtime)
-        monkeypatch.setattr(console_resources, "_payload", lambda _: payload)
-        monkeypatch.setattr(source_edit_service, "commit_source_import", commit)
-        monkeypatch.setattr(console_resources, "dump_response", lambda _schema, raw: raw)
-        app = Flask(__name__)
-
-        with app.test_request_context("/", method="PATCH"):
-            result = _invoke(
-                console_resources.KnowledgeFSSpaceSourceApi,
-                console_resources.KnowledgeFSSpaceSourceApi.patch,
-                "space-1",
-                "source-1",
-            )
-
-        assert facade.update_source.calls == []
-        source_payload = narrowed(commit.last_call.kwargs["source_update"], KnowledgeFSSourceImportConfigurationPayload)
-        assert source_payload.status == "disabled"
-        import_payload = narrowed(commit.last_call.kwargs["payload"], BaseModel)
-        assert import_payload.model_dump()["kind"] == expected_import_kind
-        assert commit.last_call.kwargs["idempotency_key"] == "source-edit:source-1:3"
-        assert updated.sync_workflow is workflow
-        assert result is updated
-
-    @staticmethod
-    def test_console_source_update_does_not_import_an_unchanged_complete_selection(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        source = source_response(
-            metadata={"crawled": {"https://example.com/a": {}}},
-            sync_policy=None,
-            type="web",
-            uri="https://example.com",
-            version=3,
-        )
-        facade = FakeComponent(
-            get_source=Recorder(source),
-            get_source_sync_policy=Recorder(sync_policy_response(revision=2)),
-            update_source=Recorder(source),
-            update_source_sync_policy=Recorder(),
-        )
-        runtime = FakeRuntime(facade=facade)
-        payload = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "selection": {"kind": "website_crawl", "sourceUrls": ["https://example.com/a"]},
-                "syncPolicy": {"enabled": True, "mode": "interval"},
-            }
-        )
-        commit = Recorder()
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: runtime)
-        monkeypatch.setattr(console_resources, "_payload", lambda _: payload)
-        monkeypatch.setattr(source_edit_service, "commit_source_import", commit)
-        monkeypatch.setattr(console_resources, "dump_response", lambda _schema, raw: raw)
-        app = Flask(__name__)
-
-        with app.test_request_context("/", method="PATCH"):
-            result = _invoke(
-                console_resources.KnowledgeFSSpaceSourceApi,
-                console_resources.KnowledgeFSSpaceSourceApi.patch,
-                "space-1",
-                "source-1",
-            )
-
-        assert len(facade.update_source.calls) == 1
-        assert commit.calls == []
-        assert facade.update_source_sync_policy.calls == []
-        command = narrowed(facade.update_source.last_call.kwargs["payload"], KnowledgeFSAtomicSourceUpdatePayload)
-        assert command.expected_version == 3
-        assert command.expected_policy_revision == 2
-        assert command.sync_policy is not None
-        assert command.sync_policy.mode == "interval"
-        assert result is source
-
-    @staticmethod
-    def test_source_edit_reimports_when_selection_adds_a_canonical_duplicate() -> None:
-        source = source_response(
-            metadata={"crawled": {"https://docs.dify.ai/a": {}}},
-            status="active",
-            type="web",
-            uri="https://docs.dify.ai",
-        )
-        payload = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "selection": {
-                    "kind": "website_crawl",
-                    "sourceUrls": [
-                        "https://docs.dify.ai/a/",
-                        "https://DOCS.dify.ai:443/a#section",
-                    ],
-                },
-                "syncPolicy": {"enabled": True, "mode": "interval"},
-            }
-        )
-
-        assert source_edit_service.source_edit_requires_import(source, payload) is True
-
-    @staticmethod
-    def test_source_edit_ignores_order_when_canonical_url_multiplicity_is_unchanged() -> None:
-        source = source_response(
-            metadata={
-                "crawled": {
-                    "https://docs.dify.ai/a/": {},
-                    "https://DOCS.dify.ai:443/a#stored": {},
-                }
-            },
-            status="active",
-            type="web",
-            uri="https://docs.dify.ai",
-        )
-        payload = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "selection": {
-                    "kind": "website_crawl",
-                    "sourceUrls": [
-                        "https://docs.dify.ai/a#selected",
-                        "https://docs.dify.ai/a/",
-                    ],
-                },
-                "syncPolicy": {"enabled": True, "mode": "interval"},
-            }
-        )
-
-        assert source_edit_service.source_edit_requires_import(source, payload) is False
-
-    @staticmethod
-    def test_source_edit_uses_latest_effective_website_selection_instead_of_stale_crawl_metadata() -> None:
-        source = source_response(
-            metadata={
-                "crawled": {"https://docs.dify.ai/old": {}},
-                "initialPreview": {"canonicalSourceUrls": ["https://docs.dify.ai/old"]},
-                "__knowledgeFsWebsiteSelection": {
-                    "sourceUrls": ["https://docs.dify.ai/current/"],
-                    "version": 1,
-                },
-            },
-            status="active",
-            type="web",
-            uri="https://docs.dify.ai",
-        )
-        unchanged = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "selection": {
-                    "kind": "website_crawl",
-                    "sourceUrls": ["https://DOCS.dify.ai:443/current#selected"],
-                },
-                "syncPolicy": {"enabled": True, "mode": "interval"},
-            }
-        )
-        changed = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "selection": {
-                    "kind": "website_crawl",
-                    "sourceUrls": ["https://docs.dify.ai/old"],
-                },
-                "syncPolicy": {"enabled": True, "mode": "interval"},
-            }
-        )
-
-        assert source_edit_service.source_edit_requires_import(source, unchanged) is False
-        assert source_edit_service.source_edit_requires_import(source, changed) is True
-
-    @staticmethod
-    def test_source_edit_reimports_an_unchanged_selection_when_source_is_in_error() -> None:
-        provider_item_id = '["workspace-a","page-a"]'
-        identity_hash = sha256(f"online-document\0{provider_item_id}".encode()).hexdigest()
-        source = source_response(
-            metadata={
-                "providerKind": "online-document",
-                "__knowledgeFsProviderSelection": {"identityHashes": [identity_hash]},
-            },
-            status="error",
-            type="connector",
-            uri="notion://connection-a",
-        )
-        payload = KnowledgeFSSourceUpdatePayload.model_validate(
-            {
-                "selection": {
-                    "kind": "online_document",
-                    "items": [
-                        {
-                            "pageId": "page-a",
-                            "providerItemId": provider_item_id,
-                            "type": "page",
-                            "workspaceId": "workspace-a",
-                        }
-                    ],
-                },
-                "syncPolicy": {"enabled": True, "mode": "interval"},
-            }
-        )
-
-        assert source_edit_service.source_edit_requires_import(source, payload) is True
-
-    @staticmethod
-    def test_console_source_update_applies_policy_without_creating_import_work(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        source = source_response(version=5, sync_policy=None)
-        policy = sync_policy_response(revision=3)
-        source.sync_policy = policy
-        facade = FakeComponent(
-            get_source=Recorder(source),
-            get_source_sync_policy=Recorder(sync_policy_response(revision=2)),
-            update_source=Recorder(source),
-            update_source_sync_policy=Recorder(),
-        )
-        runtime = FakeRuntime(facade=facade)
-        payload = KnowledgeFSSourceUpdatePayload.model_validate(
-            {"syncPolicy": {"customIntervalSeconds": 7200, "enabled": True, "mode": "custom"}}
-        )
-        commit = Recorder()
-        monkeypatch.setattr(console_resources, "_actor", lambda: ("account-1", "tenant-1"))
-        monkeypatch.setattr(console_resources, "_console_services", lambda: runtime)
-        monkeypatch.setattr(console_resources, "_payload", lambda _: payload)
-        monkeypatch.setattr(source_edit_service, "commit_source_import", commit)
-        monkeypatch.setattr(console_resources, "dump_response", lambda _schema, raw: raw)
-        app = Flask(__name__)
-
-        with app.test_request_context("/", method="PATCH"):
-            result = _invoke(
-                console_resources.KnowledgeFSSpaceSourceApi,
-                console_resources.KnowledgeFSSpaceSourceApi.patch,
-                "space-1",
-                "source-1",
-            )
-
-        assert len(facade.update_source.calls) == 1
-        assert commit.calls == []
-        assert facade.update_source_sync_policy.calls == []
-        policy_payload = narrowed(
-            facade.update_source.last_call.kwargs["payload"], KnowledgeFSAtomicSourceUpdatePayload
-        )
-        assert policy_payload.expected_policy_revision == 2
-        assert policy_payload.expected_version == 5
-        assert policy_payload.sync_policy is not None
-        assert policy_payload.sync_policy.custom_interval_seconds == 7200
-        assert source.sync_policy is policy
-        assert result is source
 
     @staticmethod
     def test_console_overview_stats_composes_kfs_metrics_with_dify_app_bindings(

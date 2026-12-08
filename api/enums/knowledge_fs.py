@@ -34,3 +34,29 @@ class KnowledgeFSStagedUploadStatus(StrEnum):
     FAILED = "failed"
     ABORTED = "aborted"
     EXPIRED = "expired"
+
+
+class KnowledgeFSSourceType(StrEnum):
+    """Where a source's content comes from."""
+
+    CONNECTOR = "connector"
+    OBJECT_STORAGE = "object-storage"
+    UPLOAD = "upload"
+    WEB = "web"
+
+
+class KnowledgeFSSourceStatus(StrEnum):
+    """Where a source stands: ``error`` means its last import or sync failed."""
+
+    ACTIVE = "active"
+    DISABLED = "disabled"
+    ERROR = "error"
+    SYNCING = "syncing"
+
+
+class KnowledgeFSSyncPolicyMode(StrEnum):
+    """When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval."""
+
+    MANUAL = "manual"
+    INTERVAL = "interval"
+    CUSTOM = "custom"

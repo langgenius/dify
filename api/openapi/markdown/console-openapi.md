@@ -12801,7 +12801,7 @@ Set the malware scan policy of an Agent Knowledge Base
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | Idempotency-Key | header | Stable key used to make the mutation safe to retry | Yes | string |
-| documents | query |  | No | string, <br>**Available values:** "cascade", "keep", <br>**Default:** cascade |
+| documents | query | Whether deleting a source deletes its documents too. | No | string, <br>**Available values:** "cascade", "keep", <br>**Default:** cascade |
 | control_space_id | path |  | Yes | string |
 | source_id | path |  | Yes | string |
 
@@ -34026,6 +34026,14 @@ The last stage a compilation job reached.
 | enabled | boolean |  | Yes |
 | mode | string, <br>**Available values:** "custom", "interval", "manual" | *Enum:* `"custom"`, `"interval"`, `"manual"` | Yes |
 
+#### KnowledgeFSDeletionMode
+
+Whether deleting a source deletes its documents too.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDeletionMode | string | Whether deleting a source deletes its documents too. |  |
+
 #### KnowledgeFSDocumentAvailabilityFailureStatus
 
 Why one document of a bulk availability change was left unchanged.
@@ -35696,11 +35704,35 @@ How deep a retrieval run searches a knowledge base.
 | ---- | ---- | ----------- | -------- |
 | session | [KnowledgeFSUploadSessionResponse](#knowledgefsuploadsessionresponse) |  | Yes |
 
+#### KnowledgeFSSourceAuthKind
+
+How a source connection proves itself to its provider.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceAuthKind | string | How a source connection proves itself to its provider. |  |
+
+#### KnowledgeFSSourceCapability
+
+What kind of content a source provider can import.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceCapability | string | What kind of content a source provider can import. |  |
+
+#### KnowledgeFSSourceConnectionAuthKind
+
+The ways a connection created from the console may prove itself; OAuth connections are made elsewhere.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceConnectionAuthKind | string | The ways a connection created from the console may prove itself; OAuth connections are made elsewhere. |  |
+
 #### KnowledgeFSSourceConnectionCreatePayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| authKind | string, <br>**Available values:** "api-key", "endpoint" | *Enum:* `"api-key"`, `"endpoint"` | Yes |
+| authKind | [KnowledgeFSSourceConnectionAuthKind](#knowledgefssourceconnectionauthkind) |  | Yes |
 | configuration | object |  | No |
 | credentials | object |  | Yes |
 | name | string |  | Yes |
@@ -35730,7 +35762,7 @@ How deep a retrieval run searches a knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| auth_kind | string, <br>**Available values:** "api-key", "endpoint", "oauth2" | *Enum:* `"api-key"`, `"endpoint"`, `"oauth2"` | Yes |
+| auth_kind | [KnowledgeFSSourceAuthKind](#knowledgefssourceauthkind) |  | Yes |
 | configuration | object |  | Yes |
 | created_at | dateTime |  | Yes |
 | error_code | string |  | No |
@@ -35740,9 +35772,15 @@ How deep a retrieval run searches a knowledge base.
 | name | string |  | Yes |
 | provider_id | string |  | Yes |
 | scopes | [ string ] |  | Yes |
-| status | string, <br>**Available values:** "active", "error", "expired", "provisioning", "revoked" | *Enum:* `"active"`, `"error"`, `"expired"`, `"provisioning"`, `"revoked"` | Yes |
+| status | [KnowledgeFSSourceConnectionStatus](#knowledgefssourceconnectionstatus) |  | Yes |
 | updated_at | dateTime |  | Yes |
 | version | integer |  | Yes |
+
+#### KnowledgeFSSourceConnectionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceConnectionStatus | string |  |  |
 
 #### KnowledgeFSSourceCrawlResponse
 
@@ -35766,8 +35804,8 @@ How deep a retrieval run searches a knowledge base.
 | metadata | object |  | No |
 | name | string |  | Yes |
 | permissionScope | [ string ] |  | No |
-| status | string, <br>**Available values:** "active", "disabled", "error", "syncing" |  | No |
-| type | string, <br>**Available values:** "connector", "object-storage", "upload", "web" | *Enum:* `"connector"`, `"object-storage"`, `"upload"`, `"web"` | Yes |
+| status | [KnowledgeFSSourceStatus](#knowledgefssourcestatus) |  | No |
+| type | [KnowledgeFSSourceType](#knowledgefssourcetype) |  | Yes |
 | uri | string |  | Yes |
 
 #### KnowledgeFSSourceCredentialTestResponse
@@ -35789,7 +35827,7 @@ How deep a retrieval run searches a knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| documents | string, <br>**Available values:** "cascade", "keep", <br>**Default:** cascade | *Enum:* `"cascade"`, `"keep"` | No |
+| documents | [KnowledgeFSDeletionMode](#knowledgefsdeletionmode) |  | No |
 
 #### KnowledgeFSSourceEditOnlineDocumentSelectionPayload
 
@@ -35819,6 +35857,20 @@ How deep a retrieval run searches a knowledge base.
 | ---- | ---- | ----------- | -------- |
 | kind | string |  | Yes |
 | sourceUrls | [ string ] |  | Yes |
+
+#### KnowledgeFSSourceFieldFormat
+
+How the console asks for a string setting: hidden as a password, or as a URI.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceFieldFormat | string | How the console asks for a string setting: hidden as a password, or as a URI. |  |
+
+#### KnowledgeFSSourceFieldType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceFieldType | string |  |  |
 
 #### KnowledgeFSSourceFileBucketResponse
 
@@ -35958,11 +36010,11 @@ How deep a retrieval run searches a knowledge base.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | description | string |  | No |
-| format | string, <br>**Available values:** "password", "uri" |  | No |
+| format | [KnowledgeFSSourceFieldFormat](#knowledgefssourcefieldformat) |  | No |
 | name | string |  | Yes |
 | required | boolean |  | Yes |
 | secret | boolean |  | Yes |
-| type | string, <br>**Available values:** "boolean", "integer", "string" | *Enum:* `"boolean"`, `"integer"`, `"string"` | Yes |
+| type | [KnowledgeFSSourceFieldType](#knowledgefssourcefieldtype) |  | Yes |
 
 #### KnowledgeFSSourceProviderListResponse
 
@@ -35974,9 +36026,9 @@ How deep a retrieval run searches a knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| auth_kinds | [ string, <br>**Available values:** "api-key", "endpoint", "oauth2" ] |  | Yes |
+| auth_kinds | [ [KnowledgeFSSourceAuthKind](#knowledgefssourceauthkind) ] |  | Yes |
 | available | boolean |  | Yes |
-| capabilities | [ string, <br>**Available values:** "online-document", "online-drive", "website-crawl" ] |  | Yes |
+| capabilities | [ [KnowledgeFSSourceCapability](#knowledgefssourcecapability) ] |  | Yes |
 | configuration | [ [KnowledgeFSSourceProviderFieldResponse](#knowledgefssourceproviderfieldresponse) ] |  | Yes |
 | display_name | string |  | Yes |
 | id | string |  | Yes |
@@ -35995,13 +36047,21 @@ How deep a retrieval run searches a knowledge base.
 | metadata | object |  | Yes |
 | name | string |  | Yes |
 | permission_scope | [ string ] |  | Yes |
-| status | string, <br>**Available values:** "active", "disabled", "error", "syncing" | *Enum:* `"active"`, `"disabled"`, `"error"`, `"syncing"` | Yes |
+| status | [KnowledgeFSSourceStatus](#knowledgefssourcestatus) |  | Yes |
 | sync_policy | [KnowledgeFSSourceSyncPolicyResponse](#knowledgefssourcesyncpolicyresponse) |  | No |
 | sync_workflow | [KnowledgeFSSourceWorkflowResponse](#knowledgefssourceworkflowresponse) |  | No |
-| type | string, <br>**Available values:** "connector", "object-storage", "upload", "web" | *Enum:* `"connector"`, `"object-storage"`, `"upload"`, `"web"` | Yes |
+| type | [KnowledgeFSSourceType](#knowledgefssourcetype) |  | Yes |
 | updated_at | dateTime |  | Yes |
 | uri | string |  | Yes |
 | version | integer |  | Yes |
+
+#### KnowledgeFSSourceStatus
+
+Where a source stands: ``error`` means its last import or sync failed.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceStatus | string | Where a source stands: ``error`` means its last import or sync failed. |  |
 
 #### KnowledgeFSSourceSyncPolicyPayload
 
@@ -36023,11 +36083,19 @@ How deep a retrieval run searches a knowledge base.
 | expected_source_version | integer |  | Yes |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| mode | string, <br>**Available values:** "custom", "interval", "manual" | *Enum:* `"custom"`, `"interval"`, `"manual"` | Yes |
+| mode | [KnowledgeFSSyncPolicyMode](#knowledgefssyncpolicymode) |  | Yes |
 | next_run_at | string |  | No |
 | revision | integer |  | Yes |
 | source_id | string |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSSourceType
+
+Where a source's content comes from.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceType | string | Where a source's content comes from. |  |
 
 #### KnowledgeFSSourceUpdatePayload
 
@@ -36038,7 +36106,7 @@ How deep a retrieval run searches a knowledge base.
 | name | string |  | No |
 | providerParameters | object |  | No |
 | selection | [KnowledgeFSSourceEditWebsiteSelectionPayload](#knowledgefssourceeditwebsiteselectionpayload)<br>[KnowledgeFSSourceEditOnlineDocumentSelectionPayload](#knowledgefssourceeditonlinedocumentselectionpayload)<br>[KnowledgeFSSourceEditOnlineDriveSelectionPayload](#knowledgefssourceeditonlinedriveselectionpayload) |  | No |
-| status | string, <br>**Available values:** "active", "disabled", "error", "syncing" |  | No |
+| status | [KnowledgeFSSourceStatus](#knowledgefssourcestatus) |  | No |
 | syncAfterUpdate | boolean |  | No |
 | syncPolicy | [KnowledgeFSSourceEditSyncPolicyPayload](#knowledgefssourceeditsyncpolicypayload) |  | No |
 | uri | string |  | No |
@@ -36239,6 +36307,14 @@ KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted``
 | operation_id | string |  | Yes |
 | token | string |  | Yes |
 | url | string |  | Yes |
+
+#### KnowledgeFSSyncPolicyMode
+
+When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSyncPolicyMode | string | When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval. |  |
 
 #### KnowledgeFSTechnicalSummary
 

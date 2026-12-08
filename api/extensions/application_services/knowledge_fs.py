@@ -22,6 +22,8 @@ from services.knowledge_fs.quality.application import QualityService
 from services.knowledge_fs.query_image_previews.adapters import UploadedQueryImagePreviews
 from services.knowledge_fs.remote_calls import KnowledgeFSFileRemoteCalls, KnowledgeFSRemoteCalls
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
+from services.knowledge_fs.sources.adapters import FacadeSourceReimports, RemoteSourcesGateway
+from services.knowledge_fs.sources.application import SourcesService
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from services.knowledge_fs.space_settings.adapters import RemoteSpaceSettingsGateway
 from services.knowledge_fs.space_settings.application import SpaceSettingsService
@@ -42,6 +44,7 @@ class KnowledgeFSServices:
     document_detail: DocumentDetailService
     documents: DocumentsService
     quality: QualityService
+    sources: SourcesService
     space_settings: SpaceSettingsService
     tidy: TidyService
     uploads: UploadsService
@@ -78,6 +81,11 @@ def build_knowledge_fs_services(
             space_access=space_access,
             gateway=RemoteQualityGateway(remote=remote),
             query_image_previews=UploadedQueryImagePreviews(),
+        ),
+        sources=SourcesService(
+            space_access=space_access,
+            gateway=RemoteSourcesGateway(remote=remote),
+            reimports=FacadeSourceReimports(load_facade=lambda: get_knowledge_fs_runtime(database_client).facade),
         ),
         space_settings=SpaceSettingsService(
             space_access=space_access, gateway=RemoteSpaceSettingsGateway(remote=remote)

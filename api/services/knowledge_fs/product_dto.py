@@ -6,7 +6,6 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
-from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
 from pydantic import (
@@ -21,6 +20,7 @@ from pydantic import (
     model_validator,
 )
 
+from domain.knowledge_fs.source_edit import normalize_source_url as normalize_website_url
 from fields.base import ResponseModel
 from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
 from models.knowledge_fs import (
@@ -141,30 +141,6 @@ class KnowledgeFSInitialWebsiteCrawlOptionsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-def normalize_knowledge_fs_source_url(source_url: str) -> str:
-    """Normalize URL identity without dropping query parameters that may select content."""
-
-    value = source_url.strip()
-    parsed = urlsplit(value)
-    if parsed.scheme.lower() not in {"http", "https"} or parsed.hostname is None:
-        return value
-    host = parsed.hostname.lower()
-    if ":" in host:
-        host = f"[{host}]"
-    try:
-        port = parsed.port
-    except ValueError:
-        return value
-    default_port = (parsed.scheme.lower() == "http" and port == 80) or (
-        parsed.scheme.lower() == "https" and port == 443
-    )
-    netloc = host if port is None or default_port else f"{host}:{port}"
-    path = parsed.path or "/"
-    if path != "/":
-        path = path.rstrip("/")
-    return urlunsplit((parsed.scheme.lower(), netloc, path, parsed.query, ""))
-
-
 class KnowledgeFSInitialWebsiteSelectionPayload(BaseModel):
     page_id: str | None = Field(default=None, min_length=1, max_length=128, alias="pageId")
     source_url: str = Field(min_length=1, max_length=4_096)
@@ -180,7 +156,7 @@ class KnowledgeFSInitialWebsiteSelectionPayload(BaseModel):
 
     @model_validator(mode="after")
     def populate_canonical_url(self) -> KnowledgeFSInitialWebsiteSelectionPayload:
-        canonical_url = normalize_knowledge_fs_source_url(self.canonical_url or self.source_url)
+        canonical_url = normalize_website_url(self.canonical_url or self.source_url)
         object.__setattr__(self, "canonical_url", canonical_url)
         return self
 

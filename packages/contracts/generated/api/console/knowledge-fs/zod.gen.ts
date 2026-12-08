@@ -269,44 +269,6 @@ export const zKnowledgeFsQueryStreamCapabilityResponse = z.object({
 })
 
 /**
- * KnowledgeFSSourceConnectionCreatePayload
- */
-export const zKnowledgeFsSourceConnectionCreatePayload = z.object({
-  authKind: z.enum(['api-key', 'endpoint']),
-  configuration: z.record(z.string(), z.union([z.boolean(), z.int(), z.string()])).optional(),
-  credentials: z.record(z.string(), z.unknown()),
-  name: z.string().min(1).max(160),
-  providerId: z.string().min(1).max(128),
-})
-
-/**
- * KnowledgeFSSourceConnectionResponse
- */
-export const zKnowledgeFsSourceConnectionResponse = z.object({
-  auth_kind: z.enum(['api-key', 'endpoint', 'oauth2']),
-  configuration: z.record(z.string(), z.union([z.boolean(), z.int(), z.string()])),
-  created_at: z.iso.datetime(),
-  error_code: z.string().nullish(),
-  expires_at: z.iso.datetime().nullish(),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  name: z.string(),
-  provider_id: z.string(),
-  scopes: z.array(z.string()),
-  status: z.enum(['active', 'error', 'expired', 'provisioning', 'revoked']),
-  updated_at: z.iso.datetime(),
-  version: z.int().gte(1),
-})
-
-/**
- * KnowledgeFSSourceConnectionListResponse
- */
-export const zKnowledgeFsSourceConnectionListResponse = z.object({
-  data: z.array(zKnowledgeFsSourceConnectionResponse),
-  next_cursor: z.string().nullish(),
-})
-
-/**
  * KnowledgeFSSourceConnectionRefreshPayload
  */
 export const zKnowledgeFsSourceConnectionRefreshPayload = z.object({
@@ -328,41 +290,10 @@ export const zKnowledgeFsCrawlPreviewSelectionPayload = z.object({
 })
 
 /**
- * KnowledgeFSSourceCreatePayload
- */
-export const zKnowledgeFsSourceCreatePayload = z.object({
-  connectionId: z.string().nullish(),
-  credentials: z.record(z.string(), z.unknown()).nullish(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-  name: z.string().min(1).max(200),
-  permissionScope: z.array(z.string()).max(1000).optional(),
-  status: z.enum(['active', 'disabled', 'error', 'syncing']).nullish(),
-  type: z.enum(['connector', 'object-storage', 'upload', 'web']),
-  uri: z.string().min(1).max(4096),
-})
-
-/**
  * KnowledgeFSSourceDeletePayload
  */
 export const zKnowledgeFsSourceDeletePayload = z.object({
   expectedRevision: z.int().gte(1),
-})
-
-/**
- * KnowledgeFSSourceSyncPolicyResponse
- */
-export const zKnowledgeFsSourceSyncPolicyResponse = z.object({
-  created_at: z.iso.datetime(),
-  custom_interval_seconds: z.int().nullish(),
-  enabled: z.boolean(),
-  expected_source_version: z.int().gte(1),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  mode: z.enum(['custom', 'interval', 'manual']),
-  next_run_at: z.iso.datetime().nullish(),
-  revision: z.int().gte(1),
-  source_id: z.string(),
-  updated_at: z.iso.datetime(),
 })
 
 /**
@@ -999,36 +930,6 @@ export const zKnowledgeFsSourceWorkflowResponse = z.object({
   source_id: z.string().nullish(),
   state: z.string(),
   updated_at: z.iso.datetime(),
-})
-
-/**
- * KnowledgeFSSourceResponse
- */
-export const zKnowledgeFsSourceResponse = z.object({
-  connection_id: z.string().nullish(),
-  created_at: z.iso.datetime(),
-  credential_configured: z.boolean().nullish(),
-  id: z.string(),
-  knowledge_space_id: z.string(),
-  last_synced_at: z.iso.datetime().nullish(),
-  metadata: z.record(z.string(), z.unknown()),
-  name: z.string(),
-  permission_scope: z.array(z.string()),
-  status: z.enum(['active', 'disabled', 'error', 'syncing']),
-  sync_policy: zKnowledgeFsSourceSyncPolicyResponse.nullish(),
-  sync_workflow: zKnowledgeFsSourceWorkflowResponse.nullish(),
-  type: z.enum(['connector', 'object-storage', 'upload', 'web']),
-  updated_at: z.iso.datetime(),
-  uri: z.string(),
-  version: z.int().gte(1),
-})
-
-/**
- * KnowledgeFSSourceListResponse
- */
-export const zKnowledgeFsSourceListResponse = z.object({
-  data: z.array(zKnowledgeFsSourceResponse),
-  next_cursor: z.string().nullish(),
 })
 
 /**
@@ -2244,6 +2145,69 @@ export const zKnowledgeFsProfileMigrationResponse = z.object({
 })
 
 /**
+ * KnowledgeFSSourceConnectionAuthKind
+ *
+ * The ways a connection created from the console may prove itself; OAuth connections are made elsewhere.
+ */
+export const zKnowledgeFsSourceConnectionAuthKind = z.enum(['api-key', 'endpoint'])
+
+/**
+ * KnowledgeFSSourceConnectionCreatePayload
+ */
+export const zKnowledgeFsSourceConnectionCreatePayload = z.object({
+  authKind: zKnowledgeFsSourceConnectionAuthKind,
+  configuration: z.record(z.string(), z.union([z.boolean(), z.int(), z.string()])).optional(),
+  credentials: z.record(z.string(), z.unknown()),
+  name: z.string().min(1).max(160),
+  providerId: z.string().min(1).max(128),
+})
+
+/**
+ * KnowledgeFSSourceAuthKind
+ *
+ * How a source connection proves itself to its provider.
+ */
+export const zKnowledgeFsSourceAuthKind = z.enum(['api-key', 'endpoint', 'oauth2'])
+
+/**
+ * KnowledgeFSSourceConnectionStatus
+ */
+export const zKnowledgeFsSourceConnectionStatus = z.enum([
+  'active',
+  'error',
+  'expired',
+  'provisioning',
+  'revoked',
+])
+
+/**
+ * KnowledgeFSSourceConnectionResponse
+ */
+export const zKnowledgeFsSourceConnectionResponse = z.object({
+  auth_kind: zKnowledgeFsSourceAuthKind,
+  configuration: z.record(z.string(), z.union([z.boolean(), z.int(), z.string()])),
+  created_at: z.iso.datetime(),
+  error_code: z.string().nullish(),
+  expires_at: z.iso.datetime().nullish(),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  name: z.string(),
+  provider_id: z.string(),
+  scopes: z.array(z.string()),
+  status: zKnowledgeFsSourceConnectionStatus,
+  updated_at: z.iso.datetime(),
+  version: z.int().gte(1),
+})
+
+/**
+ * KnowledgeFSSourceConnectionListResponse
+ */
+export const zKnowledgeFsSourceConnectionListResponse = z.object({
+  data: z.array(zKnowledgeFsSourceConnectionResponse),
+  next_cursor: z.string().nullish(),
+})
+
+/**
  * KnowledgeFSCrawlPreviewPageResponse
  */
 export const zKnowledgeFsCrawlPreviewPageResponse = z.object({
@@ -2260,6 +2224,34 @@ export const zKnowledgeFsCrawlPreviewPageResponse = z.object({
 export const zKnowledgeFsCrawlPreviewPageListResponse = z.object({
   data: z.array(zKnowledgeFsCrawlPreviewPageResponse),
   next_cursor: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSSourceStatus
+ *
+ * Where a source stands: ``error`` means its last import or sync failed.
+ */
+export const zKnowledgeFsSourceStatus = z.enum(['active', 'disabled', 'error', 'syncing'])
+
+/**
+ * KnowledgeFSSourceType
+ *
+ * Where a source's content comes from.
+ */
+export const zKnowledgeFsSourceType = z.enum(['connector', 'object-storage', 'upload', 'web'])
+
+/**
+ * KnowledgeFSSourceCreatePayload
+ */
+export const zKnowledgeFsSourceCreatePayload = z.object({
+  connectionId: z.string().nullish(),
+  credentials: z.record(z.string(), z.unknown()).nullish(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  name: z.string().min(1).max(200),
+  permissionScope: z.array(z.string()).max(1000).optional(),
+  status: zKnowledgeFsSourceStatus.nullish(),
+  type: zKnowledgeFsSourceType,
+  uri: z.string().min(1).max(4096),
 })
 
 /**
@@ -2478,6 +2470,60 @@ export const zKnowledgeFsSourceImportFilePayload = z.object({
  */
 export const zKnowledgeFsSourceImportFilesPayload = z.object({
   files: z.array(zKnowledgeFsSourceImportFilePayload).min(1).max(200),
+})
+
+/**
+ * KnowledgeFSSyncPolicyMode
+ *
+ * When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval.
+ */
+export const zKnowledgeFsSyncPolicyMode = z.enum(['custom', 'interval', 'manual'])
+
+/**
+ * KnowledgeFSSourceSyncPolicyResponse
+ */
+export const zKnowledgeFsSourceSyncPolicyResponse = z.object({
+  created_at: z.iso.datetime(),
+  custom_interval_seconds: z.int().nullish(),
+  enabled: z.boolean(),
+  expected_source_version: z.int().gte(1),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  mode: zKnowledgeFsSyncPolicyMode,
+  next_run_at: z.iso.datetime().nullish(),
+  revision: z.int().gte(1),
+  source_id: z.string(),
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * KnowledgeFSSourceResponse
+ */
+export const zKnowledgeFsSourceResponse = z.object({
+  connection_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  credential_configured: z.boolean().nullish(),
+  id: z.string(),
+  knowledge_space_id: z.string(),
+  last_synced_at: z.iso.datetime().nullish(),
+  metadata: z.record(z.string(), z.unknown()),
+  name: z.string(),
+  permission_scope: z.array(z.string()),
+  status: zKnowledgeFsSourceStatus,
+  sync_policy: zKnowledgeFsSourceSyncPolicyResponse.nullish(),
+  sync_workflow: zKnowledgeFsSourceWorkflowResponse.nullish(),
+  type: zKnowledgeFsSourceType,
+  updated_at: z.iso.datetime(),
+  uri: z.string(),
+  version: z.int().gte(1),
+})
+
+/**
+ * KnowledgeFSSourceListResponse
+ */
+export const zKnowledgeFsSourceListResponse = z.object({
+  data: z.array(zKnowledgeFsSourceResponse),
+  next_cursor: z.string().nullish(),
 })
 
 /**
@@ -2885,7 +2931,7 @@ export const zKnowledgeFsSourceUpdatePayload = z.object({
       zKnowledgeFsSourceEditOnlineDriveSelectionPayload,
     ])
     .nullish(),
-  status: z.enum(['active', 'disabled', 'error', 'syncing']).nullish(),
+  status: zKnowledgeFsSourceStatus.nullish(),
   syncAfterUpdate: z.boolean().nullish(),
   syncPolicy: zKnowledgeFsSourceEditSyncPolicyPayload.nullish(),
   uri: z.string().min(1).max(4096).nullish(),
@@ -3622,36 +3668,15 @@ export const zKnowledgeFsProductRerankProfile = z.object({
 })
 
 /**
- * KnowledgeFSSourceProviderFieldResponse
+ * KnowledgeFSSourceCapability
+ *
+ * What kind of content a source provider can import.
  */
-export const zKnowledgeFsSourceProviderFieldResponse = z.object({
-  description: z.string().nullish(),
-  format: z.enum(['password', 'uri']).nullish(),
-  name: z.string(),
-  required: z.boolean(),
-  secret: z.boolean(),
-  type: z.enum(['boolean', 'integer', 'string']),
-})
-
-/**
- * KnowledgeFSSourceProviderResponse
- */
-export const zKnowledgeFsSourceProviderResponse = z.object({
-  auth_kinds: z.array(z.enum(['api-key', 'endpoint', 'oauth2'])),
-  available: z.boolean(),
-  capabilities: z.array(z.enum(['online-document', 'online-drive', 'website-crawl'])),
-  configuration: z.array(zKnowledgeFsSourceProviderFieldResponse),
-  display_name: z.string(),
-  id: z.string(),
-  unavailable_reason: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSSourceProviderListResponse
- */
-export const zKnowledgeFsSourceProviderListResponse = z.object({
-  data: z.array(zKnowledgeFsSourceProviderResponse),
-})
+export const zKnowledgeFsSourceCapability = z.enum([
+  'online-document',
+  'online-drive',
+  'website-crawl',
+])
 
 /**
  * KnowledgeFSDeferredSyncPolicyPayload
@@ -4082,6 +4107,50 @@ export const zKnowledgeFsSettingsPayload = z.object({
   embedding: zKnowledgeFsProfileModelSelection.nullish(),
   expectedRevision: z.int().gte(1),
   retrieval: zKnowledgeFsProductRetrievalProfile.nullish(),
+})
+
+/**
+ * KnowledgeFSSourceFieldFormat
+ *
+ * How the console asks for a string setting: hidden as a password, or as a URI.
+ */
+export const zKnowledgeFsSourceFieldFormat = z.enum(['password', 'uri'])
+
+/**
+ * KnowledgeFSSourceFieldType
+ */
+export const zKnowledgeFsSourceFieldType = z.enum(['boolean', 'integer', 'string'])
+
+/**
+ * KnowledgeFSSourceProviderFieldResponse
+ */
+export const zKnowledgeFsSourceProviderFieldResponse = z.object({
+  description: z.string().nullish(),
+  format: zKnowledgeFsSourceFieldFormat.nullish(),
+  name: z.string(),
+  required: z.boolean(),
+  secret: z.boolean(),
+  type: zKnowledgeFsSourceFieldType,
+})
+
+/**
+ * KnowledgeFSSourceProviderResponse
+ */
+export const zKnowledgeFsSourceProviderResponse = z.object({
+  auth_kinds: z.array(zKnowledgeFsSourceAuthKind),
+  available: z.boolean(),
+  capabilities: z.array(zKnowledgeFsSourceCapability),
+  configuration: z.array(zKnowledgeFsSourceProviderFieldResponse),
+  display_name: z.string(),
+  id: z.string(),
+  unavailable_reason: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSSourceProviderListResponse
+ */
+export const zKnowledgeFsSourceProviderListResponse = z.object({
+  data: z.array(zKnowledgeFsSourceProviderResponse),
 })
 
 /**

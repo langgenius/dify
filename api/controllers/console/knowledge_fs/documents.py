@@ -70,7 +70,7 @@ from services.knowledge_fs.documents.errors import (
     LogicalDocumentNotDownloadableError,
 )
 
-# Shared with the upload and source routes that still answer with them, until those slices move them.
+# Shared with the upload and source routes and the Service API, which answer with them too.
 from services.knowledge_fs.product_dto import (
     KnowledgeFSDocumentResponse,
     KnowledgeFSDurableDeletionAcceptedResponse,

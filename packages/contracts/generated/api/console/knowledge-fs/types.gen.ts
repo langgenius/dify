@@ -932,7 +932,7 @@ export type KnowledgeFsSourceConnectionListResponse = {
 }
 
 export type KnowledgeFsSourceConnectionCreatePayload = {
-  authKind: 'api-key' | 'endpoint'
+  authKind: KnowledgeFsSourceConnectionAuthKind
   configuration?: {
     [key: string]: boolean | number | string
   }
@@ -944,7 +944,7 @@ export type KnowledgeFsSourceConnectionCreatePayload = {
 }
 
 export type KnowledgeFsSourceConnectionResponse = {
-  auth_kind: 'api-key' | 'endpoint' | 'oauth2'
+  auth_kind: KnowledgeFsSourceAuthKind
   configuration: {
     [key: string]: boolean | number | string
   }
@@ -956,7 +956,7 @@ export type KnowledgeFsSourceConnectionResponse = {
   name: string
   provider_id: string
   scopes: Array<string>
-  status: 'active' | 'error' | 'expired' | 'provisioning' | 'revoked'
+  status: KnowledgeFsSourceConnectionStatus
   updated_at: string
   version: number
 }
@@ -1123,8 +1123,8 @@ export type KnowledgeFsSourceCreatePayload = {
   }
   name: string
   permissionScope?: Array<string>
-  status?: 'active' | 'disabled' | 'error' | 'syncing' | null
-  type: 'connector' | 'object-storage' | 'upload' | 'web'
+  status?: KnowledgeFsSourceStatus | null
+  type: KnowledgeFsSourceType
   uri: string
 }
 
@@ -1140,10 +1140,10 @@ export type KnowledgeFsSourceResponse = {
   }
   name: string
   permission_scope: Array<string>
-  status: 'active' | 'disabled' | 'error' | 'syncing'
+  status: KnowledgeFsSourceStatus
   sync_policy?: KnowledgeFsSourceSyncPolicyResponse | null
   sync_workflow?: KnowledgeFsSourceWorkflowResponse | null
-  type: 'connector' | 'object-storage' | 'upload' | 'web'
+  type: KnowledgeFsSourceType
   updated_at: string
   uri: string
   version: number
@@ -1173,7 +1173,7 @@ export type KnowledgeFsSourceUpdatePayload = {
         kind: 'online_drive'
       } & KnowledgeFsSourceEditOnlineDriveSelectionPayload)
     | null
-  status?: 'active' | 'disabled' | 'error' | 'syncing' | null
+  status?: KnowledgeFsSourceStatus | null
   syncAfterUpdate?: boolean | null
   syncPolicy?: KnowledgeFsSourceEditSyncPolicyPayload | null
   uri?: string | null
@@ -1231,7 +1231,7 @@ export type KnowledgeFsSourceSyncPolicyResponse = {
   expected_source_version: number
   id: string
   knowledge_space_id: string
-  mode: 'custom' | 'interval' | 'manual'
+  mode: KnowledgeFsSyncPolicyMode
   next_run_at?: string | null
   revision: number
   source_id: string
@@ -2356,10 +2356,21 @@ export type KnowledgeFsProfileMigrationRunState =
   | 'running'
   | 'succeeded'
 
+export type KnowledgeFsSourceConnectionAuthKind = 'api-key' | 'endpoint'
+
+export type KnowledgeFsSourceAuthKind = 'api-key' | 'endpoint' | 'oauth2'
+
+export type KnowledgeFsSourceConnectionStatus =
+  | 'active'
+  | 'error'
+  | 'expired'
+  | 'provisioning'
+  | 'revoked'
+
 export type KnowledgeFsSourceProviderResponse = {
-  auth_kinds: Array<'api-key' | 'endpoint' | 'oauth2'>
+  auth_kinds: Array<KnowledgeFsSourceAuthKind>
   available: boolean
-  capabilities: Array<'online-document' | 'online-drive' | 'website-crawl'>
+  capabilities: Array<KnowledgeFsSourceCapability>
   configuration: Array<KnowledgeFsSourceProviderFieldResponse>
   display_name: string
   id: string
@@ -2373,6 +2384,10 @@ export type KnowledgeFsCrawlPreviewPageResponse = {
   source_url: string
   title?: string | null
 }
+
+export type KnowledgeFsSourceStatus = 'active' | 'disabled' | 'error' | 'syncing'
+
+export type KnowledgeFsSourceType = 'connector' | 'object-storage' | 'upload' | 'web'
 
 export type KnowledgeFsSourceEditWebsiteSelectionPayload = {
   kind: 'website_crawl'
@@ -2583,6 +2598,8 @@ export type KnowledgeFsSourceWorkspacePagesResponse = {
   workspace_id?: string | null
   workspace_name?: string | null
 }
+
+export type KnowledgeFsSyncPolicyMode = 'custom' | 'interval' | 'manual'
 
 export type KnowledgeFsOnlineDocumentWorkflowImportPayload = {
   desiredSyncPolicy?: KnowledgeFsSourceEditSyncPolicyPayload | null
@@ -2913,13 +2930,15 @@ export type KnowledgeFsProductScoreThreshold = {
   value?: number | null
 }
 
+export type KnowledgeFsSourceCapability = 'online-document' | 'online-drive' | 'website-crawl'
+
 export type KnowledgeFsSourceProviderFieldResponse = {
   description?: string | null
-  format?: 'password' | 'uri' | null
+  format?: KnowledgeFsSourceFieldFormat | null
   name: string
   required: boolean
   secret: boolean
-  type: 'boolean' | 'integer' | 'string'
+  type: KnowledgeFsSourceFieldType
 }
 
 export type KnowledgeFsDeferredSyncPolicyPayload = {
@@ -3008,6 +3027,10 @@ export type KnowledgeFsQualityReplayMetrics = {
 }
 
 export type KnowledgeFsScoreThresholdStage = 'mode-final' | 'rerank'
+
+export type KnowledgeFsSourceFieldFormat = 'password' | 'uri'
+
+export type KnowledgeFsSourceFieldType = 'boolean' | 'integer' | 'string'
 
 export type KnowledgeFsQualityReplayEvidenceItem = {
   available: boolean

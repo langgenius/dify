@@ -1359,25 +1359,15 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
             uri="https://docs.example.com",
         ),
     )
-    credential_test = facade.test_source(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        source_id="source-1",
-    )
 
     assert source.version == 2
-    assert remote.requests[-2].payload == {
+    assert remote.requests[-1].payload == {
         "name": "Docs",
         "providerParameters": {"limit": 50, "url": "https://docs.example.com"},
         "uri": "https://docs.example.com",
     }
-    assert credential_test.valid is True
-    assert [request.path for request in remote.requests[-2:]] == [
-        "/knowledge-spaces/space-1/sources/source-1",
-        "/knowledge-spaces/space-1/sources/source-1/test",
-    ]
-    assert [call["resource_id"] for call in broker.calls[-2:]] == ["source-1", "source-1"]
+    assert remote.requests[-1].path == "/knowledge-spaces/space-1/sources/source-1"
+    assert broker.calls[-1]["resource_id"] == "source-1"
 
 
 @pytest.mark.parametrize(
@@ -1449,25 +1439,6 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
             "source-1",
         ),
         (
-            KnowledgeFSDataFacade.delete_source,
-            data_facade_module.KnowledgeFSDurableDeletionAcceptedResponse,
-            "deleteSource",
-            {
-                "source_id": "source-1",
-                "payload": PassThroughPayload(),
-                "documents": "cascade",
-                "idempotency_key": "delete-source-once",
-            },
-            "source-1",
-        ),
-        (
-            KnowledgeFSDataFacade.sync_source,
-            data_facade_module.KnowledgeFSSourceWorkflowResponse,
-            "syncSource",
-            {"source_id": "source-1", "idempotency_key": "sync-source-once"},
-            "source-1",
-        ),
-        (
             KnowledgeFSDataFacade.list_source_providers,
             data_facade_module.KnowledgeFSSourceProviderListResponse,
             "listSourceProviders",
@@ -1486,13 +1457,6 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
             data_facade_module.KnowledgeFSSourceConnectionListResponse,
             "listSourceConnections",
             {"cursor": "cursor-1", "limit": 25},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.refresh_source_connection,
-            data_facade_module.KnowledgeFSSourceConnectionResponse,
-            "refreshSourceConnection",
-            {"connection_id": "connection-1", "payload": PassThroughPayload()},
             None,
         ),
         (

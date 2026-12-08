@@ -2733,6 +2733,62 @@ forbidden_modules =
 # so only direct imports are checked here.
 allow_indirect_imports = True
 
+[importlinter:contract:knowledge-fs-sources-application-boundary]
+name = KnowledgeFS Sources use cases and contracts are framework, persistence and wire-format neutral
+type = forbidden
+source_modules =
+    services.knowledge_fs.sources.application
+    services.knowledge_fs.sources.contracts
+    services.knowledge_fs.sources.errors
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    pydantic
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.operation_specs
+    services.knowledge_fs.product_dto
+    services.knowledge_fs.product_remote
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.source_import_commit_service
+    services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.sources.adapters
+# The shared KnowledgeFS errors type their remote failures with the public failure model,
+# which is the only way pydantic is reached.
+ignore_imports =
+    services.knowledge_fs.errors -> services.knowledge_fs.retrieval_contracts
+
+[importlinter:contract:console-knowledge-fs-sources-controller-boundary]
+name = Console Sources handlers reach KnowledgeFS only through the Sources contracts and the composition root
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.sources
+forbidden_modules =
+    core.db
+    domain
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.runtime
+    services.knowledge_fs.source_import_commit_service
+    services.knowledge_fs.space_access
+    services.knowledge_fs.sources.adapters
+    services.knowledge_fs.sources.application
+# The composition root (extensions.ext_application_services) wires the adapters,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
 [importlinter:contract:console-knowledge-fs-documents-controller-boundary]
 name = Console Documents handlers reach KnowledgeFS only through the Documents contracts and the composition root
 type = forbidden

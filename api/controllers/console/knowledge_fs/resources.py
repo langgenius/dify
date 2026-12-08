@@ -86,7 +86,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlPreviewPageListResponse,
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSCursorQuery,
-    KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSExternalAccessResponse,
     KnowledgeFSIdempotencyHeader,
@@ -124,30 +123,14 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSResearchTaskPlanResponse,
     KnowledgeFSResearchTaskResponse,
     KnowledgeFSResearchTaskStreamQuery,
-    KnowledgeFSSourceConnectionCreatePayload,
-    KnowledgeFSSourceConnectionListQuery,
-    KnowledgeFSSourceConnectionListResponse,
-    KnowledgeFSSourceConnectionRefreshPayload,
-    KnowledgeFSSourceConnectionResponse,
     KnowledgeFSSourceCrawlResponse,
-    KnowledgeFSSourceCreatePayload,
-    KnowledgeFSSourceCredentialTestResponse,
-    KnowledgeFSSourceDeletePayload,
-    KnowledgeFSSourceDeleteQuery,
     KnowledgeFSSourceFilesQuery,
     KnowledgeFSSourceFilesResponse,
     KnowledgeFSSourceImportFilesPayload,
     KnowledgeFSSourceImportPagesPayload,
     KnowledgeFSSourceImportResponse,
-    KnowledgeFSSourceListQuery,
-    KnowledgeFSSourceListResponse,
     KnowledgeFSSourcePagesQuery,
     KnowledgeFSSourcePagesResponse,
-    KnowledgeFSSourceProviderListResponse,
-    KnowledgeFSSourceResponse,
-    KnowledgeFSSourceSyncPolicyPayload,
-    KnowledgeFSSourceSyncPolicyResponse,
-    KnowledgeFSSourceUpdatePayload,
     KnowledgeFSSourceWorkflowCancelPayload,
     KnowledgeFSSourceWorkflowImportPayload,
     KnowledgeFSSourceWorkflowResponse,
@@ -172,7 +155,6 @@ from services.knowledge_fs.product_remote import (
 )
 from services.knowledge_fs.query_images import KnowledgeFSQueryImageError, validate_query_image_references
 from services.knowledge_fs.runtime import KnowledgeFSRuntime, get_knowledge_fs_runtime
-from services.knowledge_fs.source_edit_service import edit_source
 from services.knowledge_fs.source_import_commit_service import (
     commit_source_import,
     retry_or_resume_source_workflow,
@@ -197,22 +179,14 @@ register_schema_models(
     KnowledgeFSResearchTaskStreamQuery,
     KnowledgeFSResearchTaskPlanPayload,
     KnowledgeFSResearchTaskCreatePayload,
-    KnowledgeFSSourceCreatePayload,
-    KnowledgeFSSourceConnectionCreatePayload,
-    KnowledgeFSSourceConnectionListQuery,
-    KnowledgeFSSourceConnectionRefreshPayload,
     KnowledgeFSCrawlImportPayload,
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSInitialSourcePreviewPayload,
     KnowledgeFSInitialWebsiteSourcePreviewPayload,
-    KnowledgeFSSourceDeletePayload,
-    KnowledgeFSSourceDeleteQuery,
     KnowledgeFSSourceFilesQuery,
     KnowledgeFSSourceImportFilesPayload,
     KnowledgeFSSourceImportPagesPayload,
     KnowledgeFSSourcePagesQuery,
-    KnowledgeFSSourceUpdatePayload,
-    KnowledgeFSSourceSyncPolicyPayload,
     KnowledgeFSSourceWorkflowCancelPayload,
     KnowledgeFSSourceWorkflowImportPayload,
     KnowledgeFSSpaceCreatePayload,
@@ -226,7 +200,6 @@ register_response_schema_models(
     BinaryFileResponse,
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingResponse,
-    KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSExternalAccessResponse,
     KnowledgeFSJWKSResponse,
     KnowledgeFSPermissionListResponse,
@@ -238,17 +211,10 @@ register_response_schema_models(
     KnowledgeFSResearchTaskPlanResponse,
     KnowledgeFSResearchTaskListResponse,
     KnowledgeFSCrawlPreviewPageListResponse,
-    KnowledgeFSSourceConnectionListResponse,
-    KnowledgeFSSourceConnectionResponse,
-    KnowledgeFSSourceListResponse,
     KnowledgeFSSourceCrawlResponse,
-    KnowledgeFSSourceCredentialTestResponse,
     KnowledgeFSSourceFilesResponse,
     KnowledgeFSSourceImportResponse,
     KnowledgeFSSourcePagesResponse,
-    KnowledgeFSSourceResponse,
-    KnowledgeFSSourceProviderListResponse,
-    KnowledgeFSSourceSyncPolicyResponse,
     KnowledgeFSSourceWorkflowResponse,
     KnowledgeFSSpaceCreateResponse,
     KnowledgeFSSpaceDetailResponse,
@@ -1158,269 +1124,6 @@ class KnowledgeFSSpaceOverviewHealthApi(Resource):
         return dump_response(KnowledgeFSOverviewHealthResponse, result)
 
 
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/source-providers")
-class KnowledgeFSSourceProvidersApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base source providers",
-        console_ns.models[KnowledgeFSSourceProviderListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.list_source_providers(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-        )
-        return dump_response(KnowledgeFSSourceProviderListResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/source-connections")
-class KnowledgeFSSourceConnectionsApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSSourceConnectionListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base source connections",
-        console_ns.models[KnowledgeFSSourceConnectionListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSSourceConnectionListQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.list_source_connections(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-        )
-        return dump_response(KnowledgeFSSourceConnectionListResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSSourceConnectionCreatePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base source connection created",
-        console_ns.models[KnowledgeFSSourceConnectionResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.create_source_connection(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSSourceConnectionCreatePayload),
-        )
-        return dump_response(KnowledgeFSSourceConnectionResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/source-connections/<string:connection_id>/refresh")
-class KnowledgeFSSourceConnectionRefreshApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSSourceConnectionRefreshPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base source connection refreshed",
-        console_ns.models[KnowledgeFSSourceConnectionResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, connection_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.refresh_source_connection(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            connection_id=connection_id,
-            payload=_payload(KnowledgeFSSourceConnectionRefreshPayload),
-        )
-        return dump_response(KnowledgeFSSourceConnectionResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/sources")
-class KnowledgeFSSpaceSourcesApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSSourceListQuery))
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base sources",
-        console_ns.models[KnowledgeFSSourceListResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSSourceListQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.list_sources(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            cursor=query.cursor,
-            limit=query.limit,
-        )
-        return dump_response(KnowledgeFSSourceListResponse, result)
-
-    @error_responses(
-        *_SPACE_CALL_ERRORS,
-        KnowledgeFSResourceNotFoundHTTPError,
-        KnowledgeFSConflictHTTPError,
-        KnowledgeFSRateLimitHTTPError,
-    )
-    @console_ns.expect(console_ns.models[KnowledgeFSSourceCreatePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.CREATED,
-        "Agent Knowledge Base source created",
-        console_ns.models[KnowledgeFSSourceResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.create_source(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            payload=_payload(KnowledgeFSSourceCreatePayload),
-        )
-        return dump_response(KnowledgeFSSourceResponse, result), HTTPStatus.CREATED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/sources/<string:source_id>")
-class KnowledgeFSSpaceSourceApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK, "Agent Knowledge Base source", console_ns.models[KnowledgeFSSourceResponse.__name__]
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, source_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_source(
-            tenant_id=tenant_id, account_id=actor_id, control_space_id=control_space_id, source_id=source_id
-        )
-        return dump_response(KnowledgeFSSourceResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSSourceUpdatePayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK, "Agent Knowledge Base source updated", console_ns.models[KnowledgeFSSourceResponse.__name__]
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def patch(self, control_space_id: str, source_id: str):
-        actor_id, tenant_id = _actor()
-        result = edit_source(
-            facade=_console_services().facade,
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            source_id=source_id,
-            payload=_payload(KnowledgeFSSourceUpdatePayload),
-        )
-        return dump_response(KnowledgeFSSourceResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSSourceDeletePayload.__name__])
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSSourceDeleteQuery) | _IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base source deletion accepted",
-        console_ns.models[KnowledgeFSDurableDeletionAcceptedResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def delete(self, control_space_id: str, source_id: str):
-        actor_id, tenant_id = _actor()
-        query = KnowledgeFSSourceDeleteQuery.model_validate(request.args.to_dict())
-        result = _console_services().facade.delete_source(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            source_id=source_id,
-            payload=_payload(KnowledgeFSSourceDeletePayload),
-            documents=query.documents,
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSDurableDeletionAcceptedResponse, result), HTTPStatus.ACCEPTED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/sources/<string:source_id>/test")
-class KnowledgeFSSpaceSourceTestApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base source credential test",
-        console_ns.models[KnowledgeFSSourceCredentialTestResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, source_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.test_source(
-            tenant_id=tenant_id, account_id=actor_id, control_space_id=control_space_id, source_id=source_id
-        )
-        return dump_response(KnowledgeFSSourceCredentialTestResponse, result)
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/sources/<string:source_id>/sync")
-class KnowledgeFSSpaceSourceSyncApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.doc(params=_IDEMPOTENCY_HEADER_PARAMS)
-    @console_ns.response(
-        HTTPStatus.ACCEPTED,
-        "Agent Knowledge Base source sync accepted",
-        console_ns.models[KnowledgeFSSourceWorkflowResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def post(self, control_space_id: str, source_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.sync_source(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            source_id=source_id,
-            idempotency_key=_idempotency_key(),
-        )
-        return dump_response(KnowledgeFSSourceWorkflowResponse, result), HTTPStatus.ACCEPTED
-
-
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/sources/<string:source_id>/crawl-preview")
 class KnowledgeFSSpaceSourceCrawlPreviewApi(Resource):
     @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
@@ -1501,52 +1204,6 @@ class KnowledgeFSSpaceSourceWorkflowImportApi(Resource):
             idempotency_key=_idempotency_key(),
         )
         return dump_response(KnowledgeFSSourceWorkflowResponse, result), HTTPStatus.ACCEPTED
-
-
-@console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/sources/<string:source_id>/sync-policy")
-class KnowledgeFSSpaceSourceSyncPolicyApi(Resource):
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base source sync policy",
-        console_ns.models[KnowledgeFSSourceSyncPolicyResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @_knowledge_fs_errors
-    def get(self, control_space_id: str, source_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.get_source_sync_policy(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            source_id=source_id,
-        )
-        return dump_response(KnowledgeFSSourceSyncPolicyResponse, result)
-
-    @error_responses(*_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError)
-    @console_ns.expect(console_ns.models[KnowledgeFSSourceSyncPolicyPayload.__name__])
-    @console_ns.response(
-        HTTPStatus.OK,
-        "Agent Knowledge Base source sync policy updated",
-        console_ns.models[KnowledgeFSSourceSyncPolicyResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @cloud_edition_billing_rate_limit_check("knowledge")
-    @_knowledge_fs_errors
-    def put(self, control_space_id: str, source_id: str):
-        actor_id, tenant_id = _actor()
-        result = _console_services().facade.update_source_sync_policy(
-            tenant_id=tenant_id,
-            account_id=actor_id,
-            control_space_id=control_space_id,
-            source_id=source_id,
-            payload=_payload(KnowledgeFSSourceSyncPolicyPayload),
-        )
-        return dump_response(KnowledgeFSSourceSyncPolicyResponse, result)
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/source-workflows/<string:run_id>")

@@ -20,7 +20,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSDiffQuery,
     KnowledgeFSDiffResponse,
-    KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSEmbeddingSettingsResponse,
     KnowledgeFSFindQuery,
     KnowledgeFSGrepQuery,
@@ -53,12 +52,9 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSettingsUpdateResponse,
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceConnectionListResponse,
-    KnowledgeFSSourceConnectionRefreshPayload,
     KnowledgeFSSourceConnectionResponse,
     KnowledgeFSSourceCrawlResponse,
     KnowledgeFSSourceCreatePayload,
-    KnowledgeFSSourceCredentialTestResponse,
-    KnowledgeFSSourceDeletePayload,
     KnowledgeFSSourceFilesResponse,
     KnowledgeFSSourceImportFilesPayload,
     KnowledgeFSSourceImportPagesPayload,
@@ -616,63 +612,6 @@ class KnowledgeFSDataFacade:
         )
         return KnowledgeFSSourceResponse.model_validate(raw)
 
-    def delete_source(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        source_id: str,
-        payload: KnowledgeFSSourceDeletePayload,
-        documents: Literal["cascade", "keep"],
-        idempotency_key: str,
-    ) -> KnowledgeFSDurableDeletionAcceptedResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="deleteSource",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-            payload=payload,
-            query=(("documents", documents),),
-            headers=(("Idempotency-Key", idempotency_key),),
-        )
-        return KnowledgeFSDurableDeletionAcceptedResponse.model_validate(raw)
-
-    def test_source(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, source_id: str
-    ) -> KnowledgeFSSourceCredentialTestResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="testSource",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-        )
-        return KnowledgeFSSourceCredentialTestResponse.model_validate(raw)
-
-    def sync_source(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        source_id: str,
-        idempotency_key: str,
-    ) -> KnowledgeFSSourceWorkflowResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="syncSource",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-            headers=(("Idempotency-Key", idempotency_key),),
-        )
-        return KnowledgeFSSourceWorkflowResponse.model_validate(raw)
-
     def list_source_providers(
         self, *, tenant_id: str, account_id: str, control_space_id: str
     ) -> KnowledgeFSSourceProviderListResponse:
@@ -719,25 +658,6 @@ class KnowledgeFSDataFacade:
             query=query,
         )
         return KnowledgeFSSourceConnectionListResponse.model_validate(raw)
-
-    def refresh_source_connection(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        connection_id: str,
-        payload: KnowledgeFSSourceConnectionRefreshPayload,
-    ) -> KnowledgeFSSourceConnectionResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="refreshSourceConnection",
-            payload=payload,
-            path_parameters=(("connectionId", connection_id),),
-        )
-        return KnowledgeFSSourceConnectionResponse.model_validate(raw)
 
     def preview_source_crawl(
         self,

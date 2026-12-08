@@ -21,9 +21,9 @@ from services.knowledge_fs.documents.contracts import (
     DeletionJob,
     Document,
     DocumentAvailabilityChange,
-    DocumentPage,
     DocumentDeletionRequest,
     DocumentMetadata,
+    DocumentPage,
     DocumentReindexResult,
     DocumentReindexTarget,
     DownloadableFile,
@@ -398,6 +398,14 @@ def _deletions(documents: tuple[DocumentDeletionRequest, ...]) -> list[JsonValue
     ]
 
 
+def read_deletion_accepted(reply: JsonValue) -> DeletionAccepted:
+    """A durable deletion KnowledgeFS accepted, of a document or of a source.
+
+    Raises ``KnowledgeFSRemoteReplyInvalidError`` when the reply is not an accepted deletion.
+    """
+    return _read(_DeletionAcceptedReply, _DELETION_ACCEPTED, reply)
+
+
 class RemoteDocumentsGateway:
     """Request bodies keep the key order KnowledgeFS has always received."""
 
@@ -455,7 +463,7 @@ class RemoteDocumentsGateway:
             payload={"expectedRevision": expected_revision},
             headers=_idempotency(idempotency_key),
         )
-        return _read(_DeletionAcceptedReply, _DELETION_ACCEPTED, reply)
+        return read_deletion_accepted(reply)
 
     def bulk_delete_logical_documents(
         self, *, grant: SpaceGrant, documents: tuple[DocumentDeletionRequest, ...], idempotency_key: str
@@ -508,7 +516,7 @@ class RemoteDocumentsGateway:
             payload={"expectedRevision": expected_revision},
             headers=_idempotency(idempotency_key),
         )
-        return _read(_DeletionAcceptedReply, _DELETION_ACCEPTED, reply)
+        return read_deletion_accepted(reply)
 
     def bulk_delete_documents(
         self, *, grant: SpaceGrant, documents: tuple[DocumentDeletionRequest, ...], idempotency_key: str

@@ -104,3 +104,14 @@ def knowledge_fs_query[M: BaseModel](model: type[M]) -> M:
         return model.model_validate(request.args.to_dict())
     except ValidationError as error:
         raise KnowledgeFSInvalidRequestHTTPError() from error
+
+
+def knowledge_fs_body[M: BaseModel](model: type[M]) -> M:
+    """Validate the JSON body against ``model``, for routes that check other request parts before it.
+
+    A body that does not match is the KnowledgeFS ``invalid request`` error.
+    """
+    try:
+        return model.model_validate(console_ns.payload or {})
+    except ValidationError as error:
+        raise KnowledgeFSInvalidRequestHTTPError() from error
