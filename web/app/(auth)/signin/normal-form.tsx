@@ -1,6 +1,6 @@
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -116,6 +116,13 @@ function NormalForm() {
     shouldRedirectLoggedInUser ||
     (isInviteLink && isInviteCheckLoading)
 
+  const hasRedirectedRef = useRef(false)
+  const redirectAfterLogin = useCallback(() => {
+    if (hasRedirectedRef.current) return
+    hasRedirectedRef.current = true
+    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+  }, [router, searchParams])
+
   useEffect(() => {
     if (isEndUser) {
       if (accountSession.data?.logged_in && accountCallback) {
@@ -131,7 +138,7 @@ function NormalForm() {
     }
     if (!isLoggedIn) return
 
-    replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+    redirectAfterLogin()
   }, [
     accountSession.data,
     accountCallback,
@@ -141,6 +148,7 @@ function NormalForm() {
     isInvitationForCurrentAccount,
     isInviteLink,
     isLoggedIn,
+    redirectAfterLogin,
     router,
     searchParams,
   ])
@@ -288,6 +296,7 @@ function NormalForm() {
                 <MailAndPasswordAuth
                   isInvite={isInviteLink}
                   isEmailSetup={systemFeatures.is_email_setup}
+                  onPostLoginRedirect={isEndUser ? undefined : redirectAfterLogin}
                 />
               )}
               {hasEmailCodeLogin && hasEmailPasswordLogin && (
