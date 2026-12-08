@@ -5856,11 +5856,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/external-agent/overview/edit-connection.tsx": {
-    "react/refs": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/external-agent/overview/test-run/use-test-run.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
