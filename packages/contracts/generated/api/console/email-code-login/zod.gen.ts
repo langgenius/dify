@@ -123,10 +123,9 @@ export const zTurnstileServiceUnavailableError = zErrorResponse.and(
 )
 
 /**
- * EmailCodeLoginResponse
+ * SimpleResultResponse
  */
-export const zEmailCodeLoginResponse = z.object({
-  account_created: z.boolean().nullish(),
+export const zSimpleResultResponse = z.object({
   result: z.string(),
 })
 
@@ -255,4 +254,4 @@ export const zPostEmailCodeLoginValidityBody = zEmailCodeLoginPayload
 /**
  * Success
  */
-export const zPostEmailCodeLoginValidityResponse = zEmailCodeLoginResponse
+export const zPostEmailCodeLoginValidityResponse = zSimpleResultResponse

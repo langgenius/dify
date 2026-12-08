@@ -85,9 +85,7 @@ def _install_service(monkeypatch: pytest.MonkeyPatch, service: FakeOAuthService)
     monkeypatch.setattr(services.accounts.oauth, "start_authorization", service.start_authorization)
     monkeypatch.setattr(services.accounts.oauth, "complete_authorization", service.complete_authorization)
     monkeypatch.setattr(
-        services.web_login_handoff,
-        "personal_session",
-        lambda _token: WebLoginSession("personal-login", 2000000000, "account-id"),
+        services.web_login_handoff, "personal_session", lambda _token: WebLoginSession("personal-login", 2000000000)
     )
 
 
@@ -472,36 +470,6 @@ def test_end_user_oauth_returns_to_personal_portal_with_session(
     assert service.callback_calls[0].mode == "end_user"
     assert "access_token=" in response.headers["Set-Cookie"]
     assert any("webapp_access_token=personal-login" in cookie for cookie in response.headers.getlist("Set-Cookie"))
-
-
-@pytest.mark.parametrize("new_user", [True, False])
-def test_end_user_oauth_resume_reports_only_verified_registration(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    config_overrides: Callable[..., None],
-    new_user: bool,
-) -> None:
-    config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=True)
-    result = OAuthSignInResult(
-        tokens=AccountSessionTokens("access-token", "refresh-token", "csrf-token"),
-        oauth_new_user=new_user,
-    )
-    _install_service(monkeypatch, FakeOAuthService(callback_result=result))
-    resume = "/signin?is_end_user=1&redirect_url=%2Fmy-apps&oauth_new_user=true"
-    with app.test_request_context(
-        "/oauth/authorize/github",
-        query_string={"code": "code-1", "state": _end_user_state(resume)},
-        headers={"Cookie": "account_oauth_github_browser-nonce=browser-nonce"},
-    ):
-        response = narrowed(OAuthCallback().get("github"), Response)
-    destination = urlsplit(response.headers["Location"])
-    assert destination.netloc == "console.example.com"
-    assert destination.path == "/signin"
-    assert parse_qs(destination.query) == {
-        "is_end_user": ["1"],
-        "redirect_url": ["/my-apps"],
-        **({"oauth_new_user": ["true"]} if new_user else {}),
-    }
 
 
 @pytest.mark.parametrize("prefix", ["", "/console"])

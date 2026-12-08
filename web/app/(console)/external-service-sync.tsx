@@ -32,7 +32,6 @@ function buildAmplitudeProperties({
   userProfile: GetAccountProfileResponse
 }) {
   const properties: AmplitudeProperties = {
-    account_id: userProfile.id,
     email: userProfile.email,
     name: userProfile.name,
     has_password: userProfile.is_password_set,

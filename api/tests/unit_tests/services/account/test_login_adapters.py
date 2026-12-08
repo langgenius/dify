@@ -1039,7 +1039,7 @@ def test_end_user_email_login_creates_account_without_builder_resources(
             mode=LoginMode.END_USER,
         )
     )
-    assert tokens.tokens.access_token == "access"
+    assert tokens.access_token == "access"
     account = sqlite_session.scalar(select(Account).where(Account.email == "visitor@example.com"))
     assert account is not None
     assert account.status == AccountStatus.UNINITIALIZED

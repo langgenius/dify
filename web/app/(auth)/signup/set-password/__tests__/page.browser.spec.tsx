@@ -126,7 +126,6 @@ it('records successful registration and returns to the console home', async () =
   await vi.waitFor(() =>
     expect(tracking.rememberRegistrationSuccess).toHaveBeenCalledWith({
       method: 'email',
-      entryMode: 'console',
       utmInfo: null,
     }),
   )
@@ -168,7 +167,6 @@ it('records UTM attribution and clears its browser cookie after registration', a
   await vi.waitFor(() =>
     expect(tracking.rememberRegistrationSuccess).toHaveBeenCalledWith({
       method: 'email',
-      entryMode: 'console',
       utmInfo: { utm_source: 'community', slug: 'partner-launch' },
     }),
   )

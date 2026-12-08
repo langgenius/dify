@@ -428,8 +428,7 @@ def test_cloud_email_login_prepares_a_workspace_for_the_console_session(existing
 
     result = dependencies.service(defer_workspace_creation=True).login_with_email_code(_email_code_command())
 
-    assert result.tokens == TOKENS
-    assert result.account_created is (not existing_account)
+    assert result == TOKENS
     assert dependencies.workspaces_provisioning.account_ids == ["account-1" if existing_account else "end-user-account"]
     assert dependencies.accounts_provisioning.calls == []
     if not existing_account:
@@ -968,8 +967,7 @@ def test_email_code_login_creates_workspace_for_existing_account() -> None:
 
     result = dependencies.service().login_with_email_code(_email_code_command())
 
-    assert result.tokens == TOKENS
-    assert result.account_created is False
+    assert result == TOKENS
     assert dependencies.workspaces_provisioning.account_ids == ["account-1"]
 
 
@@ -997,8 +995,7 @@ def test_email_code_login_with_invitation_provisions_workspace_only_when_allowed
 
     result = dependencies.service().login_with_email_code(_email_code_command(invite_token="invite-token"))
 
-    assert result.tokens == TOKENS
-    assert result.account_created is False
+    assert result == TOKENS
     assert dependencies.workspaces_provisioning.account_ids == expected_provisioned
     assert dependencies.sessions.issued == ["account-1"]
 
@@ -1047,8 +1044,7 @@ def test_email_code_login_provisions_new_account() -> None:
 
     result = dependencies.service().login_with_email_code(_email_code_command())
 
-    assert result.tokens == TOKENS
-    assert result.account_created is True
+    assert result == TOKENS
     assert dependencies.accounts_provisioning.calls == [
         {
             "email": "user@example.com",
@@ -1224,8 +1220,7 @@ def test_end_user_email_login_does_not_provision_workspace(existing: bool) -> No
     deps.policies.workspace_capacity = False
     deps.policies.workspace_creation_allowed = False
     result = deps.service().login_with_email_code(_email_code_command(mode=LoginMode.END_USER))
-    assert result.tokens == TOKENS
-    assert result.account_created is (not existing)
+    assert result == TOKENS
     assert deps.workspaces.checks == []
     assert deps.workspaces_provisioning.account_ids == []
     assert deps.accounts_provisioning.calls == []

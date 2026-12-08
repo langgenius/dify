@@ -2,7 +2,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useSearchParams } from '@/next/navigation'
@@ -36,12 +35,7 @@ const SignInPage = () => {
   }
 
   if (!isEndUserSignIn(searchParams) && searchParams.get('step') === 'next') return <OneMoreStep />
-  return (
-    <>
-      {isEndUserSignIn(searchParams) && <OAuthRegistrationAnalytics entryMode="end_user" />}
-      <NormalForm />
-    </>
-  )
+  return <NormalForm />
 }
 
 export default SignInPage

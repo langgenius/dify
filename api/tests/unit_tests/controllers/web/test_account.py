@@ -60,7 +60,6 @@ def test_profile_returns_personal_settings_without_workspace_or_secrets(client: 
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert response.get_json() == {
-        "id": ACCOUNT_ID,
         "name": "Test User",
         "email": "test@example.com",
         "avatar": None,

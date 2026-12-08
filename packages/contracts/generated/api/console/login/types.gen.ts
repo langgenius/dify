@@ -5,7 +5,6 @@ export type ClientOptions = {
 }
 
 export type WebAppAccountSessionResponse = {
-  account_id?: string | null
   logged_in: boolean
   login_code?: string | null
   redirect_url: string | null

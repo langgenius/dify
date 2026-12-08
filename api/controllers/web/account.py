@@ -47,10 +47,6 @@ class WebAccountResponse(ResponseModel):
 
 
 class WebAccountProfileResponse(WebAccountResponse):
-    id: str | None = Field(
-        default=None,
-        description="Stable ID of the authenticated Account.",
-    )
     has_owned_tenant: bool | None = Field(
         default=None,
         description="Whether the Account owns an existing tenant, including archived tenants. Null means unavailable.",

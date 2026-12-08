@@ -134,14 +134,6 @@ class EmailCodeLoginPayload(BaseModel):
         return validate_timezone_string(value)
 
 
-class EmailCodeLoginResponse(SimpleResultResponse):
-    account_created: bool | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-        description="True when email-code verification created an Account. Omitted for a returning Account.",
-    )
-
-
 class RefreshTokenPayload(BaseModel):
     mode: LoginMode = Field(
         default=LoginMode.CONSOLE,
@@ -186,11 +178,6 @@ class WebAppAccountSessionQuery(BaseModel):
 class WebAppAccountSessionResponse(ResponseModel):
     logged_in: bool
     redirect_url: str | None
-    account_id: str | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-        description="Stable Account ID from the verified session. Omitted before authentication.",
-    )
     login_code: str | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -224,7 +211,6 @@ register_schema_models(
 register_response_schema_models(
     console_ns,
     WebAppAccountSessionResponse,
-    EmailCodeLoginResponse,
     SimpleResultDataResponse,
     SimpleResultMessageResponse,
     SimpleResultOptionalDataResponse,
@@ -272,23 +258,17 @@ class LoginApi(Resource):
             def establish_session(token: str) -> tuple[WebAppAccountSessionResponse, WebLoginSession | None]:
                 """Keep the legacy cookie private; a PKCE client receives only its one-use grant."""
                 if target is not None:
-                    authorization = handoff.authorize(target, token)
-                    return WebAppAccountSessionResponse(
-                        logged_in=True, redirect_url=authorization.callback_url, account_id=authorization.account_id
-                    ), None
+                    callback = handoff.authorize(target, token)
+                    return WebAppAccountSessionResponse(logged_in=True, redirect_url=callback), None
                 assert portal_target is not None
                 if portal_challenge is not None:
-                    portal_authorization = handoff.authorize_portal(access_token=token, code_challenge=portal_challenge)
+                    code = handoff.authorize_portal(access_token=token, code_challenge=portal_challenge)
                     return WebAppAccountSessionResponse(
-                        logged_in=True,
-                        redirect_url=portal_target,
-                        login_code=portal_authorization.login_code,
-                        account_id=portal_authorization.account_id,
+                        logged_in=True, redirect_url=portal_target, login_code=code
                     ), None
-                session = handoff.personal_session(token)
                 return WebAppAccountSessionResponse(
-                    logged_in=True, redirect_url=portal_target, account_id=session.account_id
-                ), session
+                    logged_in=True, redirect_url=portal_target
+                ), handoff.personal_session(token)
 
             tokens = None
             personal_session = None
@@ -458,13 +438,13 @@ class EmailCodeLoginApi(Resource):
     )
     @setup_required
     @console_ns.expect(console_ns.models[EmailCodeLoginPayload.__name__])
-    @console_ns.response(200, "Success", console_ns.models[EmailCodeLoginResponse.__name__])
+    @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     @decrypt_code_field
     @model_validate(EmailCodeLoginPayload)
     def post(self, req_data: EmailCodeLoginPayload):
         require_login_mode(req_data.mode, invite_token=req_data.invite_token)
         try:
-            result = application_services().accounts.authentication.login_with_email_code(
+            tokens = application_services().accounts.authentication.login_with_email_code(
                 EmailCodeLoginCommand(
                     mode=req_data.mode,
                     email=req_data.email,
@@ -479,11 +459,7 @@ class EmailCodeLoginApi(Resource):
             )
         except account_errors.AccountApplicationError as error:
             _raise_email_code_login_error(error)
-        return _token_response(
-            result.tokens,
-            EmailCodeLoginResponse,
-            {"result": "success", "account_created": result.account_created or None},
-        )
+        return _token_response(tokens, SimpleResultResponse, {"result": "success"})
 
 
 @console_ns.route("/refresh-token")

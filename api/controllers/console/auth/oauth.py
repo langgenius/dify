@@ -57,7 +57,6 @@ from services.entities.account_oauth_entities import (
     OAuthCallbackCommand,
     OAuthCallbackResult,
     OAuthInvitationResult,
-    OAuthSignInResult,
 )
 from services.web_login_handoff import S256_CHALLENGE_PATTERN
 from services.web_login_redirect import (
@@ -137,19 +136,10 @@ def _console_callback_target(result: OAuthCallbackResult, requested_redirect: st
         return f"{dify_config.CONSOLE_WEB_URL.rstrip('/')}/signin/invite-settings?{query}"
 
     target_url = _safe_console_redirect_target(requested_redirect)
-    return _with_oauth_new_user(target_url, result.oauth_new_user)
-
-
-def _with_oauth_new_user(validated_target: str, oauth_new_user: bool, *, include_returning: bool = True) -> str:
-    """Mark the validated post-authentication redirect with the actual registration result."""
-    parsed = urllib.parse.urlsplit(validated_target)
-    original_query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-    query = [(key, value) for key, value in original_query if key != "oauth_new_user"]
-    if oauth_new_user or include_returning:
-        query.append(("oauth_new_user", str(oauth_new_user).lower()))
-    elif query == original_query:
-        return validated_target
-    return urllib.parse.urlunsplit(parsed._replace(query=urllib.parse.urlencode(query)))
+    parsed = urllib.parse.urlsplit(target_url)
+    query = f"{parsed.query}&" if parsed.query else ""
+    query += f"oauth_new_user={str(result.oauth_new_user).lower()}"
+    return urllib.parse.urlunsplit(parsed._replace(query=query))
 
 
 def _personal_portal_redirect(redirect_url: str | None) -> str | None:
@@ -371,12 +361,6 @@ class OAuthCallback(Resource):
             return signin_redirect(exc.description)
 
         target_url = end_user_target or _console_callback_target(result, requested_redirect)
-        if (
-            end_user_target is not None
-            and isinstance(result, OAuthSignInResult)
-            and _end_user_signin_target(end_user_target) is not None
-        ):
-            target_url = _with_oauth_new_user(target_url, result.oauth_new_user, include_returning=False)
         response = _redirect_with_console_session(result.tokens, target_url)
         if end_user_target is not None and _personal_portal_redirect(end_user_target) is not None:
             session = application_services().web_login_handoff.personal_session(result.tokens.access_token)

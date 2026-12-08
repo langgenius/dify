@@ -1459,7 +1459,6 @@ export type WebAccountProfileResponse = {
   email: string
   has_owned_tenant?: boolean | null
   has_tenant?: boolean | null
-  id?: string | null
   interface_language: string | null
   interface_theme: string | null
   is_password_set: boolean
@@ -2042,7 +2041,6 @@ export type WebAccountProfileResponseWritable = {
   email: string
   has_owned_tenant?: boolean | null
   has_tenant?: boolean | null
-  id?: string | null
   interface_language: string | null
   interface_theme: string | null
   is_password_set: boolean

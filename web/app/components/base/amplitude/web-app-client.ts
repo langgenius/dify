@@ -74,13 +74,11 @@ export function setWebAppAmplitudeOptOut(optOut: boolean) {
 export async function sendWebAppAmplitudeEvent<EventName extends WebAppEventName>(
   eventName: EventName,
   properties: WebAppEventProperties[EventName],
-  accountId?: string,
 ) {
   if (shouldWebAppAmplitudeOptOut) return
 
   const client = await ensureWebAppAmplitudeInitialized()
   if (!client || shouldWebAppAmplitudeOptOut) return
 
-  if (accountId) client.track(eventName, properties, { user_id: accountId })
-  else client.track(eventName, properties)
+  client.track(eventName, properties)
 }

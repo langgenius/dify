@@ -91,14 +91,6 @@ class EmailCodeLoginCommand:
 
 
 @dataclass(frozen=True, slots=True)
-class EmailCodeLoginResult:
-    """Successful verification and whether this sign-in created its Account."""
-
-    tokens: AccountSessionTokens
-    account_created: bool
-
-
-@dataclass(frozen=True, slots=True)
 class PasswordLoginResult:
     tokens: AccountSessionTokens | None
     # None when End User or invitation sign-in does not query workspace membership.

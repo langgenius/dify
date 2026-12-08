@@ -64,7 +64,6 @@ describe('OAuthRegistrationAnalytics', () => {
     await waitFor(() => {
       expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
         method: 'oauth',
-        entryMode: 'console',
         utmInfo: { utm_source: 'linkedin', slug: 'agent-launch' },
       })
     })
@@ -121,7 +120,6 @@ describe('OAuthRegistrationAnalytics', () => {
     await waitFor(() => {
       expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
         method: 'oauth',
-        entryMode: 'console',
         utmInfo: { utm_source: 'linkedin', slug: 'agent-launch' },
       })
     })
@@ -143,7 +141,6 @@ describe('OAuthRegistrationAnalytics', () => {
     await waitFor(() => {
       expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
         method: 'oauth',
-        entryMode: 'console',
         utmInfo: { utm_source: 'dify_marketplace' },
       })
     })
@@ -164,29 +161,9 @@ describe('OAuthRegistrationAnalytics', () => {
     await waitFor(() => {
       expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
         method: 'oauth',
-        entryMode: 'console',
         utmInfo: { utm_source: 'dify_marketplace', slug: 'old-campaign' },
       })
     })
-  })
-
-  it('tags a new OAuth account returning through End User sign-in', async () => {
-    setSearchParams('is_end_user=1&oauth_new_user=true')
-
-    render(<OAuthRegistrationAnalytics entryMode="end_user" />)
-
-    await waitFor(() => {
-      expect(mockRememberRegistrationSuccess).toHaveBeenCalledExactlyOnceWith({
-        method: 'oauth',
-        entryMode: 'end_user',
-        utmInfo: null,
-      })
-    })
-    expect(mockSendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
-      method: 'oauth',
-      entry_mode: 'end_user',
-    })
-    expect(new URL(window.location.href).searchParams.has('oauth_new_user')).toBe(false)
   })
 
   it('uses the base event and cleans up when the UTM cookie is malformed', async () => {
@@ -198,7 +175,6 @@ describe('OAuthRegistrationAnalytics', () => {
     await waitFor(() => {
       expect(mockRememberRegistrationSuccess).toHaveBeenCalledWith({
         method: 'oauth',
-        entryMode: 'console',
         utmInfo: null,
       })
     })

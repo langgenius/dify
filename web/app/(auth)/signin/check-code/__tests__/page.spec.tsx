@@ -3,16 +3,11 @@ import type { DeploymentEdition } from '@dify/contracts/api/console/system-featu
 import { noop, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import {
-  discardRegistrationSessionState,
-  REGISTRATION_SUCCESS_STORAGE_KEY,
-} from '@/app/components/base/amplitude/registration-session-state'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedSystemFeatures } from '@/test/console/query-data'
-import { sendGAEvent } from '@/utils/gtag'
 import CheckCode from '../page'
 
 const navigationMocks = vi.hoisted(() => ({
@@ -49,7 +44,6 @@ const turnstileWidgets = new Map<string, HTMLElement>()
 vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
-vi.mock('@/utils/gtag', () => ({ sendGAEvent: vi.fn() }))
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -144,7 +138,6 @@ const accountProfile: GetAccountProfileResponse = {
 describe('CheckCode', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    discardRegistrationSessionState()
     localStorage.setItem(COUNT_DOWN_KEY, '0')
     serviceBaseMocks.request.mockReset()
     vi.mocked(consoleClient.emailCodeLogin.validity.post)
@@ -532,86 +525,59 @@ describe('CheckCode', () => {
   })
 
   describe('Post-login profile bootstrap', () => {
-    it.each([false, true])(
-      'returns with PKCE context after End User verification (new account: %s)',
-      async (accountCreated) => {
-        const user = userEvent.setup()
-        vi.mocked(consoleClient.emailCodeLogin.validity.post).mockResolvedValue({
-          result: 'success',
-          account_created: accountCreated,
-        })
-        const replace = vi.fn()
-        vi.stubGlobal('location', {
-          href: window.location.href,
-          origin: window.location.origin,
-          pathname: window.location.pathname,
-          search: window.location.search,
-          hash: window.location.hash,
-          replace,
-        })
-        const target = {
-          is_end_user: '1',
-          app_code: 'my-webapp',
-          code_challenge: 'a'.repeat(43),
-          code_challenge_method: 'S256',
-          redirect_url:
-            'https://agent-app.dify.dev/web-prefix/chat/my-webapp?conversation=current#history',
-        }
-        navigationMocks.searchParams = new URLSearchParams({
-          ...target,
+    it('returns to Account sign-in with PKCE context after End User verification without requiring a workspace profile', async () => {
+      const user = userEvent.setup()
+      const replace = vi.fn()
+      vi.stubGlobal('location', {
+        href: window.location.href,
+        origin: window.location.origin,
+        pathname: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
+        replace,
+      })
+      const target = {
+        is_end_user: '1',
+        app_code: 'my-webapp',
+        code_challenge: 'a'.repeat(43),
+        code_challenge_method: 'S256',
+        redirect_url:
+          'https://agent-app.dify.dev/web-prefix/chat/my-webapp?conversation=current#history',
+      }
+      navigationMocks.searchParams = new URLSearchParams({
+        ...target,
+        email: 'account@example.com',
+        token: 'email-login-token',
+        invite_token: 'unrelated-invite',
+      })
+      const queryClient = createQueryClient()
+      render(
+        <QueryClientProvider client={queryClient}>
+          <CheckCode />
+        </QueryClientProvider>,
+      )
+
+      await user.type(screen.getByLabelText('login.checkCode.verificationCode'), '123456')
+      await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
+
+      await waitFor(() => expect(replace).toHaveBeenCalledOnce())
+      expect(consoleClient.emailCodeLogin.validity.post).toHaveBeenCalledWith({
+        body: {
+          mode: 'end_user',
           email: 'account@example.com',
+          code: 'MTIzNDU2',
           token: 'email-login-token',
-          invite_token: 'unrelated-invite',
-          utm_source: 'community',
-        })
-        const queryClient = createQueryClient()
-        render(
-          <QueryClientProvider client={queryClient}>
-            <CheckCode />
-          </QueryClientProvider>,
-        )
-
-        await user.type(screen.getByLabelText('login.checkCode.verificationCode'), '123456')
-        await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
-
-        await waitFor(() => expect(replace).toHaveBeenCalledOnce())
-        expect(consoleClient.emailCodeLogin.validity.post).toHaveBeenCalledWith({
-          body: {
-            mode: 'end_user',
-            email: 'account@example.com',
-            code: 'MTIzNDU2',
-            token: 'email-login-token',
-            language: expect.any(String),
-            timezone: 'Asia/Singapore',
-          },
-        })
-        expect(serviceBaseMocks.request).not.toHaveBeenCalled()
-        const resume = new URL(replace.mock.calls[0]![0])
-        expect(resume.origin).toBe(window.location.origin)
-        expect(resume.pathname).toBe('/signin')
-        expect(Object.fromEntries(resume.searchParams)).toEqual(target)
-        expect(navigationMocks.replace).not.toHaveBeenCalled()
-
-        const marker = window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)
-        const registrationMarker = expect.objectContaining({
-          entryMode: 'end_user',
-          eventName: 'user_registration_success_with_utm',
-          method: 'email',
-          attribution: { utm_source: 'community' },
-        })
-        expect(JSON.parse(marker ?? 'null')).toEqual(accountCreated ? registrationMarker : null)
-        expect(vi.mocked(sendGAEvent).mock.calls).toEqual(
-          accountCreated
-            ? [
-                [
-                  'user_registration_success_with_utm',
-                  { method: 'email', entry_mode: 'end_user', utm_source: 'community' },
-                ],
-              ]
-            : [],
-        )
-      },
-    )
+          language: expect.any(String),
+          timezone: 'Asia/Singapore',
+        },
+      })
+      expect(serviceBaseMocks.request).not.toHaveBeenCalled()
+      const resume = new URL(replace.mock.calls[0]![0])
+      expect(resume.origin).toBe(window.location.origin)
+      expect(resume.pathname).toBe('/signin')
+      expect(Object.fromEntries(resume.searchParams)).toEqual(target)
+      expect(navigationMocks.replace).not.toHaveBeenCalled()
+    })
 
     it('should resolve an inactive profile query before navigating to the console home', async () => {
       const user = userEvent.setup()

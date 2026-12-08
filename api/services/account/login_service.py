@@ -13,7 +13,6 @@ from services.entities.account_login_entities import (
     AccountSessionPreparation,
     EmailCodeChallengeStatus,
     EmailCodeLoginCommand,
-    EmailCodeLoginResult,
     EmailCodeSendCommand,
     LoginAccountSnapshot,
     LoginInvitation,
@@ -327,13 +326,13 @@ class ConsoleAuthenticationService:
             registration_allowed=account is not None or self._policies.is_registration_allowed(),
         )
 
-    def login_with_email_code(self, command: EmailCodeLoginCommand) -> EmailCodeLoginResult:
+    def login_with_email_code(self, command: EmailCodeLoginCommand) -> AccountSessionTokens:
         """Verify the challenge and prepare a personal workspace for Console sign-in.
 
         A live matching invitation never joins the invited workspace here; it provisions a
         personal workspace only when policy and capacity allow and still issues a session
         otherwise. An invalid challenge, invitation, or ordinary Console admission never
-        issues a session. The result indicates whether this verification created an Account.
+        issues a session.
         """
         if command.mode == LoginMode.END_USER and command.invite_token is not None:
             raise ValueError("End User login cannot accept a workspace invitation.")
@@ -429,7 +428,7 @@ class ConsoleAuthenticationService:
             activate_pending_account=account is not None and account.status == "pending",
         )
         self._security.reset_login_failures(normalized_email)
-        return EmailCodeLoginResult(tokens=tokens, account_created=account is None)
+        return tokens
 
     def refresh(self, refresh_token: str, *, mode: LoginMode = LoginMode.CONSOLE) -> AccountSessionTokens:
         account_id = self._sessions.resolve_refresh_token(refresh_token)
