@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { HoverPopup } from './var-reference-picker.trigger'
 import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -20,8 +20,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isValidElement, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -61,7 +60,7 @@ import VarReferencePopup from './var-reference-popup'
 
 const TRIGGER_DEFAULT_WIDTH = 227
 
-type Props = Readonly<{
+type Props = {
   className?: string
   nodeId: string
   isShowNodeName?: boolean
@@ -77,7 +76,7 @@ type Props = Readonly<{
   availableNodes?: Node[]
   availableVars?: NodeOutPutVar[]
   isAddBtnTrigger?: boolean
-  trigger?: React.ReactNode
+  trigger?: ReactNode
   isJustShowValue?: boolean
   schema?: Partial<Omit<FormInputSchema, 'default'>>
   valueTypePlaceHolder?: string
@@ -95,11 +94,11 @@ type Props = Readonly<{
   dynamicSelectParameterValues?: Record<string, unknown>
   /** When true, load dynamic options on dropdown open only (tool only; `dynamic_select_lazy_load` in schema). Applies to `dynamic-select` and `dynamic-tree-select`. */
   dynamicSelectLazy?: boolean
-}>
+}
 
 const DEFAULT_VALUE_SELECTOR: Props['value'] = []
 
-const VarReferencePicker: FC<Props> = ({
+const VarReferencePicker = ({
   nodeId,
   readonly,
   className,
@@ -131,7 +130,7 @@ const VarReferencePicker: FC<Props> = ({
   preferSchemaType,
   dynamicSelectParameterValues,
   dynamicSelectLazy = false,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
   const nodes = useNodes<CommonNodeType>()
@@ -449,7 +448,7 @@ const VarReferencePicker: FC<Props> = ({
 
   const triggerPlaceholder =
     placeholder ?? t(($) => $['common.setVarValuePlaceholder'], { ns: 'workflow' })
-  const resolvedTrigger = React.isValidElement(trigger) ? trigger : <div>{trigger}</div>
+  const resolvedTrigger = isValidElement(trigger) ? trigger : <div>{trigger}</div>
 
   return (
     <div className={cn(className)}>
@@ -536,4 +535,4 @@ const VarReferencePicker: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarReferencePicker)
+export default memo(VarReferencePicker)

@@ -1,11 +1,8 @@
 'use client'
 
-import type { FC } from 'react'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { ChevronDownIcon } from '@heroicons/react/20/solid'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine, RiArrowRightSLine, RiCheckLine, RiLoader4Line } from '@remixicon/react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -62,7 +59,7 @@ type TreeNodeProps = {
   toggleExpand: (value: string) => void
 }
 
-const TreeNode: FC<TreeNodeProps> = ({
+const TreeNode = ({
   expandedValues,
   language,
   level,
@@ -70,7 +67,7 @@ const TreeNode: FC<TreeNodeProps> = ({
   option,
   selectedValues,
   toggleExpand,
-}) => {
+}: TreeNodeProps) => {
   const hasChildren = !!option.children?.length
   const isExpanded = expandedValues.has(option.value)
   const isSelected = selectedValues.has(option.value)
@@ -93,11 +90,13 @@ const TreeNode: FC<TreeNodeProps> = ({
             className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-text-tertiary hover:text-text-secondary"
             onClick={() => toggleExpand(option.value)}
           >
-            {isExpanded ? (
-              <RiArrowDownSLine className="h-4 w-4" />
-            ) : (
-              <RiArrowRightSLine className="h-4 w-4" />
-            )}
+            <span
+              aria-hidden
+              className={cn(
+                'size-4',
+                isExpanded ? 'i-ri-arrow-down-s-line' : 'i-ri-arrow-right-s-line',
+              )}
+            />
           </button>
         ) : (
           <span aria-hidden className="inline-block h-4 w-4 shrink-0" />
@@ -111,7 +110,9 @@ const TreeNode: FC<TreeNodeProps> = ({
         >
           {option.icon && <img src={option.icon} alt="" className="h-4 w-4 shrink-0" />}
           <span className="min-w-0 grow truncate system-sm-regular">{label}</span>
-          {isSelected && <RiCheckLine aria-hidden className="h-4 w-4 shrink-0 text-text-accent" />}
+          {isSelected && (
+            <span aria-hidden className="i-ri-check-line size-4 shrink-0 text-text-accent" />
+          )}
         </button>
       </div>
       {hasChildren &&
@@ -132,7 +133,7 @@ const TreeNode: FC<TreeNodeProps> = ({
   )
 }
 
-const FormInputDynamicTreeSelect: FC<Props> = ({
+const FormInputDynamicTreeSelect = ({
   disabled = false,
   isLoading = false,
   language,
@@ -142,7 +143,7 @@ const FormInputDynamicTreeSelect: FC<Props> = ({
   options,
   placeholder,
   value,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common'])
   const [isOpen, setIsOpen] = useState(false)
   const [collapsedValues, setCollapsedValues] = useState<Set<string>>(() => new Set())
@@ -221,14 +222,14 @@ const FormInputDynamicTreeSelect: FC<Props> = ({
             <span className="block min-w-0 grow truncate">{triggerLabel}</span>
             <span className="absolute inset-y-0 inset-e-0 flex items-center pe-2">
               {isLoading ? (
-                <RiLoader4Line
+                <span
                   aria-hidden
-                  className="h-3.5 w-3.5 animate-spin text-text-secondary"
+                  className="i-ri-loader-4-line size-3.5 animate-spin text-text-secondary motion-reduce:animate-none"
                 />
               ) : (
-                <ChevronDownIcon
+                <span
                   aria-hidden
-                  className="h-4 w-4 text-text-quaternary group-hover/dynamic-tree:text-text-secondary"
+                  className="i-ri-arrow-down-s-line size-4 text-text-quaternary group-hover/dynamic-tree:text-text-secondary"
                 />
               )}
             </span>

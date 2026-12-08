@@ -24,12 +24,12 @@ import {
   useOAuthClientState as useOAuthClientSettings,
 } from './hooks/use-oauth-client-state'
 
-type Props = Readonly<{
+type Props = {
   open: boolean
   oauthConfig?: TriggerOAuthConfig
   onOpenChange: (open: boolean) => void
   showOAuthCreateModal: (builder: TriggerSubscriptionBuilder) => void
-}>
+}
 
 const CLIENT_TYPE_OPTIONS = [ClientTypeEnum.Default, ClientTypeEnum.Custom] as const
 

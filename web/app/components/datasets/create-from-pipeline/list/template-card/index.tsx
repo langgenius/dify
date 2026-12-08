@@ -1,8 +1,7 @@
 import type { PipelineTemplate } from '@/models/pipeline'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
@@ -165,4 +164,4 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
   )
 }
 
-export default React.memo(TemplateCard)
+export default memo(TemplateCard)

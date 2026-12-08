@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ResourceVarInputs } from '../types'
 import type { FormInputSchema } from './form-input-item.helpers'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -55,7 +54,7 @@ import {
 import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   labelId?: string
   nodeId: string
@@ -70,7 +69,7 @@ type Props = Readonly<{
   providerType?: 'tool' | 'trigger'
   staticSchema?: boolean
   disableVariableInsertion?: boolean
-}>
+}
 
 type FormInputValue =
   | string
@@ -108,7 +107,7 @@ const filterVisibleTreeOptions = (
   }, [])
 }
 
-const FormInputItem: FC<Props> = ({
+const FormInputItem = ({
   readOnly,
   labelId,
   nodeId,
@@ -123,7 +122,7 @@ const FormInputItem: FC<Props> = ({
   providerType,
   staticSchema = false,
   disableVariableInsertion = false,
-}) => {
+}: Props) => {
   const language = useLanguage()
   const { t } = useTranslation(['common'])
   const [toolsOptions, setToolsOptions] = useState<FormOption[] | null>(null)

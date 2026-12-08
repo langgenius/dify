@@ -8,8 +8,6 @@ import type {
   ConversationWithSummary,
   ConversationWithSummaryPagination,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
-import { HandThumbDownIcon, HandThumbUpIcon } from '@heroicons/react/24/outline'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
@@ -22,7 +20,6 @@ import {
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { RiEditFill } from '@remixicon/react'
 import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
@@ -59,17 +56,28 @@ type StatusCount = {
 /**
  * Icon component with numbers
  */
-const HandThumbIconWithCount: FC<{ count: number; iconType: 'up' | 'down' }> = ({
+const HandThumbIconWithCount = ({
   count,
   iconType,
+}: {
+  count: number
+  iconType: 'up' | 'down'
 }) => {
-  const classname = iconType === 'up' ? 'text-primary-600 bg-primary-50' : 'text-red-600 bg-red-50'
-  const Icon = iconType === 'up' ? HandThumbUpIcon : HandThumbDownIcon
+  const isUp = iconType === 'up'
   return (
     <div
-      className={`inline-flex w-fit items-center rounded-md p-1 text-xs ${classname} me-1 last:me-0`}
+      className={cn(
+        'me-1 inline-flex w-fit items-center rounded-md p-1 text-xs last:me-0',
+        isUp ? 'bg-primary-50 text-primary-600' : 'bg-red-50 text-red-600',
+      )}
     >
-      <Icon className="me-0.5 size-3 rounded-md" />
+      <span
+        aria-hidden="true"
+        className={cn(
+          'me-0.5 size-3 rounded-md',
+          isUp ? 'i-ri-thumb-up-line' : 'i-ri-thumb-down-line',
+        )}
+      />
       {count > 0 ? count : null}
     </div>
   )
@@ -114,12 +122,7 @@ const statusTdRender = (statusCount: StatusCount | null | undefined) => {
 /**
  * Conversation list component including basic information
  */
-const ConversationList: FC<IConversationList> = ({
-  logs,
-  appDetail,
-  isPlaceholderData,
-  onRefresh,
-}) => {
+const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: IConversationList) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
   const [conversationIdInUrl, setConversationIdInUrl] = useQueryState(
@@ -166,7 +169,7 @@ const ConversationList: FC<IConversationList> = ({
         <TooltipContent className="flex items-center gap-1">
           {isHighlight && !isChatMode ? (
             <>
-              <RiEditFill aria-hidden className="size-3 shrink-0" />
+              <span aria-hidden="true" className="i-ri-edit-fill size-3 shrink-0" />
               <span>
                 {`${t(($) => $['detail.annotationTip'], { ns: 'appLog', user: annotation?.account?.name ?? '-' })} ${formatTime(annotation?.created_at || dayjs().unix(), 'MM-DD hh:mm A')}`}
               </span>

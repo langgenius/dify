@@ -1,13 +1,13 @@
 'use client'
-import type { FC, ReactNode } from 'react'
-import * as React from 'react'
+import type { ReactNode } from 'react'
+import { memo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   title: string
   content: ReactNode
-}>
+}
 
-const InfoPanel: FC<Props> = ({ title, content }) => {
+const InfoPanel = ({ title, content }: Props) => {
   return (
     <div>
       <div className="flex flex-col gap-y-0.5 rounded-md bg-workflow-block-parma-bg px-1.25 py-0.75">
@@ -17,4 +17,4 @@ const InfoPanel: FC<Props> = ({ title, content }) => {
     </div>
   )
 }
-export default React.memo(InfoPanel)
+export default memo(InfoPanel)

@@ -25,12 +25,12 @@ import { getErrorMessage } from '@/utils/error-message'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const normalizeFormType = (type: string): FormTypeEnum => {
   switch (type) {

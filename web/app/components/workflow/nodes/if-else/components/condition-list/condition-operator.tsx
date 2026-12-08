@@ -9,7 +9,6 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getOperators, isComparisonOperatorNeedTranslate } from '../../utils'
@@ -62,7 +61,7 @@ const ConditionOperator = ({
         {selectedOption
           ? selectedOption.label
           : t(($) => $[`${i18nPrefix}.select`], { ns: 'workflowLogic' })}
-        <RiArrowDownSLine className="size-3.5" />
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
       </MenuTrigger>
       <MenuContent className="rounded-xl border-[0.5px] bg-components-panel-bg-blur">
         <MenuRadioGroup value={selectedOption?.value} onValueChange={onSelect}>

@@ -46,7 +46,8 @@ from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_time
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
 from services.entities.app_entities import SupportedAppType
-from services.entities.dsl_entities import CheckDependenciesResult, Import, ImportMode
+from services.entities.dsl_entities import CheckDependenciesResult, Import
+from services.entities.dsl_import_status import ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from services.run_job import JobResult
 from services.workflow.graph_check import GraphIssue

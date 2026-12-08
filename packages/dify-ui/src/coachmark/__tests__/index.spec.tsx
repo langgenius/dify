@@ -16,10 +16,10 @@ import {
   CoachmarkStepLabel,
   CoachmarkTitle,
 } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Dialog, DialogContent, DialogTitle } from '../../dialog'
 import { DirectionProvider } from '../../direction-provider'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Switch } from '../../switch'
 
 type Step = 'first' | 'second'

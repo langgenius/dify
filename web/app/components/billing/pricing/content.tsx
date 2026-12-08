@@ -6,7 +6,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
@@ -41,8 +41,8 @@ export function PricingContent() {
     (educationEnabled && educationQuery.data === undefined && educationQuery.isError)
   const defaultBillingInterval: BillingInterval =
     canManageBilling && isEducationDiscountEligible ? 'year' : 'month'
-  const [activeCategory, setActiveCategory] = React.useState<'cloud' | 'self-hosted'>('cloud')
-  const [selectedBillingInterval, setSelectedBillingInterval] = React.useState<BillingInterval>()
+  const [activeCategory, setActiveCategory] = useState<'cloud' | 'self-hosted'>('cloud')
+  const [selectedBillingInterval, setSelectedBillingInterval] = useState<BillingInterval>()
   const billingInterval = selectedBillingInterval ?? defaultBillingInterval
   const isCloud = activeCategory === 'cloud'
   const currentCloudPlan = features?.billing.subscription.plan

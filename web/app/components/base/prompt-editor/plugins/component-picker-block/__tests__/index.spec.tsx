@@ -24,7 +24,7 @@ import {
   FOCUS_COMMAND,
   KEY_ESCAPE_COMMAND,
 } from 'lexical'
-import * as React from 'react'
+import { useEffect, useMemo } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { VarType } from '@/app/components/workflow/types'
 import { TestLexicalComposer } from '@/test/lexical'
@@ -126,10 +126,10 @@ type Captures = {
   editor: LexicalEditor | null
 }
 
-const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
+const CaptureEditor = ({ captures }: { captures: Captures }) => {
   const [editor] = useLexicalComposerContext()
 
-  React.useEffect(() => {
+  useEffect(() => {
     captures.editor = editor
   }, [captures, editor])
 
@@ -138,18 +138,7 @@ const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
 
 const CONTENT_EDITABLE_TEST_ID = 'component-picker-ce'
 
-const MinimalEditor: React.FC<{
-  triggerString: string
-  contextBlock?: ContextBlockType
-  queryBlock?: QueryBlockType
-  variableBlock?: VariableBlockType
-  workflowVariableBlock?: WorkflowVariableBlockType
-  agentOutputBlock?: AgentOutputBlockType
-  currentBlock?: CurrentBlockType
-  errorMessageBlock?: ErrorMessageBlockType
-  lastRunBlock?: LastRunBlockType
-  captures: Captures
-}> = ({
+const MinimalEditor = ({
   triggerString,
   contextBlock,
   queryBlock,
@@ -160,8 +149,19 @@ const MinimalEditor: React.FC<{
   errorMessageBlock,
   lastRunBlock,
   captures,
+}: {
+  triggerString: string
+  contextBlock?: ContextBlockType
+  queryBlock?: QueryBlockType
+  variableBlock?: VariableBlockType
+  workflowVariableBlock?: WorkflowVariableBlockType
+  agentOutputBlock?: AgentOutputBlockType
+  currentBlock?: CurrentBlockType
+  errorMessageBlock?: ErrorMessageBlockType
+  lastRunBlock?: LastRunBlockType
+  captures: Captures
 }) => {
-  const initialConfig = React.useMemo(
+  const initialConfig = useMemo(
     () => ({
       namespace: 'component-picker-test',
       nodes: [CustomTextNode],
@@ -427,8 +427,8 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       const row = (label as HTMLElement).parentElement?.parentElement
       expect(row).not.toBeNull()
 
-      // `ahooks/useHover` listens for native `mouseenter` / `mouseleave`. `user.hover` triggers
-      // a realistic event sequence that reliably hits those listeners in JSDOM.
+      // Hovering the row opens the nested field popover via React `onMouseEnter` / `onMouseLeave`.
+      // `user.hover` triggers a realistic event sequence that reliably hits those handlers.
       await user.hover(row as HTMLElement)
       const field = await screen.findByText(fieldName)
       fireEvent.mouseDown(field)

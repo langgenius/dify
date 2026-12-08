@@ -1,6 +1,6 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState } from 'lexical'
-import type { FC } from 'react'
+import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
 import type {
   ShortcutPopupDisplayMode,
   ShortcutPopupInsertHandler,
@@ -26,7 +26,6 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import * as React from 'react'
 import { AgentOutputBlock, AgentOutputBlockReplacementBlock } from './plugins/agent-output-block'
 import ComponentPickerBlock from './plugins/component-picker-block'
 import { ContextBlock } from './plugins/context-block'
@@ -59,11 +58,11 @@ import WorkflowVariableBlockReplacementBlock from './plugins/workflow-variable-b
 type ShortcutPopup = {
   hotkey: HotkeyChord
   displayMode?: ShortcutPopupDisplayMode
-  Popup: React.ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
+  Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
 }
 
 type PromptEditorContentAriaProps = Pick<
-  React.AriaAttributes,
+  AriaAttributes,
   | 'aria-controls'
   | 'aria-haspopup'
   | 'aria-label'
@@ -78,9 +77,9 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
   id?: string
   compact?: boolean
   className?: string
-  placeholder?: string | React.ReactNode
+  placeholder?: string | ReactNode
   placeholderClassName?: string
-  style?: React.CSSProperties
+  style?: CSSProperties
   shortcutPopups: ShortcutPopup[]
   contextBlock?: ContextBlockType
   queryBlock?: QueryBlockType
@@ -108,14 +107,14 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
 const getShortcutPopupKey = (
   hotkey: HotkeyChord,
   displayMode: ShortcutPopupDisplayMode | undefined,
-  Popup: React.ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>,
+  Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>,
 ) => {
   const popupKey = Popup.displayName ?? Popup.name ?? 'Popup'
 
   return `${popupKey}:${displayMode ?? 'default'}:${hotkey}`
 }
 
-const PromptEditorContent: FC<PromptEditorContentProps> = ({
+const PromptEditorContent = ({
   'aria-controls': ariaControls,
   'aria-haspopup': ariaHasPopup,
   'aria-label': ariaLabel,
@@ -152,7 +151,7 @@ const PromptEditorContent: FC<PromptEditorContentProps> = ({
   instanceId,
   floatingAnchorElem,
   onEditorChange,
-}) => {
+}: PromptEditorContentProps) => {
   return (
     <>
       <RichTextPlugin

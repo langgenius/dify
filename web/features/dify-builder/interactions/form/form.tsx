@@ -49,7 +49,6 @@ const formatInitialStringValue = (rawValue: unknown) => {
 const normalizeControlValue = (field: FormField, value: unknown): unknown => {
   if (field.type === 'bool' || field.type === 'checkbox')
     return value === true || value === 'on' || value === 'true'
-  if (field.type === 'select') return value == null ? '' : String(value)
   return value
 }
 

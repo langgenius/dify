@@ -1,4 +1,5 @@
 /coverage
 /.vitest-browser
 /dist
+/docs
 .vitest/

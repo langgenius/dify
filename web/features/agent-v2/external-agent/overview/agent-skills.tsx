@@ -1,4 +1,5 @@
 import type { ExternalAgentOverview, ExternalAgentSkill } from '../model'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -48,12 +49,9 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
             </p>
             <ul className="flex flex-wrap gap-1">
               {[...new Set(skill.tags)].map((tag) => (
-                <li
-                  key={tag}
-                  className="rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium text-text-tertiary"
-                >
+                <Badge key={tag} render={<li />}>
                   {tag}
-                </li>
+                </Badge>
               ))}
             </ul>
           </div>

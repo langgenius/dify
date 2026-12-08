@@ -1,3 +1,4 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Popover,
@@ -57,9 +58,9 @@ export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcher
           value="agent"
         >
           {t(($) => $['view.agent'])}
-          <span className="ms-1 inline-flex items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-px system-2xs-medium-uppercase text-text-tertiary">
+          <Badge size="xs" className="ms-1">
             {t(($) => $['view.beta'])}
-          </span>
+          </Badge>
         </SegmentedControlItem>
       </SegmentedControl>
       <Popover open={guideOpen} onOpenChange={setGuideOpenOverride}>

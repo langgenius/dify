@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleDataResponse
 from controllers.common.rbac import DatasetByPipeline, RBACCheck
 from controllers.common.schema import (
@@ -41,6 +42,7 @@ from repositories.knowledge.pipeline_query_repository import get_pipeline_datase
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
+from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -242,19 +244,17 @@ class PublishCustomizedPipelineTemplateApi(Resource):
         if dataset is None:
             raise NotFound("Dataset not found")
 
+        context = RequestContext(
+            request_id=get_request_id(),
+            trace_id=get_trace_id(),
+            account_id=current_user.id,
+            active_workspace_id=pipeline.tenant_id,
+        )
         if not dify_config.RBAC_ENABLED:
             if not current_user.is_dataset_editor:
                 raise Forbidden()
             try:
-                application_services().knowledge.datasets.require_accessible(
-                    RequestContext(
-                        request_id=get_request_id(),
-                        trace_id=get_trace_id(),
-                        account_id=current_user.id,
-                        active_workspace_id=pipeline.tenant_id,
-                    ),
-                    dataset.id,
-                )
+                application_services().knowledge.datasets.require_accessible(context, dataset.id)
             except DatasetAccessDeniedError as exc:
                 raise Forbidden(str(exc)) from exc
             except DatasetNotFoundError as exc:
@@ -262,8 +262,16 @@ class PublishCustomizedPipelineTemplateApi(Resource):
 
         try:
             RagPipelineService.publish_customized_pipeline_template(
-                pipeline, dataset, req_data.model_dump(), current_user, session=session
+                pipeline,
+                dataset,
+                req_data.model_dump(),
+                current_user,
+                session=session,
+                context=context,
+                dsl_export=application_services().knowledge.pipeline_dsl.template_dsl,
             )
-        except RagPipelineResourceNotFoundError as exc:
+        except (RagPipelineResourceNotFoundError, PipelineNotFoundError) as exc:
             raise NotFound(str(exc)) from exc
+        except PipelineExportError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
         return "", 204

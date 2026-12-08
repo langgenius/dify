@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Button } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const ALL_VARIANTS = [
   'primary',

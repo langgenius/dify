@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import FilterEmptyState from '@/app/components/base/filter-empty-state'
 
@@ -20,4 +20,4 @@ const Empty = ({ message, stepByStepTourTarget }: EmptyProps) => {
   )
 }
 
-export default React.memo(Empty)
+export default memo(Empty)

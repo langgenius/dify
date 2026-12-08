@@ -143,6 +143,7 @@ export {
   difyUiSourceRoot,
   publicExportNames,
   readExportManifest,
+  readExportTargets,
   readModuleGraph,
   resolveDifyUiModule,
 }

@@ -1,86 +1,101 @@
-"""Unit tests for rag_pipeline_datasets controller endpoints."""
+"""The knowledge base creation endpoints of a knowledge pipeline: admission, payload mapping and response."""
 
-from __future__ import annotations
-
-from inspect import unwrap
-from unittest.mock import MagicMock, patch
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from inspect import getclosurevars, unwrap
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import UnprocessableEntity
 
-import services
-from controllers.console import console_ns
-from controllers.console.datasets.error import DatasetNameDuplicateError
+from controllers.common.schema import JsonResponseWithStatus
+from controllers.console.datasets.rag_pipeline import rag_pipeline_datasets as module
 from controllers.console.datasets.rag_pipeline.rag_pipeline_datasets import (
     CreateEmptyRagPipelineDatasetApi,
     CreateRagPipelineDatasetApi,
-    RagPipelineDatasetImportPayload,
 )
-from models.account import Account, TenantAccountRole
-from services.entities.dsl_entities import ImportStatus
-from services.rbac import contracts as rbac_contracts
-from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_account
+from enums.account import TenantAccountRole
+from machinery.context import RequestContext
+from services.entities.dsl_import_status import ImportStatus
+from services.rag_pipeline.dataset_from_dsl import CreateDatasetFromDslCommand
+from services.rag_pipeline.dsl.contracts import DatasetIconChoice, ImportCompleted, PipelineImportResult
+
+COMPLETED = ImportCompleted(
+    import_id="import-1",
+    status=ImportStatus.COMPLETED,
+    pipeline_id="pipeline-1",
+    dataset_id="ds-1",
+    dataset_created=True,
+    imported_dsl_version="0.1.0",
+    current_dsl_version="0.1.0",
+)
+DEFAULT_ICON = DatasetIconChoice(icon="📙", icon_type="emoji", icon_background="#FFF4ED", icon_url=None)
 
 
-def _account(*, editor: bool) -> Account:
-    return make_account(
-        account_id=None,
-        name="RAG Pipeline Tester",
-        email="rag-pipeline@example.com",
-        role=TenantAccountRole.EDITOR if editor else TenantAccountRole.NORMAL,
+@dataclass
+class RecordingImports:
+    result: PipelineImportResult = COMPLETED
+    calls: list[tuple[RequestContext, CreateDatasetFromDslCommand]] = field(default_factory=list)
+
+    def create(self, context: RequestContext, command: CreateDatasetFromDslCommand) -> PipelineImportResult:
+        self.calls.append((context, command))
+        return self.result
+
+
+@dataclass(frozen=True)
+class _PipelineDslServices:
+    dataset_creation: RecordingImports
+
+
+@dataclass(frozen=True)
+class _KnowledgeServices:
+    pipeline_dsl: _PipelineDslServices
+
+
+@dataclass(frozen=True)
+class _ApplicationServices:
+    knowledge: _KnowledgeServices
+
+
+@pytest.fixture
+def imports(monkeypatch: pytest.MonkeyPatch) -> RecordingImports:
+    imports = RecordingImports()
+    services = _ApplicationServices(
+        knowledge=_KnowledgeServices(pipeline_dsl=_PipelineDslServices(dataset_creation=imports))
     )
+    monkeypatch.setattr(module, "application_services", lambda: services)
+    return imports
+
+
+CONTEXT = RequestContext(request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="tenant-1")
+
+
+def _admitted(view: Callable[..., object]) -> Callable[..., JsonResponseWithStatus]:
+    """The view as admission calls it: request validation still runs, admission does not."""
+    return unwrap(view, stop=lambda layer: "model" in getclosurevars(layer).nonlocals)
 
 
 class TestCreateRagPipelineDatasetApi:
-    def _valid_payload(self) -> dict[str, str]:
-        return {"yaml_content": "name: test"}
-
     @pytest.mark.parametrize(
-        "template_icon",
-        [None, {"icon": "📊", "icon_background": "#CAFFDA", "icon_type": "emoji"}],
+        ("icon_info", "expected_icon"),
+        [
+            ({}, DEFAULT_ICON),
+            (
+                {"icon_info": {"icon": "📊", "icon_background": "#CAFFDA", "icon_type": "emoji"}},
+                DatasetIconChoice(icon="📊", icon_type="emoji", icon_background="#CAFFDA", icon_url=None),
+            ),
+        ],
         ids=["default-icon", "template-icon"],
     )
-    def test_post_success(self, app: Flask, unbound_session: Session, template_icon: dict[str, str] | None) -> None:
+    def test_post_creates_the_dataset_from_the_dsl(
+        self, app: Flask, imports: RecordingImports, icon_info: dict[str, object], expected_icon: DatasetIconChoice
+    ) -> None:
         api = CreateRagPipelineDatasetApi()
-        method = unwrap(api.post)
 
-        payload: dict[str, object] = {**self._valid_payload()}
-        if template_icon is not None:
-            payload["icon_info"] = template_icon
-        user = _account(editor=True)
-        import_info = {
-            "id": "import-1",
-            "status": ImportStatus.COMPLETED,
-            "dataset_id": "ds-1",
-            "pipeline_id": "pipeline-1",
-            "current_dsl_version": "0.1.0",
-            "imported_dsl_version": "0.1.0",
-            "error": "",
-        }
+        with app.test_request_context("/", method="POST", json={"yaml_content": "name: test", **icon_info}):
+            response, status = _admitted(api.post)(api, CONTEXT)
 
-        mock_service = MagicMock()
-        mock_service.create_rag_pipeline_dataset.return_value = import_info
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_datasets.RagPipelineDslService",
-                return_value=mock_service,
-            ) as dsl_service_cls,
-        ):
-            response, status = method(
-                api, RagPipelineDatasetImportPayload.model_validate(payload), unbound_session, "tenant-1", user
-            )
-
-        dsl_service_cls.assert_called_once_with(unbound_session)
-        entity = mock_service.create_rag_pipeline_dataset.call_args.kwargs["rag_pipeline_dataset_create_entity"]
-        assert entity.icon_info.model_dump(exclude_none=True) == (
-            template_icon or {"icon": "📙", "icon_background": "#FFF4ED", "icon_type": "emoji"}
-        )
+        assert imports.calls == [(CONTEXT, CreateDatasetFromDslCommand(yaml_content="name: test", icon=expected_icon))]
         assert status == 201
         assert response == {
             "id": "import-1",
@@ -92,120 +107,25 @@ class TestCreateRagPipelineDatasetApi:
             "error": "",
         }
 
-    def test_post_success_syncs_creator_under_rbac(self, app: Flask, unbound_session: Session) -> None:
-        """RBAC: RAG-pipeline dataset create must keep the creator bound to their own dataset.
-
-        Regression guard for the #42430 flip to automatic_include_workspace_members=False:
-        this path bypasses DatasetService.create_empty_dataset (which syncs the creator
-        internally), so the controller has to sync the creator explicitly or the creator
-        gets 403 on their own dataset.
-        """
+    def test_post_without_yaml_content_is_unprocessable(self, app: Flask, imports: RecordingImports) -> None:
         api = CreateRagPipelineDatasetApi()
-        method = unwrap(api.post)
 
-        payload = self._valid_payload()
-        user = _account(editor=True)
-        import_info = {
-            "id": "import-1",
-            "status": ImportStatus.COMPLETED,
-            "dataset_id": "ds-1",
-            "pipeline_id": "pipeline-1",
-            "current_dsl_version": "0.1.0",
-            "imported_dsl_version": "0.1.0",
-            "error": "",
-        }
+        with app.test_request_context("/", method="POST", json={}), pytest.raises(UnprocessableEntity):
+            _admitted(api.post)(api, CONTEXT)
 
-        mock_service = MagicMock()
-        mock_service.create_rag_pipeline_dataset.return_value = import_info
-        events: list[str] = []
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch.object(unbound_session, "commit", side_effect=lambda: events.append("commit")),
-            config_overrides_context(RBAC_ENABLED=True),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_datasets.RagPipelineDslService",
-                return_value=mock_service,
-            ),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_datasets.enterprise_rbac_service.RBACService.DatasetAccess.replace_whitelist"
-            ),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_datasets.enterprise_rbac_service.try_sync_creator_access_policy_member_bindings",
-                side_effect=lambda *_args: events.append("sync_creator"),
-            ) as sync_creator,
-        ):
-            response, status = method(
-                api, RagPipelineDatasetImportPayload.model_validate(payload), unbound_session, "tenant-1", user
-            )
-
-        assert status == 201
-        assert sync_creator.called, "RAG pipeline create must sync the creator's own access"
-        sync_creator.assert_called_once_with("tenant-1", user.id, rbac_contracts.RBACResourceType.DATASET, "ds-1")
-        assert response["dataset_id"] == "ds-1"
-        # The RBAC service runs outside the request session, so the dataset must be committed first.
-        assert events == ["commit", "sync_creator"]
-
-    def test_post_forbidden_non_editor(self, app: Flask, unbound_session: Session) -> None:
-        api = CreateRagPipelineDatasetApi()
-        method = unwrap(api.post)
-
-        payload = self._valid_payload()
-        user = _account(editor=False)
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-        ):
-            with pytest.raises(Forbidden):
-                method(api, RagPipelineDatasetImportPayload.model_validate(payload), unbound_session, "tenant-1", user)
-
-    def test_post_dataset_name_duplicate(self, app: Flask, unbound_session: Session) -> None:
-        api = CreateRagPipelineDatasetApi()
-        method = unwrap(api.post)
-
-        payload = self._valid_payload()
-        user = _account(editor=True)
-
-        mock_service = MagicMock()
-        mock_service.create_rag_pipeline_dataset.side_effect = services.errors.dataset.DatasetNameDuplicateError()
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-            patch(
-                "controllers.console.datasets.rag_pipeline.rag_pipeline_datasets.RagPipelineDslService",
-                return_value=mock_service,
-            ),
-        ):
-            with pytest.raises(DatasetNameDuplicateError):
-                method(api, RagPipelineDatasetImportPayload.model_validate(payload), unbound_session, "tenant-1", user)
-
-    def test_post_invalid_payload(self, app: Flask, unbound_session: Session) -> None:
-        api = CreateRagPipelineDatasetApi()
-        method = unwrap(api.post)
-
-        payload: dict[str, str] = {}
-        user = _account(editor=True)
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch.object(type(console_ns), "payload", payload),
-        ):
-            with pytest.raises(
-                ValueError, match="1 validation error for RagPipelineDatasetImportPayload\\\nyaml_content"
-            ):
-                method(api, RagPipelineDatasetImportPayload.model_validate(payload), unbound_session, "tenant-1", user)
+        assert imports.calls == []
 
 
-class TestCreateEmptyRagPipelineDatasetApi:
-    def test_post_forbidden_non_editor(self, app: Flask) -> None:
-        api = CreateEmptyRagPipelineDatasetApi()
-        method = unwrap(api.post)
+class TestAdmission:
+    @pytest.mark.parametrize("view", [CreateRagPipelineDatasetApi.post, CreateEmptyRagPipelineDatasetApi.post])
+    def test_only_dataset_editors_are_admitted(self, view: Callable[..., object]) -> None:
+        admission = unwrap(view, stop=lambda layer: "allowed_roles" in getclosurevars(layer).nonlocals)
 
-        user = _account(editor=False)
-
-        with app.test_request_context("/"):
-            with pytest.raises(Forbidden):
-                method(api, "tenant-1", user)
+        assert getclosurevars(admission).nonlocals["allowed_roles"] == frozenset(
+            {
+                TenantAccountRole.OWNER,
+                TenantAccountRole.ADMIN,
+                TenantAccountRole.EDITOR,
+                TenantAccountRole.DATASET_OPERATOR,
+            }
+        )

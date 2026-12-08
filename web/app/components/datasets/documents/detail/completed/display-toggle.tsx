@@ -1,7 +1,5 @@
-import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiLineHeight } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type DisplayToggleProps = {
@@ -9,7 +7,7 @@ type DisplayToggleProps = {
   toggleCollapsed: () => void
 }
 
-const DisplayToggle: FC<DisplayToggleProps> = ({ isCollapsed, toggleCollapsed }) => {
+const DisplayToggle = ({ isCollapsed, toggleCollapsed }: DisplayToggleProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const label = isCollapsed
     ? t(($) => $['segment.expandChunks'], { ns: 'datasetDocuments' })
@@ -26,7 +24,10 @@ const DisplayToggle: FC<DisplayToggleProps> = ({ isCollapsed, toggleCollapsed })
             onClick={toggleCollapsed}
           >
             {isCollapsed ? (
-              <RiLineHeight className="size-4 text-components-button-secondary-text" />
+              <span
+                aria-hidden="true"
+                className="i-ri-line-height size-4 text-components-button-secondary-text"
+              />
             ) : (
               <span
                 aria-hidden
@@ -41,4 +42,4 @@ const DisplayToggle: FC<DisplayToggleProps> = ({ isCollapsed, toggleCollapsed })
   )
 }
 
-export default React.memo(DisplayToggle)
+export default memo(DisplayToggle)

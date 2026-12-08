@@ -291,6 +291,8 @@
   "structOutput.structuredTip": "Strukturalne wyniki to funkcja, która zapewnia, że model zawsze generuje odpowiedzi zgodne z dostarczonym schematem JSON.",
   "studio.allApps": "Wszystkie aplikacje",
   "studio.filters.creators": "Autorzy",
+  "studio.filters.publishStatus": "Status publikacji",
+  "studio.filters.publishStatusScope": "Tylko dla przepływów pracy i chatflow",
   "studio.filters.reset": "Zresetuj",
   "studio.filters.searchCreators": "Szukaj twórcy...",
   "studio.filters.types": "Typy",
