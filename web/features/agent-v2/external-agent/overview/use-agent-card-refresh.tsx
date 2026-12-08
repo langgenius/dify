@@ -147,7 +147,16 @@ export function useExternalAgentCardRefresh(agentId: string) {
               connection.hasCredential,
               t,
             )
-            toast.error(failure?.message ?? failureTitle)
+            const details = failure?.details
+            toast.error(failure?.message ?? failureTitle, {
+              description: details?.length
+                ? details.map((detail) => (
+                    <span key={detail} className="block">
+                      {detail}
+                    </span>
+                  ))
+                : undefined,
+            })
           } else {
             reportFailure(error)
           }

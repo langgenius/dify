@@ -409,6 +409,45 @@ it('shows the actionable verification failure without saving the connection', as
   await unmountSession()
 })
 
+it('shows both Agent Card field diagnostics in the failure toast without saving', async () => {
+  requests().verify.mockRejectedValueOnce(
+    apiError({
+      code: 'verification_failed',
+      status: 400,
+      message: 'Could not verify the connection.',
+      details: {
+        details: {
+          reason: 'invalid_agent_card',
+          subreason: 'agent_card_field_invalid',
+          card_errors: [
+            { path: 'skills[0].description', code: 'missing' },
+            { path: 'supportedInterfaces[0].url', code: 'invalid' },
+          ],
+        },
+      },
+    }),
+  )
+  const { unmountSession } = await setup()
+
+  const refresh = await checkForAgentCardUpdates()
+  const notifications = page.getByRole('region', { name: 'Notifications' })
+  const failure = notifications.getByRole('dialog', {
+    name: 'Could not verify the Agent Card.',
+    exact: true,
+  })
+  await expect.element(failure).toBeVisible()
+  await expect
+    .element(failure.getByText('skills[0].description is required.', { exact: true }))
+    .toBeVisible()
+  await expect
+    .element(failure.getByText('supportedInterfaces[0].url is invalid.', { exact: true }))
+    .toBeVisible()
+  await expect.element(refresh).toBeEnabled()
+  expect(notifications.getByRole('dialog').all()).toHaveLength(1)
+  expect(requests().saveConnection).not.toHaveBeenCalled()
+  await unmountSession()
+})
+
 it('requires approval for technical changes and shows each saved change on its own row', async () => {
   const proof = createExternalVerification({
     capabilities: { streaming: false, traceability_supported: true },
