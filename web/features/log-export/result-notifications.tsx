@@ -35,7 +35,7 @@ import {
   useLogExportResultScope,
   visibleLogExportProgressAtom,
 } from './result-state'
-import { formatLocalizedDateTime, logExportDownloadHref } from './utils'
+import { formatLocalizedDateTime, inclusiveAgentLogEnd, logExportDownloadHref } from './utils'
 
 type Result = LogExportResultResponse
 function resultInput(result: Result, query: LogExportResultScope): LogExportResultInput {
@@ -288,7 +288,8 @@ function LogExportResultCard({
   const detailsId = useId()
   const ready = result.status === 'ready'
   const start = result.start && formatLocalizedDateTime(result.start, locale, timezone, 'short')
-  const end = result.end && formatLocalizedDateTime(result.end, locale, timezone, 'short')
+  const endBound = result.kind === 'agent' ? inclusiveAgentLogEnd(result.end) : result.end
+  const end = endBound && formatLocalizedDateTime(endBound, locale, timezone, 'short')
   const range = start
     ? end
       ? t(($) => $['export.lastRange'], { ns: 'appLog', start, end })

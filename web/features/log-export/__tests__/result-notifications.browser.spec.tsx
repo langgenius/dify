@@ -400,6 +400,35 @@ it('downloads through the existing kind/workspace route, and consumes the card a
   await expect.element(failedCard()).not.toBeInTheDocument()
 })
 
+it('displays inclusive Agent custom and relative ends without changing other export kinds', async () => {
+  await page.viewport(1280, 800)
+  resultsByScope.set(scopeKey(currentScope), [
+    createResult({ kind: 'agent', app_name: 'Custom', end: '2026-12-08T00:00:00Z' }),
+    createResult({
+      kind: 'agent',
+      task_id: retryId,
+      app_name: 'Relative',
+      end: '2026-12-08T13:16:00Z',
+    }),
+    createResult({
+      kind: 'workflow',
+      task_id: v4(),
+      app_name: 'Workflow',
+      end: '2026-12-08T13:16:00Z',
+    }),
+  ])
+  await renderConsole()
+  await expect
+    .element(cardRegion().getByRole('article').nth(0))
+    .toMatchTextContent(/12\/7\/26, 11:59 PM/)
+  await expect
+    .element(cardRegion().getByRole('article').nth(1))
+    .toMatchTextContent(/12\/8\/26, 1:15 PM/)
+  await expect
+    .element(cardRegion().getByRole('article').nth(2))
+    .toMatchTextContent(/12\/8\/26, 1:16 PM/)
+})
+
 it('keeps a failed result on retry error and opens progress for a successful retry using its task ID', async () => {
   resultsByScope.set(scopeKey(currentScope), [createResult({ status: 'failed' })])
   await renderConsole()

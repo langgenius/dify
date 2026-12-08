@@ -4,6 +4,13 @@ import { basePath } from '@/utils/var'
 
 export const LOG_EXPORT_AUTO_DOWNLOAD_PARAM = 'auto_download'
 
+export function inclusiveAgentLogEnd(end: string | null) {
+  if (!end) return end
+  // Agent queries use an exclusive end at minute precision.
+  const time = Date.parse(end)
+  return Number.isNaN(time) ? end : new Date(time - 60_000).toISOString()
+}
+
 export function formatLocalizedDateTime(
   value: string,
   locale: string,
