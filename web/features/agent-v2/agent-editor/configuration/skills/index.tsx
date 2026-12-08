@@ -437,7 +437,7 @@ function WorkspaceAgentSkillItem({
   )
 }
 
-export function AgentSkills() {
+export function AgentSkills({ minimal = false }: { minimal?: boolean }) {
   const { t } = useTranslation(['agentV2'])
   const { t: tSkill } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
@@ -683,6 +683,9 @@ export function AgentSkills() {
         buildDraftChangeSection="skills"
         panelId={skillsListId}
         tip={<AgentConfigureTipContent type="skills" />}
+        description={
+          minimal ? t(($) => $['agentDetail.configure.harness.minimal.skillsHint']) : undefined
+        }
         panelContentClassName="flex flex-col gap-1"
         actions={
           !readOnly && (

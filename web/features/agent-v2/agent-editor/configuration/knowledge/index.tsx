@@ -66,11 +66,12 @@ function AgentKnowledgeRetrievalRow({
   )
 }
 
-export function AgentKnowledgeRetrieval() {
+export function AgentKnowledgeRetrieval({ disabled = false }: { disabled?: boolean }) {
   const { t } = useTranslation(['agentV2', 'knowledgeSpace'])
   const retrievals = useAtomValue(agentComposerKnowledgeRetrievalsAtom)
   const enabled = useAtomValue(agentKnowledgeFsEnabledAtom)
   const readOnly = useAgentOrchestrateReadOnly()
+  const isReadOnly = readOnly || disabled
   const setRetrievals = useSetAtom(agentComposerKnowledgeRetrievalsAtom)
   const removeKnowledgeRetrieval = useSetAtom(removeKnowledgeRetrievalAtom)
   const [addDialog] = useState(() => createDialogHandle())
@@ -82,13 +83,13 @@ export function AgentKnowledgeRetrieval() {
   const retrievalListId = useId()
 
   const addRetrieval = (options?: AgentOrchestrateAddActionOptions) => {
-    if (readOnly) return
+    if (isReadOnly) return
     addOptionsRef.current = options
     addDialog.open(null)
   }
 
   const editRetrieval = (item: AgentKnowledgeRetrievalItem) => {
-    if (readOnly) return
+    if (isReadOnly) return
     addOptionsRef.current = undefined
     settingsDialog.openWithPayload(item)
   }
@@ -97,7 +98,7 @@ export function AgentKnowledgeRetrieval() {
     const onAdded = addOptionsRef.current?.onAdded
     addOptionsRef.current = undefined
     addDialog.close()
-    if (readOnly) return
+    if (isReadOnly) return
     setRetrievals(next)
     const added = next.filter((item) => !retrievals.some((previous) => previous.id === item.id))
     if (added.length > 0) onAdded?.(added)
@@ -105,11 +106,11 @@ export function AgentKnowledgeRetrieval() {
 
   const saveSingleBinding = (updated: AgentKnowledgeRetrievalItem) => {
     settingsDialog.close()
-    if (readOnly) return
+    if (isReadOnly) return
     setRetrievals(retrievals.map((item) => (item.id === updated.id ? updated : item)))
   }
 
-  useRegisterAgentOrchestrateAddAction('knowledge', addRetrieval)
+  useRegisterAgentOrchestrateAddAction('knowledge', disabled ? () => {} : addRetrieval)
 
   const visibleRetrievals = getVisibleKnowledgeRetrievals(retrievals, enabled)
 
@@ -120,9 +121,12 @@ export function AgentKnowledgeRetrieval() {
         labelId={`${retrievalListId}-label`}
         panelId={retrievalListId}
         tip={knowledgeRetrievalTip}
+        description={
+          disabled ? t(($) => $['agentDetail.configure.harness.minimal.knowledgeHint']) : undefined
+        }
         panelContentClassName="flex flex-col gap-1"
         actions={
-          !readOnly ? (
+          !isReadOnly ? (
             <ConfigureSectionAddButton
               ariaLabel={t(($) => $['agentDetail.configure.knowledgeRetrieval.add'])}
               onClick={() => addRetrieval()}
@@ -136,24 +140,29 @@ export function AgentKnowledgeRetrieval() {
             description={knowledgeRetrievalTip}
           />
         ) : (
-          visibleRetrievals.map((item) => (
-            <AgentKnowledgeRetrievalRow
-              key={item.id}
-              badge={
-                enabled
-                  ? item.controlSpaceId
-                    ? t(($) => $['view.agent'], { ns: 'knowledgeSpace' })
-                    : t(($) => $['view.classic'], { ns: 'knowledgeSpace' })
-                  : undefined
-              }
-              item={item}
-              onDelete={() => removeKnowledgeRetrieval(item.id)}
-              onEdit={() => editRetrieval(item)}
-            />
-          ))
+          <div
+            inert={disabled || undefined}
+            className={disabled ? 'pointer-events-none opacity-60' : undefined}
+          >
+            {visibleRetrievals.map((item) => (
+              <AgentKnowledgeRetrievalRow
+                key={item.id}
+                badge={
+                  enabled
+                    ? item.controlSpaceId
+                      ? t(($) => $['view.agent'], { ns: 'knowledgeSpace' })
+                      : t(($) => $['view.classic'], { ns: 'knowledgeSpace' })
+                    : undefined
+                }
+                item={item}
+                onDelete={() => removeKnowledgeRetrieval(item.id)}
+                onEdit={() => editRetrieval(item)}
+              />
+            ))}
+          </div>
         )}
       </ConfigureSection>
-      {!readOnly && (
+      {!isReadOnly && (
         <>
           <Dialog
             handle={addDialog}

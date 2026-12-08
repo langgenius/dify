@@ -395,10 +395,11 @@ function AddToolMenu({
   )
 }
 
-export function AgentTools() {
+export function AgentTools({ disabled = false }: { disabled?: boolean }) {
   const addToolButtonRef = useRef<HTMLButtonElement>(null)
   const { t } = useTranslation(['agentV2'])
   const readOnly = useAgentOrchestrateReadOnly()
+  const isReadOnly = readOnly || disabled
   const setProviderToolCredential = useSetAtom(setProviderToolCredentialAtom)
   const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const { providerById, resolvedProviderTypes } = useAgentToolProviderCatalog()
@@ -528,7 +529,7 @@ export function AgentTools() {
   )
   useRegisterAgentOrchestrateAddAction(
     'cli',
-    ENABLE_AGENT_CLI_TOOLS ? openCliToolDialogFromPrompt : () => {},
+    disabled ? () => {} : ENABLE_AGENT_CLI_TOOLS ? openCliToolDialogFromPrompt : () => {},
   )
 
   const toolsListId = 'agent-configure-tools-list'
@@ -547,9 +548,12 @@ export function AgentTools() {
         labelId="agent-configure-tools-label"
         panelId={toolsListId}
         tip={<AgentConfigureTipContent type="tools" />}
+        description={
+          disabled ? t(($) => $['agentDetail.configure.harness.minimal.toolsHint']) : undefined
+        }
         panelContentClassName="flex flex-col gap-1"
         actions={
-          !readOnly ? (
+          !isReadOnly ? (
             <AddToolMenu
               triggerRef={addToolButtonRef}
               onAddCliTool={openCliToolDialog}
@@ -565,19 +569,24 @@ export function AgentTools() {
             description={t(($) => $['agentDetail.configure.tools.empty.description'])}
           />
         ) : (
-          displayTools.map((tool) => (
-            <AgentToolItem
-              key={tool.id}
-              tool={tool}
-              onConfigureAction={setSettingTarget}
-              onDeleteCliTool={deleteCliTool}
-              onDeleteProviderTool={handleDeleteProviderTool}
-              onDeleteProviderToolAction={deleteProviderToolAction}
-              onEditCliTool={editCliTool}
-              onCredentialChange={handleProviderCredentialChange}
-              onPluginInstalled={handlePluginInstalled}
-            />
-          ))
+          <div
+            inert={disabled || undefined}
+            className={disabled ? 'pointer-events-none opacity-60' : undefined}
+          >
+            {displayTools.map((tool) => (
+              <AgentToolItem
+                key={tool.id}
+                tool={tool}
+                onConfigureAction={setSettingTarget}
+                onDeleteCliTool={deleteCliTool}
+                onDeleteProviderTool={handleDeleteProviderTool}
+                onDeleteProviderToolAction={deleteProviderToolAction}
+                onEditCliTool={editCliTool}
+                onCredentialChange={handleProviderCredentialChange}
+                onPluginInstalled={handlePluginInstalled}
+              />
+            ))}
+          </div>
         )}
       </ConfigureSection>
       <ProviderToolSettingsDialog

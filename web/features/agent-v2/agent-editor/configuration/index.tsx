@@ -15,6 +15,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useHarnessProfile } from '@/features/agent-v2/agent-composer/store-modules/harness'
 import { AgentOrchestrateAddActionsProvider } from './add-actions'
 import { AgentAdvancedSettings } from './advanced'
 import { AgentOrchestrateBottomActions } from './bottom-actions'
@@ -87,6 +88,7 @@ export function AgentConfigurationPanel({
 }: AgentConfigurationPanelProps) {
   const { t } = useTranslation(['agentV2'])
   const isTemplatePreview = !!trialAppId
+  const isMinimalHarness = useHarnessProfile() === 'minimal'
   const orchestrateHeadingId = useId()
   const orchestrateLabel = t(($) => $['agentDetail.configure.title'])
   const orchestrateBottomAction =
@@ -177,12 +179,12 @@ export function AgentConfigurationPanel({
                         ) : (
                           <>
                             <AgentPromptEditor />
-                            <AgentSkills />
-                            <AgentFiles />
-                            <AgentTools />
+                            <AgentSkills minimal={isMinimalHarness} />
+                            <AgentFiles minimal={isMinimalHarness} />
+                            <AgentTools disabled={isMinimalHarness} />
                           </>
                         )}
-                        <AgentKnowledgeRetrieval />
+                        <AgentKnowledgeRetrieval disabled={isMinimalHarness} />
                         {!isTemplatePreview && <AgentAdvancedSettings />}
                       </AgentBuildDraftChangedKeysProvider>
                     </AgentOrchestrateAddActionsProvider>
