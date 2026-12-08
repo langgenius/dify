@@ -1,6 +1,6 @@
 """Query images of a recorded retrieval run and what the console needs to show them."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -52,18 +52,31 @@ class QueryImagePreviews(Protocol):
         ...
 
 
+def load_previews(
+    images: Iterable[QueryImage], *, previews: QueryImagePreviews, workspace_id: str, account_id: str
+) -> Mapping[str, QueryImagePreview]:
+    """Look up the previews of ``images`` once, by upload file id; nothing is loaded when there are none.
+
+    Postcondition: a file the reader can no longer see has no entry.
+    """
+    upload_file_ids = [image.upload_file_id for image in images]
+    if not upload_file_ids:
+        return {}
+    return previews.load(workspace_id=workspace_id, account_id=account_id, upload_file_ids=upload_file_ids)
+
+
+def attach_previews(images: Iterable[QueryImage], loaded: Mapping[str, QueryImagePreview]) -> tuple[QueryImage, ...]:
+    """The images in order, each with its preview from ``loaded`` when there is one, else unchanged."""
+    return tuple(_shown(image, loaded.get(image.upload_file_id)) for image in images)
+
+
 def with_previews(
     images: Sequence[QueryImage], *, previews: QueryImagePreviews, workspace_id: str, account_id: str
 ) -> tuple[QueryImage, ...]:
-    """Attach previews to the images, in order; nothing is loaded when there are no images."""
-    if not images:
-        return ()
-    loaded = previews.load(
-        workspace_id=workspace_id,
-        account_id=account_id,
-        upload_file_ids=[image.upload_file_id for image in images],
+    """Attach previews to the images of one parent, in order, with one lookup."""
+    return attach_previews(
+        images, load_previews(images, previews=previews, workspace_id=workspace_id, account_id=account_id)
     )
-    return tuple(_shown(image, loaded.get(image.upload_file_id)) for image in images)
 
 
 def _shown(image: QueryImage, preview: QueryImagePreview | None) -> QueryImage:

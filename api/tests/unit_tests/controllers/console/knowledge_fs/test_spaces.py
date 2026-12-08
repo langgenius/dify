@@ -15,6 +15,7 @@ import pytest
 from flask.testing import FlaskClient
 from flask_restx import Resource
 
+from controllers.console import wraps
 from controllers.console.knowledge_fs import request_checks, spaces
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
@@ -111,3 +112,22 @@ def test_route_behaves_as_recorded(console: SpacesConsole, name: str) -> None:
     result = run_route_case(console.client, console.world, CASES[name])
 
     assert result == BASELINE[name]
+
+
+def test_space_creation_refused_by_rbac_is_never_charged_against_the_rate_limit(
+    console: SpacesConsole, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> None:
+    """The role and RBAC checks run before the knowledge rate limit, as on main."""
+    config_overrides(RBAC_ENABLED=True)
+    charged: list[str] = []
+    monkeypatch.setattr(wraps, "check_knowledge_rate_limit", lambda: charged.append("knowledge"))
+    monkeypatch.setattr(
+        "controllers.common.rbac.checks.RBACService.CheckAccess.check",
+        lambda *_args, **_kwargs: False,
+    )
+
+    response = console.client.post("/console/api/knowledge-fs/spaces", json={"name": "Space"})
+
+    assert response.status_code == 403
+    assert charged == []
+    assert console.world.issuer.calls == []

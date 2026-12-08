@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from typing import Unpack, cast
 from uuid import uuid4
 
@@ -45,7 +46,7 @@ from services.agent.config_assets_store import AgentConfigTargetError
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.errors import KnowledgeFSWorkflowQueryImageReference
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
+from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata, validate_query_image_references
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.knowledge_fs_services_b_fakes import RecordingCallable
@@ -214,6 +215,7 @@ def authorized_gateway(
             contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
             configs=authorized_configs,
             load_runtime=lambda: cast(KnowledgeFSRuntime, runtime),
+            validate_query_images=partial(validate_query_image_references, session_maker=sqlite_session_factory),
         ),
         runtime,
     )
@@ -387,7 +389,7 @@ def test_preview_query_images_use_current_account_authorization_without_app_gran
     validate = RecordingCallable(
         result=[KnowledgeFSQueryImageMetadata(upload_file_id=image_id, byte_size=10, mime_type="image/png")]
     )
-    monkeypatch.setattr(gateway, "validate_query_image_references", validate)
+    monkeypatch.setattr(service, "_validate_query_images", validate)
     preview = CONTEXT.model_copy(update={"agent_config_version_kind": "draft", "invoke_from": "debugger"})
     result = service.prepare(request("search", context=preview, image_file_ids=[image_id]))
     assert [call.kwargs for call in validate.calls] == [
@@ -444,6 +446,7 @@ def test_real_context_scope_rejects_foreign_tenant_wrong_agent_and_changed_workf
         contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
         configs=authorized_configs,
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
+        validate_query_images=partial(validate_query_image_references, session_maker=sqlite_session_factory),
     )
     assert service._authorize_context(request()) == SOUL
     with pytest.raises(AgentConfigTargetError):
@@ -491,6 +494,7 @@ def test_execution_admission_closes_its_session_before_config_reads(
         contexts=AgentKnowledgeRepository(session_factory=admission_session),
         configs=AgentConfigRepository(session_factory=config_session),
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
+        validate_query_images=partial(validate_query_image_references, session_maker=sqlite_session_factory),
     )
     assert service._authorize_context(request()) == SOUL
     assert len(admission_sessions) == len(config_sessions) == 1

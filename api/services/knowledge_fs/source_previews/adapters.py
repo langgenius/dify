@@ -12,22 +12,22 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialSourcePreviewResponse,
     KnowledgeFSInitialWebsiteSourcePreviewPayload,
     KnowledgeFSNamespacePreviewJobResponse,
+    knowledge_fs_initial_preview_configuration_fingerprint,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.source_previews.contracts import (
     DatasourceSelection,
     KnowledgeFSNamespacePreviewState,
+    KnowledgeFSSourcePreviewKind,
     PreviewJob,
     PreviewPage,
     SourcePreview,
-    WebsitePreviewRequest,
 )
 from services.knowledge_fs.source_previews.errors import PreviewJobNotFoundError, PreviewRejectedError
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 _SOURCE_PREVIEW = TypeAdapter(SourcePreview)
-_WEBSITE_CRAWL = "website_crawl"
 
 type _PreviewPayload = KnowledgeFSInitialSourcePreviewPayload | KnowledgeFSInitialWebsiteSourcePreviewPayload
 
@@ -62,17 +62,18 @@ class RemotePreviewJobsGateway:
     def __init__(self, *, remote: KnowledgeFSRemoteCalls) -> None:
         self._remote = remote
 
-    def create(self, *, grant: SpaceGrant, request: WebsitePreviewRequest, root_url: str) -> str:
+    def create(self, *, grant: SpaceGrant, selection: DatasourceSelection, root_url: str) -> str:
+        payload = KnowledgeFSInitialWebsiteSourcePreviewPayload.model_validate(_fields(selection))
         reply = self._remote.json(
             grant=grant,
             payload={
-                "credentialId": request.credential_id,
-                "datasource": request.datasource,
-                "pluginId": request.plugin_id,
-                "provider": request.provider,
-                "parameters": _json_object(request.parameters),
+                "credentialId": payload.credential_id,
+                "datasource": payload.datasource,
+                "pluginId": payload.plugin_id,
+                "provider": payload.provider,
+                "parameters": _json_object(payload.parameters),
                 "rootUrl": root_url,
-                "configurationFingerprint": request.configuration_fingerprint,
+                "configurationFingerprint": knowledge_fs_initial_preview_configuration_fingerprint(payload),
             },
         )
         return _job(reply).job_id
@@ -89,9 +90,22 @@ class RemotePreviewJobsGateway:
 
 
 def _payload(selection: DatasourceSelection) -> _PreviewPayload:
-    if selection.get("kind") == _WEBSITE_CRAWL:
-        return KnowledgeFSInitialWebsiteSourcePreviewPayload.model_validate(selection)
-    return KnowledgeFSInitialSourcePreviewPayload.model_validate(selection)
+    """The selection as the preview engine takes it; the one place it is converted."""
+    if selection.kind is KnowledgeFSSourcePreviewKind.WEBSITE_CRAWL:
+        return KnowledgeFSInitialWebsiteSourcePreviewPayload.model_validate(_fields(selection))
+    return KnowledgeFSInitialSourcePreviewPayload.model_validate(_fields(selection))
+
+
+def _fields(selection: DatasourceSelection) -> dict[str, object]:
+    return {
+        "kind": selection.kind.value,
+        "credential_id": selection.credential_id,
+        "datasource": selection.datasource,
+        "plugin_id": selection.plugin_id,
+        "provider": selection.provider,
+        "provider_display_name": selection.provider_display_name,
+        "parameters": dict(selection.parameters),
+    }
 
 
 def _json_object(parameters: object) -> JsonValue:

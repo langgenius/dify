@@ -40,7 +40,6 @@ from controllers.console.knowledge_fs.error import (
 from controllers.console.knowledge_fs.request_checks import (
     knowledge_fs_body,
     knowledge_fs_enabled,
-    knowledge_fs_enabled_for_capability,
     knowledge_fs_query,
     knowledge_fs_validate,
 )
@@ -280,7 +279,7 @@ class KnowledgeFSQueryStreamProxyApi(Resource):
     @console_ns.expect(console_ns.models[KnowledgeFSAdmittedQueryRequest.__name__])
     @console_ns.doc(produces=["text/event-stream"])
     @console_ns.response(HTTPStatus.OK, "Agent Knowledge Base query event stream")
-    @knowledge_fs_enabled_for_capability
+    @knowledge_fs_enabled
     def post(self):
         credentials = _stream_credentials()
         payload = knowledge_fs_body(KnowledgeFSAdmittedQueryRequest)
@@ -536,7 +535,7 @@ class KnowledgeFSResearchTaskStreamProxyApi(Resource):
         produces=["text/event-stream"],
     )
     @console_ns.response(HTTPStatus.OK, "Agent Knowledge Base research task event stream")
-    @knowledge_fs_enabled_for_capability
+    @knowledge_fs_enabled
     def get(self, task_id: str):
         credentials = _stream_credentials()
         query = knowledge_fs_query(KnowledgeFSResearchTaskStreamQuery)

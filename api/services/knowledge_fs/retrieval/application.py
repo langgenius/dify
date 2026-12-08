@@ -4,7 +4,11 @@ from dataclasses import replace
 
 from machinery.context import RequestContext
 from services.knowledge_fs.operations import KnowledgeFSOperation
-from services.knowledge_fs.query_image_previews.contracts import QueryImagePreviews, with_previews
+from services.knowledge_fs.query_image_previews.contracts import (
+    QueryImagePreviews,
+    attach_previews,
+    load_previews,
+)
 from services.knowledge_fs.retrieval.contracts import (
     AdmittedQuery,
     EventStream,
@@ -43,14 +47,18 @@ class RetrievalService:
     def admit_query(
         self, *, context: RequestContext, control_space_id: str, query_image_ids: tuple[str, ...]
     ) -> StreamAdmission:
-        """Admit one streamed query: its images are checked and marked used before the capability is issued."""
+        """Admit one streamed query: the caller is authorized first, then its images are checked and marked used.
+
+        A refused caller leaves the images as they were.
+        """
+        admission = self.admit_query_stream(context=context, control_space_id=control_space_id)
         self._query_images.check(
             workspace_id=context.active_workspace_id,
             account_id=context.account_id,
             upload_file_ids=query_image_ids,
             mark_used=True,
         )
-        return self.admit_query_stream(context=context, control_space_id=control_space_id)
+        return admission
 
     def admit_query_stream(self, *, context: RequestContext, control_space_id: str) -> StreamAdmission:
         """Issue the capability for one streamed query without looking at the query itself."""
@@ -94,13 +102,14 @@ class RetrievalService:
     def create_research_task(
         self, *, context: RequestContext, control_space_id: str, request: ResearchTaskRequest
     ) -> ResearchTask:
+        """Create a research task; the caller is authorized before its images are marked used."""
+        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_RESEARCH_TASK, resource_id=None)
         self._query_images.check(
             workspace_id=context.active_workspace_id,
             account_id=context.account_id,
             upload_file_ids=request.query_image_ids,
             mark_used=True,
         )
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_RESEARCH_TASK, resource_id=None)
         task = self._gateway.create_research_task(grant=grant, request=request)
         return self._with_previews((task,), context=context)[0]
 
@@ -166,19 +175,13 @@ class RetrievalService:
 
     def _with_previews(self, tasks: tuple[ResearchTask, ...], *, context: RequestContext) -> tuple[ResearchTask, ...]:
         # One preview lookup for the images of all tasks, as one page of tasks is shown at once.
-        shown = with_previews(
-            [image for task in tasks for image in task.query_images],
+        loaded = load_previews(
+            (image for task in tasks for image in task.query_images),
             previews=self._query_image_previews,
             workspace_id=context.active_workspace_id,
             account_id=context.account_id,
         )
-        result: list[ResearchTask] = []
-        start = 0
-        for task in tasks:
-            end = start + len(task.query_images)
-            result.append(replace(task, query_images=shown[start:end]))
-            start = end
-        return tuple(result)
+        return tuple(replace(task, query_images=attach_previews(task.query_images, loaded)) for task in tasks)
 
 
 def _admission(grant: SpaceGrant) -> StreamAdmission:

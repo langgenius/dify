@@ -13,7 +13,7 @@ from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID
 
 import sqlalchemy as sa
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController
@@ -85,18 +85,22 @@ class _WorkflowQueryImageGrant:
 
 def validate_query_image_references(
     *,
+    session_maker: sessionmaker[Session],
     tenant_id: str,
     account_id: str,
     upload_file_ids: Sequence[str],
     mark_used: bool,
 ) -> list[KnowledgeFSQueryImageMetadata]:
-    """Validate tenant/actor ownership and static bounds in one database round trip."""
+    """Validate tenant/actor ownership and static bounds in one database round trip.
+
+    The files are read, and marked used when ``mark_used`` is set, in one session from ``session_maker``.
+    """
 
     normalized_ids = _validate_reference_ids(upload_file_ids)
     if not normalized_ids:
         return []
 
-    with session_factory.create_session() as session:
+    with session_maker() as session:
         _assert_active_service_image_actor(session, tenant_id=tenant_id, account_id=account_id)
         files_by_id = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=normalized_ids)
         result: list[KnowledgeFSQueryImageMetadata] = []
@@ -132,6 +136,7 @@ def validate_query_image_references(
 
 def load_query_image_previews(
     *,
+    session_maker: sessionmaker[Session],
     tenant_id: str,
     account_id: str,
     upload_file_ids: Sequence[str],
@@ -147,7 +152,7 @@ def load_query_image_previews(
     if not unique_ids:
         return {}
 
-    with session_factory.create_session() as session:
+    with session_maker() as session:
         files_by_id = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=unique_ids)
         previews: dict[str, KnowledgeFSQueryImagePreview] = {}
         for upload_file_id in unique_ids:

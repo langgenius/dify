@@ -246,7 +246,7 @@ class SpaceMetadataGateway(Protocol):
     def update(self, *, grant: SpaceGrant, change: SpaceMetadataChange) -> int:
         """Apply the change at the revision the grant was issued for and return the new revision.
 
-        Raises ``KnowledgeFSProductRequestRejectedError`` with status 409 when the revision moved on.
+        Raises ``SpaceMetadataRevisionConflictError`` when the revision moved on.
         """
         ...
 

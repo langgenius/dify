@@ -36,6 +36,7 @@ NON_CORE_COVERAGE_ALLOWLIST = frozenset(
         "api/migrations/versions/2026_08_18_1200-e6b4a2c9d731_limit_active_knowledge_fs_upgrades.py",
         "api/migrations/versions/2026_10_21_1300-3edd6cd27f54_limit_active_knowledge_fs_upgrades_on_mysql.py",
         "api/migrations/versions/2026_11_27_0830-998595ace7d2_merge_builder_and_knowledge_fs_heads.py",
+        "api/migrations/versions/2026_12_08_1200-b4f1e2a7c903_add_knowledge_fs_staged_upload_file_release.py",
     }
 )
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")

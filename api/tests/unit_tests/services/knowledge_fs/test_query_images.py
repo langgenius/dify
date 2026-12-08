@@ -53,6 +53,7 @@ def test_validate_query_images_checks_actor_bounds_and_marks_usage(
     monkeypatch.setattr(query_images, "naive_utc_now", lambda: used_at)
 
     result = query_images.validate_query_image_references(
+        session_maker=sqlite_session_factory,
         tenant_id="tenant-1",
         account_id="account-1",
         upload_file_ids=[upload.id],
@@ -85,6 +86,7 @@ def test_validate_query_images_checks_actor_bounds_and_marks_usage(
 )
 def test_validate_query_images_rejects_hidden_or_invalid_files(
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     upload: UploadFile,
     code: str,
 ) -> None:
@@ -92,6 +94,7 @@ def test_validate_query_images_rejects_hidden_or_invalid_files(
 
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as error:
         query_images.validate_query_image_references(
+            session_maker=sqlite_session_factory,
             tenant_id="tenant-1",
             account_id="account-1",
             upload_file_ids=[upload.id],
@@ -102,7 +105,7 @@ def test_validate_query_images_rejects_hidden_or_invalid_files(
 
 
 def test_load_query_image_previews_signs_only_files_the_actor_owns(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     owned = _upload(upload_file_id="00000000-0000-4000-8000-000000000001")
     owned.name = "diagram.png"
@@ -117,6 +120,7 @@ def test_load_query_image_previews_signs_only_files_the_actor_owns(
     )
 
     previews = query_images.load_query_image_previews(
+        session_maker=sqlite_session_factory,
         tenant_id="tenant-1",
         account_id="account-1",
         upload_file_ids=[
@@ -137,7 +141,10 @@ def test_load_query_image_previews_signs_only_files_the_actor_owns(
         preview_url=f"https://files.example.test/{owned.id}/file-preview?sign=1",
     )
     assert (
-        query_images.load_query_image_previews(tenant_id="tenant-1", account_id="account-1", upload_file_ids=[]) == {}
+        query_images.load_query_image_previews(
+            session_maker=sqlite_session_factory, tenant_id="tenant-1", account_id="account-1", upload_file_ids=[]
+        )
+        == {}
     )
 
 
@@ -146,6 +153,7 @@ def test_validate_query_images_rejects_missing_and_oversized_aggregate(
 ) -> None:
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as missing:
         query_images.validate_query_image_references(
+            session_maker=sqlite_session_factory,
             tenant_id="tenant-1",
             account_id="account-1",
             upload_file_ids=["missing"],
@@ -160,6 +168,7 @@ def test_validate_query_images_rejects_missing_and_oversized_aggregate(
     _persist_files(sqlite_session, uploads)
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as oversized:
         query_images.validate_query_image_references(
+            session_maker=sqlite_session_factory,
             tenant_id="tenant-1",
             account_id="account-1",
             upload_file_ids=[upload.id for upload in uploads],

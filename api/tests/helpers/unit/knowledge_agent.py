@@ -27,10 +27,11 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
 from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
-from services.knowledge_agent.contracts import KnowledgeAgentUrls, utcnow
+from services.knowledge_agent.contracts import utcnow
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
+from services.knowledge_fs.agent_access.contracts import AgentUrls
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
@@ -61,7 +62,7 @@ from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingP
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
-URLS = KnowledgeAgentUrls(
+URLS = AgentUrls(
     issuer="https://dify.test",
     resource="https://dify.test/mcp/knowledge",
     authorize="https://cloud.dify.test/account/knowledge-agent/authorize",

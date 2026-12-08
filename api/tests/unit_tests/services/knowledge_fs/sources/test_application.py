@@ -12,7 +12,7 @@ from services.knowledge_fs.documents.contracts import KnowledgeFSDeletionMode
 from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.sources.adapters import RemoteSourcesGateway, read_source_workflow
+from services.knowledge_fs.sources.adapters import RemoteSourcesGateway
 from services.knowledge_fs.sources.application import SourcesService
 from services.knowledge_fs.sources.contracts import (
     ContentReselection,
@@ -29,6 +29,7 @@ from services.knowledge_fs.sources.contracts import (
     WebsiteSelection,
 )
 from services.knowledge_fs.sources.errors import SourceSelectionKindChangedError
+from services.knowledge_fs.sources.replies import read_source_workflow
 from tests.helpers.unit.knowledge_fs_console import REMOTE_ERRORS, RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import RecordingSpaceAccess
 from tests.unit_tests.controllers.console.knowledge_fs.sources_cases import (

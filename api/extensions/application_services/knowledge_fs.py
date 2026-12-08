@@ -16,20 +16,17 @@ from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
 from services.knowledge_agent import fetch_client_metadata
-from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
-from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
+from services.knowledge_agent.components import build_knowledge_agent_components
 from services.knowledge_agent.contracts import utcnow
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
-from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from services.knowledge_fs.agent_access.application import AgentAccessService
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.app_bindings.application import AppBindingsService
 from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
-from services.knowledge_fs.capability_keys.application import CapabilityKeysService
+from services.knowledge_fs.capability_keys.contracts import PublicKeySource
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceCommandService
 from services.knowledge_fs.document_detail.adapters import ObjectStorageDocumentAssetStore, RemoteDocumentDetailGateway
 from services.knowledge_fs.document_detail.application import DocumentDetailService
@@ -79,6 +76,7 @@ from services.knowledge_fs.uploads.adapters import (
     FileScanUploadScanner,
     FileServiceStagedFileStore,
     RemoteUploadsGateway,
+    RuntimeKnowledgeFSReadiness,
 )
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs_capability import create_configured_knowledge_fs_capability_issuer
@@ -88,7 +86,7 @@ from services.knowledge_fs_capability import create_configured_knowledge_fs_capa
 class KnowledgeFSServices:
     agent_access: AgentAccessService
     app_bindings: AppBindingsService
-    capability_keys: CapabilityKeysService
+    capability_keys: PublicKeySource
     document_detail: DocumentDetailService
     documents: DocumentsService
     quality: QualityService
@@ -120,14 +118,16 @@ def build_knowledge_fs_services(
     remote = KnowledgeFSRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote)
     file_remote = KnowledgeFSFileRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote)
     object_storage = KnowledgeFSObjectStorageService()
-    source_imports = _source_imports(space_access=space_access, remote=remote)
+    source_imports = SourceImportsService(
+        space_access=space_access,
+        gateway=RemoteSourceImportsGateway(remote=remote),
+        finisher=CeleryImportFinisher(),
+    )
     return KnowledgeFSServices(
         agent_access=_agent_access(database_client=database_client),
-        capability_keys=CapabilityKeysService(
-            keys=ConfiguredPublicKeySource(
-                load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
-                    audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)
-                )
+        capability_keys=ConfiguredPublicKeySource(
+            load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
+                audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)
             )
         ),
         app_bindings=AppBindingsService(
@@ -146,14 +146,14 @@ def build_knowledge_fs_services(
         quality=QualityService(
             space_access=space_access,
             gateway=RemoteQualityGateway(remote=remote),
-            query_image_previews=UploadedQueryImagePreviews(),
+            query_image_previews=UploadedQueryImagePreviews(session_maker=database_client),
         ),
         retrieval=RetrievalService(
             space_access=space_access,
             gateway=RemoteRetrievalGateway(remote=remote),
             streams=RemoteRetrievalStreams(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote),
-            query_images=UploadedQueryImageReferences(),
-            query_image_previews=UploadedQueryImagePreviews(),
+            query_images=UploadedQueryImageReferences(session_maker=database_client),
+            query_image_previews=UploadedQueryImagePreviews(session_maker=database_client),
         ),
         source_imports=source_imports,
         source_previews=SourcePreviewsService(
@@ -211,52 +211,27 @@ def build_knowledge_fs_services(
             size_limits=FeatureServiceUploadSizeLimits(
                 knowledge_file_size_limit=FeatureService.get_knowledge_file_size_limit
             ),
+            readiness=RuntimeKnowledgeFSReadiness(load_runtime=lambda: get_knowledge_fs_runtime(database_client)),
             clock=_utc_now,
         ),
     )
 
 
-def build_knowledge_fs_source_imports(*, database_client: sessionmaker[Session]) -> SourceImportsService:
-    """The source import use cases alone, for the task that finishes imports."""
-    return _source_imports(
-        space_access=CapabilitySpaceAccess(load_issuer=lambda: get_knowledge_fs_runtime(database_client).broker),
-        remote=KnowledgeFSRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote),
-    )
-
-
-def _source_imports(*, space_access: CapabilitySpaceAccess, remote: KnowledgeFSRemoteCalls) -> SourceImportsService:
-    return SourceImportsService(
-        space_access=space_access,
-        gateway=RemoteSourceImportsGateway(remote=remote),
-        finisher=CeleryImportFinisher(),
-    )
-
-
 def _agent_access(*, database_client: sessionmaker[Session]) -> AgentAccessService:
     """The console's connection and consent use cases over the knowledge-agent records and Redis."""
-    policy = KnowledgeAgentAccessPolicy(
+    components = build_knowledge_agent_components(
         session_maker=database_client,
+        redis_client=redis_client,
         spaces=SQLKnowledgeAgentSpacePort(database_client),
+        fetch_client_metadata=fetch_client_metadata,
         enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
+        clock=utcnow,
     )
-    tokens = KnowledgeAgentTokenStore(redis_client=redis_client, clock=utcnow)
     return AgentAccessService(
         connections=KnowledgeAgentConnections(
-            grants=KnowledgeAgentGrantConsole(session_maker=database_client, tokens=tokens, policy=policy, clock=utcnow)
-        ),
-        consent=KnowledgeAgentConsent(
-            server=KnowledgeAgentAuthorizationServer(
-                session_maker=database_client,
-                redis_client=redis_client,
-                clients=KnowledgeAgentClientRegistry(
-                    session_maker=database_client,
-                    redis_client=redis_client,
-                    fetch_client_metadata=fetch_client_metadata,
-                    clock=utcnow,
-                ),
-                tokens=tokens,
-                policy=policy,
-                clock=utcnow,
+            grants=KnowledgeAgentGrantConsole(
+                session_maker=database_client, tokens=components.tokens, policy=components.policy, clock=utcnow
             )
         ),
+        consent=KnowledgeAgentConsent(server=components.authorization),
     )

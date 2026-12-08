@@ -7,6 +7,7 @@ adapters only translate between them and the use cases.
 
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from http import HTTPStatus
 from typing import Protocol
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -26,6 +27,7 @@ from services.knowledge_fs.control_space_commands import (
 from services.knowledge_fs.errors import (
     KnowledgeFSAccessDeniedError,
     KnowledgeFSOperationUnavailableError,
+    KnowledgeFSProductRequestRejectedError,
     KnowledgeFSSpaceNotFoundError,
 )
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
@@ -49,6 +51,7 @@ from services.knowledge_fs.spaces.contracts import (
 )
 from services.knowledge_fs.spaces.errors import (
     SpaceIntentConflictError,
+    SpaceMetadataRevisionConflictError,
     SpaceRequestInvalidError,
     SpaceTagsInvalidError,
 )
@@ -311,7 +314,14 @@ class RemoteSpaceMetadataGateway:
         self._remote = remote
 
     def update(self, *, grant: SpaceGrant, change: SpaceMetadataChange) -> int:
-        reply = self._remote.json(grant=grant, payload=_metadata_body(grant, change))
+        try:
+            reply = self._remote.json(grant=grant, payload=_metadata_body(grant, change))
+        except KnowledgeFSProductRequestRejectedError as error:
+            if error.status_code != HTTPStatus.CONFLICT:
+                raise
+            raise SpaceMetadataRevisionConflictError(
+                "KnowledgeFS metadata revision moved on", failure=error.failure
+            ) from error
         return _updated_revision(reply, knowledge_space_id=grant.knowledge_space_id)
 
 

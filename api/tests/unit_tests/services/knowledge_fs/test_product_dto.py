@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
+from fields.knowledge_fs.documents import KnowledgeFSBackgroundTaskListQuery
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
     KnowledgeFSBulkJobResponse,

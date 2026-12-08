@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from flask.testing import FlaskClient
 from flask_restx import Resource
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.knowledge_fs import request_checks, retrieval
 from services.knowledge_fs.query_image_previews import adapters as preview_adapters
@@ -80,7 +81,11 @@ class RetrievalConsole:
 
 
 @pytest.fixture
-def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> RetrievalConsole:
+def console(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    sqlite_session_factory: sessionmaker[Session],
+) -> RetrievalConsole:
     world = RouteWorld(issuer=RecordingNamespaceIssuer(), remote=StreamingRemote(), log=EngineLog())
     images = RecordingQueryImages(world.log)
     # The adapters stay real; only the database reads behind them are replaced.
@@ -92,8 +97,8 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
                 space_access=CapabilitySpaceAccess(load_issuer=lambda: world.issuer),
                 gateway=RemoteRetrievalGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: world.remote)),
                 streams=RemoteRetrievalStreams(load_remote=lambda: world.remote),
-                query_images=UploadedQueryImageReferences(),
-                query_image_previews=UploadedQueryImagePreviews(),
+                query_images=UploadedQueryImageReferences(session_maker=sqlite_session_factory),
+                query_image_previews=UploadedQueryImagePreviews(session_maker=sqlite_session_factory),
             )
         )
     )

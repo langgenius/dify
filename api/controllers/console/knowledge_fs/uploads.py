@@ -13,7 +13,7 @@ from typing import Literal
 
 from flask import request
 from flask_restx import Resource
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, RootModel, ValidationError
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, RootModel
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -35,6 +35,7 @@ from controllers.console.knowledge_fs.error import (
 )
 from controllers.console.knowledge_fs.request_checks import (
     KNOWLEDGE_FS_IDEMPOTENCY_HEADER_PARAMS,
+    knowledge_fs_body,
     knowledge_fs_enabled,
     knowledge_fs_idempotency_key,
     knowledge_fs_validate,
@@ -312,14 +313,6 @@ def _read_small_file_body(max_bytes: int) -> bytes:
     return _read_document_file(max_bytes).body
 
 
-def _staged_upload_claim() -> KnowledgeFSDocumentStagedUploadPayload:
-    """The JSON body of a claim; one that does not match is the KnowledgeFS ``invalid request`` error."""
-    try:
-        return KnowledgeFSDocumentStagedUploadPayload.model_validate(console_ns.payload or {})
-    except ValidationError as error:
-        raise KnowledgeFSInvalidRequestHTTPError() from error
-
-
 @console_ns.route("/knowledge-fs/uploads")
 class KnowledgeFSStagedUploadsApi(Resource):
     @error_responses(
@@ -401,7 +394,7 @@ class KnowledgeFSSpaceDocumentsApi(Resource):
     def post(self, request_context: RequestContext, control_space_id: str):
         uploads = application_services().knowledge_fs.uploads
         if request.is_json:
-            claim = _staged_upload_claim()
+            claim = knowledge_fs_body(KnowledgeFSDocumentStagedUploadPayload)
             with _uploads_errors():
                 claimed = uploads.claim(
                     context=request_context, control_space_id=control_space_id, upload_id=claim.upload_id

@@ -38,10 +38,20 @@ from controllers.console.knowledge_fs.request_checks import (
     knowledge_fs_query,
     knowledge_fs_validate,
 )
-from controllers.console.wraps import RBACPermission
+from controllers.console.wraps import RBACPermission, cloud_edition_billing_rate_limit_check
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.knowledge_fs.document_revision import KnowledgeFSDocumentRevisionResponse
+from fields.knowledge_fs.documents import (
+    KnowledgeFSBackgroundTaskListQuery,
+    KnowledgeFSBulkDocumentDeleteItemPayload,
+    KnowledgeFSBulkDocumentDeletePayload,
+    KnowledgeFSDocumentDeletePayload,
+    KnowledgeFSDocumentMetadataPayload,
+    KnowledgeFSDocumentReferenceQuery,
+    KnowledgeFSLogicalDocumentDeletePayload,
+    KnowledgeFSMetadataFieldListQuery,
+)
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -98,37 +108,10 @@ class KnowledgeFSLogicalDocumentListQuery(BaseModel):
         return value.strip() or None if value is not None else None
 
 
-class KnowledgeFSDocumentReferenceQuery(BaseModel):
-    document_asset_id: str = Field(min_length=1, max_length=255)
-    document_asset_version: int = Field(ge=1)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSMetadataFieldListQuery(BaseModel):
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-    limit: int = Field(default=100, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSMetadataFieldDeleteQuery(BaseModel):
     expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
 
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBackgroundTaskListQuery(BaseModel):
-    task_ids: str | None = Field(
-        default=None,
-        max_length=3699,
-        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,99}$",
-        description="Comma-separated document or document_bulk task IDs for an exact lookup",
-    )
-    cursor: str | None = Field(default=None, min_length=1, max_length=8_192)
-    limit: int = Field(default=50, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class KnowledgeFSDocumentAvailabilityPayload(BaseModel):
@@ -152,34 +135,12 @@ class KnowledgeFSBulkDocumentAvailabilityPayload(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
-class KnowledgeFSDocumentDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSLogicalDocumentDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=0, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
 class KnowledgeFSBulkLogicalDocumentDeleteItemPayload(KnowledgeFSLogicalDocumentDeletePayload):
     document_id: str = Field(min_length=1, alias="documentId")
 
 
 class KnowledgeFSBulkLogicalDocumentDeletePayload(BaseModel):
     documents: list[KnowledgeFSBulkLogicalDocumentDeleteItemPayload] = Field(min_length=1, max_length=100)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentDeleteItemPayload(KnowledgeFSDocumentDeletePayload):
-    document_id: str = Field(min_length=1, alias="documentId")
-
-
-class KnowledgeFSBulkDocumentDeletePayload(BaseModel):
-    documents: list[KnowledgeFSBulkDocumentDeleteItemPayload] = Field(min_length=1, max_length=100)
 
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
@@ -199,13 +160,6 @@ class KnowledgeFSDocumentBatchDownloadPayload(BaseModel):
         if len(set(normalized)) != len(normalized):
             raise ValueError("document_ids must be unique")
         return normalized
-
-
-class KnowledgeFSDocumentMetadataPayload(BaseModel):
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-    patch: dict[str, object]
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
 class KnowledgeFSMetadataFieldCreatePayload(BaseModel):
@@ -620,7 +574,8 @@ class KnowledgeFSSpaceLogicalDocumentsDownloadApi(Resource):
         "Agent Knowledge Base logical documents ZIP",
         console_ns.models[BinaryFileResponse.__name__],
     )
-    @console_account_admission(billing_rate_limit="knowledge", rbac_checks=(_DOWNLOAD_PERMISSION,))
+    @console_account_admission(rbac_checks=(_DOWNLOAD_PERMISSION,))
+    @cloud_edition_billing_rate_limit_check("knowledge")
     @knowledge_fs_enabled
     @knowledge_fs_validate(KnowledgeFSDocumentBatchDownloadPayload)
     def post(
@@ -647,7 +602,8 @@ class KnowledgeFSSpaceLogicalDocumentDownloadApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Agent Knowledge Base logical document", console_ns.models[BinaryFileResponse.__name__]
     )
-    @console_account_admission(billing_rate_limit="knowledge", rbac_checks=(_DOWNLOAD_PERMISSION,))
+    @console_account_admission(rbac_checks=(_DOWNLOAD_PERMISSION,))
+    @cloud_edition_billing_rate_limit_check("knowledge")
     @knowledge_fs_enabled
     def get(self, request_context: RequestContext, control_space_id: str, document_id: str):
         with _documents_errors():

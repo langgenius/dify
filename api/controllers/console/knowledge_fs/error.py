@@ -7,6 +7,7 @@ from http import HTTPStatus
 from libs.exception import BaseHTTPException
 from services.knowledge_fs.errors import (
     KnowledgeFSAccessDeniedError,
+    KnowledgeFSFailure,
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRemoteError,
     KnowledgeFSProductRequestRejectedError,
@@ -32,10 +33,10 @@ class KnowledgeFSDisabledHTTPError(BaseHTTPException):
 class _KnowledgeFSFailureHTTPError(BaseHTTPException):
     details_model = KnowledgeFSPublicFailureResponse
 
-    def __init__(self, failure: KnowledgeFSPublicFailureResponse | None = None) -> None:
+    def __init__(self, failure: KnowledgeFSFailure | None = None) -> None:
         super().__init__(failure.message if failure else None)
         if failure is not None and self.data is not None:
-            details = failure.model_dump(by_alias=True, exclude_none=True)
+            details = dict(failure.details)
             self.data["details"] = details
             # Keep the legacy field for clients that do not consume the documented error details.
             self.data["failure"] = details
@@ -254,8 +255,8 @@ def knowledge_fs_space_call_errors() -> Generator[None]:
         rejection = _REJECTION_ERRORS.get(error.status_code, KnowledgeFSRequestRejectedHTTPError)
         raise rejection(error.failure) from error
     except KnowledgeFSRemoteReplyInvalidError as error:
-        # Clients already handle this as the invalid-request error; kept until that contract changes.
-        raise KnowledgeFSInvalidRequestHTTPError() from error
+        # KnowledgeFS answered outside its contract: an upstream failure, not the caller's input.
+        raise KnowledgeFSUpstreamUnavailableHTTPError() from error
     except KnowledgeFSAccessDeniedError as error:
         raise KnowledgeFSAccessDeniedHTTPError() from error
     except KnowledgeFSCapabilityConfigurationError as error:

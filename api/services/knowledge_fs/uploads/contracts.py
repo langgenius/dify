@@ -17,7 +17,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal, Protocol
 
-from domain.knowledge_fs.staged_upload import StagedUploadAbortStep, StagedUploadClaimStep, StagedUploadFinishStep
+from domain.knowledge_fs.staged_upload import StagedUploadAbortStep
 from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
 from services.knowledge_fs.documents.contracts import Document
 from services.knowledge_fs.operations import KnowledgeFSOperation
@@ -101,38 +101,39 @@ class StagedUpload:
 
 
 @dataclass(frozen=True, slots=True)
-class StagedUploadClaim:
-    """A staged row as a claim works with it, read under the row lock."""
+class StagedClaimFile:
+    """The staged file a claim moves into a knowledge base, read under the row lock."""
 
     id: str
-    status: KnowledgeFSStagedUploadStatus
     file_name: str
     content_type: str
     size_bytes: int
     checksum_sha256_base64: str
     upload_file_id: str
     upload_file_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedUploadSession:
+    """The upload session an earlier attempt of the claim opened.
+
+    ``knowledge_space_id`` is ``None`` only for a row that recorded the session without its knowledge
+    base; the claim refuses such a row once the file passed its scan.
+    """
+
+    upload_session_id: str
     knowledge_space_id: str | None
-    upload_session_id: str | None
-    document_asset_id: str | None
-    compilation_job_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
-class ClaimBeginning:
-    """How a claim begins, and the row as it stands once that step was recorded."""
+class ClaimToRun:
+    """A claim that begins now or resumes: the row is ``claiming`` for the asked knowledge base.
 
-    step: StagedUploadClaimStep
-    upload: StagedUploadClaim
+    ``prepared_session`` is ``None`` until an attempt opened an upload session.
+    """
 
-
-@dataclass(frozen=True, slots=True)
-class ClaimFinish:
-    """What finishing a claim found, and the documents the row names afterwards."""
-
-    step: StagedUploadFinishStep
-    document_asset_id: str | None
-    compilation_job_id: str | None
+    file: StagedClaimFile
+    prepared_session: PreparedUploadSession | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +144,13 @@ class ClaimedDocument:
     document_asset_id: str
     compilation_job_id: str
     status: Literal["accepted"] = "accepted"
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimReplay:
+    """A claim that finished before, into the asked knowledge base: its result is the answer."""
+
+    document: ClaimedDocument
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,11 +304,13 @@ class StagedUploadStore(Protocol):
 
     def begin_claim(
         self, *, workspace_id: str, account_id: str, upload_id: str, control_space_id: str, now: datetime
-    ) -> ClaimBeginning:
+    ) -> ClaimReplay | ClaimToRun:
         """Decide how a claim begins and record it on the row.
 
-        Raises ``KnowledgeFSStagedUploadNotFoundError`` when the account has no such upload, or its
-        stored file is gone.
+        A row whose time ran out is committed ``expired`` before it is refused. Raises
+        ``KnowledgeFSStagedUploadNotFoundError`` when the account has no such upload, its stored file
+        is gone, or it was discarded or expired, and ``KnowledgeFSStagedUploadConflictError`` when
+        the upload belongs to another knowledge base or a finished claim names no documents.
         """
         ...
 
@@ -330,22 +340,34 @@ class StagedUploadStore(Protocol):
         document_asset_id: str,
         compilation_job_id: str,
         now: datetime,
-    ) -> ClaimFinish | None:
-        """Mark the row claimed and its stored file used; ``None`` when the row is gone."""
+    ) -> ClaimedDocument:
+        """Mark the row claimed and its stored file used; a row claimed by an earlier attempt answers as it is.
+
+        Raises ``KnowledgeFSStagedUploadNotFoundError`` when the row is gone, and
+        ``KnowledgeFSStagedUploadConflictError`` when it left ``claiming`` while the claim ran or names
+        no documents. Nothing is written when it raises.
+        """
         ...
 
     def record_claim_failure(self, *, workspace_id: str, account_id: str, upload_id: str, error_code: str) -> None:
         """Mark the row ``failed`` with ``error_code``, unless the domain keeps its status."""
         ...
 
-    def abort(self, *, workspace_id: str, account_id: str, upload_id: str) -> StagedUploadAbortStep | None:
-        """Decide whether the row may be discarded and, if so, remove its stored file; ``None`` when it is gone."""
+    def abort(
+        self, *, workspace_id: str, account_id: str, upload_id: str, now: datetime
+    ) -> StagedUploadAbortStep | None:
+        """Decide whether the row may be discarded; ``None`` when it is gone.
+
+        A discarded row is committed as ``aborted`` first; its stored file is removed afterwards,
+        and a removal that fails is left owed for ``expire_unclaimed`` to retry.
+        """
         ...
 
     def expire_unclaimed(self, *, now: datetime, limit: int) -> int:
-        """Remove the stored files of at most ``limit`` rows whose time ran out before any upload session existed.
+        """Expire at most ``limit`` rows whose time ran out before any upload session existed.
 
-        Returns how many rows became ``expired``.
+        Then removes the stored files still owed by at most ``limit`` ended rows, including rows a
+        claim found expired and discards whose removal failed. Returns how many rows became ``expired``.
         """
         ...
 
@@ -388,3 +410,11 @@ class UploadAdmission(Protocol):
 
 class UploadSizeLimits(Protocol):
     def knowledge_file_size_limit_mb(self, workspace_id: str) -> int: ...
+
+
+class KnowledgeFSReadiness(Protocol):
+    """Whether this deployment has KnowledgeFS configured, checked before a staged upload is touched."""
+
+    def require_ready(self) -> None:
+        """Return when KnowledgeFS is configured; raise ``KnowledgeFSOperationUnavailableError`` otherwise."""
+        ...

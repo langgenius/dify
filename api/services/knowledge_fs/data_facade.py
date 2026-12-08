@@ -23,9 +23,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSListQuery,
     KnowledgeFSListResponse,
     KnowledgeFSNamespacePreviewConsumePayload,
-    KnowledgeFSNamespacePreviewCreatePayload,
     KnowledgeFSNamespacePreviewImportResponse,
-    KnowledgeFSNamespacePreviewJobResponse,
     KnowledgeFSProfileMigrationResponse,
     KnowledgeFSResearchTaskCreatePayload,
     KnowledgeFSResearchTaskPlanPayload,
@@ -46,7 +44,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSourceUpdatePayload,
     KnowledgeFSSourceWorkflowImportPayload,
     KnowledgeFSSourceWorkflowResponse,
-    KnowledgeFSSpaceUpdatePayload,
     KnowledgeFSStatQuery,
     KnowledgeFSStatResponse,
     KnowledgeFSTreeQuery,
@@ -58,11 +55,10 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRemoteError,
     KnowledgeFSProductRemotePort,
     KnowledgeFSProductRequestRejectedError,
-    KnowledgeFSRemoteJSONRequest,
     KnowledgeFSRemoteSSERequest,
     KnowledgeFSRemoteSSEResponse,
 )
-from services.knowledge_fs.remote_calls import resolve_product_path as _resolve_product_path
+from services.knowledge_fs.remote_calls import json_request
 from services.knowledge_fs.retrieval_contracts import (
     KnowledgeFSRetrievalTestPayload,
     KnowledgeFSRetrievalTestResponse,
@@ -310,22 +306,6 @@ class KnowledgeFSDataFacade:
             query=(("nodeId", node_id),),
         )
 
-    def update_space(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSSpaceUpdatePayload,
-    ) -> JsonValue:
-        return self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="updateSpace",
-            payload=payload,
-        )
-
     def update_service_settings(
         self, *, profile: KnowledgeFSServiceApiProfile, payload: KnowledgeFSSettingsPayload
     ) -> KnowledgeFSSettingsUpdateResponse:
@@ -479,42 +459,6 @@ class KnowledgeFSDataFacade:
         )
         return KnowledgeFSSourceWorkflowResponse.model_validate(raw)
 
-    def create_namespace_source_preview(
-        self, *, tenant_id: str, account_id: str, payload: KnowledgeFSNamespacePreviewCreatePayload
-    ) -> KnowledgeFSNamespacePreviewJobResponse:
-        return KnowledgeFSNamespacePreviewJobResponse.model_validate(
-            self._namespace_interactive(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                operation_id="createNamespaceSourcePreview",
-                payload=payload,
-            )
-        )
-
-    def get_namespace_source_preview(
-        self, *, tenant_id: str, account_id: str, job_id: str
-    ) -> KnowledgeFSNamespacePreviewJobResponse:
-        return KnowledgeFSNamespacePreviewJobResponse.model_validate(
-            self._namespace_interactive(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                operation_id="getNamespaceSourcePreview",
-                path_parameters=(("jobId", job_id),),
-            )
-        )
-
-    def cancel_namespace_source_preview(
-        self, *, tenant_id: str, account_id: str, job_id: str
-    ) -> KnowledgeFSNamespacePreviewJobResponse:
-        return KnowledgeFSNamespacePreviewJobResponse.model_validate(
-            self._namespace_interactive(
-                tenant_id=tenant_id,
-                account_id=account_id,
-                operation_id="cancelNamespaceSourcePreview",
-                path_parameters=(("jobId", job_id),),
-            )
-        )
-
     def consume_namespace_source_preview(
         self,
         *,
@@ -633,7 +577,6 @@ class KnowledgeFSDataFacade:
             operation_id=operation_id,
             namespace_id=profile.tenant_id,
             knowledge_space_id=profile.knowledge_space_id,
-            knowledge_space_revision=profile.knowledge_space_revision,
             capability_token=issued.token,
             trace_id=issued.trace_id,
             payload=payload,
@@ -670,7 +613,6 @@ class KnowledgeFSDataFacade:
             operation_id=operation_id,
             namespace_id=tenant_id,
             knowledge_space_id=issued.knowledge_space_id,
-            knowledge_space_revision=issued.knowledge_space_revision,
             capability_token=issued.token,
             trace_id=issued.trace_id,
             payload=payload,
@@ -679,34 +621,6 @@ class KnowledgeFSDataFacade:
             resource_id=resource_id,
             path_parameters=path_parameters,
             headers=headers,
-        )
-
-    def _namespace_interactive(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        operation_id: str,
-        payload: BaseModel | None = None,
-        path_parameters: tuple[tuple[str, str], ...] = (),
-    ) -> JsonValue:
-        _assert_json_bff_ready(operation_id)
-        issued = self._broker.issue_namespace_interactive(
-            tenant_id=tenant_id, account_id=account_id, operation_id=operation_id
-        )
-        return self._execute(
-            operation_id=operation_id,
-            namespace_id=tenant_id,
-            knowledge_space_id=tenant_id,
-            knowledge_space_revision=0,
-            capability_token=issued.token,
-            trace_id=issued.trace_id,
-            payload=payload,
-            query=(),
-            bind_space_in_body=False,
-            resource_id=None,
-            path_parameters=path_parameters,
-            headers=(),
         )
 
     def _interactive_child(
@@ -742,7 +656,6 @@ class KnowledgeFSDataFacade:
         operation_id: str,
         namespace_id: str,
         knowledge_space_id: str,
-        knowledge_space_revision: int,
         capability_token: str,
         trace_id: str,
         payload: BaseModel | None,
@@ -755,39 +668,19 @@ class KnowledgeFSDataFacade:
         operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id]
         if operation.kfs_path is None:
             raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation_id}")
-        path = _resolve_product_path(
-            template=operation.kfs_path,
-            knowledge_space_id=knowledge_space_id,
-            resource_id=resource_id,
-            resource_resolver=operation.resource_resolver,
-            path_parameters=path_parameters,
-        )
         remote_payload: JsonValue | None = (
             payload.model_dump(mode="json", exclude_none=True, by_alias=True) if payload is not None else None
         )
-        if operation_id == "updateSpace":
-            if knowledge_space_revision <= 0 or not isinstance(payload, KnowledgeFSSpaceUpdatePayload):
-                raise KnowledgeFSOperationUnavailableError("KnowledgeFS metadata revision is not available")
-            remote_payload = {"expectedRevision": knowledge_space_revision}
-            if payload.name is not None:
-                remote_payload["name"] = payload.name
-            if payload.icon is not None:
-                remote_payload["iconRef"] = payload.icon
-            if payload.description is not None:
-                remote_payload["description"] = payload.description
         if bind_space_in_body:
             if not isinstance(remote_payload, dict):
                 raise KnowledgeFSOperationUnavailableError("KnowledgeFS request body binding is unavailable")
             remote_payload["knowledgeSpaceId"] = knowledge_space_id
-        if operation.resource_resolver in {"job", "query", "research_task"} and not path.startswith(
-            "/knowledge-spaces/"
-        ):
-            query = (*query, ("knowledgeSpaceId", knowledge_space_id))
         return self._remote.execute_json(
-            KnowledgeFSRemoteJSONRequest(
+            json_request(
                 operation_id=operation_id,
                 method=operation.method,
-                path=path,
+                path_template=operation.kfs_path,
+                resource_resolver=operation.resource_resolver,
                 namespace_id=namespace_id,
                 knowledge_space_id=knowledge_space_id,
                 capability_token=capability_token,
@@ -795,6 +688,8 @@ class KnowledgeFSDataFacade:
                 payload=remote_payload,
                 query=query,
                 headers=headers,
+                resource_id=resource_id,
+                path_parameters=path_parameters,
             )
         )
 

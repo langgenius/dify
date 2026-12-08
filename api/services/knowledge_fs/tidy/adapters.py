@@ -1,10 +1,10 @@
 """Tidy over the remote KnowledgeFS service: request bodies out, validated replies in."""
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 from pydantic.alias_generators import to_camel
 
-from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import read_reply
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.tidy.contracts import (
     TidyAction,
@@ -132,10 +132,7 @@ _RETRY = TypeAdapter(TidyRetryResult)
 
 
 def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump())
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid Tidy reply") from error
+    return read_reply(reply, record, body, subject="Tidy")
 
 
 def _optional(*items: tuple[str, JsonValue]) -> dict[str, JsonValue]:

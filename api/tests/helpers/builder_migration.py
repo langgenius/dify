@@ -13,6 +13,8 @@ END_USER_AUTH_MERGE_REVISION = "7a813c6b9df0"
 EXTERNAL_AGENT_REVISION = "c3025byoa1124"
 FILE_TRANSFER_REVISION = "3d9a6f1c2b84"
 FINAL_MERGE_REVISION = "3cf8b601ae72"
+# The single head: the KnowledgeFS staged-upload file release revision, added on top of the final merge.
+CURRENT_HEAD_REVISION = "b4f1e2a7c903"
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 BUILDER_MIGRATION_PATH = MIGRATIONS_DIR / "versions" / "2026_11_23_1100-430a56d97885_add_dify_builder_schema.py"
 

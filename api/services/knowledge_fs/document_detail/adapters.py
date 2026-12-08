@@ -3,10 +3,8 @@
 from collections.abc import Iterator
 from datetime import datetime
 
-from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-from pydantic.alias_generators import to_camel
+from pydantic import AliasChoices, Field, TypeAdapter
 
-from enums.knowledge_fs import KnowledgeFSDocumentRevisionState
 from services.knowledge_fs.document_detail.contracts import (
     DocumentChunk,
     DocumentChunkPage,
@@ -21,30 +19,20 @@ from services.knowledge_fs.document_detail.errors import (
     DocumentAssetStorageUnavailableError,
     DocumentMultimodalAssetNotFoundError,
 )
+from services.knowledge_fs.document_detail.revision_replies import read_revision_page
 from services.knowledge_fs.download_service import (
     KnowledgeFSDownloadObjectNotFoundError,
     KnowledgeFSDownloadService,
     KnowledgeFSDownloadUnavailableError,
 )
-from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageError, KnowledgeFSObjectStorageService
 from services.knowledge_fs.product_dto import KnowledgeFSDocumentDownloadDescriptor
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
-
-
-class _OutlineNodeReply(_Reply):
+class _OutlineNodeReply(KnowledgeFSReply):
     child_node_ids: list[str] = Field(default_factory=list)
     children: list["_OutlineNodeReply"] = Field(default_factory=list)
     end_offset: int | None = Field(default=None, ge=0)
@@ -63,7 +51,7 @@ class _OutlineNodeReply(_Reply):
     toc_source: str
 
 
-class _OutlineReply(_Reply):
+class _OutlineReply(KnowledgeFSReply):
     artifact_hash: str
     created_at: datetime
     document_asset_id: str
@@ -77,7 +65,7 @@ class _OutlineReply(_Reply):
     version: int = Field(ge=1)
 
 
-class _StoredFileReply(_Reply):
+class _StoredFileReply(KnowledgeFSReply):
     content_type: str | None = None
     object_key: str | None = None
     sha256: str | None = None
@@ -87,7 +75,7 @@ class _AssetReferenceReply(_StoredFileReply):
     variants: dict[str, _StoredFileReply] = Field(default_factory=dict)
 
 
-class _MultimodalItemReply(_Reply):
+class _MultimodalItemReply(KnowledgeFSReply):
     asset_ref: _AssetReferenceReply | None = None
     caption: str | None = None
     end_offset: int | None = Field(default=None, ge=0)
@@ -102,7 +90,7 @@ class _MultimodalItemReply(_Reply):
     title: str | None = None
 
 
-class _MultimodalManifestReply(_Reply):
+class _MultimodalManifestReply(KnowledgeFSReply):
     artifact_hash: str
     created_at: datetime
     document_asset_id: str
@@ -114,26 +102,7 @@ class _MultimodalManifestReply(_Reply):
     version: int = Field(ge=1)
 
 
-class _RevisionReply(_Reply):
-    activated_at: datetime | None = None
-    content_hash: str
-    created_at: datetime
-    document_asset_id: str
-    document_asset_version: int = Field(ge=1)
-    document_id: str
-    knowledge_space_id: str
-    mime_type: str
-    revision: int = Field(ge=1)
-    size_bytes: int = Field(ge=0)
-    state: KnowledgeFSDocumentRevisionState
-
-
-class _RevisionPageReply(_Reply):
-    data: list[_RevisionReply] = Field(validation_alias=AliasChoices("data", "items"))
-    next_cursor: str | None = None
-
-
-class _ChunkReply(_Reply):
+class _ChunkReply(KnowledgeFSReply):
     created_at: datetime
     document_id: str
     document_revision: int = Field(ge=1)
@@ -152,23 +121,19 @@ class _ChunkReply(_Reply):
     user_metadata: dict[str, object]
 
 
-class _ChunkPageReply(_Reply):
+class _ChunkPageReply(KnowledgeFSReply):
     data: list[_ChunkReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
 
 
 _OUTLINE = TypeAdapter(DocumentOutline)
 _MANIFEST = TypeAdapter(MultimodalManifest)
-_REVISION_PAGE = TypeAdapter(DocumentRevisionPage)
 _CHUNK = TypeAdapter(DocumentChunk)
 _CHUNK_PAGE = TypeAdapter(DocumentChunkPage)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: object) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump())
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid document detail reply") from error
+def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: object) -> RecordT:
+    return read_reply(reply, record, body, subject="document detail")
 
 
 def _query(*items: tuple[str, str | None]) -> tuple[tuple[str, str], ...]:
@@ -192,7 +157,7 @@ class RemoteDocumentDetailGateway:
         reply = self._remote.json(
             grant=grant, path_parameters=(("documentId", document_id),), query=_query(("cursor", cursor))
         )
-        return _read(_RevisionPageReply, _REVISION_PAGE, reply)
+        return read_revision_page(reply, subject="document detail")
 
     def list_chunks(
         self, *, grant: SpaceGrant, document_id: str, revision: int, cursor: str | None, query_text: str | None

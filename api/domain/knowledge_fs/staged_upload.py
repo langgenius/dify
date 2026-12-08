@@ -55,6 +55,8 @@ _ENDED = frozenset({KnowledgeFSStagedUploadStatus.ABORTED, KnowledgeFSStagedUplo
 _FAILURE_KEEPS = frozenset({KnowledgeFSStagedUploadStatus.CLAIMED, *_ENDED})
 # Statuses whose file may be removed once the row expired, as long as no upload session exists.
 EXPIRABLE_STATUSES = (KnowledgeFSStagedUploadStatus.UPLOADED, KnowledgeFSStagedUploadStatus.FAILED)
+# Statuses whose stored file must be removed: an ended row no longer holds its file.
+RELEASED_FILE_STATUSES = (KnowledgeFSStagedUploadStatus.ABORTED, KnowledgeFSStagedUploadStatus.EXPIRED)
 
 
 def document_content_type(file_name: str) -> str | None:

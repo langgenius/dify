@@ -124,7 +124,7 @@ FIGURE = _item(
 TEXT_ONLY = _item("code-1", None)
 MANIFEST = MultimodalManifest(
     id="manifest-1",
-    knowledge_space_id="ks-9",
+    knowledge_space_id="ks-1",
     document_asset_id=DOCUMENT,
     artifact_hash="hash",
     manifest_version="v1",
@@ -304,6 +304,17 @@ def test_the_manifest_of_another_document_is_not_found(detail: Detail) -> None:
     assert detail.assets.calls == []
 
 
+def test_a_manifest_naming_another_knowledge_base_than_the_authorized_one_is_not_found(detail: Detail) -> None:
+    detail.gateway.manifest = replace(MANIFEST, knowledge_space_id="ks-9")
+
+    with pytest.raises(DocumentMultimodalManifestNotFoundError):
+        detail.service.get_multimodal_manifest(context=CONTEXT, control_space_id=SPACE, document_id=DOCUMENT)
+    with pytest.raises(DocumentMultimodalAssetNotFoundError):
+        detail.open()
+
+    assert detail.assets.calls == []
+
+
 def test_an_asset_is_opened_after_the_manifest_is_authorized_again(detail: Detail) -> None:
     asset = detail.open()
 
@@ -313,12 +324,12 @@ def test_an_asset_is_opened_after_the_manifest_is_authorized_again(detail: Detai
     assert (asset.content_type, asset.size_bytes, asset.checksum) == ("image/png", 5, "sha-full")
     assert detail.asked() == [(KnowledgeFSOperation.GET_DOCUMENT_MULTIMODAL_MANIFEST, DOCUMENT)]
     assert detail.assets.calls == [
-        # The place is the knowledge base the manifest names, in the caller's workspace.
+        # The place is the authorized knowledge base, which the manifest must name, in the caller's workspace.
         (
             "holds",
             {
                 "workspace_id": "ws-1",
-                "knowledge_space_id": "ks-9",
+                "knowledge_space_id": "ks-1",
                 "document_id": DOCUMENT,
                 "object_key": "key/full.png",
             },

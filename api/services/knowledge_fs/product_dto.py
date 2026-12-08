@@ -346,17 +346,6 @@ class KnowledgeFSInitialSourcePreviewJobResponse(ResponseModel):
     status: Literal["pending", "running", "completed", "failed", "canceled"]
 
 
-class KnowledgeFSNamespacePreviewCreatePayload(BaseModel):
-    credential_id: str = Field(min_length=1, max_length=255, alias="credentialId")
-    datasource: str = Field(min_length=1, max_length=255)
-    plugin_id: str = Field(min_length=1, max_length=1024, alias="pluginId")
-    provider: str = Field(min_length=1, max_length=255)
-    parameters: dict[str, JsonValue] = Field(default_factory=dict)
-    root_url: str = Field(min_length=1, max_length=4096, alias="rootUrl")
-    configuration_fingerprint: str = Field(min_length=64, max_length=64, alias="configurationFingerprint")
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
 class KnowledgeFSNamespacePreviewConsumePayload(BaseModel):
     preview_job_id: str = Field(min_length=1, max_length=255, alias="previewJobId")
     page_ids: list[str] = Field(min_length=1, max_length=200, alias="pageIds")
@@ -647,13 +636,6 @@ class KnowledgeFSTraceListQuery(KnowledgeFSCursorQuery):
     source: KnowledgeFSTraceSource | None = Field(default=None)
 
 
-class KnowledgeFSDocumentReferenceQuery(BaseModel):
-    document_asset_id: str = Field(min_length=1, max_length=255)
-    document_asset_version: int = Field(ge=1)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 type KnowledgeFSConsistencyClass = Literal[
     "path-consistent",
     "snapshot-consistent",
@@ -842,36 +824,6 @@ class KnowledgeFSStatResponse(ResponseModel):
 
 class KnowledgeFSSourceListQuery(KnowledgeFSCursorQuery):
     limit: int = Field(default=50, ge=1, le=200)
-
-
-class KnowledgeFSBackgroundTaskListQuery(BaseModel):
-    task_ids: str | None = Field(
-        default=None,
-        max_length=3699,
-        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,99}$",
-        description="Comma-separated document or document_bulk task IDs for an exact lookup",
-    )
-    cursor: str | None = Field(default=None, min_length=1, max_length=8_192)
-    limit: int = Field(default=50, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSIdempotencyHeader(BaseModel):
-    idempotency_key: str = Field(
-        min_length=8,
-        max_length=255,
-        validation_alias=AliasChoices("Idempotency-Key", "idempotency-key", "idempotency_key"),
-    )
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("idempotency_key")
-    @classmethod
-    def validate_header_value(cls, value: str) -> str:
-        if value != value.strip() or any(ord(character) < 32 or ord(character) > 126 for character in value):
-            raise ValueError("Idempotency-Key must use ASCII without surrounding whitespace or control characters")
-        return value
 
 
 class KnowledgeFSTechnicalSummary(BaseModel):
@@ -1317,20 +1269,6 @@ class KnowledgeFSResolvedDocumentReferenceResponse(ResponseModel):
     revision: int = Field(ge=1)
 
 
-class KnowledgeFSDocumentMetadataPayload(BaseModel):
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-    patch: dict[str, object]
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSMetadataFieldListQuery(BaseModel):
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-    limit: int = Field(default=100, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSDocumentChunkResponse(ResponseModel):
     created_at: datetime = Field(validation_alias=AliasChoices("created_at", "createdAt"))
     document_id: str = Field(validation_alias=AliasChoices("document_id", "documentId"))
@@ -1357,28 +1295,6 @@ class KnowledgeFSDocumentChunkListQuery(KnowledgeFSCursorQuery):
 class KnowledgeFSDocumentChunkListResponse(ResponseModel):
     data: list[KnowledgeFSDocumentChunkResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSDocumentDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSLogicalDocumentDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=0, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentDeleteItemPayload(KnowledgeFSDocumentDeletePayload):
-    document_id: str = Field(min_length=1, alias="documentId")
-
-
-class KnowledgeFSBulkDocumentDeletePayload(BaseModel):
-    documents: list[KnowledgeFSBulkDocumentDeleteItemPayload] = Field(min_length=1, max_length=100)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
 class KnowledgeFSDocumentReindexPayload(BaseModel):
@@ -1786,12 +1702,6 @@ class KnowledgeFSAtomicSourceUpdatePayload(KnowledgeFSSourceUpdatePayload):
     expected_policy_revision: int | None = Field(default=None, ge=0, alias="expectedPolicyRevision")
 
 
-class KnowledgeFSSourceDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
 class KnowledgeFSSourceDeleteQuery(BaseModel):
     documents: Literal["cascade", "keep"] = "cascade"
 
@@ -1959,22 +1869,9 @@ class KnowledgeFSSourceConnectionResponse(ResponseModel):
     version: int = Field(ge=1)
 
 
-class KnowledgeFSSourceConnectionListQuery(BaseModel):
-    cursor: str | None = Field(default=None, min_length=1, max_length=4_096)
-    limit: int = Field(default=50, ge=1, le=200)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSSourceConnectionListResponse(ResponseModel):
     data: list[KnowledgeFSSourceConnectionResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSSourceConnectionRefreshPayload(BaseModel):
-    expected_version: int = Field(ge=1, alias="expectedVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
 class KnowledgeFSSourceSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
@@ -2550,11 +2447,9 @@ __all__ = [
     "KnowledgeFSAppBindingPayload",
     "KnowledgeFSAppBindingResponse",
     "KnowledgeFSBackgroundTaskFailureResponse",
-    "KnowledgeFSBackgroundTaskListQuery",
     "KnowledgeFSBackgroundTaskListResponse",
     "KnowledgeFSBackgroundTaskResponse",
     "KnowledgeFSBulkDeletionAcceptedResponse",
-    "KnowledgeFSBulkDocumentDeletePayload",
     "KnowledgeFSBulkJobResponse",
     "KnowledgeFSCrawlImportPayload",
     "KnowledgeFSCrawlPreviewPageListQuery",
@@ -2566,12 +2461,9 @@ __all__ = [
     "KnowledgeFSDocumentChunkListResponse",
     "KnowledgeFSDocumentChunkResponse",
     "KnowledgeFSDocumentCompilationJobResponse",
-    "KnowledgeFSDocumentDeletePayload",
     "KnowledgeFSDocumentDownloadDescriptor",
     "KnowledgeFSDocumentListResponse",
-    "KnowledgeFSDocumentMetadataPayload",
     "KnowledgeFSDocumentOutlineResponse",
-    "KnowledgeFSDocumentReferenceQuery",
     "KnowledgeFSDocumentReindexPayload",
     "KnowledgeFSDocumentReindexResponse",
     "KnowledgeFSDocumentResponse",
@@ -2579,7 +2471,6 @@ __all__ = [
     "KnowledgeFSDurableDeletionAcceptedResponse",
     "KnowledgeFSExternalAccessPayload",
     "KnowledgeFSExternalAccessResponse",
-    "KnowledgeFSIdempotencyHeader",
     "KnowledgeFSInitialDatasourceBindingPayload",
     "KnowledgeFSInitialOnlineDocumentSourcePayload",
     "KnowledgeFSInitialOnlineDriveSourcePayload",
@@ -2595,7 +2486,6 @@ __all__ = [
     "KnowledgeFSInitialWebsiteSelectionPayload",
     "KnowledgeFSInitialWebsiteSourcePayload",
     "KnowledgeFSInitialWebsiteSourcePreviewPayload",
-    "KnowledgeFSLogicalDocumentDeletePayload",
     "KnowledgeFSLogicalDocumentListResponse",
     "KnowledgeFSLogicalDocumentResponse",
     "KnowledgeFSMemberBindingPayload",
@@ -2641,14 +2531,11 @@ __all__ = [
     "KnowledgeFSSettingsPayload",
     "KnowledgeFSSettingsResponse",
     "KnowledgeFSSourceConnectionCreatePayload",
-    "KnowledgeFSSourceConnectionListQuery",
     "KnowledgeFSSourceConnectionListResponse",
-    "KnowledgeFSSourceConnectionRefreshPayload",
     "KnowledgeFSSourceConnectionResponse",
     "KnowledgeFSSourceCrawlResponse",
     "KnowledgeFSSourceCreatePayload",
     "KnowledgeFSSourceCredentialTestResponse",
-    "KnowledgeFSSourceDeletePayload",
     "KnowledgeFSSourceDeleteQuery",
     "KnowledgeFSSourceEditOnlineDocumentSelectionPayload",
     "KnowledgeFSSourceEditOnlineDriveSelectionPayload",

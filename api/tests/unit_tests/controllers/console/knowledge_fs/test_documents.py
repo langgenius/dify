@@ -188,8 +188,11 @@ def test_download_routes_refuse_callers_without_the_download_permission_before_a
     path: str,
     body: JsonValue,
 ) -> None:
+    """A refused caller is never charged against the knowledge rate limit, as on main."""
     config_overrides(RBAC_ENABLED=True)
     asked: list[tuple[str, str, object, object, object]] = []
+    charged: list[str] = []
+    monkeypatch.setattr(wraps, "check_knowledge_rate_limit", lambda: charged.append("knowledge"))
 
     def check(tenant_id: str, account_id: str, *, scene: object, resource_type: object, resource_id: object) -> bool:
         asked.append((tenant_id, account_id, scene, resource_type, resource_id))
@@ -201,6 +204,7 @@ def test_download_routes_refuse_callers_without_the_download_permission_before_a
 
     assert response.status_code == 403
     assert asked == [(WORKSPACE_ID, ACCOUNT_ID, RBACPermission.DATASET_DOCUMENT_DOWNLOAD, None, None)]
+    assert charged == []
     assert console.issuer.calls == []
     assert console.remote.requests == []
 

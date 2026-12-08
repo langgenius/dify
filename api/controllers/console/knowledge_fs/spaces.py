@@ -29,7 +29,7 @@ from controllers.console.knowledge_fs.error import (
     knowledge_fs_space_call_errors,
 )
 from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled, knowledge_fs_validate
-from controllers.console.wraps import RBACPermission
+from controllers.console.wraps import RBACPermission, cloud_edition_billing_rate_limit_check
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
@@ -54,6 +54,7 @@ from services.knowledge_fs.spaces.contracts import (
 )
 from services.knowledge_fs.spaces.errors import (
     SpaceIntentConflictError,
+    SpaceMetadataRevisionConflictError,
     SpaceRequestInvalidError,
     SpaceTagsInvalidError,
 )
@@ -91,6 +92,8 @@ def _spaces_errors() -> Generator[None]:
             yield
     except SpaceIntentConflictError as error:
         raise KnowledgeFSConflictHTTPError() from error
+    except SpaceMetadataRevisionConflictError as error:
+        raise KnowledgeFSConflictHTTPError(error.failure) from error
     except SpaceRequestInvalidError as error:
         raise KnowledgeFSInvalidRequestHTTPError() from error
     except SpaceTagsInvalidError as error:
@@ -143,8 +146,8 @@ class KnowledgeFSSpacesApi(Resource):
     @console_account_admission(
         allowed_roles=_SPACE_CREATORS,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()),),
-        billing_rate_limit="knowledge",
     )
+    @cloud_edition_billing_rate_limit_check("knowledge")
     @knowledge_fs_enabled
     @knowledge_fs_validate(KnowledgeFSSpaceCreatePayload)
     def post(self, payload: KnowledgeFSSpaceCreatePayload, request_context: RequestContext):

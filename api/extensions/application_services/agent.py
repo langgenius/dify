@@ -67,6 +67,7 @@ from services.feature_service import FeatureService
 from services.file_request_service import FileRequestService
 from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
+from services.knowledge_fs.query_images import validate_query_image_references
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
@@ -241,7 +242,10 @@ def build_agent_app_services(
         ),
         config_assets=AgentConfigService(configs=configs, files=config_files),
         knowledge=AgentKnowledgeGateway(
-            configs=configs, contexts=knowledge_store, load_runtime=lambda: get_knowledge_fs_runtime(database_client)
+            configs=configs,
+            contexts=knowledge_store,
+            load_runtime=lambda: get_knowledge_fs_runtime(database_client),
+            validate_query_images=partial(validate_query_image_references, session_maker=database_client),
         ),
         composer=AgentAppComposer(
             store=apps,

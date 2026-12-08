@@ -3,13 +3,12 @@
 from collections.abc import Callable, Sequence
 from typing import Literal, Protocol
 
-from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
-from pydantic.alias_generators import to_camel
+from pydantic import AliasChoices, Field, JsonValue, TypeAdapter
+from sqlalchemy.orm import Session, sessionmaker
 
 from services.knowledge_fs.errors import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSQueryImageError,
-    KnowledgeFSRemoteReplyInvalidError,
 )
 from services.knowledge_fs.operation_specs import KNOWLEDGE_FS_OPERATION_SPECS, KnowledgeFSTransport
 from services.knowledge_fs.operations import KnowledgeFSOperation
@@ -18,6 +17,7 @@ from services.knowledge_fs.product_operations import is_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
 from services.knowledge_fs.query_images import validate_query_image_references
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, resolve_product_path
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.retrieval.contracts import (
     AdmittedQuery,
     EventStream,
@@ -49,22 +49,11 @@ _QUERY_IMAGE_TOO_LARGE = frozenset(
 )
 
 
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
 def _items_or_data() -> AliasChoices:
     return AliasChoices("data", "items")
 
 
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
-
-
-class _QueryImageReply(_Reply):
+class _QueryImageReply(KnowledgeFSReply):
     upload_file_id: str
     byte_size: int | None = Field(default=None, ge=0)
     mime_type: str | None = None
@@ -72,7 +61,7 @@ class _QueryImageReply(_Reply):
     preview_url: str | None = Field(default=None, validation_alias="preview_url")
 
 
-class _ResearchTaskReply(_Reply):
+class _ResearchTaskReply(KnowledgeFSReply):
     id: str
     knowledge_space_id: str
     query: str
@@ -92,12 +81,12 @@ class _ResearchTaskReply(_Reply):
     updated_at: float
 
 
-class _ResearchTaskPageReply(_Reply):
+class _ResearchTaskPageReply(KnowledgeFSReply):
     data: list[_ResearchTaskReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _ResearchTaskPartialReply(_Reply):
+class _ResearchTaskPartialReply(KnowledgeFSReply):
     answer: str | None = Field(default=None, min_length=1, max_length=20_000)
     evidence_bundle: dict[str, object]
     knowledge_space_id: str
@@ -105,18 +94,18 @@ class _ResearchTaskPartialReply(_Reply):
     sequence: int = Field(ge=1)
 
 
-class _ResearchTaskPartialPageReply(_Reply):
+class _ResearchTaskPartialPageReply(KnowledgeFSReply):
     data: list[_ResearchTaskPartialReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _PlanBudgetReply(_Reply):
+class _PlanBudgetReply(KnowledgeFSReply):
     budget_usd: float | None = Field(default=None, ge=0)
     exceeds_budget: bool
     remaining_budget_usd: float | None = None
 
 
-class _RetrievalPlanReply(_Reply):
+class _RetrievalPlanReply(KnowledgeFSReply):
     dense_top_k: int = Field(ge=0)
     fts_top_k: int = Field(ge=0)
     fusion_limit: int = Field(ge=0)
@@ -128,7 +117,7 @@ class _RetrievalPlanReply(_Reply):
     top_k: int = Field(ge=1)
 
 
-class _ResearchTaskPlanReply(_Reply):
+class _ResearchTaskPlanReply(KnowledgeFSReply):
     budget: _PlanBudgetReply
     estimates: dict[str, object]
     knowledge_space_id: str
@@ -146,11 +135,8 @@ _RESEARCH_TASK_PARTIAL_PAGE = TypeAdapter(ResearchTaskPartialPage)
 _RESEARCH_TASK_PLAN = TypeAdapter(ResearchTaskPlan)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump(by_alias=False))
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid retrieval reply") from error
+def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
+    return read_reply(reply, record, body, subject="retrieval")
 
 
 def _present(*items: tuple[str, JsonValue]) -> dict[str, JsonValue]:
@@ -335,11 +321,15 @@ class RemoteRetrievalStreams:
 
 
 class UploadedQueryImageReferences:
-    """Checks query images against the workspace's uploaded files."""
+    """Checks query images against the workspace's uploaded files, read through ``session_maker``."""
+
+    def __init__(self, *, session_maker: sessionmaker[Session]) -> None:
+        self._session_maker = session_maker
 
     def check(self, *, workspace_id: str, account_id: str, upload_file_ids: Sequence[str], mark_used: bool) -> None:
         try:
             validate_query_image_references(
+                session_maker=self._session_maker,
                 tenant_id=workspace_id,
                 account_id=account_id,
                 upload_file_ids=list(upload_file_ids),

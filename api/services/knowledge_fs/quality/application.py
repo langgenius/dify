@@ -1,7 +1,6 @@
 """Quality use cases: authorize each operation on the knowledge base, then forward it."""
 
 from dataclasses import replace
-from itertools import islice
 
 from machinery.context import RequestContext
 from services.knowledge_fs.operations import KnowledgeFSOperation
@@ -29,9 +28,14 @@ from services.knowledge_fs.quality.contracts import (
     TraceEntryPage,
     TraceEntryView,
     TracePage,
-    TraceSummary,
 )
-from services.knowledge_fs.query_image_previews.contracts import QueryImage, QueryImagePreviews, with_previews
+from services.knowledge_fs.query_image_previews.contracts import (
+    QueryImage,
+    QueryImagePreviews,
+    attach_previews,
+    load_previews,
+    with_previews,
+)
 from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
 
 
@@ -54,8 +58,17 @@ class QualityService:
         """List recorded retrieval runs, with previews of the query images the reader still owns."""
         grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_TRACES)
         page = self._gateway.list_traces(grant=grant, cursor=cursor, source=source)
-        images = self._shown(context, [image for trace in page.data for image in trace.query_images])
-        return replace(page, data=_with_images(page.data, images))
+        # One preview lookup for the images of all runs on the page.
+        loaded = load_previews(
+            (image for trace in page.data for image in trace.query_images),
+            previews=self._query_image_previews,
+            workspace_id=context.active_workspace_id,
+            account_id=context.account_id,
+        )
+        return replace(
+            page,
+            data=tuple(replace(trace, query_images=attach_previews(trace.query_images, loaded)) for trace in page.data),
+        )
 
     def get_trace(self, *, context: RequestContext, control_space_id: str, trace_id: str) -> AnswerTrace:
         """Read one recorded retrieval run, with previews of the query images the reader still owns."""
@@ -204,9 +217,3 @@ class QualityService:
             operation=operation,
             resource_id=resource_id,
         )
-
-
-def _with_images(traces: tuple[TraceSummary, ...], images: tuple[QueryImage, ...]) -> tuple[TraceSummary, ...]:
-    """Give each trace back its images from ``images``, which holds them in trace order."""
-    remaining = iter(images)
-    return tuple(replace(trace, query_images=tuple(islice(remaining, len(trace.query_images)))) for trace in traces)

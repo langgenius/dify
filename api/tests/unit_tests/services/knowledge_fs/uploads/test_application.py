@@ -29,6 +29,7 @@ from services.knowledge_fs.errors import (
 )
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.space_access.contracts import SpaceGrant
+from services.knowledge_fs.uploads.adapters import RuntimeKnowledgeFSReadiness
 from services.knowledge_fs.uploads.application import UploadsService, claim_failure_code
 from services.knowledge_fs.uploads.contracts import (
     CreatedUploadSession,
@@ -279,6 +280,7 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> _World:
         objects=objects,
         admission=admission,
         size_limits=size_limits,
+        readiness=RuntimeKnowledgeFSReadiness(load_runtime=lambda: None),
         clock=lambda: clock[0],
     )
     space = KnowledgeFSControlSpace(

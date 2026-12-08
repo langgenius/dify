@@ -2826,8 +2826,6 @@ forbidden_modules =
     services.knowledge_fs.uploads.adapters
 # The claim names the error a shared KnowledgeFS error wraps; that shared module types its
 # remote failures with the public failure model, which is the only way pydantic is reached.
-ignore_imports =
-    services.knowledge_fs.errors -> services.knowledge_fs.retrieval_contracts
 
 [importlinter:contract:console-knowledge-fs-uploads-controller-boundary]
 name = Console Uploads handlers reach KnowledgeFS only through the Uploads contracts and the composition root
@@ -2884,8 +2882,6 @@ forbidden_modules =
     services.knowledge_fs.sources.adapters
 # The shared KnowledgeFS errors type their remote failures with the public failure model,
 # which is the only way pydantic is reached.
-ignore_imports =
-    services.knowledge_fs.errors -> services.knowledge_fs.retrieval_contracts
 
 [importlinter:contract:console-knowledge-fs-source-imports-controller-boundary]
 name = Console source import handlers reach KnowledgeFS only through the source import contracts and the composition root
@@ -2941,8 +2937,6 @@ forbidden_modules =
     services.knowledge_fs.space_access.adapters
 # The shared KnowledgeFS errors type their remote failures with the public failure model,
 # which is the only way pydantic is reached.
-ignore_imports =
-    services.knowledge_fs.errors -> services.knowledge_fs.retrieval_contracts
 
 [importlinter:contract:console-knowledge-fs-retrieval-controller-boundary]
 name = Console retrieval handlers reach KnowledgeFS only through the retrieval contracts and the composition root
@@ -3051,8 +3045,6 @@ forbidden_modules =
     services.knowledge_fs.space_tag_service
     services.knowledge_fs.spaces.adapters
 # The shared KnowledgeFS errors still describe an upstream failure body with the retrieval wire model.
-ignore_imports =
-    services.knowledge_fs.errors -> services.knowledge_fs.retrieval_contracts
 
 [importlinter:contract:console-knowledge-fs-spaces-controller-boundary]
 name = Console knowledge base handlers reach KnowledgeFS only through the spaces contracts and the composition root
@@ -3230,7 +3222,6 @@ allow_indirect_imports = True
 name = KnowledgeFS capability key use cases and contracts are framework, persistence and wire-format neutral
 type = forbidden
 source_modules =
-    services.knowledge_fs.capability_keys.application
     services.knowledge_fs.capability_keys.contracts
     services.knowledge_fs.capability_keys.errors
 forbidden_modules =
@@ -3271,7 +3262,6 @@ forbidden_modules =
     services.knowledge_fs.space_access
     services.knowledge_fs_capability
     services.knowledge_fs.capability_keys.adapters
-    services.knowledge_fs.capability_keys.application
 # The composition root (extensions.ext_application_services) wires the adapters,
 # so only direct imports are checked here.
 allow_indirect_imports = True
@@ -3355,8 +3345,6 @@ forbidden_modules =
     services.knowledge_fs.sources.adapters
 # The shared KnowledgeFS errors type their remote failures with the public failure model,
 # which is the only way pydantic is reached.
-ignore_imports =
-    services.knowledge_fs.errors -> services.knowledge_fs.retrieval_contracts
 
 [importlinter:contract:console-knowledge-fs-sources-controller-boundary]
 name = Console Sources handlers reach KnowledgeFS only through the Sources contracts and the composition root

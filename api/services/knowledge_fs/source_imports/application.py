@@ -6,36 +6,31 @@ anything is forwarded; KnowledgeFS refusals and unreadable replies raise the sha
 errors.
 
 An import committed here keeps the markers of ``domain.knowledge_fs.source_import_markers``:
-the source is marked as syncing with a ``pendingImport`` marker of the run, and the background
-task that ``ImportFinisher`` schedules writes ``lastImport`` and the sync policy once the run ends.
+the source is marked as syncing with a pending marker of the run, and the background task that
+``ImportFinisher`` schedules records the last import and the sync policy once the run ends.
 """
 
-from collections.abc import Mapping
+from contextlib import suppress
 
 from domain.knowledge_fs.source_import_markers import (
-    INITIAL_IMPORT_KEY,
-    LAST_IMPORT_KEY,
-    PENDING_IMPORT_KEY,
-    PREVIEW_KEY,
+    CompletedImportMarker,
+    ImportMarker,
     ImportMarkerKind,
-    completed_import_marker,
-    failed_import_marker,
-    is_completed_marker,
-    marker_sync_policy,
-    matching_import_marker,
-    matching_initial_website_import_marker,
-    pending_import_marker,
-    sync_policy_marker,
+    MarkerSyncPolicy,
+    RecordedSyncPolicy,
 )
 from enums.knowledge_fs import KnowledgeFSSourceStatus
 from machinery.context import RequestContext
-from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.source_imports.contracts import (
     AtomicSourceUpdate,
     ImportCommit,
+    ImportEnded,
     ImportFinisher,
     ImportOutcome,
+    ImportPending,
+    ImportResumed,
+    ImportStateChange,
     KnowledgeFSSourceWorkflowState,
     OnlineDocumentCommit,
     OnlineDocumentImport,
@@ -45,6 +40,7 @@ from services.knowledge_fs.source_imports.contracts import (
     PreviewSelectionCommit,
     ProviderItemsImport,
     ReselectionCommit,
+    SourceFileFilter,
     SourceFiles,
     SourceFileSelection,
     SourceImportsGateway,
@@ -58,6 +54,10 @@ from services.knowledge_fs.source_imports.errors import (
     ImportWorkflowSourceMismatchError,
     PreviewWorkflowSourceMismatchError,
     SourceImportNotReadyError,
+    SourceRunConflictError,
+    SourceStateConflictError,
+    SyncPolicyConflictError,
+    SyncPolicyRefusedError,
 )
 from services.knowledge_fs.sources.contracts import ImportedSourceUpdate, SourceWorkflow, SyncPolicySetting
 from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
@@ -71,8 +71,6 @@ _ACTIVE_STATES = frozenset(
         KnowledgeFSSourceWorkflowState.SYNCING,
     }
 )
-_CONFLICT = 409
-_BAD_REQUEST = 400
 
 
 class SourceImportsService:
@@ -143,9 +141,7 @@ class SourceImportsService:
             )
             try:
                 workflow = self._gateway.retry_workflow(grant=grant, run_id=run_id)
-            except KnowledgeFSProductRequestRejectedError as error:
-                if error.status_code != _CONFLICT:
-                    raise
+            except SourceRunConflictError:
                 # A concurrent retry may have completed the run between the read and the retry.
                 workflow = self._get_workflow(workspace_id, account_id, control_space_id, run_id)
                 if workflow.state != KnowledgeFSSourceWorkflowState.COMPLETED:
@@ -255,11 +251,11 @@ class SourceImportsService:
         context: RequestContext,
         control_space_id: str,
         source_id: str,
-        query: tuple[tuple[str, str], ...],
+        file_filter: SourceFileFilter,
     ) -> SourceFiles:
-        """List the files of an online-drive source; ``query`` is forwarded as given."""
+        """List the files of an online-drive source that ``file_filter`` selects."""
         grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_FILES, source_id)
-        return self._gateway.list_files(grant=grant, source_id=source_id, query=query)
+        return self._gateway.list_files(grant=grant, source_id=source_id, file_filter=file_filter)
 
     def import_files(
         self,
@@ -281,8 +277,8 @@ class SourceImportsService:
         When the source carries no marker of the run, or the run failed after its marker was
         already recorded, nothing is written. A run that did not complete replaces the pending
         marker with a failed ``lastImport`` and sets the source to error. A completed run records a
-        completed ``lastImport``, sets the source active, and replaces the sync policy with the one
-        the marker asks for.
+        completed ``lastImport`` with the sync policy revision it may replace, sets the source
+        active, and replaces that revision of the sync policy with the one the marker asks for.
 
         Raises ``SourceImportNotReadyError`` while the run is active, or while a website import's
         cleanup still refuses the sync policy (KnowledgeFS answers 400 then); the caller retries.
@@ -295,48 +291,48 @@ class SourceImportsService:
             workspace_id, account_id, control_space_id, KnowledgeFSOperation.GET_SOURCE, source_id
         )
         state = self._gateway.read_import_state(grant=read_grant, source_id=source_id)
-        pending = matching_import_marker(state.metadata.get(PENDING_IMPORT_KEY), workflow_id)
-        last_import = matching_import_marker(state.metadata.get(LAST_IMPORT_KEY), workflow_id)
-        completed_import = last_import if is_completed_marker(last_import) else None
+        pending = None if state.pending_import is None else state.pending_import.of_run(workflow_id)
+        last_import = None if state.last_import is None else state.last_import.of_run(workflow_id)
         if pending is None and last_import is None:
             return workflow_id
         if workflow.state != KnowledgeFSSourceWorkflowState.COMPLETED:
             if pending is not None:
-                failure = failed_import_marker(
-                    pending,
-                    workflow_id=workflow.id,
-                    state=workflow.state,
-                    error_code=workflow.last_error_code,
-                    error_message=workflow.failure.message if workflow.failure is not None else None,
-                )
-                # A merge patch: an omitted marker would stay, so the pending marker is written as None.
                 self._write_state(
                     workspace_id,
                     account_id,
                     control_space_id,
                     source_id,
                     state.version,
-                    {PENDING_IMPORT_KEY: None, LAST_IMPORT_KEY: failure, PREVIEW_KEY: False},
+                    ImportEnded(
+                        pending.failed(
+                            workflow.id,
+                            state=workflow.state,
+                            error_code=workflow.last_error_code,
+                            error_message=workflow.failure.message if workflow.failure is not None else None,
+                        )
+                    ),
                     KnowledgeFSSourceStatus.ERROR,
                 )
             return workflow_id
-        marker = completed_import or pending or last_import
-        source_version = state.version
-        if completed_import is None and marker is not None:
-            completion = completed_import_marker(marker, workflow.id)
+        if isinstance(last_import, CompletedImportMarker):
+            completed, source_version = last_import, state.version
+        else:
+            marker = pending if pending is not None else last_import.marker
+            completed = marker.completed(
+                workflow.id,
+                policy_revision=self._policy_revision(workspace_id, account_id, control_space_id, source_id),
+            )
             written = self._write_state(
                 workspace_id,
                 account_id,
                 control_space_id,
                 source_id,
                 state.version,
-                {PENDING_IMPORT_KEY: None, LAST_IMPORT_KEY: completion, PREVIEW_KEY: False},
+                ImportEnded(completed),
                 KnowledgeFSSourceStatus.ACTIVE,
             )
-            marker = completion
             source_version = written.version
-        if marker is not None:
-            self._apply_marker_policy(workspace_id, account_id, control_space_id, source_id, marker, source_version)
+        self._apply_marker_policy(workspace_id, account_id, control_space_id, source_id, completed, source_version)
         return workflow_id
 
     def _apply_marker_policy(
@@ -345,14 +341,26 @@ class SourceImportsService:
         account_id: str,
         control_space_id: str,
         source_id: str,
-        marker: Mapping[str, object],
+        completed: CompletedImportMarker,
         source_version: int,
     ) -> None:
-        policy = marker_sync_policy(marker)
-        read_grant = self._grant_for(
-            workspace_id, account_id, control_space_id, KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY, source_id
+        """Give the source the sync policy ``completed`` asks for, unless the policy moved past the import.
+
+        A marker that records its policy revision replaces only that revision: when KnowledgeFS
+        refuses the write with 409 and the policy revision has moved, the policy was already applied
+        or changed by someone since, and nothing is written. A 409 at the recorded revision is a
+        source version conflict and is raised for the caller to retry. A marker without a recorded
+        revision replaces the latest one, as before revisions were recorded.
+
+        Raises ``ImportMarkerInvalidError`` when the marker's sync policy is unusable.
+        """
+        policy = completed.marker.sync_policy.decode()
+        recorded_revision = completed.policy_revision
+        revision = (
+            self._policy_revision(workspace_id, account_id, control_space_id, source_id)
+            if recorded_revision is None
+            else recorded_revision
         )
-        revision = self._gateway.find_sync_policy_revision(grant=read_grant, source_id=source_id)
         write_grant = self._grant_for(
             workspace_id, account_id, control_space_id, KnowledgeFSOperation.UPDATE_SOURCE_SYNC_POLICY, source_id
         )
@@ -363,15 +371,30 @@ class SourceImportsService:
                 setting=SyncPolicySetting(
                     mode=policy.mode, enabled=policy.enabled, custom_interval_seconds=policy.custom_interval_seconds
                 ),
-                expected_revision=0 if revision is None else revision,
+                expected_revision=revision,
                 expected_source_version=source_version,
             )
-        except KnowledgeFSProductRequestRejectedError as error:
+        except SyncPolicyConflictError:
+            if (
+                recorded_revision is not None
+                and self._policy_revision(workspace_id, account_id, control_space_id, source_id) != recorded_revision
+            ):
+                return
+            raise
+        except SyncPolicyRefusedError as error:
             # A website selection replacement can still be deleting its old documents after the run
             # completed; KnowledgeFS refuses the policy write with 400 until it is done.
-            if error.status_code != _BAD_REQUEST or marker.get("kind") != ImportMarkerKind.WEBSITE_CRAWL_IMPORT:
+            if completed.marker.kind != ImportMarkerKind.WEBSITE_CRAWL_IMPORT:
                 raise
             raise SourceImportNotReadyError("Website source import cleanup is still running") from error
+
+    def _policy_revision(self, workspace_id: str, account_id: str, control_space_id: str, source_id: str) -> int:
+        """The source's current sync policy revision; ``0`` while it has no policy."""
+        read_grant = self._grant_for(
+            workspace_id, account_id, control_space_id, KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY, source_id
+        )
+        revision = self._gateway.find_sync_policy_revision(grant=read_grant, source_id=source_id)
+        return 0 if revision is None else revision
 
     def _start(
         self,
@@ -451,15 +474,17 @@ class SourceImportsService:
                 account_id,
                 control_space_id,
                 source_id,
-                pending_import_marker(
-                    kind=kind.value,
-                    preview_workflow_id=preview_workflow_id,
+                ImportMarker(
+                    kind=kind,
                     workflow_id=workflow.id,
-                    sync_policy=sync_policy_marker(
-                        mode=commit.sync_policy.mode,
-                        enabled=commit.sync_policy.enabled,
-                        custom_interval_seconds=commit.sync_policy.custom_interval_seconds,
+                    sync_policy=RecordedSyncPolicy.of(
+                        MarkerSyncPolicy(
+                            mode=commit.sync_policy.mode,
+                            enabled=commit.sync_policy.enabled,
+                            custom_interval_seconds=commit.sync_policy.custom_interval_seconds,
+                        )
                     ),
+                    preview_workflow_id=preview_workflow_id,
                 ),
             )
         self._finisher.finish_later(
@@ -477,18 +502,19 @@ class SourceImportsService:
         account_id: str,
         control_space_id: str,
         source_id: str,
-        pending: Mapping[str, object],
+        pending: ImportMarker,
     ) -> None:
+        """Mark the source as syncing with ``pending``, unless it already is."""
         grant = self._grant_for(workspace_id, account_id, control_space_id, KnowledgeFSOperation.GET_SOURCE, source_id)
         state = self._gateway.read_import_state(grant=grant, source_id=source_id)
-        if state.metadata.get(PENDING_IMPORT_KEY) != pending or state.status != KnowledgeFSSourceStatus.SYNCING:
+        if state.pending_import != pending or state.status != KnowledgeFSSourceStatus.SYNCING:
             self._write_state(
                 workspace_id,
                 account_id,
                 control_space_id,
                 state.id,
                 state.version,
-                {PREVIEW_KEY: False, PENDING_IMPORT_KEY: pending},
+                ImportPending(pending),
                 KnowledgeFSSourceStatus.SYNCING,
             )
 
@@ -498,41 +524,28 @@ class SourceImportsService:
             return
         grant = self._grant_for(workspace_id, account_id, control_space_id, KnowledgeFSOperation.GET_SOURCE, source_id)
         state = self._gateway.read_import_state(grant=grant, source_id=source_id)
-        last_import = matching_import_marker(state.metadata.get(LAST_IMPORT_KEY), workflow.id)
-        current_pending = matching_import_marker(state.metadata.get(PENDING_IMPORT_KEY), workflow.id)
-        initial_import = matching_initial_website_import_marker(state.metadata, workflow.id)
-        marker = last_import or current_pending or initial_import
+        last_import = None if state.last_import is None else state.last_import.of_run(workflow.id)
+        current_pending = None if state.pending_import is None else state.pending_import.of_run(workflow.id)
+        initial_import = None if state.initial_import is None else state.initial_import.of_run(workflow.id)
+        marker = _first_marker(None if last_import is None else last_import.marker, current_pending, initial_import)
         if marker is None:
             return
-        pending = pending_import_marker(
-            kind=marker.get("kind"),
-            preview_workflow_id=marker.get("previewWorkflowId"),
-            workflow_id=workflow.id,
-            sync_policy=marker.get("syncPolicy"),
-        )
+        pending = marker.for_run(workflow.id)
         try:
             if last_import is not None or current_pending != pending or state.status != KnowledgeFSSourceStatus.SYNCING:
                 # A merge patch: the finished and first-crawl markers are written as None to remove them.
-                try:
+                # An earlier finishing task may still write its stale marker; the task started
+                # below reads the source again and repairs it.
+                with suppress(SourceStateConflictError):
                     self._write_state(
                         workspace_id,
                         account_id,
                         control_space_id,
                         state.id,
                         state.version,
-                        {
-                            INITIAL_IMPORT_KEY: None,
-                            LAST_IMPORT_KEY: None,
-                            PREVIEW_KEY: False,
-                            PENDING_IMPORT_KEY: pending,
-                        },
+                        ImportResumed(pending),
                         KnowledgeFSSourceStatus.SYNCING,
                     )
-                except KnowledgeFSProductRequestRejectedError as error:
-                    # An earlier finishing task may still write its stale marker; the task started
-                    # below reads the source again and repairs it.
-                    if error.status_code != _CONFLICT:
-                        raise
         finally:
             # The marking may commit even when a later step fails; the run is handed over either way.
             self._finisher.finish_later(
@@ -550,14 +563,14 @@ class SourceImportsService:
         control_space_id: str,
         source_id: str,
         expected_version: int,
-        metadata: Mapping[str, object | None],
+        change: ImportStateChange,
         status: KnowledgeFSSourceStatus,
     ) -> SourceImportState:
         grant = self._grant_for(
             workspace_id, account_id, control_space_id, KnowledgeFSOperation.UPDATE_SOURCE, source_id
         )
         return self._gateway.write_import_state(
-            grant=grant, source_id=source_id, expected_version=expected_version, metadata=metadata, status=status
+            grant=grant, source_id=source_id, expected_version=expected_version, change=change, status=status
         )
 
     def _get_workflow(self, workspace_id: str, account_id: str, control_space_id: str, run_id: str) -> SourceWorkflow:
@@ -588,3 +601,8 @@ class SourceImportsService:
             operation=operation,
             resource_id=resource_id,
         )
+
+
+def _first_marker(*markers: ImportMarker | None) -> ImportMarker | None:
+    """The first of ``markers`` that is set; ``None`` when none is."""
+    return next((marker for marker in markers if marker is not None), None)

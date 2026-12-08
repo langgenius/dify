@@ -62,7 +62,16 @@ for _name, _method, _path, _body_model, _engine, _reply_model in _ROUTES:
     _bodies = bodies(_body_model) if _body_model else [None]
     _samples = replies(_reply_model.__name__)
     _base = RouteCase(_method, _path, _bodies[0], engine={_engine: model_answer(_reply_model, _samples[0])})
-    CASES.update(standard_cases(_name, _base, bodies=_bodies[1:], engine_failures={_engine: COMMON_FAILURES}))
+    # These routes change only Dify's control plane: they never reach the capability issuer or KnowledgeFS.
+    CASES.update(
+        standard_cases(
+            _name,
+            _base,
+            bodies=_bodies[1:],
+            engine_failures={_engine: COMMON_FAILURES},
+            calls_knowledge_fs=False,
+        )
+    )
     for _index, _sample in enumerate(_samples):
         CASES[f"{_name}/reply{_index}"] = RouteCase(
             _method, _path, _bodies[0], engine={_engine: model_answer(_reply_model, _sample)}

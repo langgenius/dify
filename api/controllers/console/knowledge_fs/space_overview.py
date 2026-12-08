@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from http import HTTPStatus
 
 from flask_restx import Resource
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -63,6 +63,16 @@ class KnowledgeFSOverviewActivityListQuery(BaseModel):
     to_at: datetime | None = Field(default=None, validation_alias=AliasChoices("to_at", "to"))
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("from_at", "to_at")
+    @classmethod
+    def normalize_to_utc(cls, value: datetime | None) -> datetime | None:
+        """Read a time without a zone as UTC, so every deployment asks for the same range."""
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
     @model_validator(mode="after")
     def validate_time_range(self) -> KnowledgeFSOverviewActivityListQuery:

@@ -47,6 +47,7 @@ def validate_service_query_image_references(
     """Bind image admission to the authenticated Dataset API key, never a workspace account."""
     try:
         validate_query_image_references(
+            session_maker=session_factory.get_session_maker(),
             tenant_id=profile.tenant_id,
             account_id=f"{DATASET_API_KEY_SUBJECT_PREFIX}{profile.api_token_id}",
             upload_file_ids=upload_file_ids,

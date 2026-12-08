@@ -11,14 +11,24 @@ from typing import Protocol
 
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
-# The validated preview request (credential, datasource, plugin, provider, parameters), kept as sent.
-type DatasourceSelection = Mapping[str, object]
-
 
 class KnowledgeFSSourcePreviewKind(StrEnum):
     ONLINE_DOCUMENT = "online_document"
     ONLINE_DRIVE = "online_drive"
     WEBSITE_CRAWL = "website_crawl"
+
+
+@dataclass(frozen=True, slots=True)
+class DatasourceSelection:
+    """The datasource, credential and parameters a member chose to preview, as validated at the boundary."""
+
+    kind: KnowledgeFSSourcePreviewKind
+    credential_id: str
+    datasource: str
+    plugin_id: str
+    provider: str
+    provider_display_name: str | None
+    parameters: Mapping[str, object]
 
 
 class KnowledgeFSPreviewJobStatus(StrEnum):
@@ -100,16 +110,6 @@ class SourcePreview:
 
 
 @dataclass(frozen=True, slots=True)
-class WebsitePreviewRequest:
-    credential_id: str
-    datasource: str
-    plugin_id: str
-    provider: str
-    parameters: Mapping[str, object]
-    configuration_fingerprint: str
-
-
-@dataclass(frozen=True, slots=True)
 class PreviewJob:
     job_id: str
     state: KnowledgeFSNamespacePreviewState
@@ -135,7 +135,9 @@ class DatasourcePreviews(Protocol):
 
 
 class PreviewJobsGateway(Protocol):
-    def create(self, *, grant: SpaceGrant, request: WebsitePreviewRequest, root_url: str) -> str: ...
+    def create(self, *, grant: SpaceGrant, selection: DatasourceSelection, root_url: str) -> str:
+        """Queue a crawl of ``root_url`` for ``selection``; returns the job id."""
+        ...
 
     def get(self, *, grant: SpaceGrant, job_id: str) -> PreviewJob: ...
 

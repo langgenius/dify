@@ -1,14 +1,12 @@
 """Use cases of the Agent Knowledge Bases of a workspace."""
 
 import uuid
-from http import HTTPStatus
 
 from enums.knowledge_fs import KnowledgeFSControlSpaceVisibility
 from machinery.context import RequestContext
 from services.knowledge_fs.errors import (
     KnowledgeFSAccessDeniedError,
     KnowledgeFSOperationUnavailableError,
-    KnowledgeFSProductRequestRejectedError,
 )
 from services.knowledge_fs.operations import KnowledgeFSOperation, KnowledgeFSProductPermission
 from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
@@ -28,6 +26,7 @@ from services.knowledge_fs.spaces.contracts import (
     SpaceTags,
     SpaceUpdate,
 )
+from services.knowledge_fs.spaces.errors import SpaceMetadataRevisionConflictError
 
 
 class SpacesService:
@@ -175,9 +174,7 @@ class SpacesService:
     ) -> int:
         try:
             return self._metadata.update(grant=self._update_grant(context, control_space_id), change=change)
-        except KnowledgeFSProductRequestRejectedError as error:
-            if error.status_code != HTTPStatus.CONFLICT:
-                raise
+        except SpaceMetadataRevisionConflictError:
             # Dify's revision fell behind KnowledgeFS; catch up from the summary and try once more.
             summary = self.get_space(context=context, control_space_id=control_space_id).technical_summary
             if summary is None or summary.knowledge_space_id != knowledge_space_id or summary.revision < 1:

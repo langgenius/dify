@@ -8,6 +8,7 @@ from tests.helpers.builder_migration import (
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
+    CURRENT_HEAD_REVISION,
     END_USER_AUTH_MERGE_REVISION,
     END_USER_AUTH_REVISION,
     EXTERNAL_AGENT_REVISION,
@@ -44,7 +45,10 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
+    assert scripts.get_heads() == [CURRENT_HEAD_REVISION]
+    file_release = scripts.get_revision(CURRENT_HEAD_REVISION)
+    assert file_release is not None
+    assert file_release.down_revision == FINAL_MERGE_REVISION
     head = scripts.get_revision(FINAL_MERGE_REVISION)
     assert head is not None
     assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)

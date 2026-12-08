@@ -41,10 +41,10 @@ class DocumentDetailService:
         """Read what parsing found in the document besides running text.
 
         Raises ``DocumentMultimodalManifestNotFoundError`` when KnowledgeFS answers with the
-        manifest of another document.
+        manifest of another document or of another knowledge base than the one authorized.
         """
-        manifest = self._manifest(context, control_space_id, document_id)
-        if manifest.document_asset_id != document_id:
+        manifest = self._document_manifest(context, control_space_id, document_id)
+        if manifest is None:
             raise DocumentMultimodalManifestNotFoundError(document_id)
         return manifest
 
@@ -62,8 +62,8 @@ class DocumentDetailService:
         file is over ``MULTIMODAL_ASSET_MAX_BYTES``, and ``DocumentAssetStorageUnavailableError``
         when the file storage cannot answer.
         """
-        manifest = self._manifest(context, control_space_id, document_id)
-        if manifest.document_asset_id != document_id:
+        manifest = self._document_manifest(context, control_space_id, document_id)
+        if manifest is None:
             raise DocumentMultimodalAssetNotFoundError(item_id)
         item = next((candidate for candidate in manifest.items if candidate.id == item_id), None)
         reference = item.stored_file(variant) if item else None
@@ -117,11 +117,17 @@ class DocumentDetailService:
         grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT_CHUNK, document_id)
         return self._gateway.get_chunk(grant=grant, document_id=document_id, revision=revision, chunk_id=chunk_id)
 
-    def _manifest(self, context: RequestContext, control_space_id: str, document_id: str) -> MultimodalManifest:
+    def _document_manifest(
+        self, context: RequestContext, control_space_id: str, document_id: str
+    ) -> MultimodalManifest | None:
+        """The document's manifest, or ``None`` when KnowledgeFS answered for another document or knowledge base."""
         grant = self._grant(
             context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT_MULTIMODAL_MANIFEST, document_id
         )
-        return self._gateway.get_multimodal_manifest(grant=grant, document_id=document_id)
+        manifest = self._gateway.get_multimodal_manifest(grant=grant, document_id=document_id)
+        if manifest.document_asset_id != document_id or manifest.knowledge_space_id != grant.knowledge_space_id:
+            return None
+        return manifest
 
     def _grant(
         self, context: RequestContext, control_space_id: str, operation: KnowledgeFSOperation, document_id: str

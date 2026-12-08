@@ -1,32 +1,35 @@
 """Source imports over the remote KnowledgeFS service, and the background task that finishes them."""
 
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from http import HTTPStatus
 from typing import Self
 
 from pydantic import (
     AliasChoices,
-    AliasGenerator,
-    BaseModel,
-    ConfigDict,
     Field,
     JsonValue,
     TypeAdapter,
-    ValidationError,
     model_validator,
 )
-from pydantic.alias_generators import to_camel
 
 from enums.knowledge_fs import KnowledgeFSSourceStatus
-from services.knowledge_fs.errors import KnowledgeFSProductResourceNotFoundError, KnowledgeFSRemoteReplyInvalidError
+from services.knowledge_fs.errors import (
+    KnowledgeFSProductRequestRejectedError,
+    KnowledgeFSProductResourceNotFoundError,
+)
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicErrorCode, KnowledgeFSPublicFailureResponse
 from services.knowledge_fs.source_imports.contracts import (
     AtomicSourceUpdate,
     ImportOutcome,
+    ImportStateChange,
     OnlineDocumentImport,
     OnlineDriveImport,
     PreviewPagePage,
     ProviderItemsImport,
+    SourceFileFilter,
     SourceFiles,
     SourceFileSelection,
     SourceImportState,
@@ -34,13 +37,22 @@ from services.knowledge_fs.source_imports.contracts import (
     SourcePageSelection,
     WebsiteCrawlImport,
 )
-from services.knowledge_fs.sources.adapters import read_source, read_source_workflow, read_sync_policy
+from services.knowledge_fs.source_imports.errors import (
+    SourceImportRefusalError,
+    SourceRunConflictError,
+    SourceStateConflictError,
+    SyncPolicyConflictError,
+    SyncPolicyRefusedError,
+)
+from services.knowledge_fs.source_imports.markers import initial_import, last_import, metadata_change, pending_import
 from services.knowledge_fs.sources.contracts import (
     OnlineDocumentItem,
     OnlineDriveItem,
+    Source,
     SourceWorkflow,
     SyncPolicySetting,
 )
+from services.knowledge_fs.sources.replies import read_source, read_source_workflow, read_sync_policy
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 _IDEMPOTENCY_HEADER = "Idempotency-Key"
@@ -49,18 +61,7 @@ _UNKNOWN_IMPORT_FAILURE = "Agent Knowledge Base could not import this source doc
 _JSON_OBJECT = TypeAdapter(dict[str, object])
 
 
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
-
-
-class _PreviewPageReply(_Reply):
+class _PreviewPageReply(KnowledgeFSReply):
     description: str | None = None
     etag: str | None = None
     page_id: str
@@ -68,12 +69,12 @@ class _PreviewPageReply(_Reply):
     title: str | None = None
 
 
-class _PreviewPagePageReply(_Reply):
+class _PreviewPagePageReply(KnowledgeFSReply):
     data: list[_PreviewPageReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
 
 
-class _SourcePageEntryReply(_Reply):
+class _SourcePageEntryReply(KnowledgeFSReply):
     has_children: bool | None = None
     last_edited_time: str | None = None
     page_id: str
@@ -82,42 +83,42 @@ class _SourcePageEntryReply(_Reply):
     type: str
 
 
-class _SourceWorkspacePagesReply(_Reply):
+class _SourceWorkspacePagesReply(KnowledgeFSReply):
     pages: list[_SourcePageEntryReply]
     total: int | None = Field(default=None, ge=0)
     workspace_id: str | None = None
     workspace_name: str | None = None
 
 
-class _SourcePagesReply(_Reply):
+class _SourcePagesReply(KnowledgeFSReply):
     next_cursor: str | None = None
     workspaces: list[_SourceWorkspacePagesReply]
 
 
-class _SourceFileReply(_Reply):
+class _SourceFileReply(KnowledgeFSReply):
     id: str
     name: str
     size: float | None = Field(default=None, ge=0)
     type: str
 
 
-class _SourceFileBucketReply(_Reply):
+class _SourceFileBucketReply(KnowledgeFSReply):
     bucket: str | None = None
     continuation_token: str | None = None
     files: list[_SourceFileReply]
     is_truncated: bool | None = None
 
 
-class _SourceFilesReply(_Reply):
+class _SourceFilesReply(KnowledgeFSReply):
     buckets: list[_SourceFileBucketReply]
 
 
-class _ImportedDocumentReply(_Reply):
+class _ImportedDocumentReply(KnowledgeFSReply):
     document_asset_id: str
     filename: str
 
 
-class _ImportFailureReply(_Reply):
+class _ImportFailureReply(KnowledgeFSReply):
     code: KnowledgeFSPublicErrorCode
     error: str
     failure: KnowledgeFSPublicFailureResponse | None = None
@@ -132,7 +133,7 @@ class _ImportFailureReply(_Reply):
         return self
 
 
-class _ImportOutcomeReply(_Reply):
+class _ImportOutcomeReply(KnowledgeFSReply):
     documents: list[_ImportedDocumentReply]
     failed: list[_ImportFailureReply]
     skipped: list[str]
@@ -144,11 +145,8 @@ _SOURCE_FILES = TypeAdapter(SourceFiles)
 _IMPORT_OUTCOME = TypeAdapter(ImportOutcome)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump(by_alias=False))
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid source import reply") from error
+def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
+    return read_reply(reply, record, body, subject="source import")
 
 
 def _present(*items: tuple[str, JsonValue | None]) -> dict[str, JsonValue]:
@@ -158,6 +156,17 @@ def _present(*items: tuple[str, JsonValue | None]) -> dict[str, JsonValue]:
 
 def _json_object(value: Mapping[str, object | None] | None) -> JsonValue | None:
     return None if value is None else _JSON_OBJECT.dump_python(dict(value), mode="json")
+
+
+def _import_state(source: Source) -> SourceImportState:
+    return SourceImportState(
+        id=source.id,
+        version=source.version,
+        status=source.status,
+        pending_import=pending_import(source.metadata),
+        last_import=last_import(source.metadata),
+        initial_import=initial_import(source.metadata),
+    )
 
 
 def _idempotency(key: str) -> tuple[tuple[str, str], ...]:
@@ -297,7 +306,9 @@ class RemoteSourceImportsGateway:
         return read_source_workflow(reply)
 
     def retry_workflow(self, *, grant: SpaceGrant, run_id: str) -> SourceWorkflow:
-        return read_source_workflow(self._remote.json(grant=grant, path_parameters=_run_path(run_id)))
+        with _refusals({HTTPStatus.CONFLICT: SourceRunConflictError}):
+            reply = self._remote.json(grant=grant, path_parameters=_run_path(run_id))
+        return read_source_workflow(reply)
 
     def list_preview_pages(self, *, grant: SpaceGrant, run_id: str, cursor: str | None, limit: int) -> PreviewPagePage:
         query = (("limit", str(limit)),) + ((("cursor", cursor),) if cursor else ())
@@ -352,7 +363,15 @@ class RemoteSourceImportsGateway:
         reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
         return _read(_ImportOutcomeReply, _IMPORT_OUTCOME, reply)
 
-    def list_files(self, *, grant: SpaceGrant, source_id: str, query: tuple[tuple[str, str], ...]) -> SourceFiles:
+    def list_files(self, *, grant: SpaceGrant, source_id: str, file_filter: SourceFileFilter) -> SourceFiles:
+        max_keys = None if file_filter.max_keys is None else str(file_filter.max_keys)
+        given = (
+            ("bucket", file_filter.bucket),
+            ("continuationToken", file_filter.continuation_token),
+            ("maxKeys", max_keys),
+            ("prefix", file_filter.prefix),
+        )
+        query = tuple((name, value) for name, value in given if value is not None)
         reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), query=query)
         return _read(_SourceFilesReply, _SOURCE_FILES, reply)
 
@@ -369,8 +388,7 @@ class RemoteSourceImportsGateway:
         return _read(_ImportOutcomeReply, _IMPORT_OUTCOME, reply)
 
     def read_import_state(self, *, grant: SpaceGrant, source_id: str) -> SourceImportState:
-        source = read_source(self._remote.json(grant=grant, path_parameters=_source_path(source_id)))
-        return SourceImportState(id=source.id, version=source.version, status=source.status, metadata=source.metadata)
+        return _import_state(read_source(self._remote.json(grant=grant, path_parameters=_source_path(source_id))))
 
     def write_import_state(
         self,
@@ -378,14 +396,17 @@ class RemoteSourceImportsGateway:
         grant: SpaceGrant,
         source_id: str,
         expected_version: int,
-        metadata: Mapping[str, object | None],
+        change: ImportStateChange,
         status: KnowledgeFSSourceStatus,
     ) -> SourceImportState:
         body = _present(
-            ("expectedVersion", expected_version), ("metadata", _json_object(metadata)), ("status", status.value)
+            ("expectedVersion", expected_version),
+            ("metadata", _json_object(metadata_change(change))),
+            ("status", status.value),
         )
-        source = read_source(self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body))
-        return SourceImportState(id=source.id, version=source.version, status=source.status, metadata=source.metadata)
+        with _refusals({HTTPStatus.CONFLICT: SourceStateConflictError}):
+            reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
+        return _import_state(read_source(reply))
 
     def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:
         try:
@@ -408,7 +429,9 @@ class RemoteSourceImportsGateway:
             "expectedRevision": expected_revision,
             "expectedSourceVersion": expected_source_version,
         }
-        read_sync_policy(self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body))
+        with _refusals({HTTPStatus.CONFLICT: SyncPolicyConflictError, HTTPStatus.BAD_REQUEST: SyncPolicyRefusedError}):
+            reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
+        read_sync_policy(reply)
 
 
 class CeleryImportFinisher:
@@ -427,3 +450,15 @@ class CeleryImportFinisher:
             source_id=source_id,
             workflow_id=workflow_id,
         )
+
+
+@contextmanager
+def _refusals(named: Mapping[int, type[SourceImportRefusalError]]) -> Generator[None]:
+    """Name the KnowledgeFS refusals the import use cases recover from; any other refusal passes unchanged."""
+    try:
+        yield
+    except KnowledgeFSProductRequestRejectedError as error:
+        refusal = named.get(error.status_code)
+        if refusal is None:
+            raise
+        raise refusal(error) from error

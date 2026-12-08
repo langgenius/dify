@@ -502,7 +502,13 @@ class RecordingQueryImages:
         self._log = log
 
     def validate(
-        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str], mark_used: bool
+        self,
+        *,
+        session_maker: object,
+        tenant_id: str,
+        account_id: str,
+        upload_file_ids: Sequence[str],
+        mark_used: bool,
     ) -> list[object]:
         self._log.call(
             "images.validate",
@@ -514,7 +520,7 @@ class RecordingQueryImages:
         return []
 
     def load_previews(
-        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
+        self, *, session_maker: object, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
     ) -> dict[str, KnowledgeFSQueryImagePreview]:
         self._log.call("images.previews", tenant_id=tenant_id, account_id=account_id, ids=list(upload_file_ids))
         return {

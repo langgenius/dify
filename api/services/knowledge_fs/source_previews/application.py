@@ -8,7 +8,6 @@ from services.knowledge_fs.source_previews.contracts import (
     PreviewJobsGateway,
     PreviewJobView,
     SourcePreview,
-    WebsitePreviewRequest,
 )
 from services.knowledge_fs.source_previews.errors import PreviewUrlMissingError
 from services.knowledge_fs.space_access.contracts import WorkspaceAccess
@@ -27,14 +26,12 @@ class SourcePreviewsService:
             workspace_id=context.active_workspace_id, account_id=context.account_id, selection=selection
         )
 
-    def start_website_preview(
-        self, *, context: RequestContext, selection: DatasourceSelection, request: WebsitePreviewRequest
-    ) -> str:
+    def start_website_preview(self, *, context: RequestContext, selection: DatasourceSelection) -> str:
         """Queue a crawl of the website the member may read with the chosen credential; returns the job id."""
         self._previews.require_visible_credential(
             workspace_id=context.active_workspace_id, account_id=context.account_id, selection=selection
         )
-        root_url = request.parameters.get("url")
+        root_url = selection.parameters.get("url")
         if not isinstance(root_url, str) or not root_url.strip():
             raise PreviewUrlMissingError("Website preview URL is required")
         grant = self._workspace_access.authorize(
@@ -42,7 +39,7 @@ class SourcePreviewsService:
             account_id=context.account_id,
             operation=KnowledgeFSOperation.CREATE_NAMESPACE_SOURCE_PREVIEW,
         )
-        return self._jobs.create(grant=grant, request=request, root_url=root_url)
+        return self._jobs.create(grant=grant, selection=selection, root_url=root_url)
 
     def get_website_preview(self, *, context: RequestContext, job_id: str) -> PreviewJobView:
         grant = self._workspace_access.authorize(

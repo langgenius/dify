@@ -26,8 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from services.knowledge_agent import authorization
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
-from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
-from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
+from services.knowledge_agent.components import build_knowledge_agent_components
 from services.knowledge_agent.contracts import (
     AUDIT_GRANT_CREATED,
     AUDIT_GRANT_REVOKED,
@@ -38,12 +37,10 @@ from services.knowledge_agent.contracts import (
     KnowledgeAgentPrincipal,
     KnowledgeAgentRedis,
     KnowledgeAgentSpacePort,
-    KnowledgeAgentUrls,
     utcnow,
 )
 from services.knowledge_agent.grants import TOKEN_HINT_LENGTH
-from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
+from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 __all__ = [
     "AUDIT_GRANT_CREATED",
@@ -54,7 +51,6 @@ __all__ = [
     "KnowledgeAgentAuthFailure",
     "KnowledgeAgentPrincipal",
     "KnowledgeAgentSpacePort",
-    "KnowledgeAgentUrls",
 ]
 
 
@@ -72,22 +68,17 @@ class KnowledgeAgentAccessService:
         enabled: Callable[[], bool],
         clock: Clock = utcnow,
     ) -> None:
-        self._policy = KnowledgeAgentAccessPolicy(session_maker=session_maker, spaces=spaces, enabled=enabled)
-        tokens = KnowledgeAgentTokenStore(redis_client=redis_client, clock=clock)
-        self._clients = KnowledgeAgentClientRegistry(
+        components = build_knowledge_agent_components(
             session_maker=session_maker,
             redis_client=redis_client,
+            spaces=spaces,
             fetch_client_metadata=fetch_client_metadata,
+            enabled=enabled,
             clock=clock,
         )
-        self._authorization = KnowledgeAgentAuthorizationServer(
-            session_maker=session_maker,
-            redis_client=redis_client,
-            clients=self._clients,
-            tokens=tokens,
-            policy=self._policy,
-            clock=clock,
-        )
+        self._policy = components.policy
+        self._clients = components.clients
+        self._authorization = components.authorization
         self._authentication = KnowledgeAgentBearerAuthentication(
             session_maker=session_maker,
             bearer_session=bearer_session,
@@ -99,12 +90,12 @@ class KnowledgeAgentAccessService:
     # -- Discovery ----------------------------------------------------------------------------
 
     @staticmethod
-    def protected_resource_metadata(urls: KnowledgeAgentUrls) -> dict[str, Any]:
+    def protected_resource_metadata(urls: AgentUrls) -> dict[str, Any]:
         """RFC 9728 metadata for the knowledge MCP endpoint."""
         return authorization.protected_resource_metadata(urls)
 
     @staticmethod
-    def authorization_server_metadata(urls: KnowledgeAgentUrls) -> dict[str, Any]:
+    def authorization_server_metadata(urls: AgentUrls) -> dict[str, Any]:
         """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
         return authorization.authorization_server_metadata(urls)
 
@@ -118,7 +109,7 @@ class KnowledgeAgentAccessService:
         """Dynamic client registration (RFC 7591), rate limited per caller address and deployment-wide."""
         return self._clients.register(body, ip_address=ip_address)
 
-    def exchange_token(self, form: dict[str, Any], urls: KnowledgeAgentUrls) -> dict[str, Any]:
+    def exchange_token(self, form: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
         """The token endpoint: authorization-code redemption and refresh-token rotation."""
         return self._authorization.exchange_token(form, urls)
 

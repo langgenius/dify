@@ -5,8 +5,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 from urllib.parse import quote
 
-from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
-from pydantic.alias_generators import to_camel
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
 from enums.creator import CreatorUserRole
 from services.entities.upload_file import FileUploadActor
@@ -15,12 +14,12 @@ from services.file_scan import ScanOutcome, ScanScope
 from services.file_scan.entities import SCOPE_KNOWLEDGE_FS_SPACE
 from services.file_service import UploadFileCreator
 from services.knowledge_fs.documents.contracts import KnowledgeFSDocumentParserStatus
-from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
 from services.knowledge_fs.operation_specs import KNOWLEDGE_FS_OPERATION_SPECS
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteMultipartFile
 from services.knowledge_fs.remote_calls import KnowledgeFSFileRemoteCalls, KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.uploads.contracts import (
     CreatedUploadSession,
@@ -42,18 +41,9 @@ from services.knowledge_fs.uploads.errors import (
 )
 
 
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
+class _Reply(KnowledgeFSReply):
     # ``from_attributes`` keeps the wording of validation errors as KnowledgeFS replies were always checked.
-    model_config = ConfigDict(
-        alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore", from_attributes=True
-    )
+    model_config = ConfigDict(from_attributes=True)
 
 
 class _SessionReply(_Reply):
@@ -144,10 +134,7 @@ _DOCUMENT_UPLOAD = TypeAdapter(DocumentUploadAccepted)
 
 
 def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump(by_alias=False))
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid uploads reply") from error
+    return read_reply(reply, record, body, subject="uploads")
 
 
 def _part(part: UploadedPart) -> JsonValue:
@@ -339,3 +326,13 @@ class FeatureServiceUploadSizeLimits:
 
     def knowledge_file_size_limit_mb(self, workspace_id: str) -> int:
         return self._knowledge_file_size_limit(workspace_id)
+
+
+class RuntimeKnowledgeFSReadiness:
+    """Ready when the KnowledgeFS runtime can be built, the check main ran before every staged-upload call."""
+
+    def __init__(self, *, load_runtime: Callable[[], object]) -> None:
+        self._load_runtime = load_runtime
+
+    def require_ready(self) -> None:
+        self._load_runtime()

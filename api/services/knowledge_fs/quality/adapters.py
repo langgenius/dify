@@ -4,19 +4,14 @@ from datetime import datetime
 
 from pydantic import (
     AliasChoices,
-    AliasGenerator,
-    BaseModel,
-    ConfigDict,
     Field,
     JsonValue,
     TypeAdapter,
-    ValidationError,
     model_validator,
 )
-from pydantic.alias_generators import to_camel
 
 from enums.knowledge_fs import KnowledgeFSRetrievalMode
-from services.knowledge_fs.errors import KnowledgeFSProductRemoteError, KnowledgeFSRemoteReplyInvalidError
+from services.knowledge_fs.errors import KnowledgeFSProductRemoteError
 from services.knowledge_fs.quality.contracts import (
     AnswerTrace,
     BadCase,
@@ -52,6 +47,7 @@ from services.knowledge_fs.quality.contracts import (
     TracePage,
 )
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 # How KnowledgeFS names "every active golden question" in a replay request.
@@ -61,18 +57,7 @@ _IMPORT_SOURCE = "csv"
 _INVALID_EVIDENCE_MATCH = "KnowledgeFS returned an invalid evidence match response"
 
 
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
-
-
-class _QueryImageReply(_Reply):
+class _QueryImageReply(KnowledgeFSReply):
     upload_file_id: str
     byte_size: int | None = Field(default=None, ge=0)
     mime_type: str | None = None
@@ -80,7 +65,7 @@ class _QueryImageReply(_Reply):
     preview_url: str | None = Field(default=None, validation_alias="preview_url")
 
 
-class _TraceProfileReply(_Reply):
+class _TraceProfileReply(KnowledgeFSReply):
     embedding_model: str | None = None
     embedding_vector_space_id: str | None = None
     projection_publication_id: str | None = None
@@ -90,19 +75,19 @@ class _TraceProfileReply(_Reply):
     retrieval_profile_revision: int | None = Field(default=None, ge=1)
 
 
-class _TraceScoresReply(_Reply):
+class _TraceScoresReply(KnowledgeFSReply):
     final: float | None = Field(default=None, ge=0, le=1)
     rerank: float | None = Field(default=None, ge=0, le=1)
     retrieval: float | None = Field(default=None, ge=0, le=1)
 
 
-class _TraceStageReply(_Reply):
+class _TraceStageReply(KnowledgeFSReply):
     candidate_count: int | None = Field(default=None, ge=0)
     name: str
     status: KnowledgeFSTraceStepStatus
 
 
-class _TraceSummaryReply(_Reply):
+class _TraceSummaryReply(KnowledgeFSReply):
     id: str
     completed: bool
     created_at: datetime
@@ -121,12 +106,12 @@ class _TraceSummaryReply(_Reply):
     stages: list[_TraceStageReply]
 
 
-class _TracePageReply(_Reply):
+class _TracePageReply(KnowledgeFSReply):
     data: list[_TraceSummaryReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
 
 
-class _TraceStepReply(_Reply):
+class _TraceStepReply(KnowledgeFSReply):
     ended_at: datetime | None = None
     metadata: dict[str, object]
     name: str
@@ -134,7 +119,7 @@ class _TraceStepReply(_Reply):
     status: KnowledgeFSTraceStepStatus
 
 
-class _AnswerTraceReply(_Reply):
+class _AnswerTraceReply(KnowledgeFSReply):
     created_at: datetime
     evidence_bundle_id: str | None = None
     id: str
@@ -146,7 +131,7 @@ class _AnswerTraceReply(_Reply):
     steps: list[_TraceStepReply]
 
 
-class _TraceEntryReply(_Reply):
+class _TraceEntryReply(KnowledgeFSReply):
     kind: KnowledgeFSTraceEntryKind
     metadata: dict[str, object]
     name: str
@@ -156,7 +141,7 @@ class _TraceEntryReply(_Reply):
     version: int | None = Field(default=None, ge=1)
 
 
-class _TraceEntryPageReply(_Reply):
+class _TraceEntryPageReply(KnowledgeFSReply):
     consistency_class: str | None = None
     data: list[_TraceEntryReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
@@ -165,7 +150,7 @@ class _TraceEntryPageReply(_Reply):
     truncated: bool
 
 
-class _GoldenQuestionReply(_Reply):
+class _GoldenQuestionReply(KnowledgeFSReply):
     """A golden question as KnowledgeFS stores it: the annotation and lifecycle live in ``metadata``."""
 
     id: str
@@ -233,12 +218,12 @@ _RECORDED_LIFECYCLE_STATUSES = frozenset(
 _MATCH_POLICIES = frozenset(policy.value for policy in KnowledgeFSGoldenQuestionMatchPolicy)
 
 
-class _GoldenQuestionPageReply(_Reply):
+class _GoldenQuestionPageReply(KnowledgeFSReply):
     data: list[_GoldenQuestionReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
 
 
-class _EvidenceCandidateReply(_Reply):
+class _EvidenceCandidateReply(KnowledgeFSReply):
     document_asset_id: str
     node_id: str
     page_number: int | None = None
@@ -248,13 +233,13 @@ class _EvidenceCandidateReply(_Reply):
     text: str
 
 
-class _EvidenceMatchReply(_Reply):
+class _EvidenceMatchReply(KnowledgeFSReply):
     candidates: list[_EvidenceCandidateReply]
     evidence: str
     matched: bool
 
 
-class _ImportItemReply(_Reply):
+class _ImportItemReply(KnowledgeFSReply):
     expected_evidence_id: str | None = None
     question_id: str
     row_index: int = Field(ge=0)
@@ -262,13 +247,13 @@ class _ImportItemReply(_Reply):
     status: KnowledgeFSGoldenQuestionImportStatus
 
 
-class _ImportResultReply(_Reply):
+class _ImportResultReply(KnowledgeFSReply):
     active_count: int = Field(ge=0)
     draft_count: int = Field(ge=0)
     items: list[_ImportItemReply]
 
 
-class _BadCaseReply(_Reply):
+class _BadCaseReply(KnowledgeFSReply):
     id: str
     question: str = Field(default="", validation_alias=AliasChoices("question", "query"))
     reason: str
@@ -280,16 +265,16 @@ class _BadCaseReply(_Reply):
     updated_at: datetime
 
 
-class _BadCasePageReply(_Reply):
+class _BadCasePageReply(KnowledgeFSReply):
     data: list[_BadCaseReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
 
 
-class _BadCaseTraceReferenceReply(_Reply):
+class _BadCaseTraceReferenceReply(KnowledgeFSReply):
     trace_id: str
 
 
-class _ReplayEvidenceItemReply(_Reply):
+class _ReplayEvidenceItemReply(KnowledgeFSReply):
     available: bool
     document_name: str | None = None
     matched: bool
@@ -299,7 +284,7 @@ class _ReplayEvidenceItemReply(_Reply):
     text: str | None = None
 
 
-class _ReplayEvidenceDiffReply(_Reply):
+class _ReplayEvidenceDiffReply(KnowledgeFSReply):
     evidence_items: list[_ReplayEvidenceItemReply] | None = None
     expected_count: int = Field(ge=0)
     matched_count: int = Field(ge=0)
@@ -307,7 +292,7 @@ class _ReplayEvidenceDiffReply(_Reply):
     retrieved_count: int = Field(ge=0)
 
 
-class _ReplayMetricsReply(_Reply):
+class _ReplayMetricsReply(KnowledgeFSReply):
     dense_candidates: int | None = Field(default=None, ge=0)
     fts_candidates: int | None = Field(default=None, ge=0)
     fused_candidates: int | None = Field(default=None, ge=0)
@@ -320,13 +305,13 @@ class _ReplayMetricsReply(_Reply):
     total_ms: float | None = Field(default=None, ge=0)
 
 
-class _ReplayItemResultReply(_Reply):
+class _ReplayItemResultReply(KnowledgeFSReply):
     evidence_diff: _ReplayEvidenceDiffReply
     metrics: _ReplayMetricsReply
     passed: bool
 
 
-class _ReplayItemReply(_Reply):
+class _ReplayItemReply(KnowledgeFSReply):
     golden_question_id: str
     id: str
     match_policy: KnowledgeFSGoldenQuestionMatchPolicy
@@ -336,29 +321,29 @@ class _ReplayItemReply(_Reply):
     state: KnowledgeFSQualityReplayState
 
 
-class _ReplayEmbeddingProvenanceReply(_Reply):
+class _ReplayEmbeddingProvenanceReply(KnowledgeFSReply):
     dimension: int = Field(gt=0)
     model: str
     vector_space_id: str
 
 
-class _ReplayProjectionProvenanceReply(_Reply):
+class _ReplayProjectionProvenanceReply(KnowledgeFSReply):
     projection_version: int = Field(gt=0)
 
 
-class _ReplayRetrievalProvenanceReply(_Reply):
+class _ReplayRetrievalProvenanceReply(KnowledgeFSReply):
     profile_revision: int = Field(gt=0)
     reasoning_model: str
     rerank_model: str | None = None
 
 
-class _ReplayProvenanceReply(_Reply):
+class _ReplayProvenanceReply(KnowledgeFSReply):
     embedding: _ReplayEmbeddingProvenanceReply | None = None
     projection: _ReplayProjectionProvenanceReply
     retrieval: _ReplayRetrievalProvenanceReply
 
 
-class _ReplaySummaryReply(_Reply):
+class _ReplaySummaryReply(KnowledgeFSReply):
     completed: int = Field(ge=0)
     failed: int = Field(ge=0)
     hit_rate: float = Field(ge=0, le=1)
@@ -366,7 +351,7 @@ class _ReplaySummaryReply(_Reply):
     total: int = Field(ge=0)
 
 
-class _ReplayReply(_Reply):
+class _ReplayReply(KnowledgeFSReply):
     attempt: int = Field(ge=0)
     created_at: datetime
     error: str | None = None
@@ -381,7 +366,7 @@ class _ReplayReply(_Reply):
     updated_at: datetime
 
 
-class _ReplayPageReply(_Reply):
+class _ReplayPageReply(KnowledgeFSReply):
     data: list[_ReplayReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
 
@@ -400,11 +385,8 @@ _REPLAY = TypeAdapter(QualityReplay)
 _REPLAY_PAGE = TypeAdapter(QualityReplayPage)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: object) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump())
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid Quality reply") from error
+def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: object) -> RecordT:
+    return read_reply(reply, record, body, subject="Quality")
 
 
 def _query(*items: tuple[str, str | None]) -> tuple[tuple[str, str], ...]:

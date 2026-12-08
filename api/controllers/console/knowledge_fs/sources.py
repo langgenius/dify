@@ -33,9 +33,19 @@ from controllers.console.knowledge_fs.request_checks import (
     knowledge_fs_query,
     knowledge_fs_validate,
 )
+from controllers.console.knowledge_fs.source_requests import (
+    online_document_items,
+    online_drive_items,
+    sync_policy_setting,
+)
 from enums.knowledge_fs import KnowledgeFSSourceStatus, KnowledgeFSSourceType, KnowledgeFSSyncPolicyMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.knowledge_fs.sources import (
+    KnowledgeFSSourceConnectionListQuery,
+    KnowledgeFSSourceConnectionRefreshPayload,
+    KnowledgeFSSourceDeletePayload,
+)
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -60,14 +70,11 @@ from services.knowledge_fs.sources.contracts import (
     KnowledgeFSSourceFieldType,
     NewSource,
     NewSourceConnection,
-    OnlineDocumentItem,
     OnlineDocumentSelection,
-    OnlineDriveItem,
     OnlineDriveSelection,
     SourceEdit,
     SourceSelection,
     SyncPolicyChange,
-    SyncPolicySetting,
     WebsiteSelection,
 )
 from services.knowledge_fs.sources.errors import SourceSelectionKindChangedError
@@ -87,13 +94,6 @@ class KnowledgeFSSourceListQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class KnowledgeFSSourceConnectionListQuery(BaseModel):
-    cursor: str | None = Field(default=None, min_length=1, max_length=4_096)
-    limit: int = Field(default=50, ge=1, le=200)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSSourceDeleteQuery(BaseModel):
     documents: KnowledgeFSDeletionMode = KnowledgeFSDeletionMode.CASCADE
 
@@ -106,12 +106,6 @@ class KnowledgeFSSourceConnectionCreatePayload(BaseModel):
     credentials: dict[str, object]
     name: str = Field(min_length=1, max_length=160)
     provider_id: str = Field(min_length=1, max_length=128, alias="providerId")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSSourceConnectionRefreshPayload(BaseModel):
-    expected_version: int = Field(ge=1, alias="expectedVersion")
 
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
@@ -208,12 +202,6 @@ class KnowledgeFSSourceUpdatePayload(BaseModel):
         ):
             raise ValueError("At least one source update is required")
         return self
-
-
-class KnowledgeFSSourceDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
 class KnowledgeFSSourceSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
@@ -346,14 +334,6 @@ def _sources_errors() -> Generator[None]:
         raise InvalidArgumentError(description=str(error)) from error
 
 
-def _sync_policy(payload: KnowledgeFSSyncPolicyFields) -> SyncPolicySetting:
-    return SyncPolicySetting(
-        mode=KnowledgeFSSyncPolicyMode(payload.mode),
-        enabled=payload.enabled,
-        custom_interval_seconds=payload.custom_interval_seconds,
-    )
-
-
 def _selection(
     payload: KnowledgeFSSourceEditWebsiteSelectionPayload
     | KnowledgeFSSourceEditOnlineDocumentSelectionPayload
@@ -363,39 +343,14 @@ def _selection(
         case KnowledgeFSSourceEditWebsiteSelectionPayload():
             return WebsiteSelection(source_urls=tuple(payload.source_urls))
         case KnowledgeFSSourceEditOnlineDocumentSelectionPayload():
-            return OnlineDocumentSelection(
-                items=tuple(
-                    OnlineDocumentItem(
-                        provider_item_id=item.provider_item_id,
-                        page_id=item.page_id,
-                        workspace_id=item.workspace_id,
-                        type=item.type,
-                        name=item.name,
-                        etag=item.etag,
-                        last_edited_time=item.last_edited_time,
-                    )
-                    for item in payload.items
-                )
-            )
+            return OnlineDocumentSelection(items=online_document_items(payload.items))
         case KnowledgeFSSourceEditOnlineDriveSelectionPayload():
-            return OnlineDriveSelection(
-                items=tuple(
-                    OnlineDriveItem(
-                        provider_item_id=item.provider_item_id,
-                        id=item.id,
-                        name=item.name,
-                        bucket=item.bucket,
-                        etag=item.etag,
-                        mime_type=item.mime_type,
-                    )
-                    for item in payload.items
-                )
-            )
+            return OnlineDriveSelection(items=online_drive_items(payload.items))
 
 
 def _edit(payload: KnowledgeFSSourceUpdatePayload) -> SourceEdit:
     """The edit the payload asks for; a selection always comes with its sync policy (the payload checked)."""
-    policy = None if payload.sync_policy is None else _sync_policy(payload.sync_policy)
+    policy = None if payload.sync_policy is None else sync_policy_setting(payload.sync_policy)
     content = (
         ContentReselection(selection=_selection(payload.selection), sync_policy=policy)
         if payload.selection is not None and policy is not None
@@ -719,7 +674,7 @@ class KnowledgeFSSpaceSourceSyncPolicyApi(Resource):
                 control_space_id=control_space_id,
                 source_id=source_id,
                 change=SyncPolicyChange(
-                    setting=_sync_policy(payload),
+                    setting=sync_policy_setting(payload),
                     expected_revision=payload.expected_revision,
                     expected_source_version=payload.expected_source_version,
                 ),

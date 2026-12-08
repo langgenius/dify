@@ -31,9 +31,8 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialSourcePreviewPayload,
     KnowledgeFSInitialSourcePreviewResponse,
     KnowledgeFSInitialWebsiteSourcePreviewPayload,
-    knowledge_fs_initial_preview_configuration_fingerprint,
 )
-from services.knowledge_fs.source_previews.contracts import WebsitePreviewRequest
+from services.knowledge_fs.source_previews.contracts import DatasourceSelection, KnowledgeFSSourcePreviewKind
 from services.knowledge_fs.source_previews.errors import (
     PreviewJobNotFoundError,
     PreviewRejectedError,
@@ -64,6 +63,20 @@ def _preview_errors() -> Generator[None]:
         raise KnowledgeFSInvalidRequestHTTPError() from error
 
 
+def _selection(
+    payload: KnowledgeFSInitialSourcePreviewPayload | KnowledgeFSInitialWebsiteSourcePreviewPayload,
+) -> DatasourceSelection:
+    return DatasourceSelection(
+        kind=KnowledgeFSSourcePreviewKind(payload.kind),
+        credential_id=payload.credential_id,
+        datasource=payload.datasource,
+        plugin_id=payload.plugin_id,
+        provider=payload.provider,
+        provider_display_name=payload.provider_display_name,
+        parameters=payload.parameters,
+    )
+
+
 @console_ns.route("/knowledge-fs/source-provider-preview")
 class KnowledgeFSInitialSourcePreviewApi(Resource):
     @error_responses(KnowledgeFSAccessDeniedHTTPError, KnowledgeFSInvalidRequestHTTPError)
@@ -79,7 +92,7 @@ class KnowledgeFSInitialSourcePreviewApi(Resource):
     def post(self, payload: KnowledgeFSInitialSourcePreviewPayload, request_context: RequestContext):
         with _preview_errors():
             preview = application_services().knowledge_fs.source_previews.preview(
-                context=request_context, selection=payload.model_dump(mode="json")
+                context=request_context, selection=_selection(payload)
             )
         return dump_response(KnowledgeFSInitialSourcePreviewResponse, preview)
 
@@ -104,16 +117,7 @@ class KnowledgeFSInitialSourcePreviewJobsApi(Resource):
     def post(self, payload: KnowledgeFSInitialWebsiteSourcePreviewPayload, request_context: RequestContext):
         with _preview_errors():
             job_id = application_services().knowledge_fs.source_previews.start_website_preview(
-                context=request_context,
-                selection=payload.model_dump(mode="json"),
-                request=WebsitePreviewRequest(
-                    credential_id=payload.credential_id,
-                    datasource=payload.datasource,
-                    plugin_id=payload.plugin_id,
-                    provider=payload.provider,
-                    parameters=payload.parameters,
-                    configuration_fingerprint=knowledge_fs_initial_preview_configuration_fingerprint(payload),
-                ),
+                context=request_context, selection=_selection(payload)
             )
         return dump_response(
             KnowledgeFSInitialSourcePreviewJobCreateResponse,

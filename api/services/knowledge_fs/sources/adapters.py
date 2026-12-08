@@ -6,22 +6,17 @@ from typing import Self
 
 from pydantic import (
     AliasChoices,
-    AliasGenerator,
-    BaseModel,
-    ConfigDict,
     Field,
     JsonValue,
     TypeAdapter,
-    ValidationError,
     model_validator,
 )
-from pydantic.alias_generators import to_camel
 
-from enums.knowledge_fs import KnowledgeFSSourceStatus, KnowledgeFSSourceType, KnowledgeFSSyncPolicyMode
 from services.knowledge_fs.documents.adapters import read_deletion_accepted
 from services.knowledge_fs.documents.contracts import DeletionAccepted, KnowledgeFSDeletionMode
-from services.knowledge_fs.errors import KnowledgeFSProductResourceNotFoundError, KnowledgeFSRemoteReplyInvalidError
+from services.knowledge_fs.errors import KnowledgeFSProductResourceNotFoundError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicErrorCode, KnowledgeFSPublicFailureResponse
 from services.knowledge_fs.source_imports.application import SourceImportsService
 from services.knowledge_fs.source_imports.contracts import (
@@ -55,98 +50,22 @@ from services.knowledge_fs.sources.contracts import (
     SyncPolicySetting,
     WebsiteSelection,
 )
+from services.knowledge_fs.sources.replies import SourceReply, read_source, read_source_workflow, read_sync_policy
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 _IDEMPOTENCY_HEADER = "Idempotency-Key"
-_FAILED_WORKFLOW_STATE = "failed"
-
-
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
 
 
 def _items_or_data() -> AliasChoices:
     return AliasChoices("data", "items")
 
 
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
-
-
-class _SyncPolicyReply(_Reply):
-    created_at: datetime
-    custom_interval_seconds: int | None = None
-    enabled: bool
-    expected_source_version: int = Field(ge=1)
-    id: str
-    knowledge_space_id: str
-    mode: KnowledgeFSSyncPolicyMode
-    next_run_at: datetime | None = None
-    revision: int = Field(ge=1)
-    source_id: str
-    updated_at: datetime
-
-
-class _WorkflowReply(_Reply):
-    canceled_at: datetime | None = None
-    checkpoint: str
-    completed_at: datetime | None = None
-    created_at: datetime
-    cursor: str | None = None
-    execution_attempts: int = Field(ge=0)
-    failure: KnowledgeFSPublicFailureResponse | None = None
-    id: str
-    knowledge_space_id: str
-    kind: str
-    last_error_code: KnowledgeFSPublicErrorCode | None = None
-    max_execution_attempts: int = Field(ge=1)
-    progress_completed: int = Field(ge=0)
-    progress_failed: int = Field(ge=0)
-    progress_skipped: int = Field(ge=0)
-    progress_total: int | None = Field(default=None, ge=0)
-    source_id: str | None = None
-    state: str
-    updated_at: datetime
-
-    @model_validator(mode="after")
-    def show_failure_of_failed_run(self) -> Self:
-        # Only a failed run shows its failure, and its error code is the failure's.
-        if self.state == _FAILED_WORKFLOW_STATE and self.failure is not None:
-            self.last_error_code = self.failure.code
-        else:
-            self.failure = None
-            self.last_error_code = None
-        return self
-
-
-class _SourceReply(_Reply):
-    sync_workflow: _WorkflowReply | None = None
-    id: str
-    connection_id: str | None = None
-    credential_configured: bool | None = None
-    created_at: datetime
-    knowledge_space_id: str
-    last_synced_at: datetime | None = None
-    metadata: dict[str, object]
-    name: str
-    permission_scope: list[str]
-    status: KnowledgeFSSourceStatus
-    sync_policy: _SyncPolicyReply | None = None
-    type: KnowledgeFSSourceType
-    updated_at: datetime
-    uri: str
-    version: int = Field(ge=1)
-
-
-class _SourcePageReply(_Reply):
-    data: list[_SourceReply] = Field(validation_alias=_items_or_data())
+class _SourcePageReply(KnowledgeFSReply):
+    data: list[SourceReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _ProviderFieldReply(_Reply):
+class _ProviderFieldReply(KnowledgeFSReply):
     description: str | None = None
     format: KnowledgeFSSourceFieldFormat | None = None
     name: str
@@ -155,7 +74,7 @@ class _ProviderFieldReply(_Reply):
     type: KnowledgeFSSourceFieldType
 
 
-class _ProviderReply(_Reply):
+class _ProviderReply(KnowledgeFSReply):
     auth_kinds: list[KnowledgeFSSourceAuthKind]
     available: bool
     capabilities: list[KnowledgeFSSourceCapability]
@@ -165,11 +84,11 @@ class _ProviderReply(_Reply):
     unavailable_reason: str | None = None
 
 
-class _ProvidersReply(_Reply):
+class _ProvidersReply(KnowledgeFSReply):
     data: list[_ProviderReply] = Field(validation_alias=_items_or_data())
 
 
-class _ConnectionReply(_Reply):
+class _ConnectionReply(KnowledgeFSReply):
     auth_kind: KnowledgeFSSourceAuthKind
     configuration: dict[str, bool | int | str]
     created_at: datetime
@@ -185,12 +104,12 @@ class _ConnectionReply(_Reply):
     version: int = Field(ge=1)
 
 
-class _ConnectionPageReply(_Reply):
+class _ConnectionPageReply(KnowledgeFSReply):
     data: list[_ConnectionReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _CredentialTestReply(_Reply):
+class _CredentialTestReply(KnowledgeFSReply):
     code: KnowledgeFSPublicErrorCode | None = None
     error: str | None = None
     failure: KnowledgeFSPublicFailureResponse | None = None
@@ -209,10 +128,7 @@ class _CredentialTestReply(_Reply):
         return self
 
 
-_SOURCE = TypeAdapter(Source)
 _SOURCE_PAGE = TypeAdapter(SourcePage)
-_SYNC_POLICY = TypeAdapter(SourceSyncPolicy)
-_WORKFLOW = TypeAdapter(SourceWorkflow)
 _PROVIDERS = TypeAdapter(SourceProviders)
 _CONNECTION = TypeAdapter(SourceConnection)
 _CONNECTION_PAGE = TypeAdapter(SourceConnectionPage)
@@ -220,11 +136,8 @@ _CREDENTIAL_TEST = TypeAdapter(CredentialTest)
 _JSON_OBJECT = TypeAdapter(dict[str, object])
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump(by_alias=False))
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid sources reply") from error
+def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
+    return read_reply(reply, record, body, subject="sources")
 
 
 def _query(*items: tuple[str, str | int | None]) -> tuple[tuple[str, str], ...]:
@@ -305,11 +218,11 @@ class RemoteSourcesGateway:
             ("type", source.type.value),
             ("uri", source.uri),
         )
-        return _read(_SourceReply, _SOURCE, self._remote.json(grant=grant, payload=body))
+        return read_source(self._remote.json(grant=grant, payload=body))
 
     def get_source(self, *, grant: SpaceGrant, source_id: str) -> Source:
         reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id))
-        return _read(_SourceReply, _SOURCE, reply)
+        return read_source(reply)
 
     def update_source(self, *, grant: SpaceGrant, source_id: str, update: SourceUpdate) -> Source:
         body = _present(
@@ -324,7 +237,7 @@ class RemoteSourcesGateway:
             ("expectedPolicyRevision", update.expected_policy_revision),
         )
         reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
-        return _read(_SourceReply, _SOURCE, reply)
+        return read_source(reply)
 
     def delete_source(
         self,
@@ -352,11 +265,11 @@ class RemoteSourcesGateway:
         reply = self._remote.json(
             grant=grant, path_parameters=_source_path(source_id), headers=_idempotency(idempotency_key)
         )
-        return _read(_WorkflowReply, _WORKFLOW, reply)
+        return read_source_workflow(reply)
 
     def get_sync_policy(self, *, grant: SpaceGrant, source_id: str) -> SourceSyncPolicy:
         reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id))
-        return _read(_SyncPolicyReply, _SYNC_POLICY, reply)
+        return read_sync_policy(reply)
 
     def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:
         try:
@@ -371,31 +284,7 @@ class RemoteSourcesGateway:
             "expectedSourceVersion": change.expected_source_version,
         }
         reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
-        return _read(_SyncPolicyReply, _SYNC_POLICY, reply)
-
-
-def read_source(reply: JsonValue) -> Source:
-    """A source, read from a KnowledgeFS reply.
-
-    Raises ``KnowledgeFSRemoteReplyInvalidError`` when the reply is not a source.
-    """
-    return _read(_SourceReply, _SOURCE, reply)
-
-
-def read_sync_policy(reply: JsonValue) -> SourceSyncPolicy:
-    """A source's sync policy, read from a KnowledgeFS reply.
-
-    Raises ``KnowledgeFSRemoteReplyInvalidError`` when the reply is not a sync policy.
-    """
-    return _read(_SyncPolicyReply, _SYNC_POLICY, reply)
-
-
-def read_source_workflow(reply: JsonValue) -> SourceWorkflow:
-    """A source import or sync run, read from a KnowledgeFS reply.
-
-    Raises ``KnowledgeFSRemoteReplyInvalidError`` when the reply is not a run.
-    """
-    return _read(_WorkflowReply, _WORKFLOW, reply)
+        return read_sync_policy(reply)
 
 
 class SourceImportReimports:

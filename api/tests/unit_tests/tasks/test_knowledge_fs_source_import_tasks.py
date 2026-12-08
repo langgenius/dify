@@ -4,6 +4,7 @@ from typing import Literal, Never
 
 import pytest
 from celery.exceptions import Retry
+from flask import Flask
 from pydantic import BaseModel, JsonValue
 
 from services.knowledge_fs.product_dto import (
@@ -107,42 +108,51 @@ def _policy() -> KnowledgeFSSourceSyncPolicyResponse:
     )
 
 
-def _run(remote: _ScriptedRemote, monkeypatch: pytest.MonkeyPatch) -> str:
+def _run(remote: _ScriptedRemote) -> str:
     service = SourceImportsService(
         space_access=CapabilitySpaceAccess(load_issuer=RecordingCapabilityIssuer),
         gateway=RemoteSourceImportsGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: remote)),
         finisher=CeleryImportFinisher(),
     )
 
-    def build(**_: object) -> SourceImportsService:
-        return service
+    app = Flask(__name__)
+    app.extensions["application_services"] = _Services(knowledge_fs=_KnowledgeFS(source_imports=service))
+    with app.app_context():
+        return finalize_source_import_once(
+            tenant_id="tenant-1",
+            account_id="account-1",
+            control_space_id="control-1",
+            source_id="source-1",
+            workflow_id="import-1",
+        )
 
-    monkeypatch.setattr(task_module, "build_knowledge_fs_source_imports", build)
-    return finalize_source_import_once(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        source_id="source-1",
-        workflow_id="import-1",
-    )
+
+@dataclass(frozen=True)
+class _KnowledgeFS:
+    source_imports: SourceImportsService
+
+
+@dataclass(frozen=True)
+class _Services:
+    """The slice of the application services the import task reads."""
+
+    knowledge_fs: _KnowledgeFS
 
 
 def _raise(error: Exception) -> Never:
     raise error
 
 
-def test_finalize_source_import_waits_for_terminal_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_finalize_source_import_waits_for_terminal_workflow() -> None:
     facade = _facade(source_workflow_response(workflow_id="import-1", state="importing"))
 
     with pytest.raises(SourceImportNotReadyError):
-        _run(facade, monkeypatch)
+        _run(facade)
 
     assert facade.call_count("getSource") == 0
 
 
-def test_finalize_source_import_activates_source_then_applies_policy_for_new_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_finalize_source_import_activates_source_then_applies_policy_for_new_version() -> None:
     facade = _facade(_completed_workflow())
     facade.script("getSource", _source())
     facade.script(
@@ -163,7 +173,7 @@ def test_finalize_source_import_activates_source_then_applies_policy_for_new_ver
         ),
     )
 
-    assert _run(facade, monkeypatch) == "import-1"
+    assert _run(facade) == "import-1"
 
     policy = facade.payload("updateSourceSyncPolicy", KnowledgeFSSourceSyncPolicyPayload)
     assert policy.enabled is False
@@ -176,9 +186,10 @@ def test_finalize_source_import_activates_source_then_applies_policy_for_new_ver
     assert "parameters" not in update_metadata
     assert update_metadata["pendingImport"] is None
     assert json_object(update_metadata["lastImport"])["state"] == "completed"
+    assert json_object(update_metadata["lastImport"])["policyRevision"] == 0
 
 
-def test_finalize_source_import_retries_policy_after_source_activation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_finalize_source_import_retries_policy_after_source_activation() -> None:
     facade = _facade(_completed_workflow())
     facade.script(
         "getSource",
@@ -198,16 +209,14 @@ def test_finalize_source_import_retries_policy_after_source_activation(monkeypat
         ),
     )
 
-    assert _run(facade, monkeypatch) == "import-1"
+    assert _run(facade) == "import-1"
 
     assert facade.call_count("updateSource") == 0
     policy = facade.payload("updateSourceSyncPolicy", KnowledgeFSSourceSyncPolicyPayload)
     assert policy.expected_source_version == 5
 
 
-def test_finalize_source_import_recovers_a_stale_failed_marker_after_workflow_completion(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_finalize_source_import_recovers_a_stale_failed_marker_after_workflow_completion() -> None:
     facade = _facade(_completed_workflow())
     facade.script(
         "getSource",
@@ -248,7 +257,7 @@ def test_finalize_source_import_recovers_a_stale_failed_marker_after_workflow_co
         ),
     )
 
-    assert _run(facade, monkeypatch) == "import-1"
+    assert _run(facade) == "import-1"
 
     update = facade.payload("updateSource", KnowledgeFSSourceUpdatePayload)
 
@@ -260,7 +269,7 @@ def test_finalize_source_import_recovers_a_stale_failed_marker_after_workflow_co
     assert policy.expected_source_version == 6
 
 
-def test_finalize_source_import_persists_failure_on_visible_source(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_finalize_source_import_persists_failure_on_visible_source() -> None:
     """Given a failed import with a public error code, save its failure on the visible source."""
     facade = _facade(
         source_workflow_response(
@@ -273,7 +282,7 @@ def test_finalize_source_import_persists_failure_on_visible_source(monkeypatch: 
     facade.script("getSource", _source())
     facade.script("updateSource", _source(status="error"))
 
-    assert _run(facade, monkeypatch) == "import-1"
+    assert _run(facade) == "import-1"
 
     update = facade.payload("updateSource", KnowledgeFSSourceUpdatePayload)
 
@@ -294,7 +303,7 @@ def test_finalize_source_import_persists_failure_on_visible_source(monkeypatch: 
     assert facade.call_count("updateSourceSyncPolicy") == 0
 
 
-def test_finalize_website_source_import_waits_for_policy_write_fence(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_finalize_website_source_import_waits_for_policy_write_fence() -> None:
     facade = _facade(_completed_workflow())
     facade.script(
         "getSource",
@@ -315,13 +324,11 @@ def test_finalize_website_source_import_waits_for_policy_write_fence(monkeypatch
     facade.script("updateSourceSyncPolicy", KnowledgeFSProductRequestRejectedError(status_code=400))
 
     with pytest.raises(SourceImportNotReadyError):
-        _run(facade, monkeypatch)
+        _run(facade)
 
 
 @pytest.mark.parametrize("import_kind", ["online-document-import", "online-drive-import"])
-def test_finalize_non_website_source_import_does_not_reclassify_a_bad_request(
-    import_kind: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_finalize_non_website_source_import_does_not_reclassify_a_bad_request(import_kind: str) -> None:
     facade = _facade(_completed_workflow())
     facade.script(
         "getSource",
@@ -343,9 +350,10 @@ def test_finalize_non_website_source_import_does_not_reclassify_a_bad_request(
     facade.script("updateSourceSyncPolicy", rejection)
 
     with pytest.raises(KnowledgeFSProductRequestRejectedError) as raised:
-        _run(facade, monkeypatch)
+        _run(facade)
 
-    assert raised.value is rejection
+    assert raised.value.__cause__ is rejection
+    assert raised.value.status_code == 400
 
 
 def test_finalize_source_import_retries_a_source_revision_conflict(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -386,3 +394,58 @@ def test_finalize_source_import_does_not_retry_a_permanent_rejection(
 
     assert raised.value is error
     assert retry.calls == []
+
+
+def _completed_source(*, policy_revision: int) -> KnowledgeFSSourceResponse:
+    """A source whose import already completed and recorded the policy revision it may replace."""
+    return source_response(
+        metadata={
+            "lastImport": {
+                "kind": "crawl-preview-selection",
+                "policyRevision": policy_revision,
+                "previewWorkflowId": "preview-1",
+                "state": "completed",
+                "syncPolicy": {"enabled": True, "mode": "interval"},
+                "workflowId": "import-1",
+            },
+            "preview": False,
+        },
+        status="active",
+        version=5,
+    )
+
+
+def test_finalize_source_import_replaces_only_the_recorded_policy_revision() -> None:
+    facade = _facade(_completed_workflow())
+    facade.script("getSource", _completed_source(policy_revision=3))
+
+    assert _run(facade) == "import-1"
+
+    assert facade.call_count("getSourceSyncPolicy") == 0
+    policy = facade.payload("updateSourceSyncPolicy", KnowledgeFSSourceSyncPolicyPayload)
+    assert policy.expected_revision == 3
+
+
+def test_a_repeated_finish_keeps_a_policy_changed_after_the_import() -> None:
+    facade = _facade(_completed_workflow())
+    facade.script("getSource", _completed_source(policy_revision=0))
+    facade.script("updateSourceSyncPolicy", KnowledgeFSProductRequestRejectedError(status_code=409))
+    facade.script("getSourceSyncPolicy", _policy())
+
+    assert _run(facade) == "import-1"
+
+    assert facade.call_count("updateSourceSyncPolicy") == 1
+
+
+def test_a_conflict_at_the_recorded_policy_revision_is_raised_for_a_retry() -> None:
+    facade = _facade(_completed_workflow())
+    facade.script("getSource", _completed_source(policy_revision=1))
+    conflict = KnowledgeFSProductRequestRejectedError(status_code=409)
+    facade.script("updateSourceSyncPolicy", conflict)
+    facade.script("getSourceSyncPolicy", _policy())
+
+    with pytest.raises(KnowledgeFSProductRequestRejectedError) as raised:
+        _run(facade)
+
+    assert raised.value.__cause__ is conflict
+    assert raised.value.status_code == 409

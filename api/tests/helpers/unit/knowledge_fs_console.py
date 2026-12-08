@@ -175,7 +175,7 @@ REJECTED_STATUSES = (400, 403, 409, 413, 422, 429, 503, 504)
 def _rejected(status: int, *, with_failure: bool) -> Callable[[], Exception]:
     return lambda: KnowledgeFSProductRequestRejectedError(
         status_code=status,  # type: ignore[arg-type]
-        failure=KnowledgeFSPublicFailureResponse.model_validate(FAILURE) if with_failure else None,
+        failure=KnowledgeFSPublicFailureResponse.model_validate(FAILURE).as_failure() if with_failure else None,
     )
 
 
@@ -191,11 +191,11 @@ ISSUER_ERRORS: dict[str, Callable[[], Exception]] = {
 REMOTE_ERRORS: dict[str, Callable[[], Exception]] = {
     "remote_error": lambda: KnowledgeFSProductRemoteError("down"),
     "remote_error_failure": lambda: KnowledgeFSProductRemoteError(
-        "down", failure=KnowledgeFSPublicFailureResponse.model_validate(FAILURE)
+        "down", failure=KnowledgeFSPublicFailureResponse.model_validate(FAILURE).as_failure()
     ),
     "resource_not_found": lambda: KnowledgeFSProductResourceNotFoundError("gone"),
     "resource_not_found_failure": lambda: KnowledgeFSProductResourceNotFoundError(
-        "gone", failure=KnowledgeFSPublicFailureResponse.model_validate(FAILURE)
+        "gone", failure=KnowledgeFSPublicFailureResponse.model_validate(FAILURE).as_failure()
     ),
     "unavailable": lambda: KnowledgeFSOperationUnavailableError("KnowledgeFS product remote is not configured"),
     **{f"rejected_{status}": _rejected(status, with_failure=False) for status in REJECTED_STATUSES},

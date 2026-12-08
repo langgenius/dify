@@ -32,6 +32,7 @@ from services.knowledge_fs.buffered_upload_admission import KnowledgeFSBufferedU
 from services.knowledge_fs.documents.adapters import RemoteDocumentsGateway, StorageDocumentFileStore
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.download_service import KnowledgeFSDownloadService
+from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
 from services.knowledge_fs.remote_calls import KnowledgeFSFileRemoteCalls, KnowledgeFSRemoteCalls
@@ -42,6 +43,7 @@ from services.knowledge_fs.uploads.adapters import (
     FileScanUploadScanner,
     FileServiceStagedFileStore,
     RemoteUploadsGateway,
+    RuntimeKnowledgeFSReadiness,
 )
 from services.knowledge_fs.uploads.application import UploadsService
 from tests.helpers.unit.knowledge_fs_console import ACCOUNT_ID, WORKSPACE_ID
@@ -69,10 +71,23 @@ class _Services:
     knowledge_fs: _KnowledgeFS
 
 
+@dataclass
+class _Deployment:
+    """Whether KnowledgeFS is configured, as the runtime loader would find it."""
+
+    configured: bool = True
+
+    def load_runtime(self) -> object:
+        if not self.configured:
+            raise KnowledgeFSOperationUnavailableError("KnowledgeFS integration is not configured")
+        return self
+
+
 @dataclass(frozen=True)
 class UploadsConsole:
     client: FlaskClient
     world: UploadsWorld
+    deployment: _Deployment
 
 
 def _utc_now() -> datetime:
@@ -101,6 +116,7 @@ def console(
     space_access = CapabilitySpaceAccess(load_issuer=lambda: world.issuer)
     remote = KnowledgeFSRemoteCalls(load_remote=lambda: world.remote)
     object_storage = KnowledgeFSObjectStorageService(backend=world.storage)
+    deployment = _Deployment()
     services = _Services(
         knowledge_fs=_KnowledgeFS(
             documents=DocumentsService(
@@ -121,6 +137,7 @@ def console(
                 objects=AdoptingKnowledgeObjectStore(object_storage=object_storage),
                 admission=KnowledgeFSBufferedUploadAdmission(max_concurrency=2, max_reserved_bytes=30 * 1024 * 1024),
                 size_limits=FeatureServiceUploadSizeLimits(knowledge_file_size_limit=world.knowledge_file_size_limit),
+                readiness=RuntimeKnowledgeFSReadiness(load_runtime=deployment.load_runtime),
                 clock=_utc_now,
             ),
         )
@@ -154,7 +171,7 @@ def console(
     ):
         api.add_resource(resource, path)
     app.register_blueprint(blueprint)
-    return UploadsConsole(client=app.test_client(), world=world)
+    return UploadsConsole(client=app.test_client(), world=world, deployment=deployment)
 
 
 def test_baseline_covers_exactly_the_cases() -> None:
@@ -237,3 +254,39 @@ def test_upload_session_request_models_reject_invalid_sizes_and_part_numbers(
 ) -> None:
     with pytest.raises(ValidationError):
         model.model_validate(payload)
+
+
+_UNAVAILABLE_BODY = {
+    "code": "knowledge_fs_operation_unavailable",
+    "message": "Agent Knowledge Base operation is not available.",
+    "status": 503,
+}
+
+
+def test_staging_without_knowledge_fs_configured_answers_503_and_stores_nothing(console: UploadsConsole) -> None:
+    """Main built the KnowledgeFS runtime before staging, so an unconfigured deployment stored nothing."""
+    console.deployment.configured = False
+
+    result = run_upload_case(console.client, console.world, CASES["stage/pdf"])
+
+    assert (result["status"], result["body"]) == (503, _UNAVAILABLE_BODY)
+    assert result["staged_uploads"] == []
+    assert result["upload_files"] == []
+    assert result["stored"] == {}
+
+
+@pytest.mark.parametrize("name", ["abort/uploaded", "claim/flow"])
+def test_discarding_or_claiming_without_knowledge_fs_configured_answers_503_and_leaves_the_row(
+    console: UploadsConsole, name: str
+) -> None:
+    """Main built the KnowledgeFS runtime before reading the staged row, so the row stays as it was."""
+    console.deployment.configured = False
+
+    result = run_upload_case(console.client, console.world, CASES[name])
+
+    assert (result["status"], result["body"]) == (503, _UNAVAILABLE_BODY)
+    rows = result["staged_uploads"]
+    assert isinstance(rows, list)
+    assert [(row["status"], row["last_error_code"], row["row_version"]) for row in rows] == [("uploaded", None, 0)]
+    assert result["issued"] == []
+    assert result["forwarded"] == []

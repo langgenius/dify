@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicFailureResponse
-
 QUERY_IMAGE_MAX_COUNT = 4
 QUERY_IMAGE_MAX_TOTAL_BYTES = 32 * 1024 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeFSFailure:
+    """A failure KnowledgeFS reported under its public error contract, already made safe to show.
+
+    ``details`` is that contract's documented shape, with its camelCase keys, passed to clients as is.
+    """
+
+    code: str
+    message: str
+    details: Mapping[str, object]
 
 
 class KnowledgeFSError(Exception):
@@ -58,7 +69,7 @@ class KnowledgeFSProductRemoteError(RuntimeError):
         self,
         message: str,
         *,
-        failure: KnowledgeFSPublicFailureResponse | None = None,
+        failure: KnowledgeFSFailure | None = None,
     ) -> None:
         super().__init__(message)
         self.failure = failure
@@ -80,7 +91,7 @@ class KnowledgeFSProductRequestRejectedError(RuntimeError):
         *,
         status_code: Literal[400, 403, 409, 413, 422, 429, 503, 504],
         violations: list[dict[str, str | int | float | list[str]]] | None = None,
-        failure: KnowledgeFSPublicFailureResponse | None = None,
+        failure: KnowledgeFSFailure | None = None,
     ) -> None:
         super().__init__(f"KnowledgeFS rejected the product request with HTTP {status_code}")
         self.status_code = status_code

@@ -171,15 +171,7 @@ def _role() -> TenantAccountRole | None:
 
 
 def _urls() -> AgentUrls:
-    urls = knowledge_agent_urls(request.host_url)
-    return AgentUrls(
-        issuer=urls.issuer,
-        resource=urls.resource,
-        authorize=urls.authorize,
-        token=urls.token,
-        register=urls.register,
-        revocation=urls.revocation,
-    )
+    return knowledge_agent_urls(request.host_url)
 
 
 def _authorization_request(query: KnowledgeAgentAuthorizationQuery) -> AuthorizationRequest:

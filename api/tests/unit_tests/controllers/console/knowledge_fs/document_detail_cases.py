@@ -447,7 +447,6 @@ SUCCESS: dict[str, ConsoleCase] = {
     "manifest_snake_case_reply": _get(MANIFEST, MANIFEST_SNAKE),
     "manifest_minimal": _get(MANIFEST, MANIFEST_MINIMAL),
     "manifest_empty": _get(MANIFEST, MANIFEST_EMPTY),
-    "manifest_other_space": _get(MANIFEST, MANIFEST_OTHER_SPACE),
     "manifest_both_spellings": _get(MANIFEST, MANIFEST_BOTH_SPELLINGS),
     "asset": _asset("figure:1"),
     "asset_thumbnail": _asset("figure:1", query="?variant=thumbnail"),
@@ -460,7 +459,6 @@ SUCCESS: dict[str, ConsoleCase] = {
     "asset_gif": _asset("gif"),
     "asset_svg_is_an_attachment": _asset("svg"),
     "asset_without_reference_type": _asset("typeless"),
-    "asset_other_space": _asset("figure:1", MANIFEST_OTHER_SPACE),
     "asset_both_spellings": _asset("figure:1", MANIFEST_BOTH_SPELLINGS),
     "revisions": _get(REVISIONS, REVISION_PAGE),
     "revisions_snake_case_reply": _get(REVISIONS, REVISION_PAGE_SNAKE),
@@ -479,6 +477,9 @@ SUCCESS: dict[str, ConsoleCase] = {
 }
 
 NOT_FOUND: dict[str, ConsoleCase] = {
+    # KnowledgeFS answered with the manifest of another knowledge base than the authorized one.
+    "manifest_other_space": _get(MANIFEST, MANIFEST_OTHER_SPACE),
+    "asset_other_space": _asset("figure:1", MANIFEST_OTHER_SPACE),
     "manifest_of_another_document": _get(MANIFEST, MANIFEST_OTHER_DOCUMENT),
     "asset_of_another_document": _asset("figure:1", MANIFEST_OTHER_DOCUMENT),
     "asset_unknown_item": _asset("figure:2"),

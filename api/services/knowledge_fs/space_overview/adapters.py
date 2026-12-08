@@ -4,16 +4,15 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
-from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
-from pydantic.alias_generators import to_camel
+from pydantic import AliasChoices, Field, JsonValue, TypeAdapter
 
 from services.knowledge_fs.errors import (
     KnowledgeFSAccessDeniedError,
-    KnowledgeFSRemoteReplyInvalidError,
     KnowledgeFSSpaceNotFoundError,
 )
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.space_overview.contracts import (
     ActivityFilter,
@@ -37,25 +36,14 @@ from services.knowledge_fs.space_overview.contracts import (
 )
 
 
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
-
-
-class _StatsWindowReply(_Reply):
+class _StatsWindowReply(KnowledgeFSReply):
     answer_rate: float = Field(ge=0, le=1)
     answered_query_count: int = Field(ge=0)
     query_count: int = Field(ge=0)
     since: datetime
 
 
-class _CurrentStatsReply(_Reply):
+class _CurrentStatsReply(KnowledgeFSReply):
     fresh_source_count: int = Field(ge=0)
     knowledge_count: int = Field(ge=0)
     latest_source_sync_at: datetime | None = None
@@ -64,14 +52,14 @@ class _CurrentStatsReply(_Reply):
     stale_source_count: int = Field(ge=0)
 
 
-class _BaseStatsReply(_Reply):
+class _BaseStatsReply(KnowledgeFSReply):
     current: _CurrentStatsReply
     generated_at: datetime
     knowledge_space_id: str
     windows: dict[KnowledgeFSOverviewWindow, _StatsWindowReply]
 
 
-class _OutcomeCountsReply(_Reply):
+class _OutcomeCountsReply(KnowledgeFSReply):
     answer_rate: float = Field(ge=0, le=1)
     answered: int = Field(ge=0)
     low_confidence: int = Field(ge=0)
@@ -79,7 +67,7 @@ class _OutcomeCountsReply(_Reply):
     query_count: int = Field(ge=0)
 
 
-class _OutcomeBucketReply(_Reply):
+class _OutcomeBucketReply(KnowledgeFSReply):
     answered: int = Field(ge=0)
     end_at: datetime
     low_confidence: int = Field(ge=0)
@@ -88,7 +76,7 @@ class _OutcomeBucketReply(_Reply):
     start_at: datetime
 
 
-class _QueryOutcomesReply(_Reply):
+class _QueryOutcomesReply(KnowledgeFSReply):
     buckets: list[_OutcomeBucketReply]
     current: _OutcomeCountsReply
     generated_at: datetime
@@ -99,25 +87,25 @@ class _QueryOutcomesReply(_Reply):
     window: KnowledgeFSOverviewWindow
 
 
-class _SourceCategoriesReply(_Reply):
+class _SourceCategoriesReply(KnowledgeFSReply):
     crawl: int = Field(ge=0)
     online_documents: int = Field(ge=0)
     online_drives: int = Field(ge=0)
     uploads: int = Field(ge=0)
 
 
-class _InventoryDeltaReply(_Reply):
+class _InventoryDeltaReply(KnowledgeFSReply):
     added_last_7d: int = Field(ge=0, validation_alias=AliasChoices("added_last_7d", "addedLast7d"))
     total: int = Field(ge=0)
 
 
-class _IndexCoverageReply(_Reply):
+class _IndexCoverageReply(KnowledgeFSReply):
     indexed: int = Field(ge=0)
     percentage: float = Field(ge=0, le=100)
     total: int = Field(ge=0)
 
 
-class _InventoryReply(_Reply):
+class _InventoryReply(KnowledgeFSReply):
     generated_at: datetime
     graph_entities: _InventoryDeltaReply
     graph_relations: _InventoryDeltaReply
@@ -126,12 +114,12 @@ class _InventoryReply(_Reply):
     source_categories: _SourceCategoriesReply
 
 
-class _HealthComponentReply(_Reply):
+class _HealthComponentReply(KnowledgeFSReply):
     codes: list[str]
     state: KnowledgeFSOverviewHealthState
 
 
-class _HealthComponentsReply(_Reply):
+class _HealthComponentsReply(KnowledgeFSReply):
     index: _HealthComponentReply
     ingestion: _HealthComponentReply
     profile_publication: _HealthComponentReply
@@ -140,31 +128,31 @@ class _HealthComponentsReply(_Reply):
     worker_readiness: _HealthComponentReply
 
 
-class _HealthReply(_Reply):
+class _HealthReply(KnowledgeFSReply):
     components: _HealthComponentsReply
     generated_at: datetime
     knowledge_space_id: str
     state: KnowledgeFSOverviewHealthState
 
 
-class _AttentionActionReply(_Reply):
+class _AttentionActionReply(KnowledgeFSReply):
     kind: KnowledgeFSAttentionActionKind
     resource_id: str | None = None
     resource_type: KnowledgeFSAttentionResourceType
 
 
-class _AttentionEvidenceReply(_Reply):
+class _AttentionEvidenceReply(KnowledgeFSReply):
     code: str
     observed_at: datetime
     value: float | str | None = None
 
 
-class _AttentionResourceReply(_Reply):
+class _AttentionResourceReply(KnowledgeFSReply):
     id: str
     type: KnowledgeFSAttentionResourceType
 
 
-class _AttentionReply(_Reply):
+class _AttentionReply(KnowledgeFSReply):
     action: _AttentionActionReply
     dismissed_until: datetime | None = None
     evidence: list[_AttentionEvidenceReply]
@@ -179,21 +167,21 @@ class _AttentionReply(_Reply):
     updated_at: datetime
 
 
-class _AttentionListReply(_Reply):
+class _AttentionListReply(KnowledgeFSReply):
     data: list[_AttentionReply] = Field(validation_alias=AliasChoices("data", "items"))
 
 
-class _ActivityActorReply(_Reply):
+class _ActivityActorReply(KnowledgeFSReply):
     id: str | None = None
     type: KnowledgeFSActivityActorType
 
 
-class _ActivityResourceReply(_Reply):
+class _ActivityResourceReply(KnowledgeFSReply):
     id: str | None = None
     type: KnowledgeFSActivityResourceType
 
 
-class _ActivityReply(_Reply):
+class _ActivityReply(KnowledgeFSReply):
     action: KnowledgeFSActivityAction
     actor: _ActivityActorReply
     details: dict[str, bool | float | str]
@@ -203,7 +191,7 @@ class _ActivityReply(_Reply):
     result: KnowledgeFSActivityResult
 
 
-class _ActivityPageReply(_Reply):
+class _ActivityPageReply(KnowledgeFSReply):
     data: list[_ActivityReply] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = None
 
@@ -216,15 +204,12 @@ _ATTENTION_LIST = TypeAdapter(AttentionList)
 _ACTIVITY_PAGE = TypeAdapter(ActivityPage)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump())
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid overview reply") from error
+def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
+    return read_reply(reply, record, body, subject="overview")
 
 
 def _wire_time(value: datetime) -> str:
-    # A time without a zone is read in the server's zone, as the console always has.
+    # The console reads a time without a zone as UTC before it gets here.
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 

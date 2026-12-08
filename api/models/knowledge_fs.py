@@ -696,6 +696,12 @@ class KnowledgeFSStagedUpload(DefaultFieldsDCMixin, TypeBase):
             "expires_at",
             "id",
         ),
+        Index(
+            "kfs_staged_upload_file_release_idx",
+            "status",
+            "file_released_at",
+            "id",
+        ),
         sa.CheckConstraint("size_bytes > 0", name=sa.schema.conv("kfs_staged_upload_size_ck")),
         sa.CheckConstraint("row_version >= 0", name=sa.schema.conv("kfs_staged_upload_version_ck")),
         sa.CheckConstraint(
@@ -740,6 +746,8 @@ class KnowledgeFSStagedUpload(DefaultFieldsDCMixin, TypeBase):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     last_error_code: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
     row_version: Mapped[int] = mapped_column(sa.BigInteger, nullable=False, server_default=sa.text("0"), default=0)
+    # When an ended row's stored file was removed; ``None`` on an ended row means the removal is still owed.
+    file_released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
 
 class KnowledgeFSLifecycleOutbox(DefaultFieldsDCMixin, TypeBase):

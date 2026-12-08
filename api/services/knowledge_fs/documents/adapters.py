@@ -5,11 +5,10 @@ from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from typing import Literal
 
-from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
-from pydantic.alias_generators import to_camel
+from pydantic import AliasChoices, Field, JsonValue, TypeAdapter
 
-from enums.knowledge_fs import KnowledgeFSDocumentRevisionState
 from services.knowledge_fs.document_detail.contracts import DocumentRevisionPage
+from services.knowledge_fs.document_detail.revision_replies import RevisionReply, read_revision_page
 from services.knowledge_fs.documents.contracts import (
     BackgroundTask,
     BackgroundTaskPage,
@@ -63,31 +62,20 @@ from services.knowledge_fs.download_service import (
     KnowledgeFSDownloadTooLargeError,
     KnowledgeFSDownloadUnavailableError,
 )
-from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.product_dto import KnowledgeFSDocumentDownloadDescriptor
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicFailureResponse
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 _IDEMPOTENCY_HEADER = "Idempotency-Key"
 
 
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
 def _items_or_data() -> AliasChoices:
     return AliasChoices("data", "items")
 
 
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
-
-
-class _DocumentReply(_Reply):
+class _DocumentReply(KnowledgeFSReply):
     id: str
     knowledge_space_id: str
     filename: str
@@ -103,31 +91,12 @@ class _DocumentReply(_Reply):
     updated_at: datetime | None = None
 
 
-class _DocumentPageReply(_Reply):
+class _DocumentPageReply(KnowledgeFSReply):
     data: list[_DocumentReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _RevisionReply(_Reply):
-    activated_at: datetime | None = None
-    content_hash: str
-    created_at: datetime
-    document_asset_id: str
-    document_asset_version: int = Field(ge=1)
-    document_id: str
-    knowledge_space_id: str
-    mime_type: str
-    revision: int = Field(ge=1)
-    size_bytes: int = Field(ge=0)
-    state: KnowledgeFSDocumentRevisionState
-
-
-class _RevisionPageReply(_Reply):
-    data: list[_RevisionReply] = Field(validation_alias=_items_or_data())
-    next_cursor: str | None = None
-
-
-class _TaskDocumentFailureReply(_Reply):
+class _TaskDocumentFailureReply(KnowledgeFSReply):
     document_id: str
     document_title: str | None = None
     error_code: str
@@ -136,7 +105,7 @@ class _TaskDocumentFailureReply(_Reply):
     job_id: str | None = None
 
 
-class _SemanticEnrichmentReply(_Reply):
+class _SemanticEnrichmentReply(KnowledgeFSReply):
     error_code: str | None = None
     error_message: str | None = None
     failure: KnowledgeFSPublicFailureResponse | None = None
@@ -148,7 +117,7 @@ class _SemanticEnrichmentReply(_Reply):
     updated_at: datetime | None = None
 
 
-class _BackgroundTaskReply(_Reply):
+class _BackgroundTaskReply(KnowledgeFSReply):
     can_cancel: bool
     can_retry: bool
     completed_at: datetime | None = None
@@ -175,14 +144,14 @@ class _BackgroundTaskReply(_Reply):
     updated_at: datetime
 
 
-class _BackgroundTaskPageReply(_Reply):
+class _BackgroundTaskPageReply(KnowledgeFSReply):
     data: list[_BackgroundTaskReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _LogicalDocumentReply(_Reply):
+class _LogicalDocumentReply(KnowledgeFSReply):
     latest_task: _BackgroundTaskReply | None = None
-    active: _RevisionReply | None
+    active: RevisionReply | None
     active_revision: int | None = Field(default=None, ge=1)
     created_at: datetime
     disabled_at: datetime | None = None
@@ -199,27 +168,27 @@ class _LogicalDocumentReply(_Reply):
     user_metadata: dict[str, object]
 
 
-class _LogicalDocumentPageReply(_Reply):
+class _LogicalDocumentPageReply(KnowledgeFSReply):
     data: list[_LogicalDocumentReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _AvailabilityFailureReply(_Reply):
+class _AvailabilityFailureReply(KnowledgeFSReply):
     document_id: str
     status: KnowledgeFSDocumentAvailabilityFailureStatus
 
 
-class _BulkAvailabilityReply(_Reply):
+class _BulkAvailabilityReply(KnowledgeFSReply):
     items: list[_LogicalDocumentReply | _AvailabilityFailureReply]
     total: int = Field(ge=0)
 
 
-class _ResolvedReferenceReply(_Reply):
+class _ResolvedReferenceReply(KnowledgeFSReply):
     document_id: str
     revision: int = Field(ge=1)
 
 
-class _MetadataFieldReply(_Reply):
+class _MetadataFieldReply(KnowledgeFSReply):
     count: int = Field(ge=0)
     created_at: datetime
     id: str
@@ -229,29 +198,29 @@ class _MetadataFieldReply(_Reply):
     updated_at: datetime
 
 
-class _MetadataFieldPageReply(_Reply):
+class _MetadataFieldPageReply(KnowledgeFSReply):
     data: list[_MetadataFieldReply] = Field(validation_alias=_items_or_data())
     next_cursor: str | None = None
 
 
-class _MetadataFieldDeletionReply(_Reply):
+class _MetadataFieldDeletionReply(KnowledgeFSReply):
     # KnowledgeFS confirms a deletion with ``true``; anything else is not a confirmation.
     deleted: Literal[True]
 
 
-class _DeletionErrorReply(_Reply):
+class _DeletionErrorReply(KnowledgeFSReply):
     code: str
     message: str
     retryable: bool
 
 
-class _DeletionProgressReply(_Reply):
+class _DeletionProgressReply(KnowledgeFSReply):
     completed_items: int = Field(ge=0)
     current_item_kind: str | None = None
     total_items: int | None = Field(default=None, ge=0)
 
 
-class _DeletionJobReply(_Reply):
+class _DeletionJobReply(KnowledgeFSReply):
     checkpoint: KnowledgeFSDeletionCheckpoint
     completed_at: datetime | None = None
     created_at: datetime
@@ -267,20 +236,20 @@ class _DeletionJobReply(_Reply):
     updated_at: datetime
 
 
-class _DeletionAcceptedReply(_Reply):
+class _DeletionAcceptedReply(KnowledgeFSReply):
     document_title: str | None = None
     job: _DeletionJobReply
     status_url: str
 
 
-class _BulkDeletionAcceptedItemReply(_Reply):
+class _BulkDeletionAcceptedItemReply(KnowledgeFSReply):
     document_id: str
     document_title: str | None = None
     job: _DeletionJobReply
     status_url: str
 
 
-class _BulkDeletionResultReply(_Reply):
+class _BulkDeletionResultReply(KnowledgeFSReply):
     document_id: str
     status: KnowledgeFSBulkDeletionStatus
     job: _DeletionJobReply | None = None
@@ -288,7 +257,7 @@ class _BulkDeletionResultReply(_Reply):
     error: _DeletionErrorReply | None = None
 
 
-class _BulkDeletionAcceptedReply(_Reply):
+class _BulkDeletionAcceptedReply(KnowledgeFSReply):
     batch_id: str | None = None
     status_url: str | None = None
     results: list[_BulkDeletionResultReply] = Field(default_factory=list)
@@ -296,7 +265,7 @@ class _BulkDeletionAcceptedReply(_Reply):
     total: int = Field(ge=1)
 
 
-class _CompilationJobReply(_Reply):
+class _CompilationJobReply(KnowledgeFSReply):
     failure: KnowledgeFSPublicFailureResponse | None = None
     base_head_revision: int | None = Field(default=None, ge=0)
     candidate_fingerprint: str | None = None
@@ -315,7 +284,7 @@ class _CompilationJobReply(_Reply):
     version: int = Field(ge=1)
 
 
-class _BulkJobFailureReply(_Reply):
+class _BulkJobFailureReply(KnowledgeFSReply):
     document_id: str
     document_title: str | None = None
     job_id: str | None = None
@@ -324,7 +293,7 @@ class _BulkJobFailureReply(_Reply):
     failure: KnowledgeFSPublicFailureResponse | None = None
 
 
-class _BulkJobReply(_Reply):
+class _BulkJobReply(KnowledgeFSReply):
     failures: list[_BulkJobFailureReply] = Field(default_factory=list)
     canceled_items: int = Field(ge=0)
     completed_items: int = Field(ge=0)
@@ -339,7 +308,7 @@ class _BulkJobReply(_Reply):
     updated_at: datetime
 
 
-class _ReindexItemReply(_Reply):
+class _ReindexItemReply(KnowledgeFSReply):
     asset: _DocumentReply | None = None
     compilation_job: dict[str, object] | None = None
     document_id: str | None = None
@@ -349,7 +318,7 @@ class _ReindexItemReply(_Reply):
     status_url: str | None = None
 
 
-class _ReindexReply(_Reply):
+class _ReindexReply(KnowledgeFSReply):
     bulk_job_id: str
     items: list[_ReindexItemReply]
     total: int = Field(ge=0)
@@ -358,7 +327,6 @@ class _ReindexReply(_Reply):
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
 _DOCUMENT = TypeAdapter(Document)
 _DOCUMENT_PAGE = TypeAdapter(DocumentPage)
-_REVISION_PAGE = TypeAdapter(DocumentRevisionPage)
 _BACKGROUND_TASK = TypeAdapter(BackgroundTask)
 _BACKGROUND_TASK_PAGE = TypeAdapter(BackgroundTaskPage)
 _LOGICAL_DOCUMENT = TypeAdapter(LogicalDocument)
@@ -376,11 +344,8 @@ _BULK_JOB = TypeAdapter(BulkJob)
 _REINDEX = TypeAdapter(DocumentReindexResult)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    try:
-        return record.validate_python(reply.model_validate(body).model_dump(by_alias=False))
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid documents reply") from error
+def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
+    return read_reply(reply, record, body, subject="documents")
 
 
 def _query(*items: tuple[str, str | int | None]) -> tuple[tuple[str, str], ...]:
@@ -457,21 +422,12 @@ class RemoteDocumentsGateway:
     def delete_logical_document(
         self, *, grant: SpaceGrant, document_id: str, expected_revision: int, idempotency_key: str
     ) -> DeletionAccepted:
-        reply = self._remote.json(
-            grant=grant,
-            path_parameters=(("documentId", document_id),),
-            payload={"expectedRevision": expected_revision},
-            headers=_idempotency(idempotency_key),
-        )
-        return read_deletion_accepted(reply)
+        return self._delete(grant, document_id, expected_revision, idempotency_key)
 
     def bulk_delete_logical_documents(
         self, *, grant: SpaceGrant, documents: tuple[DocumentDeletionRequest, ...], idempotency_key: str
     ) -> BulkDeletionAccepted:
-        reply = self._remote.json(
-            grant=grant, payload={"documents": _deletions(documents)}, headers=_idempotency(idempotency_key)
-        )
-        return _read(_BulkDeletionAcceptedReply, _BULK_DELETION_ACCEPTED, reply)
+        return self._bulk_delete(grant, documents, idempotency_key)
 
     def get_deletion_job(self, *, grant: SpaceGrant, job_id: str) -> DeletionJob:
         reply = self._remote.json(grant=grant, path_parameters=(("jobId", job_id),))
@@ -489,7 +445,7 @@ class RemoteDocumentsGateway:
         reply = self._remote.json(
             grant=grant, path_parameters=(("documentId", document_id),), query=_query(("limit", limit))
         )
-        return _read(_RevisionPageReply, _REVISION_PAGE, reply)
+        return read_revision_page(reply, subject="documents")
 
     def resolve_document_reference(
         self, *, grant: SpaceGrant, document_asset_id: str, document_asset_version: int
@@ -510,21 +466,12 @@ class RemoteDocumentsGateway:
     def delete_document(
         self, *, grant: SpaceGrant, document_id: str, expected_revision: int, idempotency_key: str
     ) -> DeletionAccepted:
-        reply = self._remote.json(
-            grant=grant,
-            path_parameters=(("documentId", document_id),),
-            payload={"expectedRevision": expected_revision},
-            headers=_idempotency(idempotency_key),
-        )
-        return read_deletion_accepted(reply)
+        return self._delete(grant, document_id, expected_revision, idempotency_key)
 
     def bulk_delete_documents(
         self, *, grant: SpaceGrant, documents: tuple[DocumentDeletionRequest, ...], idempotency_key: str
     ) -> BulkDeletionAccepted:
-        reply = self._remote.json(
-            grant=grant, payload={"documents": _deletions(documents)}, headers=_idempotency(idempotency_key)
-        )
-        return _read(_BulkDeletionAcceptedReply, _BULK_DELETION_ACCEPTED, reply)
+        return self._bulk_delete(grant, documents, idempotency_key)
 
     def reindex_documents(self, *, grant: SpaceGrant, target: DocumentReindexTarget) -> DocumentReindexResult:
         payload: dict[str, JsonValue] = {}
@@ -566,13 +513,13 @@ class RemoteDocumentsGateway:
         return _read(_MetadataFieldDeletionReply, _METADATA_FIELD_DELETION, reply)
 
     def get_compilation_job(self, *, grant: SpaceGrant, job_id: str) -> CompilationJob:
-        return _read(_CompilationJobReply, _COMPILATION_JOB, self._remote.json(grant=grant, resource_id=job_id))
+        return self._compilation_job(grant, job_id)
 
     def cancel_compilation_job(self, *, grant: SpaceGrant, job_id: str) -> CompilationJob:
-        return _read(_CompilationJobReply, _COMPILATION_JOB, self._remote.json(grant=grant, resource_id=job_id))
+        return self._compilation_job(grant, job_id)
 
     def retry_compilation_job(self, *, grant: SpaceGrant, job_id: str) -> CompilationJob:
-        return _read(_CompilationJobReply, _COMPILATION_JOB, self._remote.json(grant=grant, resource_id=job_id))
+        return self._compilation_job(grant, job_id)
 
     def get_bulk_job(self, *, grant: SpaceGrant, job_id: str) -> BulkJob:
         return _read(_BulkJobReply, _BULK_JOB, self._remote.json(grant=grant, resource_id=job_id))
@@ -589,11 +536,39 @@ class RemoteDocumentsGateway:
     def cancel_background_task(
         self, *, grant: SpaceGrant, task_kind: KnowledgeFSBackgroundTaskKind, task_id: str
     ) -> BackgroundTask:
-        reply = self._remote.json(grant=grant, path_parameters=(("taskKind", task_kind.value), ("taskId", task_id)))
-        return _read(_BackgroundTaskReply, _BACKGROUND_TASK, reply)
+        return self._background_task(grant, task_kind, task_id)
 
     def retry_background_task(
         self, *, grant: SpaceGrant, task_kind: KnowledgeFSBackgroundTaskKind, task_id: str
+    ) -> BackgroundTask:
+        return self._background_task(grant, task_kind, task_id)
+
+    # Each group below shares one request shape; ``grant.operation`` picks the remote method and path.
+
+    def _delete(
+        self, grant: SpaceGrant, document_id: str, expected_revision: int, idempotency_key: str
+    ) -> DeletionAccepted:
+        reply = self._remote.json(
+            grant=grant,
+            path_parameters=(("documentId", document_id),),
+            payload={"expectedRevision": expected_revision},
+            headers=_idempotency(idempotency_key),
+        )
+        return read_deletion_accepted(reply)
+
+    def _bulk_delete(
+        self, grant: SpaceGrant, documents: tuple[DocumentDeletionRequest, ...], idempotency_key: str
+    ) -> BulkDeletionAccepted:
+        reply = self._remote.json(
+            grant=grant, payload={"documents": _deletions(documents)}, headers=_idempotency(idempotency_key)
+        )
+        return _read(_BulkDeletionAcceptedReply, _BULK_DELETION_ACCEPTED, reply)
+
+    def _compilation_job(self, grant: SpaceGrant, job_id: str) -> CompilationJob:
+        return _read(_CompilationJobReply, _COMPILATION_JOB, self._remote.json(grant=grant, resource_id=job_id))
+
+    def _background_task(
+        self, grant: SpaceGrant, task_kind: KnowledgeFSBackgroundTaskKind, task_id: str
     ) -> BackgroundTask:
         reply = self._remote.json(grant=grant, path_parameters=(("taskKind", task_kind.value), ("taskId", task_id)))
         return _read(_BackgroundTaskReply, _BACKGROUND_TASK, reply)

@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from celery import shared_task
 
-from core.db.session_factory import session_factory
-from extensions.application_services.knowledge_fs import build_knowledge_fs_source_imports
+from extensions.ext_application_services import application_services
 from services.knowledge_fs.errors import KnowledgeFSProductRemoteError, KnowledgeFSProductRequestRejectedError
 from services.knowledge_fs.source_imports.errors import SourceImportNotReadyError
 
@@ -15,8 +14,12 @@ _CONFLICT = 409
 def finalize_source_import_once(
     *, tenant_id: str, account_id: str, control_space_id: str, source_id: str, workflow_id: str
 ) -> str:
-    """Finish the import once; raises ``SourceImportNotReadyError`` while it cannot be finished yet."""
-    return build_knowledge_fs_source_imports(database_client=session_factory.get_session_maker()).finish_import(
+    """Finish the import once through the assembled source import use cases.
+
+    Precondition: an application context is active (the worker's ``FlaskTask`` provides it).
+    Raises ``SourceImportNotReadyError`` while the import cannot be finished yet.
+    """
+    return application_services().knowledge_fs.source_imports.finish_import(
         workspace_id=tenant_id,
         account_id=account_id,
         control_space_id=control_space_id,

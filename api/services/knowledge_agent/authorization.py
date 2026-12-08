@@ -23,7 +23,6 @@ from services.knowledge_agent.contracts import (
     Clock,
     KnowledgeAgentAccessError,
     KnowledgeAgentRedis,
-    KnowledgeAgentUrls,
     aware,
 )
 from services.knowledge_agent.oauth import (
@@ -40,6 +39,7 @@ from services.knowledge_agent.oauth import (
 )
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore, member_active
+from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 CODE_REPLAY_MEMORY_SECONDS = 600
 _CODE_KEY = "knowledge_agent:code:{hash}"
@@ -47,7 +47,7 @@ _CODE_USED_KEY = "knowledge_agent:code_used:{hash}"
 _CODE_REPLAYED_KEY = "knowledge_agent:code_replayed:{hash}"
 
 
-def protected_resource_metadata(urls: KnowledgeAgentUrls) -> dict[str, Any]:
+def protected_resource_metadata(urls: AgentUrls) -> dict[str, Any]:
     """RFC 9728 metadata for the knowledge MCP endpoint."""
     return {
         "resource": urls.resource,
@@ -58,7 +58,7 @@ def protected_resource_metadata(urls: KnowledgeAgentUrls) -> dict[str, Any]:
     }
 
 
-def authorization_server_metadata(urls: KnowledgeAgentUrls) -> dict[str, Any]:
+def authorization_server_metadata(urls: AgentUrls) -> dict[str, Any]:
     """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
     return {
         "issuer": urls.issuer,
@@ -99,9 +99,7 @@ class KnowledgeAgentAuthorizationServer:
 
     # -- Consent page ---------------------------------------------------------------------------
 
-    def describe(
-        self, *, account_id: str, tenant_id: str, params: dict[str, Any], urls: KnowledgeAgentUrls
-    ) -> dict[str, Any]:
+    def describe(self, *, account_id: str, tenant_id: str, params: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
         """What the consent page shows for a valid authorization request: client, scopes, workspace.
 
         The blocked knowledge bases are the member's own view: only bases the member can read.
@@ -124,9 +122,7 @@ class KnowledgeAgentAuthorizationServer:
             "workspace": {"id": tenant_id, "name": tenant_name},
         }
 
-    def decide(
-        self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: KnowledgeAgentUrls
-    ) -> dict[str, str]:
+    def decide(self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: AgentUrls) -> dict[str, str]:
         """The member's answer: where the browser goes next, with a code on approval or `access_denied`."""
         self._policy.require_enabled()
         request = self._parse_request(body, urls)
@@ -155,7 +151,7 @@ class KnowledgeAgentAuthorizationServer:
         self._redis.setex(_CODE_KEY.format(hash=sha256_hex(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload))
         return {"redirect_to": _with_query(redirect, {"code": code})}
 
-    def _parse_request(self, params: dict[str, Any], urls: KnowledgeAgentUrls) -> dict[str, Any]:
+    def _parse_request(self, params: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
         if params.get("response_type") != "code":
             raise KnowledgeAgentAccessError(422, "unsupported_response_type", "response_type must be code")
         client = self._clients.resolve(params.get("client_id"))
@@ -183,7 +179,7 @@ class KnowledgeAgentAuthorizationServer:
 
     # -- Token endpoint -------------------------------------------------------------------------
 
-    def exchange_token(self, form: dict[str, Any], urls: KnowledgeAgentUrls) -> dict[str, Any]:
+    def exchange_token(self, form: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
         """RFC 6749 token endpoint: redeem an authorization code or rotate a refresh token."""
         if not self._policy.deployment_enabled():
             raise KnowledgeAgentOAuthError("invalid_request", "Agent connections are not enabled", 400)
@@ -201,9 +197,7 @@ class KnowledgeAgentAuthorizationServer:
             raise outcome
         return outcome
 
-    def _exchange_code(
-        self, form: dict[str, Any], urls: KnowledgeAgentUrls
-    ) -> dict[str, Any] | KnowledgeAgentOAuthError:
+    def _exchange_code(self, form: dict[str, Any], urls: AgentUrls) -> dict[str, Any] | KnowledgeAgentOAuthError:
         code = form.get("code") if isinstance(form.get("code"), str) else ""
         client_id = form.get("client_id")
         if not code or not isinstance(client_id, str):

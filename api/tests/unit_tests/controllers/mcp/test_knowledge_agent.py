@@ -19,10 +19,10 @@ from services.knowledge_agent.access_service import (
     KnowledgeAgentAccessError,
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,
-    KnowledgeAgentUrls,
 )
 from services.knowledge_agent.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
 from services.knowledge_agent.oauth import KnowledgeAgentOAuthError
+from services.knowledge_fs.agent_access.contracts import AgentUrls
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeFacade,
     FakeKnowledgeRuntime,
@@ -54,7 +54,7 @@ class StubService:
     def __init__(self) -> None:
         self.auth: KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure = PRINCIPAL
         self.tokens: list[str] = []
-        self.exchanges: list[tuple[dict[str, object], KnowledgeAgentUrls]] = []
+        self.exchanges: list[tuple[dict[str, object], AgentUrls]] = []
         self.revoked: list[dict[str, object]] = []
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
@@ -70,7 +70,7 @@ class StubService:
     def require_enabled(self) -> None:
         return None
 
-    def exchange_token(self, form: dict[str, object], urls: KnowledgeAgentUrls) -> dict[str, object]:
+    def exchange_token(self, form: dict[str, object], urls: AgentUrls) -> dict[str, object]:
         self.exchanges.append((form, urls))
         raise KnowledgeAgentOAuthError("invalid_grant", "The authorization code is invalid")
 

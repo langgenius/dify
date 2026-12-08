@@ -66,20 +66,12 @@ class KnowledgeFSRemoteCalls:
             )
         if spec.kfs_path is None:
             raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation}")
-        path = resolve_product_path(
-            template=spec.kfs_path,
-            knowledge_space_id=grant.knowledge_space_id,
-            resource_id=resource_id,
-            resource_resolver=spec.resource_resolver,
-            path_parameters=path_parameters,
-        )
-        if spec.resource_resolver in _SPACE_IN_QUERY_KINDS and not path.startswith(_SPACE_PATH_PREFIX):
-            query = (*query, ("knowledgeSpaceId", grant.knowledge_space_id))
         return self._load_remote().execute_json(
-            KnowledgeFSRemoteJSONRequest(
+            json_request(
                 operation_id=operation,
                 method=spec.method,
-                path=path,
+                path_template=spec.kfs_path,
+                resource_resolver=spec.resource_resolver,
                 namespace_id=grant.workspace_id,
                 knowledge_space_id=grant.knowledge_space_id,
                 capability_token=grant.capability_token,
@@ -87,8 +79,56 @@ class KnowledgeFSRemoteCalls:
                 payload=payload,
                 query=query,
                 headers=headers,
+                resource_id=resource_id,
+                path_parameters=path_parameters,
             )
         )
+
+
+def json_request(
+    *,
+    operation_id: str,
+    method: str,
+    path_template: str,
+    resource_resolver: KnowledgeFSResourceKind,
+    namespace_id: str,
+    knowledge_space_id: str,
+    capability_token: str,
+    trace_id: str,
+    payload: JsonValue | None,
+    query: tuple[tuple[str, str], ...],
+    headers: tuple[tuple[str, str], ...],
+    resource_id: str | None,
+    path_parameters: tuple[tuple[str, str], ...],
+) -> KnowledgeFSRemoteJSONRequest:
+    """The remote JSON request of one operation whose caller already authorized it and serialized its body.
+
+    Shared by ``KnowledgeFSRemoteCalls.json`` and the data facade that other transports still use, so
+    both resolve the product path and bind the knowledge base the same way. A job, query or research
+    task whose path does not name the knowledge base carries it as the last ``knowledgeSpaceId``
+    query parameter. Raises what ``resolve_product_path`` raises for a path it cannot fill.
+    """
+    path = resolve_product_path(
+        template=path_template,
+        knowledge_space_id=knowledge_space_id,
+        resource_id=resource_id,
+        resource_resolver=resource_resolver,
+        path_parameters=path_parameters,
+    )
+    if resource_resolver in _SPACE_IN_QUERY_KINDS and not path.startswith(_SPACE_PATH_PREFIX):
+        query = (*query, ("knowledgeSpaceId", knowledge_space_id))
+    return KnowledgeFSRemoteJSONRequest(
+        operation_id=operation_id,
+        method=method,
+        path=path,
+        namespace_id=namespace_id,
+        knowledge_space_id=knowledge_space_id,
+        capability_token=capability_token,
+        trace_id=trace_id,
+        payload=payload,
+        query=query,
+        headers=headers,
+    )
 
 
 class KnowledgeFSFileRemote(Protocol):

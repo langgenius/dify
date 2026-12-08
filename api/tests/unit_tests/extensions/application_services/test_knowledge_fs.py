@@ -9,12 +9,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.application_services.knowledge_fs import (
     KnowledgeFSServices,
     build_knowledge_fs_services,
-    build_knowledge_fs_source_imports,
 )
 from machinery.context import RequestContext
 from services.knowledge_fs.agent_access.application import AgentAccessService
 from services.knowledge_fs.app_bindings.application import AppBindingsService
-from services.knowledge_fs.capability_keys.application import CapabilityKeysService
+from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
 from services.knowledge_fs.document_detail.application import DocumentDetailService
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError
@@ -36,7 +35,7 @@ from tests.unit_tests.controllers.console.knowledge_fs.uploads_cases import Reco
 _SERVICE_TYPES: dict[str, type] = {
     "agent_access": AgentAccessService,
     "app_bindings": AppBindingsService,
-    "capability_keys": CapabilityKeysService,
+    "capability_keys": ConfiguredPublicKeySource,
     "document_detail": DocumentDetailService,
     "documents": DocumentsService,
     "quality": QualityService,
@@ -55,10 +54,6 @@ _SERVICE_TYPES: dict[str, type] = {
 
 def test_every_use_case_group_is_wired() -> None:
     assert set(_SERVICE_TYPES) == {field.name for field in fields(KnowledgeFSServices)}
-
-
-def test_the_import_task_builder_wires_source_imports_alone(sqlite_session_factory: sessionmaker[Session]) -> None:
-    assert isinstance(build_knowledge_fs_source_imports(database_client=sqlite_session_factory), SourceImportsService)
 
 
 def test_services_are_built_without_a_configured_deployment_and_fail_only_when_used(

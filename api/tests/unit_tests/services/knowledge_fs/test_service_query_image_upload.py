@@ -5,7 +5,7 @@ from io import BytesIO
 
 import pytest
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 
 from extensions.storage.storage_type import StorageType
@@ -109,6 +109,7 @@ def test_upload_admission_and_inner_load_use_same_active_key_owner(
 )
 def test_query_images_never_cross_creator_role_key_or_tenant(
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     role: CreatorUserRole,
     owner: str,
@@ -125,7 +126,11 @@ def test_query_images_never_cross_creator_role_key_or_tenant(
 
     with pytest.raises(KnowledgeFSQueryImageError, match="not found"):
         query_images.validate_query_image_references(
-            tenant_id=TENANT_ID, account_id=actor, upload_file_ids=[FILE_ID], mark_used=True
+            session_maker=sqlite_session_factory,
+            tenant_id=TENANT_ID,
+            account_id=actor,
+            upload_file_ids=[FILE_ID],
+            mark_used=True,
         )
     with pytest.raises(KnowledgeFSQueryImageError, match="not found"):
         query_images.load_query_image(tenant_id=TENANT_ID, account_id=actor, upload_file_id=FILE_ID)

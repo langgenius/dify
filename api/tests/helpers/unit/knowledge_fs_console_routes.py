@@ -141,11 +141,13 @@ def standard_cases(
     bodies: Iterable[JsonValue] = (),
     engine_failures: Mapping[str, Mapping[str, Answer]] = {},
     reply_count: int = 3,
+    calls_knowledge_fs: bool = True,
 ) -> dict[str, RouteCase]:
     """The cases every route gets, built around ``base`` (the first sample reply and body).
 
     ``replies`` answer every remote request of the case; ``engine_failures`` maps an engine
-    method to the named errors it can raise.
+    method to the named errors it can raise. Capability issuer and remote client failures are
+    injected only when ``calls_knowledge_fs`` says the route reaches them.
     """
     cases: dict[str, RouteCase] = {}
     for index, reply in enumerate(replies):
@@ -154,9 +156,11 @@ def standard_cases(
         cases[f"{name}/body{index}"] = replace(base, body=body)
     cases[f"{name}/disabled"] = replace(base, enabled=False)
     cases[f"{name}/rate_limited"] = replace(base, rate_limited=True)
-    for label, error in ISSUER_ERRORS.items():
+    issuer_errors = ISSUER_ERRORS if calls_knowledge_fs else {}
+    remote_errors = REMOTE_ERRORS if calls_knowledge_fs else {}
+    for label, error in issuer_errors.items():
         cases[f"{name}/issuer/{label}"] = replace(base, issuer_error=error)
-    for label, error in REMOTE_ERRORS.items():
+    for label, error in remote_errors.items():
         cases[f"{name}/remote/{label}"] = replace(base, remote_error=error)
     for method, failures in engine_failures.items():
         for label, failure in failures.items():

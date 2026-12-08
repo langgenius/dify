@@ -25,6 +25,7 @@ from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
 from services.knowledge_fs.errors import (
+    KnowledgeFSFailure,
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRemoteError,
     KnowledgeFSProductRequestRejectedError,
@@ -265,8 +266,8 @@ ROUTES: dict[str, tuple[str, str, JsonValue]] = {
 }
 
 
-def _failure() -> KnowledgeFSPublicFailureResponse:
-    return KnowledgeFSPublicFailureResponse.model_validate(FAILURE)
+def _failure() -> KnowledgeFSFailure:
+    return KnowledgeFSPublicFailureResponse.model_validate(FAILURE).as_failure()
 
 
 def _rejected(status: int, *, with_failure: bool) -> Callable[[], Exception]:

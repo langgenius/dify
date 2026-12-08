@@ -28,7 +28,12 @@ from controllers.console.knowledge_fs.request_checks import (
     knowledge_fs_idempotency_key,
     knowledge_fs_validate,
 )
-from enums.knowledge_fs import KnowledgeFSSourceStatus, KnowledgeFSSyncPolicyMode
+from controllers.console.knowledge_fs.source_requests import (
+    online_document_items,
+    online_drive_items,
+    sync_policy_setting,
+)
+from enums.knowledge_fs import KnowledgeFSSourceStatus
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -57,7 +62,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSourceWorkflowCancelPayload,
     KnowledgeFSSourceWorkflowImportPayload,
     KnowledgeFSSourceWorkflowResponse,
-    KnowledgeFSSyncPolicyFields,
 )
 from services.knowledge_fs.source_imports.contracts import (
     AtomicSourceUpdate,
@@ -69,6 +73,7 @@ from services.knowledge_fs.source_imports.contracts import (
     OnlineDriveImport,
     PreviewSelectionCommit,
     ProviderItemsImport,
+    SourceFileFilter,
     SourceFileSelection,
     SourcePageSelection,
     WebsiteCommit,
@@ -77,9 +82,6 @@ from services.knowledge_fs.source_imports.contracts import (
 from services.knowledge_fs.source_imports.errors import PreviewWorkflowSourceMismatchError
 from services.knowledge_fs.sources.contracts import (
     ImportedSourceUpdate,
-    OnlineDocumentItem,
-    OnlineDriveItem,
-    SyncPolicySetting,
 )
 
 
@@ -164,45 +166,6 @@ def _source_imports_errors() -> Generator[None]:
         raise InvalidArgumentError(description=str(error)) from error
 
 
-def _sync_policy(payload: KnowledgeFSSyncPolicyFields) -> SyncPolicySetting:
-    return SyncPolicySetting(
-        mode=KnowledgeFSSyncPolicyMode(payload.mode),
-        enabled=payload.enabled,
-        custom_interval_seconds=payload.custom_interval_seconds,
-    )
-
-
-def _online_document_items(
-    items: list[KnowledgeFSOnlineDocumentWorkflowImportItemPayload],
-) -> tuple[OnlineDocumentItem, ...]:
-    return tuple(
-        OnlineDocumentItem(
-            provider_item_id=item.provider_item_id,
-            page_id=item.page_id,
-            workspace_id=item.workspace_id,
-            type=item.type,
-            name=item.name,
-            etag=item.etag,
-            last_edited_time=item.last_edited_time,
-        )
-        for item in items
-    )
-
-
-def _online_drive_items(items: list[KnowledgeFSOnlineDriveWorkflowImportItemPayload]) -> tuple[OnlineDriveItem, ...]:
-    return tuple(
-        OnlineDriveItem(
-            provider_item_id=item.provider_item_id,
-            id=item.id,
-            name=item.name,
-            bucket=item.bucket,
-            etag=item.etag,
-            mime_type=item.mime_type,
-        )
-        for item in items
-    )
-
-
 def _atomic_update(
     source_update: KnowledgeFSSourceImportConfigurationPayload | None,
     sync_policy: KnowledgeFSSourceEditSyncPolicyPayload | None,
@@ -219,7 +182,7 @@ def _atomic_update(
             status=None if source_update.status is None else KnowledgeFSSourceStatus(source_update.status),
             uri=source_update.uri,
         ),
-        sync_policy=_sync_policy(sync_policy),
+        sync_policy=sync_policy_setting(sync_policy),
     )
 
 
@@ -243,13 +206,13 @@ def _provider_items(payload: KnowledgeFSSourceWorkflowImportPayload) -> Provider
     request = payload.root
     atomic = _atomic_update(request.source_update, request.desired_sync_policy)
     if isinstance(request, KnowledgeFSOnlineDocumentWorkflowImportPayload):
-        return OnlineDocumentImport(items=_online_document_items(request.items), atomic_update=atomic)
-    return OnlineDriveImport(items=_online_drive_items(request.items), atomic_update=atomic)
+        return OnlineDocumentImport(items=online_document_items(request.items), atomic_update=atomic)
+    return OnlineDriveImport(items=online_drive_items(request.items), atomic_update=atomic)
 
 
 def _commit(payload: KnowledgeFSAsyncSourceImportPayload) -> ImportCommit:
     request = payload.root
-    sync_policy = _sync_policy(request.sync_policy)
+    sync_policy = sync_policy_setting(request.sync_policy)
     match request:
         case KnowledgeFSAsyncCrawlPreviewImportPayload():
             return PreviewSelectionCommit(
@@ -260,15 +223,18 @@ def _commit(payload: KnowledgeFSAsyncSourceImportPayload) -> ImportCommit:
         case KnowledgeFSAsyncWebsiteCrawlImportPayload():
             return WebsiteCommit(source_urls=tuple(request.source_urls), sync_policy=sync_policy)
         case KnowledgeFSAsyncOnlineDocumentImportPayload():
-            return OnlineDocumentCommit(items=_online_document_items(request.items), sync_policy=sync_policy)
+            return OnlineDocumentCommit(items=online_document_items(request.items), sync_policy=sync_policy)
         case KnowledgeFSAsyncOnlineDriveImportPayload():
-            return OnlineDriveCommit(items=_online_drive_items(request.items), sync_policy=sync_policy)
+            return OnlineDriveCommit(items=online_drive_items(request.items), sync_policy=sync_policy)
 
 
-def _files_query(query: KnowledgeFSSourceFilesQuery) -> tuple[tuple[str, str], ...]:
-    """The query string forwarded to KnowledgeFS: the given parameters by their wire names."""
-    values = query.model_dump(mode="json", by_alias=True, exclude_none=True)
-    return tuple((name, str(value)) for name, value in values.items())
+def _files_filter(query: KnowledgeFSSourceFilesQuery) -> SourceFileFilter:
+    return SourceFileFilter(
+        bucket=query.bucket,
+        prefix=query.prefix,
+        continuation_token=query.continuation_token,
+        max_keys=query.max_keys,
+    )
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/sources/<string:source_id>/crawl-preview")
@@ -620,7 +586,7 @@ class KnowledgeFSSpaceSourceFilesApi(Resource):
                 context=request_context,
                 control_space_id=control_space_id,
                 source_id=source_id,
-                query=_files_query(query),
+                file_filter=_files_filter(query),
             )
         return dump_response(KnowledgeFSSourceFilesResponse, files)
 

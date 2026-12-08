@@ -16,7 +16,6 @@ from flask_restx import Resource
 
 from controllers.console.knowledge_fs import capability_keys
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
-from services.knowledge_fs.capability_keys.application import CapabilityKeysService
 from tests.helpers.unit.knowledge_fs_console_engines import (
     EngineLog,
     RecordingKeyIssuer,
@@ -40,7 +39,7 @@ _HANDLERS: dict[str, type[Resource]] = {
 class _KnowledgeFS:
     """The one use-case group this route reaches in the composition root."""
 
-    capability_keys: CapabilityKeysService
+    capability_keys: ConfiguredPublicKeySource
 
 
 @dataclass(frozen=True)
@@ -58,11 +57,7 @@ class CapabilityKeysConsole:
 def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> CapabilityKeysConsole:
     world = RouteWorld(issuer=RecordingNamespaceIssuer(), remote=StreamingRemote(), log=EngineLog())
     keys = RecordingKeyIssuer(world.log)
-    services = _Services(
-        knowledge_fs=_KnowledgeFS(
-            capability_keys=CapabilityKeysService(keys=ConfiguredPublicKeySource(load_issuer=keys.create))
-        )
-    )
+    services = _Services(knowledge_fs=_KnowledgeFS(capability_keys=ConfiguredPublicKeySource(load_issuer=keys.create)))
     monkeypatch.setattr(capability_keys, "application_services", lambda: services)
     client = build_route_client(
         monkeypatch,

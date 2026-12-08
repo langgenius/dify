@@ -17,8 +17,6 @@ from hashlib import sha256
 from domain.knowledge_fs.staged_upload import (
     STAGED_UPLOAD_TTL,
     StagedUploadAbortStep,
-    StagedUploadClaimStep,
-    StagedUploadFinishStep,
     document_content_type,
 )
 from machinery.context import RequestContext
@@ -31,18 +29,21 @@ from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
 from services.knowledge_fs.uploads.contracts import (
     ClaimedDocument,
+    ClaimReplay,
+    ClaimToRun,
     CreatedUploadSession,
     DocumentFileReader,
     DocumentUploadAccepted,
+    KnowledgeFSReadiness,
     KnowledgeFSUploadSessionMode,
     KnowledgeObjectStore,
     NewStagedUpload,
     NewUploadSession,
     PresignedUpload,
     SmallFileReader,
+    StagedClaimFile,
     StagedFileStore,
     StagedUpload,
-    StagedUploadClaim,
     StagedUploadStore,
     UploadAdmission,
     UploadedDocumentFile,
@@ -103,6 +104,7 @@ class UploadsService:
         objects: KnowledgeObjectStore,
         admission: UploadAdmission,
         size_limits: UploadSizeLimits,
+        readiness: KnowledgeFSReadiness,
         clock: Callable[[], datetime],
     ) -> None:
         """``clock`` returns the current time in UTC, with its time zone."""
@@ -114,13 +116,16 @@ class UploadsService:
         self._objects = objects
         self._admission = admission
         self._size_limits = size_limits
+        self._readiness = readiness
         self._clock = clock
 
     def stage_upload(self, *, context: RequestContext, read_file: DocumentFileReader) -> StagedUpload:
         """Read the request's file within the workspace's file size limit and stage it.
 
         Raises ``UploadRequestTooLargeError`` before reading when the workspace may upload no
-        bytes at all, the reader's errors, and the errors of ``stage``.
+        bytes at all, the reader's errors, ``KnowledgeFSOperationUnavailableError`` after reading
+        when KnowledgeFS is not configured (nothing is stored then, as on main), and the errors
+        of ``stage``.
         """
         size_limit_mb = self._size_limits.knowledge_file_size_limit_mb(context.active_workspace_id)
         max_bytes = size_limit_mb * 1024 * 1024
@@ -128,6 +133,7 @@ class UploadsService:
             raise UploadRequestTooLargeError("The workspace may not upload files")
         with self._admission.admit(reserved_bytes=max_bytes):
             file = read_file(max_bytes)
+            self._readiness.require_ready()
             return self._stage(context=context, file=file, size_limit_mb=size_limit_mb)
 
     def stage(self, *, context: RequestContext, file: UploadedDocumentFile) -> StagedUpload:
@@ -154,7 +160,10 @@ class UploadsService:
         ``KnowledgeFSStagedUploadScanBlockedError`` when the scan refuses the file, and
         ``KnowledgeFSStagedUploadInvalidError`` when KnowledgeFS asks for a multipart upload.
         Any failure after the claim began is recorded on the row before it is raised.
+        ``KnowledgeFSOperationUnavailableError`` when KnowledgeFS is not configured is raised
+        before the row is read, as on main.
         """
+        self._readiness.require_ready()
         workspace_id, account_id = context.active_workspace_id, context.account_id
         beginning = self._staged_uploads.begin_claim(
             workspace_id=workspace_id,
@@ -163,23 +172,15 @@ class UploadsService:
             control_space_id=control_space_id,
             now=self._clock(),
         )
-        match beginning.step:
-            case StagedUploadClaimStep.REPLAY:
-                upload = beginning.upload
-                return _claimed(upload.id, upload.document_asset_id, upload.compilation_job_id)
-            case StagedUploadClaimStep.OTHER_SPACE:
-                raise KnowledgeFSStagedUploadConflictError("KnowledgeFS staged upload belongs to another Space")
-            case StagedUploadClaimStep.EXPIRE | StagedUploadClaimStep.ENDED:
-                raise KnowledgeFSStagedUploadNotFoundError("KnowledgeFS staged upload has expired")
-            case StagedUploadClaimStep.RESUME | StagedUploadClaimStep.START:
-                upload = beginning.upload
+        if isinstance(beginning, ClaimReplay):
+            return beginning.document
         try:
-            return self._carry_out_claim(context=context, control_space_id=control_space_id, upload=upload)
+            return self._carry_out_claim(context=context, control_space_id=control_space_id, claim=beginning)
         except Exception as error:
             self._staged_uploads.record_claim_failure(
                 workspace_id=workspace_id,
                 account_id=account_id,
-                upload_id=upload.id,
+                upload_id=beginning.file.id,
                 error_code=claim_failure_code(error),
             )
             raise
@@ -190,9 +191,15 @@ class UploadsService:
         Raises ``KnowledgeFSStagedUploadNotFoundError`` when the caller has no such upload, and
         ``KnowledgeFSStagedUploadConflictError`` once a claim began: a claimed file is deleted as
         a document, and a claim in progress is settled by retrying it.
+        ``KnowledgeFSOperationUnavailableError`` when KnowledgeFS is not configured is raised
+        first, as on main.
         """
+        self._readiness.require_ready()
         step = self._staged_uploads.abort(
-            workspace_id=context.active_workspace_id, account_id=context.account_id, upload_id=upload_id
+            workspace_id=context.active_workspace_id,
+            account_id=context.account_id,
+            upload_id=upload_id,
+            now=self._clock(),
         )
         match step:
             case None:
@@ -209,9 +216,10 @@ class UploadsService:
                 return
 
     def expire_staged_uploads(self, *, limit: int) -> int:
-        """Remove the files of at most ``limit`` staged uploads whose time ran out before any claim opened a session.
+        """Expire at most ``limit`` staged uploads whose time ran out before any claim opened a session.
 
-        Returns how many uploads expired. KnowledgeFS cleans up after an upload session itself.
+        Also removes the stored files that ended uploads still owe. Returns how many uploads
+        expired. KnowledgeFS cleans up after an upload session itself.
         """
         return self._staged_uploads.expire_unclaimed(now=self._clock(), limit=limit)
 
@@ -339,20 +347,21 @@ class UploadsService:
             )
         )
 
-    def _carry_out_claim(
-        self, *, context: RequestContext, control_space_id: str, upload: StagedUploadClaim
-    ) -> ClaimedDocument:
+    def _carry_out_claim(self, *, context: RequestContext, control_space_id: str, claim: ClaimToRun) -> ClaimedDocument:
         workspace_id, account_id = context.active_workspace_id, context.account_id
+        upload = claim.file
         verdict = self._scanner.scan_stored_file(
             workspace_id=workspace_id, control_space_id=control_space_id, upload_file_id=upload.upload_file_id
         )
         if not verdict.allowed:
             raise KnowledgeFSStagedUploadScanBlockedError(verdict)
-        upload_session_id, knowledge_space_id = upload.upload_session_id, upload.knowledge_space_id
-        if upload_session_id is None:
+        prepared = claim.prepared_session
+        if prepared is None:
             upload_session_id, knowledge_space_id = self._open_upload_session(
                 context=context, control_space_id=control_space_id, upload=upload
             )
+        else:
+            upload_session_id, knowledge_space_id = prepared.upload_session_id, prepared.knowledge_space_id
         if knowledge_space_id is None:
             raise KnowledgeFSStagedUploadConflictError("KnowledgeFS staged upload session is incomplete")
         self._objects.adopt(
@@ -370,7 +379,7 @@ class UploadsService:
         ).session
         if not completed.document_asset_id or not completed.compilation_job_id:
             raise KnowledgeFSStagedUploadConflictError("KnowledgeFS upload completion is incomplete")
-        finish = self._staged_uploads.finish_claim(
+        return self._staged_uploads.finish_claim(
             workspace_id=workspace_id,
             account_id=account_id,
             upload_id=upload.id,
@@ -378,14 +387,9 @@ class UploadsService:
             compilation_job_id=completed.compilation_job_id,
             now=self._clock(),
         )
-        if finish is None:
-            raise KnowledgeFSStagedUploadNotFoundError("KnowledgeFS staged upload was not found")
-        if finish.step is StagedUploadFinishStep.CHANGED:
-            raise KnowledgeFSStagedUploadConflictError("KnowledgeFS staged upload claim changed")
-        return _claimed(upload.id, finish.document_asset_id, finish.compilation_job_id)
 
     def _open_upload_session(
-        self, *, context: RequestContext, control_space_id: str, upload: StagedUploadClaim
+        self, *, context: RequestContext, control_space_id: str, upload: StagedClaimFile
     ) -> tuple[str, str]:
         """Open the upload session of a claim and remember it on the row; returns its id and knowledge base."""
         grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_UPLOAD_SESSION)
@@ -450,12 +454,3 @@ class UploadsService:
             resource_id=resource_id,
             trace_id=grant.trace_id,
         )
-
-
-def _claimed(upload_id: str, document_asset_id: str | None, compilation_job_id: str | None) -> ClaimedDocument:
-    """The answer to a finished claim; a claimed row that names no documents is a conflict."""
-    if not document_asset_id or not compilation_job_id:
-        raise KnowledgeFSStagedUploadConflictError("KnowledgeFS staged upload completion is incomplete")
-    return ClaimedDocument(
-        upload_id=upload_id, document_asset_id=document_asset_id, compilation_job_id=compilation_job_id
-    )

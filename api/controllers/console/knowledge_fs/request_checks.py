@@ -10,11 +10,11 @@ from functools import wraps
 from typing import Concatenate
 
 from flask import request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ValidationError
 
 from controllers.console import console_ns
 from controllers.console.knowledge_fs.error import KnowledgeFSDisabledHTTPError, KnowledgeFSInvalidRequestHTTPError
-from machinery.context import RequestContext
+from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
 _IDEMPOTENCY_HEADER = "Idempotency-Key"
@@ -32,37 +32,14 @@ KNOWLEDGE_FS_IDEMPOTENCY_HEADER_PARAMS = {
 }
 
 
-class _IdempotencyHeader(BaseModel):
-    idempotency_key: str = Field(min_length=8, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("idempotency_key")
-    @classmethod
-    def validate_header_value(cls, value: str) -> str:
-        if value != value.strip() or any(ord(character) < 32 or ord(character) > 126 for character in value):
-            raise ValueError("Idempotency-Key must use ASCII without surrounding whitespace or control characters")
-        return value
-
-
 def knowledge_fs_enabled[T, **P, R](
-    view: Callable[Concatenate[T, RequestContext, P], R],
-) -> Callable[Concatenate[T, RequestContext, P], R]:
-    """Answer 404 while Agent Knowledge Base is switched off; goes right under the account admission."""
-
-    @wraps(view)
-    def enabled_only(self: T, request_context: RequestContext, /, *args: P.args, **kwargs: P.kwargs) -> R:
-        if not get_knowledge_fs_features().enabled:
-            raise KnowledgeFSDisabledHTTPError()
-        return view(self, request_context, *args, **kwargs)
-
-    return enabled_only
-
-
-def knowledge_fs_enabled_for_capability[T, **P, R](
     view: Callable[Concatenate[T, P], R],
 ) -> Callable[Concatenate[T, P], R]:
-    """Answer 404 while Agent Knowledge Base is switched off, on routes a capability token admits."""
+    """Answer 404 while Agent Knowledge Base is switched off.
+
+    Goes right under the admission, whether an account or a capability token admits the route;
+    the handler's other parameters, such as its ``RequestContext``, pass through unchanged.
+    """
 
     @wraps(view)
     def enabled_only(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
@@ -84,11 +61,7 @@ def knowledge_fs_validate[T, M: BaseModel, **P, R](
     def decorator(view: Callable[Concatenate[T, M, P], R]) -> Callable[Concatenate[T, P], R]:
         @wraps(view)
         def validated(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
-            raw = request.args.to_dict() if request.method == "GET" else console_ns.payload or {}
-            try:
-                parsed = model.model_validate(raw)
-            except ValidationError as error:
-                raise KnowledgeFSInvalidRequestHTTPError() from error
+            parsed = knowledge_fs_query(model) if request.method == "GET" else knowledge_fs_body(model)
             return view(self, parsed, *args, **kwargs)
 
         return validated
@@ -102,15 +75,15 @@ def knowledge_fs_idempotency_key() -> str:
     A missing or malformed header is the KnowledgeFS ``invalid request`` error.
     """
     try:
-        return _IdempotencyHeader.model_validate(
-            {"idempotency_key": request.headers.get(_IDEMPOTENCY_HEADER)}
+        return KnowledgeFSIdempotencyHeader.model_validate(
+            {_IDEMPOTENCY_HEADER: request.headers.get(_IDEMPOTENCY_HEADER)}
         ).idempotency_key
     except ValidationError as error:
         raise KnowledgeFSInvalidRequestHTTPError() from error
 
 
 def knowledge_fs_query[M: BaseModel](model: type[M]) -> M:
-    """Validate the query string against ``model``, for routes whose method is not GET.
+    """Validate the query string against ``model``.
 
     A query string that does not match is the KnowledgeFS ``invalid request`` error.
     """
@@ -121,7 +94,7 @@ def knowledge_fs_query[M: BaseModel](model: type[M]) -> M:
 
 
 def knowledge_fs_body[M: BaseModel](model: type[M]) -> M:
-    """Validate the JSON body against ``model``, for routes that check other request parts before it.
+    """Validate the JSON body against ``model``.
 
     A body that does not match is the KnowledgeFS ``invalid request`` error.
     """

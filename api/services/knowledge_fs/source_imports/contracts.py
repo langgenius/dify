@@ -10,11 +10,11 @@ Records hold what KnowledgeFS reported, already validated. ``SourceImportsGatewa
 shared KnowledgeFS remote errors when the service refuses or cannot be reached.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+from domain.knowledge_fs.source_import_markers import ImportMarker, LastImportMarker
 from enums.knowledge_fs import KnowledgeFSSourceStatus
 from services.knowledge_fs.documents.contracts import PublicFailure
 from services.knowledge_fs.sources.contracts import (
@@ -94,6 +94,16 @@ class SourceFileBucket:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceFileFilter:
+    """Which files of an online-drive source to list; a ``None`` filter is left out."""
+
+    bucket: str | None = None
+    prefix: str | None = None
+    continuation_token: str | None = None
+    max_keys: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SourceFiles:
     buckets: tuple[SourceFileBucket, ...]
 
@@ -123,12 +133,43 @@ class ImportOutcome:
 
 @dataclass(frozen=True, slots=True)
 class SourceImportState:
-    """What the import commit reads of a source: its version, status and metadata markers."""
+    """What the import commit reads of a source: its version, status and import markers.
+
+    Each marker is the one the source holds, whichever run it names; ``None`` when the source holds
+    none, or holds something that is not a marker. ``initial_import`` is set only for a website
+    source created with a first crawl.
+    """
 
     id: str
     version: int
     status: KnowledgeFSSourceStatus
-    metadata: Mapping[str, object]
+    pending_import: ImportMarker | None
+    last_import: LastImportMarker | None
+    initial_import: ImportMarker | None
+
+
+@dataclass(frozen=True, slots=True)
+class ImportPending:
+    """Mark the source with ``marker`` as its pending import; the other markers stay."""
+
+    marker: ImportMarker
+
+
+@dataclass(frozen=True, slots=True)
+class ImportEnded:
+    """Record ``marker`` as the source's last import and remove its pending import."""
+
+    marker: LastImportMarker
+
+
+@dataclass(frozen=True, slots=True)
+class ImportResumed:
+    """Mark the source with ``marker`` as its pending import and remove its last and initial imports."""
+
+    marker: ImportMarker
+
+
+type ImportStateChange = ImportPending | ImportEnded | ImportResumed
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,7 +313,7 @@ class SourceImportsGateway(Protocol):
         self, *, grant: SpaceGrant, source_id: str, pages: tuple[SourcePageSelection, ...]
     ) -> ImportOutcome: ...
 
-    def list_files(self, *, grant: SpaceGrant, source_id: str, query: tuple[tuple[str, str], ...]) -> SourceFiles: ...
+    def list_files(self, *, grant: SpaceGrant, source_id: str, file_filter: SourceFileFilter) -> SourceFiles: ...
 
     def import_files(
         self, *, grant: SpaceGrant, source_id: str, files: tuple[SourceFileSelection, ...]
@@ -286,10 +327,13 @@ class SourceImportsGateway(Protocol):
         grant: SpaceGrant,
         source_id: str,
         expected_version: int,
-        metadata: Mapping[str, object | None],
+        change: ImportStateChange,
         status: KnowledgeFSSourceStatus,
     ) -> SourceImportState:
-        """Merge ``metadata`` into the source's metadata and set its status; ``None`` removes a marker."""
+        """Apply ``change`` to the source's markers, clear its preview flag and set its status.
+
+        Raises ``SourceStateConflictError`` when the source is no longer at ``expected_version``.
+        """
         ...
 
     def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:

@@ -19,7 +19,6 @@ from models.knowledge_agent import (
 from services.knowledge_agent.contracts import (
     Clock,
     KnowledgeAgentAccessError,
-    KnowledgeAgentUrls,
     aware,
     is_workspace_admin,
 )
@@ -30,6 +29,7 @@ from services.knowledge_agent.oauth import (
 )
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
+from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 TOKEN_HINT_LENGTH = 4
 # The shared bearer table requires an expiry; a personal token that never expires gets this one.
@@ -52,7 +52,7 @@ class KnowledgeAgentGrantConsole:
         self._policy = policy
         self._now = clock
 
-    def list_mine(self, *, account_id: str, tenant_id: str, urls: KnowledgeAgentUrls) -> dict[str, Any]:
+    def list_mine(self, *, account_id: str, tenant_id: str, urls: AgentUrls) -> dict[str, Any]:
         """The member's live connections in this workspace, the MCP URL and the switches that apply."""
         with self._sessions() as session:
             grants = self._grant_views(
