@@ -238,6 +238,7 @@
   "external.references": "Aplicații care folosesc {{name}}",
   "external.searchPlaceholder": "Caută agenți…",
   "external.updated": "Actualizat {{time}}",
+  "external.workflow.cancellationRequestSent": "Cererea de anulare a fost trimisă",
   "external.workflow.detailUnavailable": "Detaliile agentului nu sunt disponibile. Verifică accesul sau selectează alt agent.",
   "external.workflow.disabled": "Acest agent este dezactivat. Activează-l înainte de a rula sau de a publica.",
   "external.workflow.loadMore": "Încarcă mai mulți agenți",

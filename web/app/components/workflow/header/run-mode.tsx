@@ -48,7 +48,11 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const isRunDisabled = isRunUnavailable || hasValidationErrors
 
   const status = workflowRunningData?.result.status
-  const isRunning = status === WorkflowRunningStatus.Running || isListening
+  const isWaitingForExternalAgent =
+    status === WorkflowRunningStatus.Paused &&
+    Boolean(workflowRunningData?.task_id && workflowRunningData.result.external_wait)
+  const isRunning =
+    status === WorkflowRunningStatus.Running || isListening || isWaitingForExternalAgent
 
   const dynamicOptions = useDynamicTestRunOptions()
   const testRunMenuRef = useRef<TestRunMenuRef>(null)

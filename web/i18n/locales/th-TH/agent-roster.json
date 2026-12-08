@@ -235,6 +235,7 @@
   "external.references": "แอปที่ใช้ {{name}}",
   "external.searchPlaceholder": "ค้นหาตัวแทน…",
   "external.updated": "อัปเดต{{time}}",
+  "external.workflow.cancellationRequestSent": "ส่งคำขอยกเลิกแล้ว",
   "external.workflow.detailUnavailable": "รายละเอียดเอเจนต์ไม่พร้อมใช้งาน โปรดตรวจสอบสิทธิ์เข้าถึงหรือเลือกเอเจนต์อื่น",
   "external.workflow.disabled": "เอเจนต์นี้ถูกปิดใช้งาน โปรดเปิดใช้งานก่อนเรียกใช้หรือเผยแพร่",
   "external.workflow.loadMore": "โหลดเอเจนต์เพิ่มเติม",

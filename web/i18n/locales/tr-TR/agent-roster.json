@@ -235,6 +235,7 @@
   "external.references": "{{name}} kullanan uygulamalar",
   "external.searchPlaceholder": "Ajan ara…",
   "external.updated": "Güncellendi: {{time}}",
+  "external.workflow.cancellationRequestSent": "İptal isteği gönderildi",
   "external.workflow.detailUnavailable": "Ajan ayrıntıları kullanılamıyor. Erişiminizi kontrol edin veya başka bir ajan seçin.",
   "external.workflow.disabled": "Bu ajan devre dışı. Çalıştırmadan veya yayımlamadan önce etkinleştirin.",
   "external.workflow.loadMore": "Daha fazla ajan yükle",

@@ -180,7 +180,14 @@ class ExternalInvocationAgg:
             submission_state=SubmissionState.ACCEPTED,
         )
         if value.local_state != LocalState.WAITING:
-            return InvocationTransition(replace(observed, version=value.version + 1))
+            transition = InvocationTransition(replace(observed, version=value.version + 1))
+            if value.cancel_trigger == CancelTrigger.WORKFLOW_STOP:
+                if state == "canceled":
+                    return replace(
+                        transition, invocation=replace(transition.invocation, cancel_state=CancelState.CONFIRMED)
+                    )
+                return self._queue_workflow_stop_cancel(transition, now)
+            return transition
         if now >= value.logical_deadline:
             return ExternalInvocationAgg(observed, self.settings)._end(
                 now, code="logical_deadline_exceeded", message="Workflow execution budget was exhausted."
@@ -354,3 +361,61 @@ class ExternalInvocationAgg:
                     ),
                 )
         return transition
+
+    def stop_workflow(self, now: datetime) -> InvocationTransition:
+        """Stop local waiting and retain user cancellation intent for an active or in-flight Task."""
+        transition = self.stop(now)
+        value = transition.invocation
+        if (
+            value.queries_blocked
+            or value.cancel_request_started
+            or value.cancel_state not in {CancelState.NONE, CancelState.REQUESTED}
+            or remote_state(value.remote_state) in _TERMINAL
+            or value.dispatched_at is None
+            or value.tracking_deadline is None
+            or now >= value.tracking_deadline
+        ):
+            return transition
+        transition = replace(
+            transition,
+            invocation=replace(
+                value,
+                version=self.value.version + 1,
+                cancel_trigger=CancelTrigger.WORKFLOW_STOP,
+                cancellation_deadline=min(
+                    value.tracking_deadline, now + timedelta(seconds=self.settings.cancellation_window_seconds)
+                ),
+            ),
+        )
+        return self._queue_workflow_stop_cancel(transition, now)
+
+    def _queue_workflow_stop_cancel(self, transition: InvocationTransition, now: datetime) -> InvocationTransition:
+        """Queue once when a nonterminal Task ID is known without reopening the local wait."""
+        value = transition.invocation
+        if (
+            value.remote_task_id is None
+            or remote_state(value.remote_state) in _TERMINAL
+            or value.cancel_state != CancelState.NONE
+            or value.tracking_deadline is None
+            or now >= value.tracking_deadline
+        ):
+            return transition
+        commands = (*transition.commands, self.command(CommandKind.CANCEL, now))
+        if self.value.remote_task_id is None:
+            commands += (
+                self.command(
+                    CommandKind.POLL,
+                    now + timedelta(seconds=self.settings.background_initial_interval_seconds),
+                    background=True,
+                ),
+            )
+        return InvocationTransition(
+            replace(
+                value,
+                cancel_state=CancelState.REQUESTED,
+                cancellation_deadline=min(
+                    value.tracking_deadline, now + timedelta(seconds=self.settings.cancellation_window_seconds)
+                ),
+            ),
+            commands,
+        )

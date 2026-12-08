@@ -235,6 +235,7 @@
   "external.references": "{{name}} を使用するアプリ",
   "external.searchPlaceholder": "エージェントを検索…",
   "external.updated": "更新：{{time}}",
+  "external.workflow.cancellationRequestSent": "キャンセルリクエストを送信しました",
   "external.workflow.detailUnavailable": "エージェントの詳細を利用できません。アクセス権を確認するか、別のエージェントを選択してください。",
   "external.workflow.disabled": "このエージェントは無効です。実行または公開する前に有効にしてください。",
   "external.workflow.loadMore": "さらにエージェントを読み込む",

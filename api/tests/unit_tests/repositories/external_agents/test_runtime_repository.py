@@ -44,6 +44,7 @@ from models.workflow import (
 )
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg
 from services.external_agents.invocation_service import ExternalInvocationService
@@ -2156,6 +2157,63 @@ def test_actual_stop_committed_during_get_prevents_late_success_outputs(workflow
     assert final.outputs is None
     assert final.remote_state == "completed"
     assert len(gateway.sent) == gateway.reads == 1
+
+
+@pytest.mark.parametrize(
+    ("late_task_id", "error", "sent"),
+    [
+        (False, None, True),
+        (True, None, True),
+        (False, GatewayError("cancellation_unsupported", "Unsupported", response_received=True), True),
+        (False, GatewayError("network_failure", "Unavailable"), False),
+    ],
+)
+def test_workflow_user_stop_cancels_a_known_task_and_projects_only_sent_requests(
+    workflow_domain: WorkflowDomain, late_task_id: bool, error: GatewayError | None, sent: bool
+) -> None:
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    gateway = RemoteAgent(errors={GatewayOperation.CANCEL: error} if error is not None else None)
+    runtime, clock, *_ = service(domain, gateway)
+    value = runtime.start(scope, draft(agent, identity=identity, job={}))
+
+    def stop_run() -> None:
+        with sessions.begin() as session:
+            run = stored(session, WorkflowRun, identity.workflow_run_id)
+            run.stop_requested_at = clock.value.replace(tzinfo=None)
+            run.status = WorkflowExecutionStatus.STOPPED
+            run.error = "User requested stop"
+
+    if late_task_id:
+        gateway.hooks[GatewayOperation.SEND] = stop_run
+    command(domain, runtime, clock, "dispatch")
+    if not late_task_id:
+        stop_run()
+        clock.value += timedelta(seconds=6)
+        command(domain, runtime, clock, "poll")
+
+    pending = repo.get(scope, value.id)
+    assert pending.local_state == LocalState.STOPPED
+    assert pending.remote_task_id == gateway.task_id
+    assert pending.cancel_state == CancelState.REQUESTED
+    history_repo = DifyAPISQLAlchemyWorkflowRunRepository(sessions)
+    assert scope.app_id
+    assert identity.workflow_run_id
+    assert pending.caller_execution_id
+    history_scope = {"tenant_id": scope.tenant_id, "app_id": scope.app_id, "run_id": identity.workflow_run_id}
+    assert history_repo.get_sent_external_cancellations(**history_scope) == {}
+    cancel_command = command(domain, runtime, clock, "cancel")
+    runtime.run_command(scope, cancel_command)
+
+    outcome = repo.get(scope, value.id)
+    assert outcome.local_state == LocalState.STOPPED
+    assert outcome.outputs is None
+    assert outcome.remote_state == "working"
+    assert outcome.cancel_request_sent is sent
+    assert gateway.cancels == len(gateway.sent) == 1
+    assert history_repo.get_sent_external_cancellations(**history_scope) == (
+        {pending.caller_execution_id: value.id} if sent else {}
+    )
 
 
 def test_storage_parent_deletion_race_drops_completed_output_without_another_gateway_read(domain: Domain) -> None:

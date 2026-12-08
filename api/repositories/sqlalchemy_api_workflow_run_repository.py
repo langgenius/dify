@@ -60,6 +60,7 @@ from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from libs.time_parser import get_time_threshold
 from models import Message
 from models.enums import MessageStatus, WorkflowRunTriggeredFrom
+from models.external_agent import ExternalAgentInvocation
 from models.human_input import HumanInputForm, HumanInputFormRecipient
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
 from models.workflow import (
@@ -84,6 +85,7 @@ from repositories.types import (
     DailyTokenCostStats,
 )
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.external_agents.runtime_contracts import CancelTrigger
 from services.retention.workflow_run.tenant_prefix import tenant_prefix_condition
 
 logger = logging.getLogger(__name__)
@@ -364,6 +366,24 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id).with_for_update())
         if pause is not None and pause.resumed_at is None:
             pause.resumed_at = finished_at
+
+    def get_sent_external_cancellations(self, *, tenant_id: str, app_id: str, run_id: str) -> dict[str, str]:
+        """Read actual Workflow Stop requests for this run, keyed by the exact node execution."""
+        snapshot = ExternalAgentInvocation.runtime_snapshot
+        with self._session_maker() as session:
+            rows = session.execute(
+                select(ExternalAgentInvocation.node_execution_id, ExternalAgentInvocation.id)
+                .where(
+                    ExternalAgentInvocation.tenant_id == tenant_id,
+                    ExternalAgentInvocation.app_id == app_id,
+                    ExternalAgentInvocation.workflow_run_id == run_id,
+                    ExternalAgentInvocation.deleted_at.is_(None),
+                    snapshot["cancel_trigger"].as_string() == CancelTrigger.WORKFLOW_STOP,
+                    snapshot["cancel_request_sent"].as_boolean().is_(True),
+                )
+                .order_by(ExternalAgentInvocation.sequence)
+            )
+            return {node_id: invocation_id for node_id, invocation_id in rows if node_id is not None}
 
     @override
     def get_workflow_run_by_id_without_tenant(

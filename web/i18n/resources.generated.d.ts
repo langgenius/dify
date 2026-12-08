@@ -414,6 +414,7 @@ export default interface Resources {
     'external.references': 'Apps using {{name}}'
     'external.searchPlaceholder': 'Search agents…'
     'external.updated': 'Updated {{time}}'
+    'external.workflow.cancellationRequestSent': 'Cancellation request sent'
     'external.workflow.detailUnavailable': 'Agent details are unavailable. Check your access or select another agent.'
     'external.workflow.disabled': 'This agent is disabled. Enable it before running or publishing.'
     'external.workflow.loadMore': 'Load more agents'

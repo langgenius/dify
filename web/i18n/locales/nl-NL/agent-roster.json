@@ -235,6 +235,7 @@
   "external.references": "Apps die {{name}} gebruiken",
   "external.searchPlaceholder": "Agenten zoeken…",
   "external.updated": "Bijgewerkt {{time}}",
+  "external.workflow.cancellationRequestSent": "Annuleringsverzoek verzonden",
   "external.workflow.detailUnavailable": "Agentdetails zijn niet beschikbaar. Controleer je toegang of selecteer een andere agent.",
   "external.workflow.disabled": "Deze agent is uitgeschakeld. Schakel deze in voordat je uitvoert of publiceert.",
   "external.workflow.loadMore": "Meer agents laden",

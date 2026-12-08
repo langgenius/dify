@@ -28,6 +28,7 @@ import {
   getExternalAgentInvocationId,
   isBoundAgentV2Execution,
   isExternalWaitExecution,
+  wasExternalAgentCancellationSent,
 } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { localizeKnowledgeRetrievalV2Error } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/error-message'
@@ -360,6 +361,13 @@ const NodePanel: FC<Props> = ({
                     </StatusContainer>
                   )}
                 </div>
+                {wasExternalAgentCancellationSent(nodeInfo) && (
+                  <p className="px-3 py-2 system-xs-regular text-text-secondary">
+                    {t(($) => $['external.workflow.cancellationRequestSent'], {
+                      ns: 'agentRoster',
+                    })}
+                  </p>
+                )}
                 {nodeInfo.inputs && (
                   <div className={cn('mb-1')}>
                     <CodeEditor

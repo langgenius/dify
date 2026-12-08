@@ -247,6 +247,7 @@
   "external.references": "التطبيقات التي تستخدم {{name}}",
   "external.searchPlaceholder": "البحث عن وكلاء…",
   "external.updated": "تم التحديث {{time}}",
+  "external.workflow.cancellationRequestSent": "تم إرسال طلب الإلغاء",
   "external.workflow.detailUnavailable": "تفاصيل الوكيل غير متاحة. تحقّق من صلاحياتك أو اختر وكيلًا آخر.",
   "external.workflow.disabled": "هذا الوكيل معطّل. فعّله قبل التشغيل أو النشر.",
   "external.workflow.loadMore": "تحميل المزيد من الوكلاء",

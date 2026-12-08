@@ -235,6 +235,7 @@
   "external.references": "Ứng dụng sử dụng {{name}}",
   "external.searchPlaceholder": "Tìm tác nhân…",
   "external.updated": "Đã cập nhật {{time}}",
+  "external.workflow.cancellationRequestSent": "Đã gửi yêu cầu hủy",
   "external.workflow.detailUnavailable": "Chi tiết tác nhân không khả dụng. Hãy kiểm tra quyền truy cập hoặc chọn tác nhân khác.",
   "external.workflow.disabled": "Tác nhân này đã bị tắt. Hãy bật trước khi chạy hoặc xuất bản.",
   "external.workflow.loadMore": "Tải thêm tác nhân",

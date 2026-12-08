@@ -178,6 +178,29 @@ describe('Run NodePanel', () => {
     })
   })
 
+  it('shows that cancellation was sent only when the node trace reports it', async () => {
+    const user = userEvent.setup()
+    const nodeInfo = createNodeInfo({
+      node_type: BlockEnum.Agent,
+      title: 'External Agent',
+      status: NodeRunningStatus.Failed,
+      error: 'User requested stop',
+    })
+    const { rerender } = render(<NodePanel nodeInfo={nodeInfo} />)
+
+    await user.click(screen.getByRole('button', { name: /External Agent/ }))
+    const notice = 'agentRoster.external.workflow.cancellationRequestSent'
+    expect(screen.getByText('User requested stop')).toBeVisible()
+    expect(screen.queryByText(notice)).not.toBeInTheDocument()
+
+    rerender(
+      <NodePanel
+        nodeInfo={{ ...nodeInfo, process_data: { external_agent_cancellation_requested: true } }}
+      />,
+    )
+    expect(screen.getByText(notice)).toBeVisible()
+  })
+
   it('localizes a KnowledgeFS Workflow access rejection instead of exposing its backend fallback', () => {
     render(
       <NodePanel
