@@ -22,7 +22,7 @@ import { encryptPassword } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
 import { isEndUserSignIn } from '../_utils/end-user-login'
-import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
+import { claimPostLoginRedirect } from '../_utils/post-login-redirect'
 
 type MailAndPasswordAuthProps = {
   isInvite: boolean
@@ -67,7 +67,7 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
           queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
           router.replace(`/signin/invite-settings?${searchParams.toString()}`)
         } else {
-          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
+          replaceLoginRedirect(claimPostLoginRedirect(searchParams), router.replace, basePath)
         }
       } else {
         toast.error(res.data)

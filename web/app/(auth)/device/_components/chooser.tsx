@@ -18,11 +18,9 @@ type Props = {
  * through its usual plumbing. SSO button hits /openapi/v1/oauth/device/sso-initiate
  * directly — the SSO branch skips /signin entirely.
  *
- * v1.0 scope: only account-SSO honours postLoginRedirect (via sso-auth's
- * return_to plumbing). Password / email-code / social-OAuth users land on
- * /signin's default post-login target and manually return to the /device
- * URL printed by the CLI. That's not great UX; a follow-up milestone
- * generalises post-signin redirect to all methods.
+ * Password and email-code sign-in read the stored return path after login.
+ * Social OAuth still lands on the default post-login page; threading that
+ * path through the full-page callback is a follow-up.
  */
 const Chooser = ({ userCode, ssoAvailable }: Props) => {
   const { t } = useTranslation(['deviceFlow'])
