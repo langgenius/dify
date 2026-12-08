@@ -57,14 +57,18 @@ type Box = { left: number; top: number; height: number }
 const mentionNames = Object.values(demoUsers).map(({ name }) => name)
 
 /** The composer's text as it is typed: renders once per keystroke, not per frame. */
-function DraftInput({ slot, placeholder }: { slot: 'comment' | 'reply'; placeholder: string }) {
+function DraftInput({
+  messages,
+  placeholder,
+}: {
+  /** The messages typed in this composer. */
+  messages: typeof demoMessages
+  placeholder: string
+}) {
   const messageContent = useMessageContent()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const typingId = useTimeline(({ seconds }) => typingMessageAt(seconds))
-  const message =
-    (typingId === demoMessages[0]!.id) === (slot === 'comment')
-      ? demoMessages.find(({ id }) => id === typingId)
-      : undefined
+  const message = messages.find(({ id }) => id === typingId)
   const text = message ? messageContent(message) : ''
   const typedLength = useTimeline(({ seconds }) =>
     message ? typedLengthAt(seconds, message.id, text.length) : 0,
@@ -290,7 +294,7 @@ export function DemoCanvasLayer({
             >
               <CommentComposerFrame className="shadow-lg">
                 <DraftInput
-                  slot="comment"
+                  messages={demoMessages.slice(0, 1)}
                   placeholder={t(($) => $['comments.placeholder.add'], { ns: 'workflowComments' })}
                 />
               </CommentComposerFrame>
@@ -360,7 +364,7 @@ export function DemoCanvasLayer({
               <div aria-hidden>
                 <CommentReplyBar author={demoUsers[replyAuthor]}>
                   <DraftInput
-                    slot="reply"
+                    messages={demoMessages.slice(1)}
                     placeholder={t(($) => $['comments.placeholder.reply'], {
                       ns: 'workflowComments',
                     })}

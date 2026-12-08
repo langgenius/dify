@@ -5,7 +5,7 @@ import type { DemoEndState } from '../end-state'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { createDemoGraph } from '../demo-graph'
@@ -67,19 +67,6 @@ export function DemoStage({ playing, endState, onOutcome, onExit }: DemoStagePro
   const [replays, setReplays] = useState(0)
   const [threadOpen, setThreadOpen] = useState(true)
   const [threadReopened, setThreadReopened] = useState(false)
-  const graph = useMemo(
-    () =>
-      createDemoGraph({
-        start: t(($) => $['nodes.start']),
-        checkOrder: t(($) => $['nodes.checkOrder']),
-        lookupRefund: t(($) => $['nodes.lookupRefund']),
-        generateReply: t(($) => $['nodes.generateReply']),
-        refundStatus: t(($) => $['nodes.refundStatus']),
-        askOrder: t(($) => $['nodes.askOrder']),
-      }),
-    [t],
-  )
-
   useEffect(() => {
     if (!playing) return
     timeline.play()
@@ -106,7 +93,17 @@ export function DemoStage({ playing, endState, onOutcome, onExit }: DemoStagePro
 
   return (
     <TimelineContext value={timeline}>
-      <WorkflowPreview {...graph} miniMapToRight>
+      <WorkflowPreview
+        {...createDemoGraph({
+          start: t(($) => $['nodes.start']),
+          checkOrder: t(($) => $['nodes.checkOrder']),
+          lookupRefund: t(($) => $['nodes.lookupRefund']),
+          generateReply: t(($) => $['nodes.generateReply']),
+          refundStatus: t(($) => $['nodes.refundStatus']),
+          askOrder: t(($) => $['nodes.askOrder']),
+        })}
+        miniMapToRight
+      >
         <DemoViewportFit key={replays} />
         {playing && (
           <DemoCanvasLayer
