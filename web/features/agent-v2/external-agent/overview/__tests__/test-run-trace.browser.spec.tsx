@@ -7,7 +7,7 @@ import { page } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
-import { setupFakeApi } from '@/test/fake-api'
+import { hold, setupFakeApi } from '@/test/fake-api'
 import { renderTestPanel, testOverview, testResult, waitForTestPageLeave } from './test-run-fixture'
 
 // boundary: actual translations are supplied by this rendered feature fixture.
@@ -16,7 +16,12 @@ const fake = setupFakeApi({
   console: {
     externalAgents: {
       capabilities: { get: () => createExternalAgentCapabilities() },
-      byAgentId: { tests: { post: () => testResult('succeeded') } },
+      byAgentId: {
+        tests: {
+          post: () => testResult('succeeded'),
+          byInvocationId: { get: () => testResult('waiting') },
+        },
+      },
     },
     externalAgentInvocations: {
       byInvocationId: {
@@ -36,6 +41,9 @@ const fake = setupFakeApi({
   },
 })
 const api = {
+  get start() {
+    return fake.console.externalAgents.byAgentId.tests.post
+  },
   get trace() {
     return fake.console.externalAgentInvocations.byInvocationId.trace.get
   },
@@ -77,10 +85,16 @@ function trace(
   }
 }
 const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
-async function openTrace() {
+const tracePanel = () => panel().getByRole('tabpanel', { name: 'Tracing', exact: true })
+const loading = () =>
+  tracePanel().getByRole('progressbar', { name: 'Waiting for the agent response', exact: true })
+async function openAndRun() {
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await panel().getByRole('textbox', { name: 'Task', exact: true }).fill('Review the contract.')
   await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+}
+async function openTrace() {
+  await openAndRun()
   await expect
     .element(panel().getByRole('status').getByText('Success', { exact: true }))
     .toBeVisible()
@@ -144,6 +158,46 @@ it('stops polling once multiple trace pages have been loaded', async () => {
   await expect.element(panel().getByRole('button', { name: /Next step/ })).toBeVisible()
   await vi.advanceTimersByTimeAsync(10_000)
   expect(api.trace).toHaveBeenCalledTimes(2)
+})
+
+it('shows trace loading while the test is starting', async () => {
+  const start = hold(api.start)
+  await renderTestPanel(testOverview(true))
+  await openAndRun()
+  await start.arrived
+  await expect.element(loading()).toBeVisible()
+  expect(api.trace).not.toHaveBeenCalled()
+  start.release()
+  await expect.element(panel().getByText('Result supplied by the agent.')).toBeVisible()
+})
+
+it('keeps loading while the trace is collecting and shows steps when they arrive', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  api.start.mockResolvedValueOnce(testResult('waiting'))
+  api.trace.mockResolvedValueOnce({ ...trace([]), state: 'collecting', received_steps: 0 })
+  const next = hold(api.trace)
+  await renderTestPanel(testOverview(true))
+  await openAndRun()
+  await expect
+    .element(panel().getByRole('button', { name: 'Stop test', exact: true }))
+    .toBeEnabled()
+  await expect
+    .poll(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+      return api.trace.mock.calls.length
+    })
+    .toBe(2)
+  await expect.element(loading()).toBeVisible()
+  await expect
+    .element(tracePanel().getByText('No trace received yet', { exact: true }))
+    .not.toBeInTheDocument()
+
+  next.resolve(trace([step('root-key', 'Root step')], null, 2))
+  await expect.element(tracePanel().getByRole('button', { name: /Root step/ })).toBeVisible()
+  await expect.element(loading()).not.toBeInTheDocument()
 })
 
 it('keeps trace loading visible and reports an unavailable trace without retrying a head conflict', async () => {

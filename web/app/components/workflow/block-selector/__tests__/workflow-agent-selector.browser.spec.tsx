@@ -216,6 +216,16 @@ it('shows the All search empty state only after both sources return no matches',
   await expect.element(emptyState).toHaveTextContent('No matching agents')
 })
 
+it('links to the External Agents roster when its source is selected', async () => {
+  const { picker } = await setup()
+  const manage = picker.getByRole('link', { name: 'Manage in Agents', exact: true })
+  await expect.element(manage).toHaveAttribute('href', '/agents')
+  await picker.getByRole('tab', { name: 'External', exact: true }).click()
+  await expect.element(manage).toHaveAttribute('href', '/agents?agent_type=external')
+  await picker.getByRole('tab', { name: 'Dify', exact: true }).click()
+  await expect.element(manage).toHaveAttribute('href', '/agents')
+})
+
 it('skips disabled external agents during keyboard selection and closes with the external callback', async () => {
   const { picker, onSelect, onSelectExternal } = await setup()
   await picker.getByRole('tab', { name: 'External', exact: true }).click()
@@ -233,7 +243,6 @@ it('skips disabled external agents during keyboard selection and closes with the
   await userEvent.tab()
   const manage = picker.getByRole('link', { name: 'Manage in Agents', exact: true })
   await expect.element(manage).toHaveFocus()
-  await expect.element(manage).toHaveAttribute('href', '/agents')
   await userEvent.tab({ shift: true })
   await expect.element(document).toHaveFocus()
   await userEvent.keyboard('{Enter}')

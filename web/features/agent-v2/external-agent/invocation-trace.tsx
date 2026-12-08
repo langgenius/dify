@@ -4,13 +4,25 @@ import type { ExternalTraceStepResponse } from '@dify/contracts/api/console/exte
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 
 type TraceCursor = { offset: number; revision?: number }
+
+function TraceLoading() {
+  const { t } = useTranslation(['agentRoster'])
+  const labelId = useId()
+  return (
+    <div className="flex items-center gap-2 py-0.5 body-xs-regular text-text-tertiary">
+      <Spinner size="small" aria-labelledby={labelId} />
+      <span id={labelId}>{t(($) => $['external.overview.testRun.waitingResult'])}</span>
+    </div>
+  )
+}
 function TraceRawData({ invocationId, stepKey }: { invocationId: string; stepKey: string }) {
   const { t } = useTranslation(['agentRoster'])
   const raw = useQuery(
@@ -121,12 +133,7 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       await client.resetQueries({ queryKey: options.queryKey, exact: true })
   }
 
-  if (trace.isPending)
-    return (
-      <p className="py-0.5 body-xs-regular text-text-tertiary">
-        {t(($) => $['external.overview.testRun.waitingResult'])}
-      </p>
-    )
+  if (trace.isPending) return <TraceLoading />
   const first = trace.data?.pages[0]
   if (!first)
     return (
@@ -180,6 +187,8 @@ function TraceSession({ invocationId }: { invocationId: string }) {
           </p>
           {renderSteps('', new Set())}
         </>
+      ) : first.state === 'collecting' ? (
+        !trace.error && <TraceLoading />
       ) : (
         <p className="py-0.5 body-xs-regular text-text-tertiary">{emptyMessage}</p>
       )}
@@ -214,7 +223,11 @@ export function ExternalAgentInvocationTrace({
 }: {
   invocationId: string | undefined
 }) {
-  return invocationId ? <TraceSession key={invocationId} invocationId={invocationId} /> : null
+  return invocationId ? (
+    <TraceSession key={invocationId} invocationId={invocationId} />
+  ) : (
+    <TraceLoading />
+  )
 }
 
 export function ExternalAgentInvocationTraceDetails({ invocationId }: { invocationId: string }) {
