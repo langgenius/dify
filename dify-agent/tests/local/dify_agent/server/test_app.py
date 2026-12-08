@@ -407,6 +407,7 @@ async def test_create_app_mounts_difyctl_only_on_embedded_app_with_lifespan_http
 ) -> None:
     import httpx
     from fastapi import FastAPI
+    from starlette.routing import Route
     from dify_agent.agent_stub.server.routes.agent_stub import AGENT_STUB_TRUSTED_PRINCIPAL_SCOPE_KEY
     from dify_agent.agent_stub.server.tokens.agent_stub import AGENT_STUB_TOKEN_SCOPE_CONNECT, AgentStubPrincipal
 
@@ -451,7 +452,7 @@ async def test_create_app_mounts_difyctl_only_on_embedded_app_with_lifespan_http
 
         embedded = FakeRunScheduler.created[-1].services.embedded_agent_stub_app
         assert isinstance(embedded, FastAPI)
-        embedded_paths = {getattr(route, "path", "") for route in embedded.routes}
+        embedded_paths = {route.path for route in embedded.routes if isinstance(route, Route)}
         assert "/difyctl/openapi/v1/{path:path}" in embedded_paths
 
         principal = AgentStubPrincipal(

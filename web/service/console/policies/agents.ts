@@ -1,4 +1,7 @@
-import type { AgentAppPagination, AgentDifyctlPatResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentAppPagination,
+  AgentDifyctlPatResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus, isNotFoundError } from '@/service/http-error'

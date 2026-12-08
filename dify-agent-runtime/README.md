@@ -67,9 +67,8 @@ Produces binaries in `bin/`:
 
 ```bash
 docker build -f dify-agent-runtime/docker/Dockerfile \
-  --build-context repo=. \
   -t dify-agent-runtime:latest \
-  dify-agent-runtime/
+  .
 ```
 
 ### Running a Local docker container

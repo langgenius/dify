@@ -1,16 +1,16 @@
 # Go shellctl sandbox image — provides a sandboxed runtime environment
 # with common dev tools (Node.js, Python, pnpm, uv) for agent-managed jobs.
 #
-# Build (from dify-agent-runtime/):
-#   docker build --build-context repo=.. -f docker/Dockerfile -t dify-agent-local-sandbox:local .
+# Build (from repository root):
+#   docker build -f dify-agent-runtime/docker/Dockerfile -t dify-agent-local-sandbox:local .
 
 # ── Go build stage ───────────────────────────────────────────────────────────
 FROM golang:1.26 AS go-builder
 
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY dify-agent-runtime/go.mod dify-agent-runtime/go.sum ./
 RUN go mod download
-COPY . .
+COPY dify-agent-runtime/ .
 RUN CGO_ENABLED=0 go build -o /bin/shellctl ./cmd/shellctl && \
     CGO_ENABLED=0 go build -o /bin/shellctl-sanitize-pty ./cmd/sanitize-pty && \
     CGO_ENABLED=0 go build -o /bin/shellctl-runner-exit ./cmd/runner-exit && \
@@ -24,9 +24,9 @@ ARG TARGETARCH
 ARG COMMIT_SHA=unknown
 
 WORKDIR /repo
-COPY --from=repo package.json pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY --from=repo patches ./patches
-COPY --from=repo cli/package.json ./cli/package.json
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY patches ./patches
+COPY cli/package.json ./cli/package.json
 
 RUN set -eu; \
     case "${TARGETARCH}" in \
@@ -41,11 +41,11 @@ RUN set -eu; \
     && rm -rf /tmp/pnpm-bin \
     && pnpm --config.engine-strict=false install --frozen-lockfile --filter @langgenius/difyctl --prod --ignore-scripts
 
-COPY --from=repo cli/bin ./cli/bin
-COPY --from=repo cli/src ./cli/src
-COPY --from=repo cli/scripts ./cli/scripts
-COPY --from=repo cli/tsconfig.json ./cli/tsconfig.json
-COPY --from=repo skills/difyctl ./skills/difyctl
+COPY cli/bin ./cli/bin
+COPY cli/src ./cli/src
+COPY cli/scripts ./cli/scripts
+COPY cli/tsconfig.json ./cli/tsconfig.json
+COPY skills/difyctl ./skills/difyctl
 
 RUN set -eu; \
     case "${TARGETARCH}" in \
@@ -126,7 +126,7 @@ COPY --from=go-builder /bin/dify-agent /usr/local/bin/dify-agent
 
 # Bundled difyctl binary (outside PATH) and read-only skill references
 COPY --from=difyctl-builder --chmod=0755 /bin/difyctl /usr/local/libexec/dify-agent/difyctl
-COPY --from=repo skills/difyctl /usr/local/share/dify-agent/skills/difyctl
+COPY skills/difyctl /usr/local/share/dify-agent/skills/difyctl
 
 RUN useradd --create-home --shell /bin/sh dify \
     && mkdir -p /workspace \

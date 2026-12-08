@@ -115,7 +115,9 @@ describe('AgentDifyctlPatCard', () => {
     })
     expect(await screen.findByText('Alice')).toBeInTheDocument()
     expect(screen.getByText('••••abcd')).toBeInTheDocument()
-    expect(screen.getByText(/agentDetail\.configure\.difyctl\.fields\.neverUsed/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/agentDetail\.configure\.difyctl\.fields\.neverUsed/),
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('link', {
         name: /agentDetail\.configure\.difyctl\.actions\.editPermissions/,

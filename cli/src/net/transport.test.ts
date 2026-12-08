@@ -173,30 +173,39 @@ describe('Bun CLI transport', { timeout: 30_000 }, () => {
     expect(JSON.parse(stdout).server).toEqual(version)
   })
 
-  it('connects over http+unix:// with basePath via Bun native fetch', async () => {
-    const dir = configDir()
-    const socketPath = join(dir, 'proxy.sock')
-    const version = { version: '2.0.0-uds', edition: 'COMMUNITY' }
-    let seenUrl: string | undefined
-    const server = createServer((req, res) => {
-      seenUrl = req.url
-      res.setHeader('content-type', 'application/json')
-      res.end(JSON.stringify(version))
-    })
-    servers.push(server)
-    server.on('connection', (socket) => {
-      sockets.add(socket)
-      socket.once('close', () => sockets.delete(socket))
-    })
-    await new Promise<void>((resolve) => server.listen(socketPath, resolve))
+  it.skipIf(process.platform === 'win32')(
+    'connects over http+unix:// with basePath via Bun native fetch',
+    async () => {
+      const dir = configDir()
+      const socketPath = join(dir, 'proxy.sock')
+      const version = { version: '2.0.0-uds', edition: 'COMMUNITY' }
+      let seenUrl: string | undefined
+      const server = createServer((req, res) => {
+        seenUrl = req.url
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(version))
+      })
+      servers.push(server)
+      server.on('connection', (socket) => {
+        sockets.add(socket)
+        socket.once('close', () => sockets.delete(socket))
+      })
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(socketPath, () => {
+          server.off('error', reject)
+          resolve()
+        })
+      })
 
-    const { stdout } = await bunCli(['version'], dir, {
-      DIFY_SERVER: `http+unix://${encodeURIComponent(socketPath)}/difyctl`,
-      DIFY_TOKEN: 'tunnel-token',
-    })
-    expect(JSON.parse(stdout).server).toEqual(version)
-    expect(seenUrl).toBe('/difyctl/openapi/v1/_version')
-  })
+      const { stdout } = await bunCli(['version'], dir, {
+        DIFY_SERVER: `http+unix://${encodeURIComponent(socketPath)}/difyctl`,
+        DIFY_TOKEN: 'tunnel-token',
+      })
+      expect(JSON.parse(stdout).server).toEqual(version)
+      expect(seenUrl).toBe('/difyctl/openapi/v1/_version')
+    },
+  )
 })
 
 describe('device flow transport', () => {

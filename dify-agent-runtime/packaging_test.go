@@ -102,8 +102,8 @@ func TestMakefileBuildTargets(t *testing.T) {
 			t.Errorf("Makefile missing build source %s", src)
 		}
 	}
-	if !strings.Contains(content, "--build-context repo=..") {
-		t.Error("Makefile integration-up must pass --build-context repo=..")
+	if !strings.Contains(content, "-f docker/Dockerfile ..") {
+		t.Error("Makefile integration-up must build with repository root context (-f docker/Dockerfile ..)")
 	}
 }
 
@@ -135,7 +135,7 @@ func TestDockerfileBuildsAndCopiesAllBinaries(t *testing.T) {
 		"COPY --from=go-builder /bin/shellctl-runner-exit /usr/local/bin/shellctl-runner-exit",
 		"COPY --from=go-builder /bin/dify-agent /usr/local/bin/dify-agent",
 		"COPY --from=difyctl-builder --chmod=0755 /bin/difyctl /usr/local/libexec/dify-agent/difyctl",
-		"COPY --from=repo skills/difyctl /usr/local/share/dify-agent/skills/difyctl",
+		"COPY skills/difyctl /usr/local/share/dify-agent/skills/difyctl",
 	}
 	for _, line := range copyLines {
 		if !strings.Contains(content, line) {
