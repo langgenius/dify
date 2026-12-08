@@ -4,14 +4,62 @@ type Node = Rule.Node
 
 const CALLBACKS = new Set(['onMutate', 'onSuccess', 'onError', 'onSettled'])
 
+const WRITE_METHODS = new Set(['post', 'put', 'patch', 'delete'])
+// `consoleQuery.*.mutationOptions()` and project helpers that wrap it, such as
+// `logoutMutationOptions()`. TanStack's bare `mutationOptions()` identity helper carries no policy.
+const MUTATION_OPTIONS_HELPER = /MutationOptions$/u
+
 function isMutationOptionsCall(node: Node | null | undefined) {
+  if (node?.type !== 'CallExpression') return false
+  const callee = node.callee
+  if (callee.type === 'Identifier') return MUTATION_OPTIONS_HELPER.test(callee.name)
   return (
-    node?.type === 'CallExpression' &&
-    node.callee.type === 'MemberExpression' &&
-    !node.callee.computed &&
-    node.callee.property.type === 'Identifier' &&
-    node.callee.property.name === 'mutationOptions'
+    callee.type === 'MemberExpression' &&
+    !callee.computed &&
+    callee.property.type === 'Identifier' &&
+    (callee.property.name === 'mutationOptions' ||
+      MUTATION_OPTIONS_HELPER.test(callee.property.name))
   )
+}
+
+function unwrap(node: Node): Node {
+  let current = node as Node & { expression?: Node }
+  while (
+    current.type === 'ChainExpression' ||
+    (current.type as string) === 'TSNonNullExpression' ||
+    (current.type as string) === 'TSAsExpression' ||
+    (current.type as string) === 'TSSatisfiesExpression' ||
+    (current.type as string) === 'ParenthesizedExpression'
+  )
+    current = current.expression as Node & { expression?: Node }
+  return current
+}
+
+/** Matches `consoleClient.<path>.post|put|patch|delete`, the imperative write procedures. */
+function isConsoleClientWriteMember(node: Node) {
+  const member = unwrap(node)
+  if (
+    member.type !== 'MemberExpression' ||
+    member.computed ||
+    member.property.type !== 'Identifier' ||
+    !WRITE_METHODS.has(member.property.name)
+  )
+    return false
+  let object = unwrap(member.object as Node)
+  while (object.type === 'MemberExpression') object = unwrap(object.object as Node)
+  return object.type === 'Identifier' && object.name === 'consoleClient'
+}
+
+function enclosingMutationFn(node: Node) {
+  for (let current = node.parent as Node | null; current; current = current.parent as Node | null) {
+    if (
+      current.type === 'Property' &&
+      propertyName(current) === 'mutationFn' &&
+      current.parent.type === 'ObjectExpression'
+    )
+      return current
+  }
+  return undefined
 }
 
 function propertyName(node: Node) {
@@ -38,7 +86,7 @@ const rule: Rule.RuleModule = {
     type: 'problem',
     docs: {
       description:
-        'Pass mutation callbacks to `mutationOptions()` so the shared cache policy runs with them.',
+        'Run console writes through `consoleQuery.*.mutationOptions()` and pass callbacks to it so the shared cache policy runs with them.',
     },
     schema: [],
     messages: {
@@ -46,6 +94,8 @@ const rule: Rule.RuleModule = {
         'Spreading `mutationOptions()` and then setting `{{name}}` replaces the shared cache policy. Pass `{{name}}` to `mutationOptions({ {{name}} })` instead; the policy runs first.',
       manualPolicyCall:
         'Do not call a mutation policy callback by hand. Pass your callback to `mutationOptions()`, which runs the policy before it.',
+      handwrittenWrite:
+        'This `mutationFn` calls a `consoleClient` write directly, so it has no oRPC `mutationKey`, skips the procedure policy, and is invisible to automatic domain invalidation. Use `consoleQuery.*.mutationOptions()` instead.',
     },
   },
   create(context) {
@@ -54,7 +104,23 @@ const rule: Rule.RuleModule = {
     const isMutationOptions = (node: Node) =>
       isMutationOptionsCall(node) ||
       mutationOptionVariables.has(variableOf(node, context.sourceCode.getScope(node)))
+    const reportedMutationFns = new Set<Node>()
+    const reportHandwrittenWrite = (node: Node) => {
+      const mutationFn = enclosingMutationFn(node)
+      if (!mutationFn || mutationFn.type !== 'Property' || reportedMutationFns.has(mutationFn))
+        return
+      reportedMutationFns.add(mutationFn)
+      context.report({ node: mutationFn.key, messageId: 'handwrittenWrite' })
+    }
     return {
+      CallExpression(node) {
+        if (isConsoleClientWriteMember(node.callee as Node)) reportHandwrittenWrite(node)
+      },
+      Property(node) {
+        // `mutationFn: consoleClient.x.post` passes the write procedure without calling it here.
+        if (propertyName(node) === 'mutationFn' && isConsoleClientWriteMember(node.value as Node))
+          reportHandwrittenWrite(node.value as Node)
+      },
       VariableDeclarator(node) {
         if (node.id.type !== 'Identifier' || !isMutationOptionsCall(node.init as Node)) return
         const variable = variableOf(node.id as Node, context.sourceCode.getScope(node))

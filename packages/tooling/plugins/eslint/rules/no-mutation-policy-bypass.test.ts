@@ -90,3 +90,63 @@ it('ignores unrelated bindings that share a name with mutation options', () => {
     ),
   ).toEqual([15])
 })
+
+it('reports callbacks that replace a spread *MutationOptions() helper policy', () => {
+  expect(
+    lintFixture(
+      [
+        'useMutation({ ...logoutMutationOptions(), onSuccess() {} })',
+        'useMutation({ ...logoutMutationOptions(), meta: { errorToast: false } })',
+        'const options = queries.deleteTriggerMutationOptions(id)',
+        'useMutation({ ...options, onError: () => {} })',
+        'restoreWorkflowMutationOptions(resource).onSettled?.()',
+        'useMutation(logoutMutationOptions({ onSuccess() {} }))',
+        // TanStack's identity helper and unrelated helpers carry no shared policy.
+        'useMutation({ ...mutationOptions({ mutationFn }), onSuccess() {} })',
+        'useMutation({ ...buildOptions(), onSuccess() {} })',
+        'useQuery({ ...listQueryOptions(), onSuccess() {} })',
+      ].join('\n'),
+    ),
+  ).toEqual([1, 4, 5])
+})
+
+it('reports mutationFn that calls a consoleClient write directly', () => {
+  expect(
+    lintFixture(
+      [
+        'useMutation({ mutationFn: (body) => consoleClient.apps.post({ body }) })',
+        'useMutation({',
+        '  mutationFn: async ({ id, body }) => {',
+        '    return await consoleClient.apps.byAppId.put({ params: { app_id: id }, body })',
+        '  },',
+        '})',
+        'mutationOptions({',
+        '  mutationFn: (id) =>',
+        '    id ? consoleClient.datasets.byDatasetId.patch({}) : consoleClient.datasets.post({}),',
+        '})',
+        'const o = { mutationFn: function (id) { return consoleClient.apps.byAppId.delete({}) } }',
+        'useMutation({ mutationFn: consoleClient.apps.post })',
+        'useMutation({ mutationFn: (files) => Promise.all(files.map((file) => consoleClient.files.upload.post({}))) })',
+        "useMutation({ 'mutationFn': () => consoleClient.apps?.byAppId.delete({}) })",
+      ].join('\n'),
+    ),
+  ).toEqual([1, 3, 8, 11, 12, 13, 14])
+})
+
+it('allows generated mutation options, reads, and writes outside mutationFn', () => {
+  expect(
+    lintFixture(
+      [
+        'useMutation(consoleQuery.apps.post.mutationOptions({ onSuccess() {} }))',
+        'useMutation({ mutationFn: () => consoleClient.account.delete.verify.get() })',
+        'useMutation({ mutationFn: (body) => webAppClient.messages.post({ body }) })',
+        'useMutation({ mutationFn: (body) => api.post({ body }) })',
+        'useMutation({ mutationFn: (id) => cache.delete(id) })',
+        'useMutation({ mutationFn: save })',
+        'useQuery({ queryKey, queryFn: () => consoleClient.datasets.byDatasetId.hitTesting.post({}) })',
+        'async function upload(body) { return consoleClient.files.upload.post({ body }) }',
+        'streamEvents((options) => consoleClient.skills.assist.messages.post({ body }, options), handlers)',
+      ].join('\n'),
+    ),
+  ).toEqual([])
+})

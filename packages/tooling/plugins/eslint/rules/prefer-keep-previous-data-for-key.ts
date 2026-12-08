@@ -1,0 +1,153 @@
+import type { TSESLint, TSESTree } from '@typescript-eslint/utils'
+import type { Rule } from 'eslint'
+import { staticPropertyName, unwrapExpression as unwrap } from '../utils.ts'
+
+const OPTIONS_FACTORIES = new Set(['queryOptions', 'infiniteOptions'])
+// Generated path params are snake_case: `app_id`, `dataset_id`, or a bare `id`.
+const ENTITY_ID_KEY = /(?:^|_)id$/u
+
+function findProperty(object: TSESTree.ObjectExpression, name: string) {
+  for (const property of object.properties) {
+    if (
+      property.type === 'Property' &&
+      staticPropertyName(property.key, property.computed) === name
+    )
+      return property
+  }
+  return undefined
+}
+
+/** Resolves the object literals an expression can evaluate to, through branches and callbacks. */
+function objectCandidates(node: TSESTree.Node, depth = 0): TSESTree.ObjectExpression[] {
+  const target = unwrap(node)
+  if (depth > 4) return []
+  const next = (child: TSESTree.Node) => objectCandidates(child, depth + 1)
+  if (target.type === 'ObjectExpression') return [target]
+  if (target.type === 'ConditionalExpression')
+    return [...next(target.consequent), ...next(target.alternate)]
+  if (target.type === 'LogicalExpression') return [...next(target.left), ...next(target.right)]
+  if (target.type !== 'ArrowFunctionExpression' && target.type !== 'FunctionExpression') return []
+  // `infiniteOptions({ input: (pageParam) => ({ params, query }) })`
+  if (target.body.type !== 'BlockStatement') return next(target.body)
+  return target.body.body.flatMap((statement) =>
+    statement.type === 'ReturnStatement' && statement.argument ? next(statement.argument) : [],
+  )
+}
+
+/** Returns the entity ID path param (`app_id`, `id`) that `options.input` scopes the query to. */
+function entityParam(options: TSESTree.ObjectExpression) {
+  const input = findProperty(options, 'input')
+  if (!input) return undefined
+  for (const candidate of objectCandidates(input.value)) {
+    const params = findProperty(candidate, 'params')
+    if (!params) continue
+    for (const paramsObject of objectCandidates(params.value)) {
+      for (const property of paramsObject.properties) {
+        if (property.type !== 'Property') continue
+        const name = staticPropertyName(property.key, property.computed)
+        if (name !== undefined && ENTITY_ID_KEY.test(name)) return name
+      }
+    }
+  }
+  return undefined
+}
+
+function usesKeepPreviousData(node: TSESTree.Node, names: Set<string>): boolean {
+  const target = unwrap(node)
+  if (target.type === 'Identifier') return names.has(target.name)
+  if (target.type === 'ConditionalExpression')
+    return (
+      usesKeepPreviousData(target.consequent, names) ||
+      usesKeepPreviousData(target.alternate, names)
+    )
+  if (target.type === 'LogicalExpression')
+    return usesKeepPreviousData(target.left, names) || usesKeepPreviousData(target.right, names)
+  return false
+}
+
+function optionsFactoryArgument(node: TSESTree.Node) {
+  const call = unwrap(node)
+  if (call.type !== 'CallExpression') return undefined
+  const callee = unwrap(call.callee)
+  if (callee.type !== 'MemberExpression') return undefined
+  const name = staticPropertyName(callee.property, callee.computed)
+  if (!name || !OPTIONS_FACTORIES.has(name)) return undefined
+  const argument = call.arguments[0] && unwrap(call.arguments[0])
+  return argument?.type === 'ObjectExpression' ? argument : undefined
+}
+
+function getVariable(sourceCode: TSESLint.SourceCode, node: TSESTree.Identifier) {
+  let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node)
+  while (scope && !scope.set.has(node.name)) scope = scope.upper
+  return scope?.set.get(node.name)
+}
+
+const rule: TSESLint.RuleModule<'preferKeepPreviousDataForKey', []> = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Require `keepPreviousDataForKey` instead of bare `keepPreviousData` on entity-scoped queries.',
+    },
+    schema: [],
+    defaultOptions: [],
+    messages: {
+      preferKeepPreviousDataForKey:
+        'This query is scoped to an entity by `params.{{param}}`, so bare `keepPreviousData` shows the previous entity’s rows after a switch. Use `keepPreviousDataForKey(<entity key prefix>)` from `@/service/query-placeholder`.',
+    },
+  },
+  create(context) {
+    const keepPreviousDataNames = new Set(['keepPreviousData'])
+
+    /** Options objects whose `input` decides the entity: the literal itself plus spread factories. */
+    function relatedOptions(object: TSESTree.ObjectExpression) {
+      const related = [object]
+      for (const property of object.properties) {
+        if (property.type !== 'SpreadElement') continue
+        let argument = unwrap(property.argument)
+        if (argument.type === 'Identifier') {
+          const definition = getVariable(context.sourceCode, argument)?.defs[0]
+          const init =
+            definition?.node.type === 'VariableDeclarator' ? definition.node.init : undefined
+          if (!init) continue
+          argument = unwrap(init)
+        }
+        const spreadOptions = optionsFactoryArgument(argument)
+        if (spreadOptions) related.push(spreadOptions)
+      }
+      return related
+    }
+
+    return {
+      ImportDeclaration(node) {
+        if (node.source.value !== '@tanstack/react-query') return
+        for (const specifier of node.specifiers) {
+          if (
+            specifier.type === 'ImportSpecifier' &&
+            specifier.imported.type === 'Identifier' &&
+            specifier.imported.name === 'keepPreviousData'
+          )
+            keepPreviousDataNames.add(specifier.local.name)
+        }
+      },
+      Property(node) {
+        if (staticPropertyName(node.key, node.computed) !== 'placeholderData') return
+        if (node.parent.type !== 'ObjectExpression') return
+        if (!usesKeepPreviousData(node.value, keepPreviousDataNames)) return
+        for (const options of relatedOptions(node.parent)) {
+          const param = entityParam(options)
+          if (!param) continue
+          context.report({
+            node: node.value,
+            messageId: 'preferKeepPreviousDataForKey',
+            data: { param },
+          })
+          return
+        }
+      },
+    }
+  },
+}
+
+// ESLint and Oxlint supply the parser-specific AST used by these typed listeners.
+export default rule as unknown as Rule.RuleModule
