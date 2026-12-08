@@ -165,6 +165,7 @@ Build from the repository root (the directory containing `dify-agent-runtime/`):
 
 ```bash
 docker build -f dify-agent-runtime/docker/Dockerfile \
+  --build-context repo=. \
   -t dify-agent-runtime:latest dify-agent-runtime
 ```
 

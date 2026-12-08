@@ -103,7 +103,7 @@ Tokens use the OS keychain by default, falling back to `tokens.yml` in the confi
 
 | Env var             | Effect                                                      |
 | ------------------- | ----------------------------------------------------------- |
-| `DIFY_SERVER`       | Server base URL; with `DIFY_TOKEN`, skips interactive login |
+| `DIFY_SERVER`       | Server base URL (`http(s)://host[:port][/base-path]` or `http+unix://<percent-encoded-socket-path>[/<base-path>]`); with `DIFY_TOKEN`, skips interactive login |
 | `DIFY_TOKEN`        | Bearer token; requires `DIFY_SERVER`                        |
 | `DIFY_WORKSPACE_ID` | Overrides the locally pinned workspace                      |
 | `DIFY_OUTPUT`       | `json` or `text`; overrides the terminal/pipe detection     |

@@ -82,6 +82,7 @@ jobs:
             file: 'docker/Dockerfile'
             platform: linux/amd64
             runs_on: depot-ubuntu-24.04-4
+            build_contexts: 'repo={{defaultContext}}'
           - service_name: 'build-agent-local-sandbox-arm64'
             image_name_env: 'DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME'
             artifact_context: 'local-sandbox'
@@ -89,6 +90,7 @@ jobs:
             file: 'docker/Dockerfile'
             platform: linux/arm64
             runs_on: depot-ubuntu-24.04-4
+            build_contexts: 'repo={{defaultContext}}'
 
     steps:
       - name: Prepare
@@ -158,6 +160,7 @@ jobs:
           - service_name: 'validate-agent-local-sandbox-amd64'
             build_context: '{{defaultContext}}:dify-agent-runtime'
             file: 'docker/Dockerfile'
+            build_contexts: 'repo={{defaultContext}}'
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

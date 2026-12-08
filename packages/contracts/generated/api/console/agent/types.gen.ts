@@ -434,6 +434,20 @@ export type AgentDebugConversationRefreshResponse = {
   debug_conversation_message_count?: number
 }
 
+export type AgentDifyctlPatResponse = {
+  enabled: boolean
+  is_owner?: boolean | null
+  issuer_name?: string | null
+  last_used_at?: string | null
+  secret_last_four?: string | null
+  status?: 'access_issue' | 'active' | 'revoked' | null
+}
+
+export type AgentArchivedError = ErrorResponse & {
+  code: 'agent_archived_error'
+  status: 409
+}
+
 export type AgentAppFeaturesPayload = {
   opening_statement?: string | null
   retriever_resource?: AgentFeatureToggleConfig | null
@@ -4011,6 +4025,82 @@ export type PostAgentByAgentIdDebugConversationRefreshResponses = {
 
 export type PostAgentByAgentIdDebugConversationRefreshResponse =
   PostAgentByAgentIdDebugConversationRefreshResponses[keyof PostAgentByAgentIdDebugConversationRefreshResponses]
+
+export type DeleteAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type DeleteAgentByAgentIdDifyctlPatErrors = {
+  403: ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  409: AgentArchivedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteAgentByAgentIdDifyctlPatError =
+  DeleteAgentByAgentIdDifyctlPatErrors[keyof DeleteAgentByAgentIdDifyctlPatErrors]
+
+export type DeleteAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type DeleteAgentByAgentIdDifyctlPatResponse =
+  DeleteAgentByAgentIdDifyctlPatResponses[keyof DeleteAgentByAgentIdDifyctlPatResponses]
+
+export type GetAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type GetAgentByAgentIdDifyctlPatErrors = {
+  404: AgentNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAgentByAgentIdDifyctlPatError =
+  GetAgentByAgentIdDifyctlPatErrors[keyof GetAgentByAgentIdDifyctlPatErrors]
+
+export type GetAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type GetAgentByAgentIdDifyctlPatResponse =
+  GetAgentByAgentIdDifyctlPatResponses[keyof GetAgentByAgentIdDifyctlPatResponses]
+
+export type PostAgentByAgentIdDifyctlPatData = {
+  body?: never
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}/difyctl-pat'
+}
+
+export type PostAgentByAgentIdDifyctlPatErrors = {
+  403: ErrorResponse
+  404: AgentNotFoundError | ErrorResponse
+  409: AgentArchivedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAgentByAgentIdDifyctlPatError =
+  PostAgentByAgentIdDifyctlPatErrors[keyof PostAgentByAgentIdDifyctlPatErrors]
+
+export type PostAgentByAgentIdDifyctlPatResponses = {
+  200: AgentDifyctlPatResponse
+}
+
+export type PostAgentByAgentIdDifyctlPatResponse =
+  PostAgentByAgentIdDifyctlPatResponses[keyof PostAgentByAgentIdDifyctlPatResponses]
 
 export type PostAgentByAgentIdFeaturesData = {
   body: AgentAppFeaturesPayload

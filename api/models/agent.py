@@ -261,6 +261,8 @@ class Agent(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True):
     updated_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     archived_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    difyctl_pat_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
+    difyctl_pat_encrypted: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None, repr=False)
 
 
 class AgentHomeSnapshot(TypeBase, kw_only=True):

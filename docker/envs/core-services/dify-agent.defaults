@@ -101,7 +101,7 @@ DIFY_AGENT_E2B_TEMPLATE=${DIFY_AGENT_E2B_TEMPLATE:-difys-default-team/dify-agent
 # DIFY_AGENT_OPENSHELL_INSECURE=false
 # Required: build the runtime image yourself from this checkout; do not rely on a published latest tag.
 # From the repository root (the directory containing dify-agent-runtime/):
-#   docker build -f dify-agent-runtime/docker/Dockerfile -t dify-agent-runtime:latest dify-agent-runtime
+#   docker build -f dify-agent-runtime/docker/Dockerfile --build-context repo=. -t dify-agent-runtime:latest dify-agent-runtime
 # The image must include shellctl and iproute2. This value must match the built image tag.
 # Build into the gateway's Docker daemon, or push to a registry it can pull from and use that image reference.
 # DIFY_AGENT_OPENSHELL_SANDBOX_IMAGE=docker.io/library/dify-agent-runtime:latest
