@@ -3,11 +3,11 @@ import type { PopoverHandle } from '@langgenius/dify-ui/popover'
 import type { AgentOutputEditTarget } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { useBoolean } from 'ahooks'
 import { isEqual } from 'es-toolkit/predicate'
 import { $insertNodes } from 'lexical'
 import { useCallback, useId, useMemo, useState } from 'react'
@@ -68,21 +68,18 @@ function AgentTaskToolbar({
           {t(($) => $[`${i18nPrefix}.task.insert`], { ns: 'workflowAgent' })}
         </button>
       </div>
-      <div
-        className={cn(
-          'border px-1 text-text-tertiary',
-          external
-            ? 'rounded-[5px] border-divider-deep system-2xs-medium'
-            : 'rounded-sm border-divider-regular bg-background-default system-2xs-regular',
-        )}
-      >
-        {external
-          ? t(($) => $['external.workflow.task.characterCount'], {
-              ns: 'agentRoster',
-              count: taskLength,
-            })
-          : taskLength}
-      </div>
+      {external ? (
+        <Badge size="xs">
+          {t(($) => $['external.workflow.task.characterCount'], {
+            ns: 'agentRoster',
+            count: taskLength,
+          })}
+        </Badge>
+      ) : (
+        <div className="rounded-sm border border-divider-regular bg-background-default px-1 system-2xs-regular text-text-tertiary">
+          {taskLength}
+        </div>
+      )}
     </div>
   )
 }
@@ -118,7 +115,9 @@ export function AgentTaskField({
   const docLink = useDocLink()
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = useCallback(() => setIsFocus(true), [])
+  const setBlur = useCallback(() => setIsFocus(false), [])
   const outputEditTrigger = useMemo(
     () =>
       outputEditHandle ? { handle: outputEditHandle, reservedNames: reservedOutputNames } : null,

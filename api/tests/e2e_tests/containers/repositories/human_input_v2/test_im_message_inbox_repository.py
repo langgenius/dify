@@ -48,7 +48,7 @@ def postgres_context(
 ) -> tuple[Engine, IMInboxStorage, sessionmaker[Session]]:
     engine = db_session_with_containers.get_bind()
     assert isinstance(engine, Engine)
-    assert engine.dialect.name == "postgresql"
+    assert engine.dialect.name in {"postgresql", "mysql"}
     session_maker = sessionmaker(bind=engine, expire_on_commit=False)
     return engine, IMInboxStorage(session_maker), session_maker
 

@@ -1,8 +1,8 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
@@ -45,9 +45,9 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
   queryClient.setQueryData(datasetDetailKey, mockDataset)
   return renderWithConsoleQuery(
-    <DatasetDetailContext.Provider value={{ dataset: mockDataset }}>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: mockDataset }}>
       {ui}
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     {
       queryClient,
       systemFeatures: { rbac_enabled: mockIsRbacEnabled },

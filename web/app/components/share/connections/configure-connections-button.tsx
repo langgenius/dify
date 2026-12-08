@@ -2,9 +2,9 @@
 
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { RequiredConnectionService } from './required-services'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { getServiceConnectionStatus } from './connection-status'
 
 type Props = Omit<ButtonProps, 'children' | 'variant'> & {
@@ -33,7 +33,7 @@ export default function ConfigureConnectionsButton({
       <span className="i-ri-link size-4" aria-hidden="true" />
       {t(($) => $['connections.configure.title'], { ns: 'share' })}
       {count > 0 && (
-        <Badge as="span" size="xs" variant="dimm" className="border-text-warning text-text-warning">
+        <Badge size="xs" tone="warning">
           {count}
         </Badge>
       )}

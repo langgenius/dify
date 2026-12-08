@@ -28,6 +28,8 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialWebsiteSourcePreviewPayload,
 )
 
+CREDENTIAL_ID = "00000000-0000-4000-8000-000000000001"
+
 
 def _account() -> Account:
     account = Account(name="KnowledgeFS tester", email="knowledge-fs@example.com")
@@ -48,7 +50,7 @@ def _service(
             encrypted_credentials={},
             user_id="account-1",
         )
-        credential.id = "credential-1"
+        credential.id = CREDENTIAL_ID
         with session_maker.begin() as session:
             session.add(credential)
     return KnowledgeFSInitialSourcePreviewService(session_maker)
@@ -104,7 +106,7 @@ def _payload(kind: str) -> KnowledgeFSInitialSourcePreviewPayload | KnowledgeFSI
     )
     return payload_type.model_validate(
         {
-            "credentialId": "credential-1",
+            "credentialId": CREDENTIAL_ID,
             "datasource": "pages" if kind == "online_document" else "drive",
             "kind": kind,
             "parameters": {},
@@ -319,7 +321,7 @@ def test_preview_crawls_a_website_with_exact_declared_parameters(sqlite_session_
         "tenant_id": "tenant-1",
         "provider": "provider",
         "plugin_id": "langgenius/provider",
-        "credential_id": "credential-1",
+        "credential_id": CREDENTIAL_ID,
     }
     assert runtime.website_crawl_calls == [
         {

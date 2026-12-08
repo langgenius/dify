@@ -1,5 +1,4 @@
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { Node } from 'reactflow'
 import type { ScheduleTriggerNodeType } from '@/app/components/workflow/nodes/trigger-schedule/types'
 import type { WebhookTriggerNodeType } from '@/app/components/workflow/nodes/trigger-webhook/types'
@@ -83,7 +82,7 @@ type ListeningProps = {
   message?: string
 }
 
-const Listening: FC<ListeningProps> = ({ onStop, message }) => {
+const Listening = ({ onStop, message }: ListeningProps) => {
   const { t } = useTranslation(['workflow', 'workflowDebug', 'workflowIntegrations'])
   const store = useStoreApi()
 

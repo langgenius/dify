@@ -14,12 +14,12 @@
       "count": 2
     }
   },
-  "web/app/(auth)/device/components/authorize-account.tsx": {
+  "web/app/(auth)/device/_components/authorize-account.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
-  "web/app/(auth)/device/components/authorize-sso.tsx": {
+  "web/app/(auth)/device/_components/authorize-sso.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -47,32 +47,37 @@
       "count": 1
     }
   },
-  "web/app/(shareLayout)/components/__tests__/account-login-callback.spec.tsx": {
+  "web/app/(webapp)/_components/__tests__/account-login-callback.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/components/authenticated-layout.tsx": {
+  "web/app/(webapp)/_components/authenticated-layout.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/components/splash.tsx": {
+  "web/app/(webapp)/_components/splash.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/webapp-reset-password/check-code/page.tsx": {
+  "web/app/(webapp)/webapp-reset-password/check-code/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
-  "web/app/(shareLayout)/webapp-reset-password/page.tsx": {
+  "web/app/(webapp)/webapp-reset-password/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/(shareLayout)/webapp-signin/check-code/page.tsx": {
+  "web/app/(webapp)/webapp-signin/_components/external-member-sso-auth.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "web/app/(webapp)/webapp-signin/check-code/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -80,17 +85,12 @@
       "count": 1
     }
   },
-  "web/app/(shareLayout)/webapp-signin/components/external-member-sso-auth.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(shareLayout)/webapp-signin/page.tsx": {
+  "web/app/(webapp)/webapp-signin/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/AvatarWithEdit.tsx": {
+  "web/app/account/account-page/AvatarWithEdit.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -98,7 +98,7 @@
       "count": 2
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/index.tsx": {
+  "web/app/account/account-page/personal-access-tokens/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -106,27 +106,27 @@
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/saved-token-form.tsx": {
+  "web/app/account/account-page/personal-access-tokens/saved-token-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/scope-details.tsx": {
+  "web/app/account/account-page/personal-access-tokens/scope-details.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/account-page/personal-access-tokens/token-form.tsx": {
+  "web/app/account/account-page/personal-access-tokens/token-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
-  "web/app/account/(commonLayout)/delete-account/components/feed-back.tsx": {
+  "web/app/account/delete-account/_components/feed-back.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
-  "web/app/account/(commonLayout)/delete-account/index.tsx": {
+  "web/app/account/delete-account/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1301,11 +1301,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-list-item.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-list.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2215,7 +2210,7 @@
   },
   "web/app/components/workflow/nodes/_base/components/add-variable-popup-with-position.tsx": {
     "typescript/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/before-run-form/form-item.tsx": {
@@ -2273,11 +2268,6 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/selector.tsx": {
-    "typescript/no-explicit-any": {
       "count": 1
     }
   },
@@ -3079,19 +3069,11 @@
       "count": 1
     }
   },
-  "web/features/app-creation/template-dialog/categories.tsx": {
-    "typescript/no-redundant-type-constituents": {
-      "count": 5
-    }
-  },
   "web/features/app-creation/template-dialog/template-list.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-redundant-type-constituents": {
       "count": 1
     }
   },
@@ -3130,36 +3112,8 @@
       "count": 3
     }
   },
-  "web/features/dify-builder/__tests__/attachment-lifecycle.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 5
-    }
-  },
-  "web/features/dify-builder/__tests__/flows.spec.tsx": {
-    "typescript/no-base-to-string": {
-      "count": 2
-    },
-    "vitest/no-conditional-expect": {
-      "count": 10
-    }
-  },
-  "web/features/dify-builder/__tests__/retest-canvas.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 12
-    }
-  },
-  "web/features/dify-builder/conversation/test-result/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/editor/__tests__/canvas-navigation-fixture.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/interactions/form/form.tsx": {
-    "typescript/no-base-to-string": {
       "count": 1
     }
   },
@@ -3168,39 +3122,14 @@
       "count": 1
     }
   },
-  "web/features/dify-builder/interactions/optimistic-response.ts": {
-    "typescript/no-base-to-string": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/interactions/resource/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/features/dify-builder/model/use-model.ts": {
-    "typescript/no-base-to-string": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/session/__tests__/attachments.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/dify-builder/session/__tests__/use-session-controller.draft-sync.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
-    }
-  },
   "web/features/dify-builder/session/__tests__/use-session-controller.lifecycle.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 16
-    }
-  },
-  "web/features/dify-builder/session/use-session-stream.ts": {
-    "typescript/prefer-promise-reject-errors": {
-      "count": 1
     }
   },
   "web/features/home/home-content/home-content.tsx": {

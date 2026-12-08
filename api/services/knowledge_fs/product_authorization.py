@@ -6,19 +6,9 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
-import sqlalchemy as sa
-from sqlalchemy.orm import Session
-
 from configs import dify_config
 from core.rbac.entities import RBACResourceScope
-from models.knowledge_fs import (
-    KnowledgeFSControlSpace,
-    KnowledgeFSControlSpacePermission,
-    KnowledgeFSControlSpacePermissionRole,
-    KnowledgeFSControlSpacePermissionStatus,
-    KnowledgeFSControlSpaceState,
-    KnowledgeFSControlSpaceVisibility,
-)
+from models.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from services.enterprise.rbac_service import RBACService
 from services.knowledge_fs.operations import (
     RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
@@ -151,95 +141,6 @@ _ROLE_PERMISSIONS: dict[KnowledgeFSControlSpacePermissionRole, frozenset[Knowled
 }
 
 
-def visible_control_space_statement(*, tenant_id: str, account_id: str) -> sa.Select[tuple[KnowledgeFSControlSpace]]:
-    """Build the SQL lifecycle and visibility filters before pagination or any KFS request."""
-
-    active_permission = sa.exists().where(
-        KnowledgeFSControlSpacePermission.tenant_id == KnowledgeFSControlSpace.tenant_id,
-        KnowledgeFSControlSpacePermission.control_space_id == KnowledgeFSControlSpace.id,
-        KnowledgeFSControlSpacePermission.account_id == account_id,
-        KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
-    )
-    return sa.select(KnowledgeFSControlSpace).where(
-        KnowledgeFSControlSpace.tenant_id == tenant_id,
-        KnowledgeFSControlSpace.state.not_in(
-            (KnowledgeFSControlSpaceState.DELETING, KnowledgeFSControlSpaceState.DELETED)
-        ),
-        sa.or_(
-            KnowledgeFSControlSpace.owner_account_id == account_id,
-            KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
-            sa.and_(
-                KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.PARTIAL_MEMBERS,
-                active_permission,
-            ),
-        ),
-    )
-
-
-def resolve_local_role(
-    session: Session,
-    *,
-    control_space: KnowledgeFSControlSpace,
-    account_id: str,
-) -> KnowledgeFSControlSpacePermissionRole | None:
-    if control_space.owner_account_id == account_id:
-        return KnowledgeFSControlSpacePermissionRole.OWNER
-    # Retain member selections for later sharing without granting access while private.
-    if control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME:
-        return None
-    permission = session.scalar(
-        sa.select(KnowledgeFSControlSpacePermission).where(
-            KnowledgeFSControlSpacePermission.tenant_id == control_space.tenant_id,
-            KnowledgeFSControlSpacePermission.control_space_id == control_space.id,
-            KnowledgeFSControlSpacePermission.account_id == account_id,
-            KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
-        )
-    )
-    if permission is not None:
-        return permission.role
-    if control_space.visibility is KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS:
-        return KnowledgeFSControlSpacePermissionRole.VIEWER
-    return None
-
-
-def resolve_local_roles(
-    session: Session,
-    *,
-    control_spaces: Sequence[KnowledgeFSControlSpace],
-    account_id: str,
-) -> dict[str, KnowledgeFSControlSpacePermissionRole | None]:
-    if not control_spaces:
-        return {}
-    control_space_ids = tuple(control_space.id for control_space in control_spaces)
-    tenant_ids = tuple({control_space.tenant_id for control_space in control_spaces})
-    explicit_roles = {
-        (permission.tenant_id, permission.control_space_id): permission.role
-        for permission in session.scalars(
-            sa.select(KnowledgeFSControlSpacePermission).where(
-                KnowledgeFSControlSpacePermission.tenant_id.in_(tenant_ids),
-                KnowledgeFSControlSpacePermission.control_space_id.in_(control_space_ids),
-                KnowledgeFSControlSpacePermission.account_id == account_id,
-                KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
-            )
-        )
-    }
-    return {
-        control_space.id: (
-            KnowledgeFSControlSpacePermissionRole.OWNER
-            if control_space.owner_account_id == account_id
-            else None
-            if control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
-            else explicit_roles.get((control_space.tenant_id, control_space.id))
-            or (
-                KnowledgeFSControlSpacePermissionRole.VIEWER
-                if control_space.visibility is KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS
-                else None
-            )
-        )
-        for control_space in control_spaces
-    }
-
-
 def local_role_allows(
     role: KnowledgeFSControlSpacePermissionRole | None,
     permission: KnowledgeFSProductPermission,
@@ -268,7 +169,4 @@ __all__ = [
     "KnowledgeFSProductRBACPort",
     "effective_product_permissions",
     "local_role_allows",
-    "resolve_local_role",
-    "resolve_local_roles",
-    "visible_control_space_statement",
 ]

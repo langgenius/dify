@@ -1,10 +1,10 @@
 'use client'
 
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { defaultRateLimit, useQueryStates } from 'nuqs'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { useDocLink } from '@/context/i18n'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { DifyRoster } from './dify-roster'
@@ -78,13 +78,7 @@ export default function RosterPage() {
           </TabsTab>
           <TabsTab value="external" className="gap-1 py-2 text-[13px]/4 uppercase">
             {t(($) => $['roster.tabs.external'])}
-            <Badge
-              as="span"
-              size="xs"
-              variant="dimm"
-              text={t(($) => $['menus.status'], { ns: 'navigation' })}
-              className="shrink-0"
-            />
+            <Badge size="xs">{t(($) => $['menus.status'], { ns: 'navigation' })}</Badge>
           </TabsTab>
           <TabsIndicator />
         </TabsList>
