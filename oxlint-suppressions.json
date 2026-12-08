@@ -5861,11 +5861,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/external-agent/overview/test-run/use-test-run.ts": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/external-agent/workflow-preview/__tests__/preview-browser-canvas.tsx": {
     "react/hooks": {
       "count": 1
