@@ -1,11 +1,11 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
+import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { SchemaRoot } from '../../../types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CompletionParams, Model } from '@/types/app'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAutoGenModel } from '@/app/components/app/configuration/config/auto-gen-model-storage'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -48,7 +48,7 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
-  const resolvedModel = React.useMemo<Model>(() => {
+  const resolvedModel = useMemo<Model>(() => {
     if (model) return model
 
     if (!defaultModel) return createEmptyModel()
@@ -64,7 +64,7 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
   const { emit } = useMittContext()
 
   const handleTrigger = useCallback(
-    (e: React.MouseEvent<HTMLElement, MouseEvent>) => {
+    (e: ReactMouseEvent<HTMLElement, MouseEvent>) => {
       e.stopPropagation()
       if (advancedEditing || isAddingNewField) emit('quitEditing', {})
     },

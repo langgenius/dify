@@ -2,7 +2,7 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { expectA11yThemes } from '../../internal/a11y-test'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button, buttonVariants } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement

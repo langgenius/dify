@@ -260,25 +260,27 @@ describe('Builder draft preparation', () => {
           store.set(difyBuilderActiveSessionIdAtom, replacement.session_id)
         })
       }
+      const snapshot: SessionView = {
+        ...waiting,
+        version: 3,
+        app_revision: { current: 'saved-revision', conflicted: true },
+        actions:
+          boundary === 'removed choice'
+            ? []
+            : boundary === 'changed choice'
+              ? [{ ...restartAction, payload: { recovery_id: 'replacement' } }]
+              : waiting.actions,
+      }
       await act(async () => {
-        releaseRead({
-          ...waiting,
-          version: 3,
-          app_revision: { current: 'saved-revision', conflicted: true },
-          actions:
-            boundary === 'removed choice'
-              ? []
-              : boundary === 'changed choice'
-                ? [{ ...restartAction, payload: { recovery_id: 'replacement' } }]
-                : waiting.actions,
-        })
+        releaseRead(snapshot)
         expect(await request).toBe(false)
       })
       expect(clientMocks.action).not.toHaveBeenCalled()
       expect(store.get(difyBuilderSessionBusyAtom)).toBe(false)
       expect(result.current.getTrace().entries.filter((entry) => entry.dir === 'out')).toEqual([])
-      if (boundary === 'session switch')
-        expect(store.get(difyBuilderSessionViewAtom)).toEqual(replacement)
+      expect(store.get(difyBuilderSessionViewAtom)).toEqual(
+        boundary === 'session switch' ? replacement : snapshot,
+      )
     },
   )
 
@@ -343,13 +345,13 @@ describe('Builder draft preparation', () => {
   )
 
   it.each([
-    ['save', 'abort'],
-    ['read', 'abort'],
-    ['save', 'switch'],
-    ['read', 'switch'],
+    { boundary: 'save', transition: 'abort', expectedReads: 0 },
+    { boundary: 'read', transition: 'abort', expectedReads: 1 },
+    { boundary: 'save', transition: 'switch', expectedReads: 0 },
+    { boundary: 'read', transition: 'switch', expectedReads: 1 },
   ] as const)(
-    'does not post recovery after a session %s boundary and %s',
-    async (boundary, transition) => {
+    'does not post recovery after a session $boundary boundary and $transition',
+    async ({ boundary, transition, expectedReads }) => {
       let releaseSave!: () => void
       let releaseRead!: (snapshot: SessionView) => void
       const prepare = vi.fn(() =>
@@ -376,7 +378,7 @@ describe('Builder draft preparation', () => {
       act(() => {
         request = result.current.runAction('recovery_continue')
       })
-      if (boundary === 'read') await waitFor(() => expect(clientMocks.get).toHaveBeenCalledOnce())
+      await waitFor(() => expect(clientMocks.get).toHaveBeenCalledTimes(expectedReads))
       act(() => {
         if (transition === 'abort') result.current.reset()
         else {
@@ -390,7 +392,7 @@ describe('Builder draft preparation', () => {
         expect(await request).toBe(false)
       })
       expect(clientMocks.action).not.toHaveBeenCalled()
-      if (boundary === 'save') expect(clientMocks.get).not.toHaveBeenCalled()
+      expect(clientMocks.get).toHaveBeenCalledTimes(expectedReads)
       expect(store.get(difyBuilderSessionViewAtom)).toEqual(
         transition === 'abort' ? null : replacement,
       )

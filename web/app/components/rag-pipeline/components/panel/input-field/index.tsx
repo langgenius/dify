@@ -1,14 +1,28 @@
+import type { PopoverChangeEventDetails, PopoverPositionerProps } from '@langgenius/dify-ui/popover'
+import type { InputFieldEditorProps } from './editor'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
 import type { InputVar, RAGPipelineVariables } from '@/models/pipeline'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import {
+  Popover,
+  PopoverClose,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiEyeLine } from '@remixicon/react'
-import { memo, useCallback, useId, useMemo, useRef } from 'react'
+import dynamic from 'next/dynamic'
+import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNodes } from 'reactflow'
+import { useNodes, useStore as useReactFlowStore } from 'reactflow'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -19,13 +33,35 @@ import FooterTip from './footer-tip'
 import Datasource from './label-right-content/datasource'
 import GlobalInputs from './label-right-content/global-inputs'
 
+const InputFieldEditorPanel = dynamic(() => import('./editor'), {
+  ssr: false,
+})
+const PreviewPanel = dynamic(() => import('./preview'), {
+  ssr: false,
+})
+
+const OVERLAY_COLLISION_AVOIDANCE = {
+  side: 'flip',
+  align: 'shift',
+  fallbackAxisSide: 'none',
+} as const satisfies PopoverPositionerProps['collisionAvoidance']
+
 const InputFieldPanel = () => {
+  const panelTitleId = useId()
   const uniqueInputsLabelId = useId()
+  const panelRef = useRef<HTMLElement>(null)
 
   const { t } = useTranslation(['common', 'datasetPipeline'])
+  const direction = useDirection()
+  const canvas = useReactFlowStore((s) => s.domNode)
   const nodes = useNodes<DataSourceNodeType>()
-  const { closeAllInputFieldPanels, toggleInputFieldPreviewPanel, isPreviewing, isEditing } =
-    useInputFieldPanel()
+  const { closeAllInputFieldPanels, isPreviewing, isEditing } = useInputFieldPanel()
+  const setShowInputFieldPreviewPanel = useStore((s) => s.setShowInputFieldPreviewPanel)
+  const inputFieldEditPanelProps = useStore((s) => s.inputFieldEditPanelProps)
+  const [shownEditorProps, setShownEditorProps] = useState<InputFieldEditorProps | null>(null)
+  if (inputFieldEditPanelProps && inputFieldEditPanelProps !== shownEditorProps)
+    setShownEditorProps(inputFieldEditPanelProps)
+
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const shouldIgnoreInputFieldChange = !canEdit || isPreviewing
   const isReadonly = shouldIgnoreInputFieldChange || isEditing
@@ -41,7 +77,7 @@ const InputFieldPanel = () => {
     })
     return inputFieldsMap
   }
-  const inputFieldsMap = useRef(getInputFieldsMap())
+  const inputFieldsMapRef = useRef(getInputFieldsMap())
 
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
 
@@ -61,11 +97,11 @@ const InputFieldPanel = () => {
     async (key: string, value: InputVar[]) => {
       if (shouldIgnoreInputFieldChange) return
 
-      inputFieldsMap.current[key] = value
+      inputFieldsMapRef.current[key] = value
       const datasourceNodeInputFields: RAGPipelineVariables = []
       const globalInputFields: RAGPipelineVariables = []
-      Object.keys(inputFieldsMap.current).forEach((key) => {
-        const inputFields = inputFieldsMap.current[key]
+      Object.keys(inputFieldsMapRef.current).forEach((key) => {
+        const inputFields = inputFieldsMapRef.current[key]
         inputFields!.forEach((inputField) => {
           if (key === 'shared') {
             globalInputFields.push({
@@ -88,44 +124,165 @@ const InputFieldPanel = () => {
     [shouldIgnoreInputFieldChange, setRagPipelineVariables, handleSyncWorkflowDraft],
   )
 
-  const closePanel = useCallback(() => {
-    closeAllInputFieldPanels()
-  }, [closeAllInputFieldPanels])
+  const handlePreviewOpenChange = useCallback(
+    (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
+      if (
+        !nextOpen &&
+        (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
+      ) {
+        eventDetails.cancel()
+        return
+      }
+      setShowInputFieldPreviewPanel?.(nextOpen)
+    },
+    [setShowInputFieldPreviewPanel],
+  )
 
-  const togglePreviewPanel = useCallback(() => {
-    toggleInputFieldPreviewPanel()
-  }, [toggleInputFieldPreviewPanel])
+  const handleEditorOpenChange = useCallback(
+    (nextOpen: boolean, eventDetails: PopoverChangeEventDetails) => {
+      if (
+        !nextOpen &&
+        (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
+      ) {
+        eventDetails.cancel()
+        return
+      }
+      if (!nextOpen) inputFieldEditPanelProps?.onClose()
+    },
+    [inputFieldEditPanelProps],
+  )
+
+  const handleEditorOpenChangeComplete = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen || isEditing) return
+      setShownEditorProps(null)
+    },
+    [isEditing],
+  )
+
+  const startCollisionPadding = 56
+  const endCollisionPadding = 4
+  const horizontalCollisionPadding = {
+    left: direction === 'rtl' ? endCollisionPadding : startCollisionPadding,
+    right: direction === 'rtl' ? startCollisionPadding : endCollisionPadding,
+  }
+  const sharedPositionerProps = {
+    anchor: panelRef,
+    side: 'inline-start',
+    align: 'start',
+    sideOffset: 4,
+    collisionBoundary: canvas ?? 'clipping-ancestors',
+    collisionAvoidance: OVERLAY_COLLISION_AVOIDANCE,
+  } as const satisfies PopoverPositionerProps
 
   const allVariableNames = useMemo(() => {
     return ragPipelineVariables?.map((variable) => variable.variable) || []
   }, [ragPipelineVariables])
 
   return (
-    <div className="me-1 flex h-full w-100 flex-col rounded-2xl border-y-[0.5px] border-s-[0.5px] border-components-panel-border bg-components-panel-bg-alt shadow-xl shadow-shadow-shadow-5">
+    <section
+      ref={panelRef}
+      aria-labelledby={panelTitleId}
+      className="me-1 flex h-full w-100 flex-col rounded-2xl border-y-[0.5px] border-s-[0.5px] border-components-panel-border bg-components-panel-bg-alt shadow-xl shadow-shadow-shadow-5"
+    >
       <div className="flex shrink-0 items-center p-4 pb-0">
-        <div className="grow system-xl-semibold text-text-primary">
+        <div id={panelTitleId} className="grow system-xl-semibold text-text-primary">
           {t(($) => $['inputFieldPanel.title'], { ns: 'datasetPipeline' })}
         </div>
-        <Button
-          variant="ghost"
-          size="small"
-          className={cn('shrink-0', isPreviewing && 'bg-state-accent-active text-text-accent')}
-          onClick={togglePreviewPanel}
-          disabled={isEditing}
-        >
-          <RiEyeLine className="size-3.5" />
-          <span>{t(($) => $['operations.preview'], { ns: 'datasetPipeline' })}</span>
-        </Button>
+        <Popover open={isPreviewing} modal={false} onOpenChange={handlePreviewOpenChange}>
+          <PopoverTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="small"
+                className={cn(
+                  'shrink-0',
+                  isPreviewing && 'bg-state-accent-active text-text-accent',
+                )}
+                disabled={isEditing}
+              />
+            }
+          >
+            <span aria-hidden className="i-ri-eye-line size-3.5" />
+            <span>{t(($) => $['operations.preview'], { ns: 'datasetPipeline' })}</span>
+          </PopoverTrigger>
+          <PopoverPortal>
+            <PopoverPositioner
+              {...sharedPositionerProps}
+              collisionPadding={{ ...horizontalCollisionPadding, top: 56, bottom: 4 }}
+            >
+              <PopoverPopup className="flex h-(--anchor-height) max-h-(--available-height) w-120 max-w-(--available-width) flex-col overflow-y-auto overscroll-contain rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl shadow-shadow-shadow-5">
+                <div className="flex items-center gap-x-2 px-4 pt-1">
+                  <div className="grow py-1">
+                    <PopoverTitle className="inline-flex">
+                      <Badge tone="accent">
+                        {t(($) => $['operations.preview'], { ns: 'datasetPipeline' })}
+                      </Badge>
+                    </PopoverTitle>
+                  </div>
+                  <PopoverClose
+                    render={
+                      <IconButton
+                        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                        size="md"
+                      >
+                        <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
+                      </IconButton>
+                    }
+                  />
+                </div>
+                <PreviewPanel />
+              </PopoverPopup>
+            </PopoverPositioner>
+          </PopoverPortal>
+        </Popover>
         <Separator decorative orientation="vertical" className="mx-1 h-3" />
-        <button
-          type="button"
+        <IconButton
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="flex size-6 shrink-0 items-center justify-center p-0.5"
-          onClick={closePanel}
+          size="md"
+          onClick={closeAllInputFieldPanels}
         >
-          <RiCloseLine className="size-4 text-text-tertiary" />
-        </button>
+          <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
+        </IconButton>
       </div>
+      <Popover
+        open={isEditing}
+        modal={false}
+        onOpenChange={handleEditorOpenChange}
+        onOpenChangeComplete={handleEditorOpenChangeComplete}
+      >
+        <PopoverPortal>
+          <PopoverPositioner
+            {...sharedPositionerProps}
+            collisionPadding={{ ...horizontalCollisionPadding, top: 56, bottom: 48 }}
+          >
+            <PopoverPopup className="flex h-fit max-h-(--available-height) w-100 max-w-(--available-width) flex-col overflow-y-auto overscroll-contain rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9">
+              {shownEditorProps ? (
+                <>
+                  <div className="flex items-center justify-between gap-2 ps-4 pe-2.5 pt-2.5 pb-1">
+                    <PopoverTitle className="system-xl-semibold text-text-primary">
+                      {shownEditorProps.initialData
+                        ? t(($) => $['inputFieldPanel.editInputField'], { ns: 'datasetPipeline' })
+                        : t(($) => $['inputFieldPanel.addInputField'], { ns: 'datasetPipeline' })}
+                    </PopoverTitle>
+                    <PopoverClose
+                      render={
+                        <IconButton
+                          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                          size="lg"
+                        >
+                          <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
+                        </IconButton>
+                      }
+                    />
+                  </div>
+                  <InputFieldEditorPanel {...shownEditorProps} />
+                </>
+              ) : null}
+            </PopoverPopup>
+          </PopoverPositioner>
+        </PopoverPortal>
+      </Popover>
       <div className="shrink-0 px-4 pt-1 pb-2 system-sm-regular text-text-tertiary">
         {t(($) => $['inputFieldPanel.description'], { ns: 'datasetPipeline' })}
       </div>
@@ -147,7 +304,7 @@ const InputFieldPanel = () => {
         </div>
         <div className="flex flex-col gap-y-1 py-1">
           {Object.keys(datasourceNodeDataMap).map((key) => {
-            const inputFields = inputFieldsMap.current[key] || []
+            const inputFields = inputFieldsMapRef.current[key] || []
             return (
               <FieldList
                 key={key}
@@ -166,7 +323,7 @@ const InputFieldPanel = () => {
         <FieldList
           nodeId="shared"
           LabelRightContent={<GlobalInputs />}
-          inputFields={inputFieldsMap.current.shared || []}
+          inputFields={inputFieldsMapRef.current.shared || []}
           readonly={isReadonly}
           labelClassName="pt-2 pb-1"
           handleInputFieldsChange={updateInputFields}
@@ -174,7 +331,7 @@ const InputFieldPanel = () => {
         />
       </div>
       <FooterTip />
-    </div>
+    </section>
   )
 }
 

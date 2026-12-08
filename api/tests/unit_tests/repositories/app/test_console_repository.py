@@ -418,6 +418,47 @@ def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
     assert page.total == 1
 
 
+@pytest.mark.parametrize("params_type", [AppListParams, StarredAppListParams])
+def test_publish_status_filters_versioned_apps_by_existing_snapshot(
+    repository: ConsoleAppRepository, sqlite_session: Session, params_type: type[AppListParams | StarredAppListParams]
+) -> None:
+    published = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Published")
+    draft_only = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Draft only")
+    missing_snapshot = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, workflow_id=str(uuid4()))
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
+    channel = persist_app(sqlite_session, mode=AppMode.CHANNEL, name="Channel")
+    for app in (published, draft_only, missing_snapshot, chat, channel):
+        repository.star_app(app=app, account_id=ACTOR, session=sqlite_session)
+    workflow = Workflow(
+        id=str(uuid4()),
+        tenant_id=WORKSPACE,
+        app_id=published.id,
+        type=WorkflowType.WORKFLOW,
+        version="2026-11-06 00:00:00",
+        graph=json.dumps({"nodes": [], "edges": []}),
+        _features="{}",
+        created_by=ACTOR,
+    )
+    sqlite_session.add(workflow)
+    published.workflow_id = workflow.id
+    sqlite_session.commit()
+
+    published_page = repository.list_apps(CONTEXT, params_type(published=True))
+    draft_page = repository.list_apps(CONTEXT, params_type(published=False))
+
+    assert [app.id for app in published_page.data] == [published.id]
+    assert {app.id for app in draft_page.data} == {draft_only.id, missing_snapshot.id}
+    assert published_page.total == 1
+    assert draft_page.total == 2
+
+    channel_page = repository.list_apps(CONTEXT, params_type(mode="channel"))
+    assert [app.id for app in channel_page.data] == [channel.id]
+    for status in (True, False):
+        filtered_channel_page = repository.list_apps(CONTEXT, params_type(mode="channel", published=status))
+        assert filtered_channel_page.data == []
+        assert filtered_channel_page.total == 0
+
+
 def test_trace_settings_default(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
     app = persist_app(sqlite_session)
     assert repository.get_trace(CONTEXT, app.id) == AppTraceSettings()

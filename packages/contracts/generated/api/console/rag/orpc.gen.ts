@@ -5,7 +5,6 @@ import * as z from 'zod'
 import {
   zConflictError,
   zDatasetConcurrentUpdateError,
-  zDatasetNameDuplicateError,
   zDraftWorkflowNotExistError,
   zDraftWorkflowNotSyncError,
   zPipelineNotFoundError,
@@ -208,7 +207,6 @@ export const post2 = oc
   })
   .input(z.object({ body: zPostRagPipelineDatasetBody }))
   .output(zPostRagPipelineDatasetResponse)
-  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const dataset = {
   post: post2,
@@ -367,6 +365,7 @@ export const post6 = oc
   })
   .input(z.object({ params: zPostRagPipelinesTransformDatasetsByDatasetIdPath }))
   .output(zPostRagPipelinesTransformDatasetsByDatasetIdResponse)
+  .errors({ dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError } })
 
 export const byDatasetId = {
   post: post6,
@@ -396,7 +395,10 @@ export const post7 = oc
     }),
   )
   .output(zPostRagPipelinesByPipelineIdCustomizedPublishResponse)
-  .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
+  .errors({
+    dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
+    pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+  })
 
 export const publish = {
   post: post7,

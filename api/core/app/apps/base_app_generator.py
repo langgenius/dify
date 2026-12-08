@@ -360,8 +360,9 @@ class BaseAppGenerator:
         account: Account | EndUser,
         *,
         tenant_id: str,
+        write_draft_variables: bool = True,
     ) -> DraftVariableSaverFactory:
-        if invoke_from == InvokeFrom.DEBUGGER:
+        if write_draft_variables and invoke_from == InvokeFrom.DEBUGGER:
             assert isinstance(account, Account)
 
             def draft_var_saver_factory(

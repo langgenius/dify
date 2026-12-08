@@ -291,6 +291,8 @@
   "structOutput.structuredTip": "Strukturirani izhodi so funkcija, ki zagotavlja, da bo model vedno generiral odgovore, ki se držijo vašega posredovanega JSON sheme.",
   "studio.allApps": "Vse aplikacije",
   "studio.filters.creators": "Ustvarjalci",
+  "studio.filters.publishStatus": "Status objave",
+  "studio.filters.publishStatusScope": "Samo za delovne tokove in chatflow",
   "studio.filters.reset": "Ponastavi",
   "studio.filters.searchCreators": "Išči ustvarjalca ...",
   "studio.filters.types": "Vrste",

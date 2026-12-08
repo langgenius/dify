@@ -17,11 +17,13 @@ from werkzeug.test import TestResponse
 import controllers.console.wraps as console_wraps
 from controllers.console.app import message as controller
 from enums import DeploymentEdition
+from extensions.application_services.agent import build_agent_app_repository
 from extensions.application_services.app import AppServices, build_app_services
 from extensions.application_services.rbac import RBACServices
 from extensions.ext_application_services import _build_oauth_server_service
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs import login
 from libs.external_api import ExternalApi
@@ -48,7 +50,7 @@ from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfi
 from repositories.message_repository import MessageRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from services.agent.agent_app_service import AgentAppAccessService
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.app_tracing_config_service import AppTracingConfigService
 from services.entities.message_entities import MessageAccount
 from services.evaluation_service import EvaluationService
@@ -185,11 +187,12 @@ def harness(
     )
     redis = RedisClientWrapper()
     agent_package_exporter = RosterAgentPackageExporter(
-        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
     )
     app_services = build_app_services(
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),

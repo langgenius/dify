@@ -113,10 +113,12 @@ def lock_and_validate_owned_upload_files_in_session(
     *,
     tenant_id: str,
     upload_file_ids: Sequence[str],
+    optional_ids: Sequence[str] = (),
 ) -> dict[str, UploadFile]:
     """Take shared locks before a business owner attaches tenant files.
 
-    Every plain id must be a file of ``tenant_id``; otherwise
+    Optional ids lock portable assets only when present in the workspace.
+    Every plain id in upload_file_ids must be a file of ``tenant_id``; otherwise
     ``UploadFileReferenceNotFoundError`` is raised. ``TextLinkedUploadFileId``
     values come from links in free text, which may name another workspace's or
     a deleted file: those are locked when the tenant owns them and are otherwise
@@ -128,7 +130,7 @@ def lock_and_validate_owned_upload_files_in_session(
     if invalid_ids:
         raise UploadFileReferenceNotFoundError(invalid_ids)
     required_ids = {str(file_id) for file_id in upload_file_ids if not isinstance(file_id, TextLinkedUploadFileId)}
-    ids = tuple(sorted({str(file_id) for file_id in upload_file_ids}))
+    ids = tuple(sorted({str(file_id) for file_id in upload_file_ids}.union(optional_ids)))
     if not ids:
         return {}
     files = session.scalars(

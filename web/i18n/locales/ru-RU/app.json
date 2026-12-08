@@ -291,6 +291,8 @@
   "structOutput.structuredTip": "Структурированные выходные данные — это функция, которая гарантирует, что модель всегда будет генерировать ответы, соответствующие вашей предоставленной JSON-схеме.",
   "studio.allApps": "Все приложения",
   "studio.filters.creators": "Создатели",
+  "studio.filters.publishStatus": "Статус публикации",
+  "studio.filters.publishStatusScope": "Только для workflow и chatflow",
   "studio.filters.reset": "Перезагрузить",
   "studio.filters.searchCreators": "Создатель поиска...",
   "studio.filters.types": "Типы",

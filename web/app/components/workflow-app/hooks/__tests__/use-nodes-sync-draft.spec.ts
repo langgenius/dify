@@ -9,7 +9,6 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -512,7 +511,6 @@ describe('useNodesSyncDraft', () => {
                     agent_task: externalAgentData.agent_task,
                     agent_declared_outputs: externalAgentData.agent_declared_outputs,
                     external_wait: externalAgentData.external_wait,
-                    error_strategy: ErrorHandleTypeEnum.failBranch,
                   }),
                 }),
               ],
@@ -523,6 +521,7 @@ describe('useNodesSyncDraft', () => {
       )
       const savedNode = mockSyncWorkflowDraft.mock.lastCall![0].params.graph.nodes[1]
       expect(savedNode.data).not.toHaveProperty('_isTempNode')
+      expect(savedNode.data).not.toHaveProperty('error_strategy')
     })
 
     it('keeps pending inline Agent v2 nodes in draft without incomplete bindings', async () => {

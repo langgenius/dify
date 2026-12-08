@@ -485,6 +485,20 @@ class TestWorkspaceRepositoryCases:
         return WorkspaceRepository(sqlite_session_factory)
 
     @staticmethod
+    @pytest.mark.parametrize(
+        ("status", "expected_role"),
+        [(AccountStatus.ACTIVE, TenantAccountRole.EDITOR), (AccountStatus.BANNED, None)],
+    )
+    def test_active_member_role_requires_active_account_and_open_workspace_membership(
+        sqlite_session_factory: sessionmaker[Session], status: AccountStatus, expected_role: TenantAccountRole | None
+    ) -> None:
+        repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, status)
+
+        assert repository.active_member_role("w-old", "member") == expected_role
+        assert repository.active_member_role("w-archived", "member") is None
+        assert repository.active_member_role("w-other", "member") is None
+
+    @staticmethod
     def test_member_workspace_ids_are_the_admitted_workspaces_oldest_first(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
