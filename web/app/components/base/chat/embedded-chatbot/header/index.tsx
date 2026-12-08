@@ -178,8 +178,11 @@ const Header = ({
 
   return (
     <div
-      className={cn('flex h-14 shrink-0 items-center justify-between rounded-t-2xl px-3')}
-      style={CssTransform(theme?.headerBorderBottomStyle ?? '')}
+      className="flex h-14 shrink-0 items-center justify-between px-3"
+      style={{
+        ...CssTransform(theme?.backgroundHeaderColorStyle ?? ''),
+        ...CssTransform(theme?.headerBorderBottomStyle ?? ''),
+      }}
     >
       <div className="flex grow items-center space-x-3">
         {customerIcon}
