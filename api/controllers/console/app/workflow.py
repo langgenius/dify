@@ -102,6 +102,7 @@ from services.errors.evaluation import (
 )
 from services.errors.llm import InvokeRateLimitError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
+from services.external_agents.workflow_portability import has_bound_external_node
 from services.trigger.debug_service import TriggerDebugEvent
 from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
@@ -314,6 +315,10 @@ class WorkflowPublishResponse(ResponseModel):
     )
 
 
+class AppWorkflowPublishResponse(WorkflowPublishResponse):
+    has_external_agent: bool
+
+
 class WorkflowKindConvertResponse(ResponseModel):
     result: str
     workflow_id: str
@@ -417,6 +422,7 @@ register_response_schema_models(
     WorkflowOnlineUsersByApp,
     WorkflowOnlineUsersResponse,
     WorkflowPublishResponse,
+    AppWorkflowPublishResponse,
     WorkflowKindConvertResponse,
     SyncDraftWorkflowResponse,
     WorkflowRestoreResponse,
@@ -1202,7 +1208,7 @@ class PublishedWorkflowApi(Resource):
 
     @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
-    @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
+    @console_ns.response(200, "Workflow published successfully", console_ns.models[AppWorkflowPublishResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -1246,11 +1252,13 @@ class PublishedWorkflowApi(Resource):
 
             workflow_created_at = TimestampField().format(workflow.created_at)
             graph_text = workflow.graph
+            has_external_agent = has_bound_external_node(workflow.graph_dict)
 
         warning = advisory_variable_reference_warning(graph_text)
         payload: dict[str, object] = {
             "result": "success",
             "created_at": workflow_created_at,
+            "has_external_agent": has_external_agent,
         }
         if warning:
             payload["warning"] = warning
@@ -1267,7 +1275,7 @@ class EvaluationPublishedWorkflowApi(Resource):
     @console_ns.response(
         200,
         "Evaluation workflow published successfully",
-        console_ns.models[WorkflowPublishResponse.__name__],
+        console_ns.models[AppWorkflowPublishResponse.__name__],
     )
     @evaluation_edition_required
     @setup_required
@@ -1281,7 +1289,7 @@ class EvaluationPublishedWorkflowApi(Resource):
     def post(self, args: PublishWorkflowPayload, current_user: Account, app_model: App):
         workflow_service = WorkflowService()
         try:
-            created_at = workflow_service.publish_evaluation_workflow_for_app(
+            created_at, has_external_agent = workflow_service.publish_evaluation_workflow_for_app(
                 app_model=app_model,
                 account=current_user,
                 marked_name=args.marked_name or "",
@@ -1296,8 +1304,12 @@ class EvaluationPublishedWorkflowApi(Resource):
         except EvaluationEntitlementUnavailableError as exc:
             raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
 
-        response = {"result": "success", "created_at": TimestampField().format(created_at)}
-        return dump_response(WorkflowPublishResponse, response)
+        response = {
+            "result": "success",
+            "created_at": TimestampField().format(created_at),
+            "has_external_agent": has_external_agent,
+        }
+        return dump_response(AppWorkflowPublishResponse, response)
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/convert-type")

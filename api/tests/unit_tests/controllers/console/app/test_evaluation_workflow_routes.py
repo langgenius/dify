@@ -36,9 +36,9 @@ def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestam
     target_app = make_app(mode=AppMode.WORKFLOW)
     calls: list[dict[str, object]] = []
 
-    def publish(**kwargs: object) -> datetime:
+    def publish(**kwargs: object) -> tuple[datetime, bool]:
         calls.append(kwargs)
-        return datetime(2026, 11, 13)
+        return datetime(2026, 11, 13), True
 
     monkeypatch.setattr(service, "publish_evaluation_workflow_for_app", publish)
     api = workflow_module.EvaluationPublishedWorkflowApi()
@@ -60,6 +60,7 @@ def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestam
     ]
     assert response["result"] == "success"
     assert isinstance(response["created_at"], int)
+    assert response["has_external_agent"] is True
 
 
 def test_publish_evaluation_workflow_route_rejects_invalid_draft(

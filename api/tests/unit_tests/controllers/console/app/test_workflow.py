@@ -161,7 +161,8 @@ def _make_workflow(**overrides) -> Workflow:
 
 
 @pytest.mark.parametrize(
-    "advisory", ["clean", "warning", "checker-error", "formatter-error", "empty", "non-object", "invalid-json"]
+    "advisory",
+    ["clean", "warning", "checker-error", "formatter-error", "empty", "non-object", "invalid-json", "bound-agent"],
 )
 def test_publish_workflow_returns_success(
     app: Flask,
@@ -189,8 +190,28 @@ def test_publish_workflow_returns_success(
             {"source": "branch", "target": "consumer", "sourceHandle": "false"},
         ],
     }
+    if advisory == "bound-agent":
+        graph = {
+            "nodes": [
+                {
+                    "id": "external",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "agent_node_kind": "external_a2a",
+                        "agent_binding": {
+                            "binding_type": "roster_agent",
+                            "agent_id": "agent-1",
+                            "binding_epoch": "binding-1",
+                        },
+                    },
+                }
+            ],
+            "edges": [],
+        }
     workflow = SimpleNamespace(
         id="published-workflow",
+        graph_dict=graph,
         created_at=datetime(2026, 8, 17, 12, 0, 0),
         graph={"clean": "{}", "empty": None, "non-object": "[]", "invalid-json": "{"}.get(advisory, json.dumps(graph)),
     )
@@ -222,6 +243,7 @@ def test_publish_workflow_returns_success(
     assert persisted_app.workflow_id == workflow.id
     assert persisted_app.updated_by == current_user.id
     assert isinstance(response["created_at"], int)
+    assert response["has_external_agent"] is (advisory == "bound-agent")
     if advisory == "warning":
         assert "Consumer" in response["warning"]
         assert "Producer" in response["warning"]

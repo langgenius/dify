@@ -29,6 +29,16 @@ def iter_external_nodes(graph: Mapping[str, Any]) -> Iterator[tuple[str, dict[st
             yield identifier, node["data"]
 
 
+def has_bound_external_node(graph: Mapping[str, Any]) -> bool:
+    """Check whether a validated graph has an External Agent with a persisted binding."""
+    return any(
+        isinstance(binding := data.get("agent_binding"), Mapping)
+        and bool(binding.get("agent_id"))
+        and bool(binding.get("binding_epoch"))
+        for _, data in iter_external_nodes(graph)
+    )
+
+
 def reference_value(*, workspace_id: str, agent_id: str, name: str) -> JsonObject:
     return ExternalReference(workspace_id=workspace_id, agent_id=agent_id, display_name=name).model_dump(mode="json")
 

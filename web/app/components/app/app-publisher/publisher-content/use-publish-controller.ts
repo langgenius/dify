@@ -87,7 +87,7 @@ export function usePublishController({
     params?: AppPublisherPublishParams,
     options?: AppPublisherPublishOptions,
   ) {
-    await publishHandler?.(params, options)
+    const publication = await publishHandler?.(params, options)
     setPublished(true)
 
     const socket = appId ? webSocketClient.getSocket(appId) : null
@@ -110,6 +110,14 @@ export function usePublishController({
       action_mode: 'app',
       app_id: appId,
       app_name: appName,
+      ...(isWorkflowApp && {
+        app_mode: appMode === 'advanced-chat' ? 'chatflow' : 'workflow',
+        has_external_agent:
+          typeof publication === 'object' &&
+          publication !== null &&
+          'has_external_agent' in publication &&
+          publication.has_external_agent === true,
+      }),
     })
   }
 
