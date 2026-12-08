@@ -19,6 +19,7 @@ JINA = WebsiteCrawlProvider.JINA_READER
 CRAWL_URL = "https://adaptivecrawl-kir3wx7b3a-uc.a.run.app"
 STATUS_URL = "https://adaptivecrawlstatus-kir3wx7b3a-uc.a.run.app"
 CREDENTIAL = ProviderCredential(provider=JINA, api_key="jina-key", base_url=None, instance_id=JINA.instance_id())
+SINGLE_PAGE_FALLBACK = "Jina Reader failed to crawl the page."
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
@@ -78,16 +79,56 @@ def test_a_sub_page_crawl_creates_an_adaptive_crawl_job() -> None:
 
 
 @pytest.mark.parametrize(
-    ("options", "message"),
-    [(CrawlOptions(), "Failed to crawl:"), (CrawlOptions(crawl_sub_pages=True), "Failed to crawl")],
+    ("response", "message"),
+    [
+        pytest.param(
+            httpx.Response(
+                401,
+                json={
+                    "code": 401,
+                    "message": "Invalid API key, please get a new one from https://jina.ai",
+                    "readableMessage": "verbose detail",
+                },
+            ),
+            "Invalid API key, please get a new one from https://jina.ai",
+            id="upstream-message",
+        ),
+        pytest.param(httpx.Response(200, json={"code": 402, "message": " no credit "}), "no credit", id="trimmed"),
+        pytest.param(httpx.Response(500, json={"code": 500, "message": "x" * 256}), "x" * 256, id="length-limit"),
+        pytest.param(httpx.Response(500, json={"code": 500}), SINGLE_PAGE_FALLBACK, id="missing-message"),
+        pytest.param(
+            httpx.Response(500, json={"code": 500, "message": "  "}), SINGLE_PAGE_FALLBACK, id="blank-message"
+        ),
+        pytest.param(
+            httpx.Response(500, json={"code": 500, "message": 500}), SINGLE_PAGE_FALLBACK, id="non-text-message"
+        ),
+        pytest.param(
+            httpx.Response(500, json={"code": 500, "message": "Error\nTraceback: private details"}),
+            SINGLE_PAGE_FALLBACK,
+            id="multiline-message",
+        ),
+        pytest.param(
+            httpx.Response(500, json={"code": 500, "message": "x" * 257}), SINGLE_PAGE_FALLBACK, id="long-message"
+        ),
+        pytest.param(httpx.Response(502, text="<html>private details</html>"), SINGLE_PAGE_FALLBACK, id="invalid-json"),
+        pytest.param(httpx.Response(502), SINGLE_PAGE_FALLBACK, id="empty-body"),
+        pytest.param(httpx.Response(500, json=[]), SINGLE_PAGE_FALLBACK, id="non-object-json"),
+    ],
 )
-def test_reports_a_rejection(options: CrawlOptions, message: str) -> None:
+def test_reports_a_single_page_rejection(response: httpx.Response, message: str) -> None:
     with pytest.raises(WebsiteCrawlProviderAnswerError) as raised:
-        _gateway(lambda _: httpx.Response(200, json={"code": 402, "message": "no credit"})).start_crawl(
-            CREDENTIAL, "https://example.com", options
-        )
+        _gateway(lambda _: response).start_crawl(CREDENTIAL, "https://example.com", CrawlOptions())
 
     assert str(raised.value) == message
+
+
+def test_reports_a_multi_page_rejection() -> None:
+    with pytest.raises(WebsiteCrawlProviderAnswerError) as raised:
+        _gateway(lambda _: httpx.Response(200, json={"code": 402, "message": "no credit"})).start_crawl(
+            CREDENTIAL, "https://example.com", CrawlOptions(crawl_sub_pages=True)
+        )
+
+    assert str(raised.value) == "Failed to crawl"
 
 
 def test_reports_a_network_failure() -> None:
@@ -101,13 +142,6 @@ def test_reports_a_network_failure() -> None:
 def test_reports_a_url_the_http_client_cannot_send() -> None:
     with pytest.raises(WebsiteCrawlProviderError, match="Invalid non-printable ASCII character in URL"):
         _gateway(lambda _: _ok({})).start_crawl(CREDENTIAL, "https://example.com/\x00", CrawlOptions())
-
-
-def test_reports_a_malformed_payload() -> None:
-    with pytest.raises(WebsiteCrawlProviderAnswerError, match="Expecting value"):
-        _gateway(lambda _: httpx.Response(200, text="<html>")).start_crawl(
-            CREDENTIAL, "https://example.com", CrawlOptions()
-        )
 
 
 def test_reports_a_running_job() -> None:

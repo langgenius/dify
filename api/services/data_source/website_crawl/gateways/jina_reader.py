@@ -50,12 +50,30 @@ class JinaReaderGateway:
         self._adaptive_crawl_client = adaptive_crawl_client
 
     def start_crawl(self, credential: ProviderCredential, url: str, options: CrawlOptions) -> ProviderCrawlStart:
+        """Start a crawl with the workspace credential, returning a validated page or an adaptive job.
+
+        Single-page rejections expose only a short printable provider message or a concise fallback.
+        """
         with provider_failures():
             if not options.crawl_sub_pages:
-                payload = json_object(self._read(credential, url).json(), invalid=_INVALID_RESPONSE)
-                if payload.get("code") != 200:
-                    raise WebsiteCrawlProviderAnswerError("Failed to crawl:")
-                return ProviderCrawlStart(status=CrawlStatus.ACTIVE, page=_single_page(payload.get("data")))
+                response = self._read(credential, url)
+                fallback = "Jina Reader failed to crawl the page."
+                try:
+                    payload = response.json()
+                except ValueError as error:
+                    raise WebsiteCrawlProviderAnswerError(fallback) from error
+                if not isinstance(payload, dict):
+                    raise WebsiteCrawlProviderAnswerError(fallback)
+                if payload.get("code") == 200:
+                    return ProviderCrawlStart(status=CrawlStatus.ACTIVE, page=_single_page(payload.get("data")))
+
+                message = payload.get("message")
+                if isinstance(message, str):
+                    message = message.strip()
+                    if 0 < len(message) <= 256 and message.isprintable():
+                        raise WebsiteCrawlProviderAnswerError(message)
+                raise WebsiteCrawlProviderAnswerError(fallback)
+
             response = self._adaptive_crawl_client.post(
                 _ADAPTIVE_CRAWL_URL,
                 json={"url": url, "maxPages": options.limit, "useSitemap": options.use_sitemap},
