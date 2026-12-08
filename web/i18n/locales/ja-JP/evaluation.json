@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "数値",
   "conditions.valueTypes.string": "文字列",
   "config.saveFailed": "評価設定を保存できませんでした。",
-  "description": "ワークフロー、スニペット、知識検索の自動テストを設定します。",
+  "description": "ワークフロー、スニペット、知識検索、エージェントの自動テストを設定します。",
   "entry.checkFailed": "公開済みバージョンを確認できませんでした。もう一度お試しください。",
   "entry.duplicateNodeNames": "公開済みバージョンに同じ名前のノードがあります（{{names}}）。評価は続行できますが、名前を変更して新しいバージョンを公開すると、結果を区別しやすくなります。",
   "entry.duplicateNodeNamesTitle": "ノード名が重複しています",

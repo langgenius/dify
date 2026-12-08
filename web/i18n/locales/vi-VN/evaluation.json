@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Số",
   "conditions.valueTypes.string": "Chuỗi",
   "config.saveFailed": "Không thể lưu cấu hình đánh giá.",
-  "description": "Cấu hình kiểm thử tự động cho quy trình, đoạn trích và truy xuất tri thức.",
+  "description": "Cấu hình kiểm thử tự động cho quy trình, đoạn trích, truy xuất tri thức và tác nhân.",
   "entry.checkFailed": "Không thể kiểm tra phiên bản đã xuất bản. Vui lòng thử lại.",
   "entry.duplicateNodeNames": "Phiên bản đã xuất bản có các nút trùng tên ({{names}}). Bạn vẫn có thể tiếp tục đánh giá, nhưng đổi tên các nút và xuất bản phiên bản mới sẽ giúp phân biệt kết quả dễ dàng hơn.",
   "entry.duplicateNodeNamesTitle": "Tên nút bị trùng",

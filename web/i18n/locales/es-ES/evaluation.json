@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Número",
   "conditions.valueTypes.string": "Cadena",
   "config.saveFailed": "No se pudo guardar la configuración de la evaluación.",
-  "description": "Configura pruebas automatizadas para flujos de trabajo, fragmentos y recuperación de conocimiento.",
+  "description": "Configura pruebas automatizadas para flujos de trabajo, fragmentos, recuperación de conocimiento y agentes.",
   "entry.checkFailed": "No se pudo comprobar la versión publicada. Vuelve a intentarlo.",
   "entry.duplicateNodeNames": "La versión publicada tiene nodos con el mismo nombre ({{names}}). Puedes continuar con la evaluación, pero cambiarles el nombre y publicar una nueva versión facilitará distinguir los resultados.",
   "entry.duplicateNodeNamesTitle": "Nombres de nodos duplicados",

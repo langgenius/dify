@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "数值",
   "conditions.valueTypes.string": "文本",
   "config.saveFailed": "保存评测配置失败。",
-  "description": "为工作流、Snippet 和知识检索配置自动化评测。",
+  "description": "为工作流、Snippet、知识检索和 Agent 配置自动化评测。",
   "entry.checkFailed": "无法检查已发布版本，请重试。",
   "entry.duplicateNodeNames": "已发布版本中存在同名节点（{{names}}）。你可以继续评测；建议修改节点名称并发布新版本，方便区分结果。",
   "entry.duplicateNodeNamesTitle": "节点名称重复",

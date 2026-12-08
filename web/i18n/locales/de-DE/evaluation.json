@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Zahl",
   "conditions.valueTypes.string": "Zeichenfolge",
   "config.saveFailed": "Evaluierungskonfiguration konnte nicht gespeichert werden.",
-  "description": "Konfigurieren Sie automatisierte Tests für Workflows, Snippets und Wissensabruf.",
+  "description": "Konfigurieren Sie automatisierte Tests für Workflows, Snippets, Wissensabruf und Agenten.",
   "entry.checkFailed": "Die veröffentlichte Version konnte nicht überprüft werden. Bitte versuchen Sie es erneut.",
   "entry.duplicateNodeNames": "Die veröffentlichte Version enthält gleichnamige Knoten ({{names}}). Sie können die Evaluierung fortsetzen. Benennen Sie die Knoten um und veröffentlichen Sie eine neue Version, damit sich die Ergebnisse leichter unterscheiden lassen.",
   "entry.duplicateNodeNamesTitle": "Doppelte Knotennamen",

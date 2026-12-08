@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Nombre",
   "conditions.valueTypes.string": "Chaîne",
   "config.saveFailed": "Impossible d’enregistrer la configuration de l’évaluation.",
-  "description": "Configurez des tests automatisés pour les workflows, les extraits et la recherche de connaissances.",
+  "description": "Configurez des tests automatisés pour les workflows, les extraits, la recherche de connaissances et les agents.",
   "entry.checkFailed": "La version publiée n’a pas pu être vérifiée. Veuillez réessayer.",
   "entry.duplicateNodeNames": "La version publiée contient des nœuds portant le même nom ({{names}}). Vous pouvez poursuivre l’évaluation, mais les renommer et publier une nouvelle version facilitera la distinction des résultats.",
   "entry.duplicateNodeNamesTitle": "Noms de nœuds en double",

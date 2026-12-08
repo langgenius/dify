@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Numero",
   "conditions.valueTypes.string": "Stringa",
   "config.saveFailed": "Impossibile salvare la configurazione della valutazione.",
-  "description": "Configura test automatizzati per workflow, snippet e recupero della conoscenza.",
+  "description": "Configura test automatizzati per workflow, snippet, recupero della conoscenza e agenti.",
   "entry.checkFailed": "Impossibile verificare la versione pubblicata. Riprova.",
   "entry.duplicateNodeNames": "La versione pubblicata contiene nodi con lo stesso nome ({{names}}). Puoi continuare la valutazione, ma rinominarli e pubblicare una nuova versione renderà più facile distinguere i risultati.",
   "entry.duplicateNodeNamesTitle": "Nomi dei nodi duplicati",
