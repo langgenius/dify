@@ -14,13 +14,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from '@/app/notifications'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { consoleClient } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { ALL_PLANS } from '../../config'
-import { getEducationCheckout, useBillingRedirect } from '../../hooks/use-billing-redirect'
 import { CloudPlanFeatures } from './features'
 import { RollingPrice } from './rolling-price'
 
@@ -42,7 +43,26 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const { t } = useTranslation(['billing', 'common', 'education'])
   const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
   const permissionNoteId = useId()
-  const { pendingAction, redirect } = useBillingRedirect<'plan' | 'education'>()
+  const redirectTo = ({ url }: { url: string }) => {
+    if (url) window.location.href = url
+    else toast.error(t(($) => $['errors.operationFailed'], { ns: 'billing' }))
+  }
+  const planCheckout = useMutation(
+    consoleQuery.billing.subscription.get.mutationOptions({ onSuccess: redirectTo }),
+  )
+  const educationCheckout = useMutation(
+    consoleQuery.billing.subscription.get.mutationOptions({ onSuccess: redirectTo }),
+  )
+  const billingPortal = useMutation(
+    consoleQuery.billing.invoices.get.mutationOptions({ onSuccess: redirectTo }),
+  )
+  const isBusy = (mutation: { isPending: boolean; data?: { url: string } }) =>
+    mutation.isPending || !!mutation.data?.url
+  const pendingAction = isBusy(educationCheckout)
+    ? 'education'
+    : isBusy(planCheckout) || isBusy(billingPortal)
+      ? 'plan'
+      : null
   const isYearly = billingInterval === 'year'
   const i18nPrefix = `plans.${plan}` as const
   const isFreePlan = plan === 'sandbox'
@@ -92,12 +112,11 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         : t(($) => $['plansCommon.upgradeToProfessional'], { ns: 'billing' })
 
   const runPlanAction = (action: 'plan' | 'education') => {
-    if (isPlanDisabled || !canManageBilling || plan === 'sandbox') return
-    void redirect(action, () => {
-      if (action === 'education') return getEducationCheckout()
-      if (isCurrentPaidPlan && !needsCycleNotice) return consoleClient.billing.invoices.get()
-      return consoleClient.billing.subscription.get({ query: { plan, interval: billingInterval } })
-    })
+    if (pendingAction || isPlanDisabled || !canManageBilling || plan === 'sandbox') return
+    if (action === 'education')
+      educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
+    else if (isCurrentPaidPlan && !needsCycleNotice) billingPortal.mutate(undefined)
+    else planCheckout.mutate({ query: { plan, interval: billingInterval } })
   }
   const planButton = (
     <Button
@@ -142,7 +161,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
               {t(($) => $[`${i18nPrefix}.description`], { ns: 'billing' })}
             </div>
           </div>
-          <div className="relative -top-[3px] flex min-h-[30px] flex-wrap items-baseline gap-1.5">
+          <div className="relative top-[-3px] flex min-h-[30px] flex-wrap items-baseline gap-1.5">
             {isFreePlan && (
               <span className="text-2xl leading-[30px] font-medium">
                 {t(($) => $['plansCommon.free'], { ns: 'billing' })}

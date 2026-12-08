@@ -758,11 +758,6 @@
       "count": 1
     }
   },
-  "web/app/components/billing/plan/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/billing/pricing/__tests__/dialog.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -2945,7 +2940,7 @@
   },
   "web/app/education/apply/application-form.tsx": {
     "typescript/no-misused-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/education/expire-notice/modal.tsx": {

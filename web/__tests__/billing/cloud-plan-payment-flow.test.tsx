@@ -8,7 +8,8 @@ import { CloudPlanCard } from '@/app/components/billing/pricing/plan-card'
 import { PlanFeatureInfotip } from '@/app/components/billing/pricing/plan-card/features'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 
@@ -23,10 +24,10 @@ vi.mock('@/context/workspace-state', async () => {
 })
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'billing.subscription.get': mockGetSubscription,
       'billing.invoices.get': mockGetInvoices,
     }),
@@ -47,7 +48,9 @@ const renderPlan = ({
   plan?: CloudPlan
   billingInterval?: GetBillingSubscriptionData['query']['interval']
 } = {}) => {
-  const { wrapper } = createConsoleQueryWrapper()
+  const { wrapper } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+  })
   return render(
     <>
       <AppToaster timeout={0} />
@@ -107,12 +110,15 @@ describe('Cloud plan payment flow', () => {
         defined: true,
         status: 429,
         message: 'Backend text',
+        data: { code: 'billing_request_in_progress' },
       }),
     )
     renderPlan()
     const button = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
     await user.click(button)
-    expect(await screen.findByText('billing.errors.requestInProgress')).toBeInTheDocument()
+    expect(
+      await screen.findByText('requestErrors.code.billing_request_in_progress'),
+    ).toBeInTheDocument()
     expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
     expect(window.location.href).toBe(startUrl)
     expect(button).toBeEnabled()
@@ -149,11 +155,16 @@ describe('Cloud plan payment flow', () => {
   it('stays on the billing page and reports a portal URL request failure', async () => {
     const user = userEvent.setup()
     mockGetInvoices.mockRejectedValueOnce(
-      new ORPCError('billing_unavailable', { defined: true, status: 503, message: 'Backend text' }),
+      new ORPCError('billing_unavailable', {
+        defined: true,
+        status: 503,
+        message: 'Backend text',
+        data: { code: 'billing_unavailable' },
+      }),
     )
     renderPlan({ currentPlan: 'professional', plan: 'professional' })
     await user.click(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
-    expect(await screen.findByText('billing.errors.unavailable')).toBeInTheDocument()
+    expect(await screen.findByText('requestErrors.code.billing_unavailable')).toBeInTheDocument()
     expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
     expect(window.location.href).toBe('https://app.example.com/billing')
     expect(window.open).not.toHaveBeenCalled()

@@ -56,20 +56,12 @@ vi.mock('@/context/i18n', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: new Proxy(actual.consoleClient, {
-      get(target, prop, receiver) {
-        if (prop === 'billing') {
-          return {
-            invoices: {
-              get: vi.fn().mockResolvedValue({ url: 'https://invoice.example.com' }),
-            },
-            subscription: { get: mockGetSubscription },
-          }
-        }
-        return Reflect.get(target, prop, receiver)
-      },
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.invoices.get': vi.fn().mockResolvedValue({ url: 'https://invoice.example.com' }),
+      'billing.subscription.get': mockGetSubscription,
     }),
   }
 })
