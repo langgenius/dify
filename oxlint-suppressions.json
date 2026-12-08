@@ -4252,14 +4252,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/hooks/use-workflow.ts": {
-    "react/immutability": {
-      "count": 2
-    },
-    "react/memo-dependencies": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/index.tsx": {
     "react/hooks": {
       "count": 1

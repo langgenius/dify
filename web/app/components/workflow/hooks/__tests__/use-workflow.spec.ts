@@ -1,6 +1,6 @@
-import type { NodeDefault } from '../../types'
+import type { Edge, Node, NodeDefault } from '../../types'
 import { act } from '@testing-library/react'
-import { createNode } from '../../__tests__/fixtures'
+import { createEdge, createNode } from '../../__tests__/fixtures'
 import {
   baseRunningData,
   renderWorkflowFlowHook,
@@ -266,5 +266,183 @@ describe.each([
     expect(result.current.contains('outside')).toBe(false)
     expect(result.current.contains('missing-node')).toBe(false)
     expect(result.current.missingParentContains('child')).toBe(false)
+  })
+})
+
+describe('workflow performance regressions', () => {
+  it('does not re-render useWorkflowReadOnly or useNodesReadOnly when streaming text chunks while Running, and updates when status finishes', () => {
+    let workflowReadOnlyRenders = 0
+    let nodesReadOnlyRenders = 0
+
+    const { result: workflowReadOnlyResult, store: workflowReadOnlyStore } = renderWorkflowHook(
+      () => {
+        workflowReadOnlyRenders += 1
+        return useWorkflowReadOnly()
+      },
+      { initialStoreState: { workflowRunningData: baseRunningData() } },
+    )
+    const { result: nodesReadOnlyResult, store: nodesReadOnlyStore } = renderWorkflowHook(
+      () => {
+        nodesReadOnlyRenders += 1
+        return useNodesReadOnly()
+      },
+      { initialStoreState: { workflowRunningData: baseRunningData() } },
+    )
+
+    expect(workflowReadOnlyResult.current.workflowReadOnly).toBe(true)
+    expect(nodesReadOnlyResult.current.nodesReadOnly).toBe(true)
+    const initialWorkflowRenders = workflowReadOnlyRenders
+    const initialNodesRenders = nodesReadOnlyRenders
+
+    for (let i = 0; i < 20; i++) {
+      const next = baseRunningData({ resultText: `streamed-token-${i}` })
+      act(() => {
+        workflowReadOnlyStore.getState().setWorkflowRunningData(next)
+        nodesReadOnlyStore.getState().setWorkflowRunningData(next)
+      })
+    }
+
+    expect(workflowReadOnlyRenders).toBe(initialWorkflowRenders)
+    expect(nodesReadOnlyRenders).toBe(initialNodesRenders)
+
+    // Positive control: transitioning out of Running must update both read-only hooks.
+    const finished = baseRunningData({
+      result: { status: WorkflowRunningStatus.Succeeded },
+    })
+    act(() => {
+      workflowReadOnlyStore.getState().setWorkflowRunningData(finished)
+      nodesReadOnlyStore.getState().setWorkflowRunningData(finished)
+    })
+    expect(workflowReadOnlyResult.current.workflowReadOnly).toBe(false)
+    expect(nodesReadOnlyResult.current.nodesReadOnly).toBe(false)
+  })
+
+  it('traverses deep diamond DAGs in linear time without exponential path explosion', () => {
+    const buildDiamondGraph = (diamonds: number, rootType: BlockEnum) => {
+      const nodes: Node[] = [
+        createNode({ id: 'root', data: { type: rootType, title: 'Root', desc: '' } }),
+      ]
+      const edges: Edge[] = []
+      let prevId = 'root'
+      for (let i = 0; i < diamonds; i++) {
+        const leftId = `d${i}_l`
+        const rightId = `d${i}_r`
+        const mergeId = `d${i}_m`
+        nodes.push(
+          createNode({ id: leftId, data: { type: BlockEnum.Code, title: leftId, desc: '' } }),
+          createNode({ id: rightId, data: { type: BlockEnum.Code, title: rightId, desc: '' } }),
+          createNode({ id: mergeId, data: { type: BlockEnum.Code, title: mergeId, desc: '' } }),
+        )
+        edges.push(
+          createEdge({ id: `e_${prevId}_${leftId}`, source: prevId, target: leftId }),
+          createEdge({ id: `e_${prevId}_${rightId}`, source: prevId, target: rightId }),
+          createEdge({ id: `e_${leftId}_${mergeId}`, source: leftId, target: mergeId }),
+          createEdge({ id: `e_${rightId}_${mergeId}`, source: rightId, target: mergeId }),
+        )
+        prevId = mergeId
+      }
+      return { nodes, edges, lastId: prevId }
+    }
+
+    const { nodes, edges, lastId } = buildDiamondGraph(24, BlockEnum.Code)
+    const { result } = renderWorkflowFlowHook(() => useWorkflow(), {
+      nodes,
+      edges,
+      hooksStoreProps: {
+        availableNodesMetaData: {
+          nodes: [createNodeDefault(BlockEnum.Code)],
+        },
+      },
+    })
+    expect(result.current.getAfterNodesInSameBranch('root')).toHaveLength(nodes.length)
+    expect(result.current.getRootNodesById(lastId).map((node) => node.id)).toEqual(['root'])
+    expect(result.current.isFromStartNode(lastId)).toBe(false)
+    expect(result.current.getBeforeNodesInSameBranch(lastId)).toHaveLength(nodes.length - 1)
+    expect(
+      result.current.isValidConnection({
+        source: lastId,
+        sourceHandle: 'source',
+        target: 'root',
+        targetHandle: 'target',
+      }),
+    ).toBe(false)
+
+    // Exercise getTreeLeafNodes from a real Start node through all 24 diamonds to a downstream leaf.
+    const startDiamond = buildDiamondGraph(24, BlockEnum.Start)
+    const sideLeaf = createNode({
+      id: 'side-leaf',
+      data: { type: BlockEnum.Code, title: 'Side Leaf', desc: '' },
+    })
+    const startMeta = createNodeDefault(BlockEnum.Start)
+    const startNodeMeta = { ...startMeta, metaData: { ...startMeta.metaData, isStart: true } }
+    const codeNodeMeta = createNodeDefault(BlockEnum.Code)
+    const nodesMap = Object.fromEntries(
+      Object.values(BlockEnum).map((type) => [
+        type,
+        type === BlockEnum.Start ? startNodeMeta : createNodeDefault(type),
+      ]),
+    ) as Record<BlockEnum, NodeDefault>
+    const { result: startResult } = renderWorkflowFlowHook(() => useWorkflow(), {
+      nodes: [...startDiamond.nodes, sideLeaf],
+      edges: [
+        ...startDiamond.edges,
+        createEdge({ id: 'e_side_leaf', source: 'd23_l', target: 'side-leaf' }),
+      ],
+      hooksStoreProps: {
+        availableNodesMetaData: {
+          nodes: [startNodeMeta, codeNodeMeta],
+          nodesMap,
+        },
+      },
+    })
+    expect(
+      startResult.current.getTreeLeafNodes(startDiamond.lastId).map((node) => node.id),
+    ).toEqual(['side-leaf', 'd23_l', 'd23_r'])
+  })
+
+  it('preserves nodes array order for multi-branch neighbors', () => {
+    const start = createNode({
+      id: 'start',
+      data: { type: BlockEnum.Start, title: 'Start', desc: '' },
+    })
+    const branchA = createNode({
+      id: 'branch-a',
+      data: { type: BlockEnum.Code, title: 'A', desc: '' },
+    })
+    const branchB = createNode({
+      id: 'branch-b',
+      data: { type: BlockEnum.Code, title: 'B', desc: '' },
+    })
+    const merge = createNode({
+      id: 'merge',
+      data: { type: BlockEnum.Code, title: 'Merge', desc: '' },
+    })
+
+    const { result } = renderWorkflowFlowHook(() => useWorkflow(), {
+      nodes: [start, branchA, branchB, merge],
+      // Edges intentionally reversed relative to nodes array order.
+      edges: [
+        createEdge({ id: 'e2', source: 'start', target: 'branch-b' }),
+        createEdge({ id: 'e1', source: 'start', target: 'branch-a' }),
+        createEdge({ id: 'e4', source: 'branch-b', target: 'merge' }),
+        createEdge({ id: 'e3', source: 'branch-a', target: 'merge' }),
+      ],
+    })
+
+    expect(result.current.getAfterNodesInSameBranch('start').map((node) => node.id)).toEqual([
+      'start',
+      'branch-a',
+      'merge',
+      'branch-b',
+    ])
+    expect(result.current.getBeforeNodesInSameBranch('merge').map((node) => node.id)).toEqual([
+      'branch-b',
+      'start',
+      'branch-a',
+    ])
+    expect(result.current.getBeforeNodeById('merge').map((node) => node.id)).toEqual([
+      'branch-a',
+      'branch-b',
+    ])
   })
 })
