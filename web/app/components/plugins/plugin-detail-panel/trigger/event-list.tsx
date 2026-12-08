@@ -29,7 +29,7 @@ const TriggerEventCard = ({ eventInfo, providerInfo }: TriggerEventCardProps) =>
         aria-labelledby={titleId}
         aria-describedby={descriptionText ? descriptionId : undefined}
         className={cn(
-          'bg-components-panel-item-bg w-full cursor-pointer rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'bg-components-panel-item-bg w-full rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         )}
         onClick={() => setShowDetail(true)}
       >
@@ -40,13 +40,12 @@ const TriggerEventCard = ({ eventInfo, providerInfo }: TriggerEventCardProps) =>
           {descriptionText}
         </div>
       </button>
-      {showDetail && (
-        <EventDetailDrawer
-          eventInfo={eventInfo}
-          providerInfo={providerInfo}
-          onClose={() => setShowDetail(false)}
-        />
-      )}
+      <EventDetailDrawer
+        open={showDetail}
+        eventInfo={eventInfo}
+        providerInfo={providerInfo}
+        onClose={() => setShowDetail(false)}
+      />
     </>
   )
 }
@@ -55,7 +54,7 @@ export const TriggerEventsList = () => {
   const { t } = useTranslation(['pluginTrigger'])
   const detail = usePluginStore((state) => state.detail)
 
-  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider || ''))
+  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider))
   const triggerEvents = providerInfo?.events || []
 
   if (!providerInfo || !triggerEvents.length) return null

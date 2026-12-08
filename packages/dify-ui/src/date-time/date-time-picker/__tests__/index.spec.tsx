@@ -1,10 +1,15 @@
+import { arTN } from '@daypicker/react/locale/ar-TN'
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../../test-utils/a11y-test'
 import { DirectionProvider } from '../../../direction-provider'
 import {
   DateTimePicker,
+  DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '../index'
@@ -40,10 +45,12 @@ it('keeps the natural calendar and month-picker height around a centered mobile 
       expect(apply.bottom).toBeLessThanOrEqual(bounds.bottom)
     }
     expectVisiblePanel()
-    for (const element of popup.querySelectorAll<HTMLElement>('*')) {
-      if (getComputedStyle(element).overflowY === 'auto')
-        expect(element.scrollHeight).toBe(element.clientHeight)
-    }
+    const overflowingElements = [...popup.querySelectorAll<HTMLElement>('*')].filter(
+      (element) =>
+        getComputedStyle(element).overflowY === 'auto' &&
+        element.scrollHeight !== element.clientHeight,
+    )
+    expect(overflowingElements).toEqual([])
     await screen.getByRole('button', { name: /Choose month and year:/ }).click()
     expect(popup.getBoundingClientRect().height).toBe(292)
     expectVisiblePanel()
@@ -251,7 +258,7 @@ describe('DateTimePicker', () => {
 })
 
 it('rejects a daylight-saving gap and lets the user repair it before committing', async () => {
-  const changed = vi.fn()
+  const changed = vi.fn<(value: Date | null) => void>()
   const screen = await render(
     <DateTimePicker
       timeZone="America/New_York"
@@ -279,7 +286,7 @@ it('rejects a daylight-saving gap and lets the user repair it before committing'
     .getByRole('option', { name: '3', exact: true })
     .click()
   await screen.getByRole('button', { name: 'OK', exact: true }).click()
-  expect(changed.mock.calls[0]?.[0].toISOString()).toBe('2025-03-09T07:30:00.000Z')
+  expect(changed.mock.calls[0]?.[0]?.toISOString()).toBe('2025-03-09T07:30:00.000Z')
 })
 
 it.each([
@@ -321,3 +328,129 @@ it.each([
     }
   },
 )
+
+it('stages date and time edits in a controlled picker and commits them on OK', async () => {
+  function ControlledDateTimePicker() {
+    const [value, setValue] = React.useState<Date | null>(() => new Date('2025-01-15T13:30:00Z'))
+    return (
+      <DateTimePicker timeZone="UTC" value={value} onValueChange={setValue}>
+        <DateTimePickerLabel>Meeting time</DateTimePickerLabel>
+        <DateTimePickerGroup>
+          <DateTimePickerTrigger />
+          <DateTimePickerClear aria-label="Clear meeting time" />
+        </DateTimePickerGroup>
+        <DateTimePickerContent />
+      </DateTimePicker>
+    )
+  }
+
+  const screen = await render(<ControlledDateTimePicker />)
+  const trigger = screen.getByRole('button', { name: /^Meeting time / })
+  await expect.element(trigger).toHaveAccessibleName('Meeting time Jan 15, 2025, 1:30 PM')
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+  await trigger.click()
+  await screen.getByRole('button', { name: '16: Thursday, January 16th, 2025' }).click()
+  await expect.element(trigger).toHaveAccessibleName('Meeting time Jan 15, 2025, 1:30 PM')
+  await screen.getByRole('button', { name: /Pick Time:/ }).click()
+  const hours = screen.getByRole('listbox', { name: 'Hour' })
+  await expect.element(hours.getByRole('option', { name: '1', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{ArrowDown}')
+  await screen.getByRole('button', { name: 'OK' }).click()
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toHaveAccessibleName('Meeting time Jan 16, 2025, 2:30 PM')
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+})
+
+it('preserves an RTL time draft across view switches and discards it on Escape', async () => {
+  const screen = await render(
+    <div dir="rtl">
+      <DirectionProvider direction="rtl">
+        <DateTimePicker
+          locale={arTN}
+          timeZone="Asia/Shanghai"
+          defaultValue={new Date('2025-01-15T13:30:00Z')}
+          hourCycle={24}
+        >
+          <DateTimePickerLabel className="sr-only">Meeting time</DateTimePickerLabel>
+          <DateTimePickerTrigger />
+          <DateTimePickerContent dir="rtl" />
+        </DateTimePicker>
+      </DirectionProvider>
+    </div>,
+  )
+  const trigger = screen.getByRole('button', { name: /^Meeting time / })
+  await trigger.click()
+  await expect.element(screen.getByRole('dialog', { name: 'Meeting time' })).toBeVisible()
+  await screen.getByRole('button', { name: /Pick Time:/ }).click()
+  const hours = screen.getByRole('listbox', { name: 'Hour' })
+  const minutes = screen.getByRole('listbox', { name: 'Minute' })
+  await expect.element(hours).toBeVisible()
+  expect(hours.element().getBoundingClientRect().left).toBeGreaterThan(
+    minutes.element().getBoundingClientRect().left,
+  )
+  await expect.element(hours.getByRole('option', { name: '21', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{End}{ArrowDown}')
+  await expect.element(hours.getByRole('option', { name: '23', exact: true })).toHaveFocus()
+  await screen.getByRole('button', { name: 'Pick Date' }).click()
+  await expect.element(screen.getByRole('grid')).toBeVisible()
+  await screen.getByRole('button', { name: /Pick Time:/ }).click()
+  await expect
+    .element(screen.getByRole('listbox', { name: 'Hour' }).getByRole('option', { name: '23' }))
+    .toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await screen.getByRole('button', { name: /Pick Time:/ }).click()
+  await expect
+    .element(screen.getByRole('listbox', { name: 'Hour' }).getByRole('option', { name: '21' }))
+    .toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+})
+
+describe('accessibility', () => {
+  const renderPicker = () => (
+    <DateTimePicker timeZone="UTC" defaultValue={new Date('2025-01-15T13:30:00Z')}>
+      <DateTimePickerLabel>Meeting time</DateTimePickerLabel>
+      <DateTimePickerGroup>
+        <DateTimePickerTrigger />
+        <DateTimePickerClear aria-label="Clear meeting time" />
+      </DateTimePickerGroup>
+      <DateTimePickerContent />
+    </DateTimePicker>
+  )
+
+  it('has no axe violations in the open calendar view across light and dark themes', async () => {
+    await expectA11yThemes({
+      render: renderPicker,
+      play: async ({ screen }) => {
+        await screen.getByRole('button', { name: /^Meeting time / }).click()
+        const dialog = screen.getByRole('dialog', { name: 'Meeting time' })
+        await expect.element(dialog).toBeVisible()
+        await expect.poll(() => Number(getComputedStyle(dialog.element()).opacity)).toBe(1)
+      },
+    })
+  })
+
+  it('has no axe violations in the open time view across light and dark themes', async () => {
+    await expectA11yThemes({
+      render: renderPicker,
+      play: async ({ screen }) => {
+        await screen.getByRole('button', { name: /^Meeting time / }).click()
+        await screen.getByRole('button', { name: /Pick Time:/ }).click()
+        await expect.element(screen.getByRole('listbox', { name: 'Hour' })).toBeVisible()
+      },
+    })
+  })
+
+  it('has no axe violations in the month and year view across light and dark themes', async () => {
+    await expectA11yThemes({
+      render: renderPicker,
+      play: async ({ screen }) => {
+        await screen.getByRole('button', { name: /^Meeting time / }).click()
+        await screen.getByRole('button', { name: /Choose month and year:/ }).click()
+        await expect.element(screen.getByRole('listbox', { name: 'Month' })).toBeVisible()
+      },
+    })
+  })
+})

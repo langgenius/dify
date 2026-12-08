@@ -1,7 +1,9 @@
+import type { WebAppSiteResponse } from '@dify/contracts/api/web/types.gen'
 import type { ReactNode } from 'react'
 import type { AppConversationData, ConversationItem } from '@/models/share'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
+import { ACCESS_TOKEN_LOCAL_STORAGE_NAME } from '@/config'
 import { httpErrorFromResponse } from '@/service/http-error'
 import {
   AppSourceType,
@@ -11,11 +13,23 @@ import {
 } from './share'
 import {
   EnvironmentConversationNotFoundError,
+  humanInputFormQueryOptions,
   shareChatListQueryOptions,
   shareConversationNameQueryOptions,
   shareConversationsQueryOptions,
   shareQueryKeys,
+  webAppAccessModeQueryOptions,
+  webAppAccountStatusQueryOptions,
+  webAppInfoQueryOptions,
+  webAppMetaQueryOptions,
+  webAppParamsQueryOptions,
 } from './share-queries'
+import { webAppQuery } from './webapp'
+import {
+  getWebAppAuthSessionSnapshot,
+  setWebAppAccessToken,
+  subscribeWebAppAuthSession,
+} from './webapp-auth'
 
 vi.mock('./share', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./share')>()
@@ -24,15 +38,14 @@ vi.mock('./share', async (importOriginal) => {
     fetchChatList: vi.fn(),
     fetchConversations: vi.fn(),
     generationConversationName: vi.fn(),
-    fetchAppInfo: vi.fn(),
-    fetchAppMeta: vi.fn(),
-    fetchAppParams: vi.fn(),
-    getAppAccessModeByAppCode: vi.fn(),
   }
 })
 
 beforeEach(() => window.history.replaceState({}, '', '/'))
-afterEach(() => window.history.replaceState({}, '', '/'))
+afterEach(() => {
+  vi.restoreAllMocks()
+  window.history.replaceState({}, '', '/')
+})
 
 const mockFetchConversations = vi.mocked(fetchConversations)
 const mockFetchChatList = vi.mocked(fetchChatList)
@@ -80,23 +93,205 @@ const createConversationData = (
   ...overrides,
 })
 
-describe('shareQueryKeys', () => {
-  it('should isolate web app metadata by complete address', () => {
+describe('shareQueryKeys and webAppQuery address isolation', () => {
+  it('should isolate web app metadata and shared conversation keys by complete address', () => {
     const firstAddress = { kind: 'environment' as const, code: 'webapp' }
     const secondAddress = { kind: 'default' as const, code: 'webapp' }
-    expect(shareQueryKeys.appAccessMode(firstAddress, 'webapp')).not.toEqual(
-      shareQueryKeys.appAccessMode(secondAddress, 'webapp'),
-    )
-    expect(shareQueryKeys.appInfo(firstAddress)).not.toEqual(shareQueryKeys.appInfo(secondAddress))
-    expect(shareQueryKeys.appParams(firstAddress)).not.toEqual(
-      shareQueryKeys.appParams(secondAddress),
-    )
-    expect(shareQueryKeys.appMeta(firstAddress)).not.toEqual(shareQueryKeys.appMeta(secondAddress))
+
+    window.history.replaceState({}, '', '/environment/chat/webapp')
+    const envAccessModeKey = webAppAccessModeQueryOptions('webapp').queryKey
+    const envInfoKey = webAppInfoQueryOptions().queryKey
+    const envMetaKey = webAppMetaQueryOptions().queryKey
+
+    window.history.replaceState({}, '', '/chat/webapp')
+    const defaultAccessModeKey = webAppAccessModeQueryOptions('webapp').queryKey
+    const defaultInfoKey = webAppInfoQueryOptions().queryKey
+    const defaultMetaKey = webAppMetaQueryOptions().queryKey
+
+    expect(envAccessModeKey).not.toEqual(defaultAccessModeKey)
+    expect(envInfoKey).not.toEqual(defaultInfoKey)
+    expect(envMetaKey).not.toEqual(defaultMetaKey)
 
     const params = { appSourceType: AppSourceType.webApp, appId: 'app-1' }
     expect(shareQueryKeys.conversationList(firstAddress, params)).not.toEqual(
       shareQueryKeys.conversationList(secondAddress, params),
     )
+  })
+})
+
+describe('webAppQuery-backed share query options and hooks', () => {
+  it('configures webAppAccessModeQueryOptions with skipToken and non-cached policy', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ accessMode: 'public' }))
+
+    const disabledOptions = webAppAccessModeQueryOptions(null)
+    const { result: disabledResult } = renderShareHook(() => useQuery(disabledOptions))
+    await waitFor(() => expect(disabledResult.current.fetchStatus).toBe('idle'))
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    const enabledOptions = webAppAccessModeQueryOptions('app-1')
+    expect(enabledOptions.staleTime).toBe(0)
+    expect(enabledOptions.gcTime).toBe(0)
+    const { result } = renderShareHook(() => useQuery(enabledOptions))
+    await waitFor(() => expect(result.current.data).toEqual({ accessMode: 'public' }))
+    expect(new URL((fetchSpy.mock.calls[0]![0] as Request).url).pathname).toBe(
+      '/api/webapp/access-mode',
+    )
+  })
+
+  it('normalizes webAppMetaQueryOptions and routes webAppInfoQueryOptions through active WebApp scope', async () => {
+    window.history.replaceState({}, '', '/environment/chat/environment-app')
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(
+        Response.json({
+          app_id: 'environment-app',
+          can_replace_logo: false,
+          custom_config: null,
+          enable_site: true,
+          mode: 'chat',
+          plan: 'basic',
+          site: { chat_color_theme_inverted: false, title: 'Env App' },
+        }),
+      )
+
+    const metaHook = renderShareHook(() => useQuery(webAppMetaQueryOptions()))
+    await waitFor(() => expect(metaHook.result.current.data).toEqual({ tool_icons: {} }))
+
+    const infoHook = renderShareHook(() => useQuery(webAppInfoQueryOptions()))
+    await waitFor(() => expect(infoHook.result.current.data?.app_id).toBe('environment-app'))
+
+    expect(
+      fetchSpy.mock.calls.map(([request]) => new URL((request as Request).url).pathname),
+    ).toEqual(['/api/environment/environment-app/meta', '/api/environment/environment-app/site'])
+  })
+
+  it('configures humanInputFormQueryOptions with skipToken and retry=false', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ form_content: 'review' }))
+
+    const { result: disabled } = renderShareHook(() => useQuery(humanInputFormQueryOptions('')))
+    await waitFor(() => expect(disabled.current.fetchStatus).toBe('idle'))
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    const formOptions = humanInputFormQueryOptions('tok-1')
+    expect(formOptions.retry).toBe(false)
+    const { result } = renderShareHook(() => useQuery(formOptions))
+    await waitFor(() => expect(result.current.data).toEqual({ form_content: 'review' }))
+    expect(new URL((fetchSpy.mock.calls[0]![0] as Request).url).pathname).toBe(
+      '/api/form/human_input/tok-1',
+    )
+  })
+
+  it('scopes webAppParamsQueryOptions and webAppAccountStatusQueryOptions via withWebAppQueryScope without manual keys', async () => {
+    const address = { kind: 'default', code: 'scoped-app' } as const
+    window.history.replaceState({}, '', '/chat/scoped-app')
+    setWebAppAccessToken('token-1', 'end_user')
+    const authSession = getWebAppAuthSessionSnapshot()
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ user_input_form: [] }))
+      .mockResolvedValueOnce(Response.json({ logged_in: true, app_logged_in: true }))
+
+    const { queryClient } = renderShareHook(() => ({
+      params: useQuery(webAppParamsQueryOptions(address, authSession)),
+      status: useQuery(webAppAccountStatusQueryOptions(address, authSession)),
+    }))
+
+    const paramsKey = webAppQuery.parameters.get.queryOptions({
+      context: { address, authSession },
+    }).queryKey
+    const statusKey = webAppQuery.login.status.get.queryOptions({
+      input: { query: { mode: 'end_user', app_code: address.code } },
+      context: { address, authSession },
+    }).queryKey
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(paramsKey)?.status).toBe('success')
+      expect(queryClient.getQueryState(statusKey)?.status).toBe('success')
+    })
+  })
+
+  it('isolates cached /site, /meta, and access-mode queries across account switches even during the five-minute freshness window', async ({
+    onTestFinished,
+  }) => {
+    localStorage.clear()
+    sessionStorage.clear()
+    onTestFinished(() => {
+      localStorage.clear()
+      sessionStorage.clear()
+    })
+    onTestFinished(subscribeWebAppAuthSession(() => undefined))
+
+    window.history.replaceState({}, '', '/chat/account-isolated-app')
+    setWebAppAccessToken('account-a-token', 'end_user')
+
+    const freshClient = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          staleTime: 5 * 60 * 1000,
+        },
+      },
+    })
+    onTestFinished(() => freshClient.clear())
+
+    const createSitePayload = (endUserId: string): WebAppSiteResponse => ({
+      app_id: 'account-isolated-app',
+      can_replace_logo: false,
+      custom_config: null,
+      enable_site: true,
+      end_user_id: endUserId,
+      mode: 'chat',
+      plan: 'basic',
+      site: { chat_color_theme_inverted: false, title: 'Isolated App' },
+    })
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(createSitePayload('end-user-a')))
+      .mockResolvedValueOnce(Response.json(createSitePayload('end-user-b')))
+
+    const accountAInfoOptions = webAppInfoQueryOptions()
+    const accountAMetaKey = webAppMetaQueryOptions().queryKey
+    const accountAAccessModeKey = webAppAccessModeQueryOptions('account-isolated-app').queryKey
+    const formKeyBeforeSwitch = humanInputFormQueryOptions('tok-1').queryKey
+
+    await expect(freshClient.query(accountAInfoOptions)).resolves.toMatchObject({
+      end_user_id: 'end-user-a',
+    })
+
+    // Simulate another tab updating the account token.
+    localStorage.setItem(ACCESS_TOKEN_LOCAL_STORAGE_NAME, 'account-b-token')
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: ACCESS_TOKEN_LOCAL_STORAGE_NAME,
+        oldValue: 'account-a-token',
+        newValue: 'account-b-token',
+        storageArea: localStorage,
+      }),
+    )
+
+    const accountBInfoOptions = webAppInfoQueryOptions()
+    expect(accountBInfoOptions.queryKey).not.toEqual(accountAInfoOptions.queryKey)
+    expect(webAppMetaQueryOptions().queryKey).not.toEqual(accountAMetaKey)
+    expect(webAppAccessModeQueryOptions('account-isolated-app').queryKey).not.toEqual(
+      accountAAccessModeKey,
+    )
+    expect(humanInputFormQueryOptions('tok-1').queryKey).toEqual(formKeyBeforeSwitch)
+
+    // Executing pre-switch options after an account change is aborted by the transport.
+    await expect(freshClient.query({ ...accountAInfoOptions, staleTime: 0 })).rejects.toMatchObject(
+      { name: 'AbortError' },
+    )
+
+    // Querying with fresh options on the same QueryClient never reuses Account A's /site response.
+    await expect(freshClient.query(accountBInfoOptions)).resolves.toMatchObject({
+      end_user_id: 'end-user-b',
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -390,10 +585,19 @@ describe('shareQueryKeys.conversations', () => {
       { kind: 'environment', code: 'second' },
       { appSourceType: AppSourceType.webApp },
     )
-    const metadataKey = shareQueryKeys.appInfo({ kind: 'default', code: 'first' })
+    window.history.replaceState({}, '', '/chat/first')
+    const metadataKey = webAppInfoQueryOptions().queryKey
     queryClient.setQueryData(firstKey, createConversationData())
     queryClient.setQueryData(secondKey, createConversationData())
-    queryClient.setQueryData(metadataKey, { title: 'First app' })
+    queryClient.setQueryData(metadataKey, {
+      app_id: 'first',
+      can_replace_logo: false,
+      custom_config: null,
+      enable_site: true,
+      mode: 'chat',
+      plan: 'basic',
+      site: { chat_color_theme_inverted: false, title: 'First app' },
+    })
 
     // Act
     await queryClient.invalidateQueries({ queryKey: shareQueryKeys.conversations })

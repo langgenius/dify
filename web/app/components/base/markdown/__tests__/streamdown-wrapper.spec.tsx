@@ -47,7 +47,7 @@ describe('StreamdownWrapper', () => {
 
       // Single tilde should remain as literal text
       // Single tilde should remain as literal text
-      expect(screen.getByText(TILDE_RANGE_RE))!.toBeInTheDocument()
+      expect(screen.getByText(TILDE_RANGE_RE)).toBeInTheDocument()
     })
   })
 
@@ -74,7 +74,7 @@ describe('StreamdownWrapper', () => {
       // Assert
       // We mocked code block to return <code>{children}</code>
       const codeElement = await screen.findByText('console.log("hello")')
-      expect(codeElement)!.toBeInTheDocument()
+      expect(codeElement).toBeInTheDocument()
     })
   })
 
@@ -155,7 +155,7 @@ describe('StreamdownWrapper', () => {
 
       // Assert - ref attribute should be removed
       // Assert - ref attribute should be removed
-      expect(screen.getByText('content'))!.toBeInTheDocument()
+      expect(screen.getByText('content')).toBeInTheDocument()
       expect(document.querySelector('[ref="someRef"]')).toBeNull()
     })
 
@@ -165,7 +165,7 @@ describe('StreamdownWrapper', () => {
 
       // Assert - rehype-sanitize strips the tag but keeps inner text
       // Assert - rehype-sanitize strips the tag but keeps inner text
-      expect(screen.getByText('content'))!.toBeInTheDocument()
+      expect(screen.getByText('content')).toBeInTheDocument()
       expect(document.querySelector('custom-element')).toBeNull()
     })
   })

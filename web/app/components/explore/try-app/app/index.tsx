@@ -6,10 +6,10 @@ import { FileUploadContext } from '@/app/components/base/file-uploader/upload-co
 import Chat from './chat'
 import TextGeneration from './text-generation'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   appDetail: TrialAppDetailResponse
-}>
+}
 
 function TryApp({ appId, appDetail }: Props) {
   const mode = appDetail?.mode

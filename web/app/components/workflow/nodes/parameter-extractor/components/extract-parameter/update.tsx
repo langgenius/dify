@@ -45,10 +45,9 @@ const DEFAULT_PARAM: Param = {
   required: false,
 }
 
-type Props = Readonly<{
+type Props = {
   onSave: (payload: Param, moreInfo?: MoreInfo) => void
-}> &
-  ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
+} & ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
 
 const TYPES = [
   ParamType.string,
@@ -176,7 +175,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             onValueChange={(value) => handleParamChange('name')(value)}
             placeholder={t(($) => $[`${i18nPrefix}.addExtractParameterContent.namePlaceholder`], {
               ns: 'workflow',
-            })!}
+            })}
           />
         </Field>
         <Field
@@ -225,7 +224,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             placeholder={t(
               ($) => $[`${i18nPrefix}.addExtractParameterContent.descriptionPlaceholder`],
               { ns: 'workflow' },
-            )!}
+            )}
           />
         </Field>
         <Field

@@ -99,11 +99,11 @@ export const zBillingModel = z.object({
 })
 
 /**
- * FeatureModel
+ * ConsoleFeatureResponse
  *
- * Effective feature availability and limits for the current workspace.
+ * Expose Console feature entry points only after account admission.
  */
-export const zFeatureModel = z.object({
+export const zConsoleFeatureResponse = z.object({
   agent_preview_enabled: z.boolean().default(false),
   annotation_quota_limit: zLimitationModel.default({ limit: 10, size: 0 }),
   api_rate_limit: zQuota.default({
@@ -111,14 +111,17 @@ export const zFeatureModel = z.object({
     reset_date: 0,
     usage: 0,
   }),
+  app_runs: zQuota.optional(),
   apps: zLimitationModel.default({ limit: 10, size: 0 }),
   billing: zBillingModel.default({ subscription: { interval: '', plan: 'sandbox' } }),
   can_replace_logo: z.boolean().default(false),
+  dify_builder_enabled: z.boolean().default(false),
   documents_upload_quota: zLimitationModel.default({ limit: 50, size: 0 }),
   education: zEducationModel.default({ activated: false, enabled: false }),
   enable_file_scan: z.boolean().default(false),
   enable_knowledge_fs: z.boolean().default(false),
   enable_skill: z.boolean().default(true),
+  end_user_auth_enabled: z.boolean(),
   evaluation_enabled: z.boolean().default(false),
   evaluation_upgrade_available: z.boolean().default(false),
   human_input_email_delivery_enabled: z.boolean().default(false),
@@ -135,6 +138,7 @@ export const zFeatureModel = z.object({
   webapp_copyright_enabled: z.boolean().default(false),
   workflow_collaboration_enabled: z.boolean().default(false),
   workflow_collaboration_upgrade_available: z.boolean().default(false),
+  workflow_max_tree_depth: z.int().gt(0).nullable(),
   workspace_members: zLicenseLimitationModel.default({
     enabled: false,
     limit: 0,
@@ -145,7 +149,7 @@ export const zFeatureModel = z.object({
 /**
  * Success
  */
-export const zGetFeaturesResponse = zFeatureModel
+export const zGetFeaturesResponse = zConsoleFeatureResponse
 
 /**
  * Success

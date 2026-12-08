@@ -1,8 +1,8 @@
 import type { TFunction } from 'i18next'
 import type { KnowledgeBaseNodeType } from './types'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { ModelStatusEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { RetrievalSearchMethodEnum } from './types'
+import { IndexingType } from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 
 export const isHighQualitySearchMethod = (searchMethod: RetrievalSearchMethodEnum) => {
   return (

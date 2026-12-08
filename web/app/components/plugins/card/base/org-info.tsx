@@ -1,11 +1,11 @@
 import { cn } from '@langgenius/dify-ui/cn'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   orgName?: string
   packageName: string
   packageNameClassName?: string
-}>
+}
 
 const OrgInfo = ({ className, orgName, packageName, packageNameClassName }: Props) => {
   return (

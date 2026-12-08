@@ -2,7 +2,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ActionsProps = {
@@ -34,7 +34,7 @@ const Actions = ({ onApplyTemplate, openEditModal, handleExportDSL, onDelete }: 
           <MenuTrigger
             aria-label={t(($) => $['operation.more'], { ns: 'common' })}
             className={cn(
-              'flex size-8 cursor-pointer items-center justify-center rounded-lg p-0 shadow-xs shadow-shadow-shadow-3',
+              'flex size-8 items-center justify-center rounded-lg p-0 shadow-xs shadow-shadow-shadow-3',
               'data-popup-open:bg-state-base-hover',
             )}
             onClick={(e) => e.stopPropagation()}
@@ -67,4 +67,4 @@ const Actions = ({ onApplyTemplate, openEditModal, handleExportDSL, onDelete }: 
   )
 }
 
-export default React.memo(Actions)
+export default memo(Actions)

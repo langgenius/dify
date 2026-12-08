@@ -17,12 +17,13 @@ from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities import WorkflowExecution
-from graphon.entities.pause_reason import HitlRequired, PauseReasonType
+from graphon.entities.pause_reason import HitlRequired, PauseReasonType  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import (
     BackstageRecipientPayload,
     HumanInputDelivery,
@@ -599,6 +600,7 @@ class TestCreateWorkflowPause:
             state_owner_user_id=test_scope.user_id,
             state='{"test": "state"}',
             pause_reasons=[
+                # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
                 HitlRequired(
                     session_id=form_model.id,
                     node_id="node-1",
@@ -618,6 +620,7 @@ class TestCreateWorkflowPause:
         assert len(reason_models) == 1
         assert reason_models[0].type_ == PauseReasonType.HITL_REQUIRED
         raw_reason = reason_models[0].to_entity()
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         assert isinstance(raw_reason, HitlRequired)
         assert raw_reason.TYPE == PauseReasonType.HITL_REQUIRED
         assert raw_reason.session_id == form_model.id

@@ -149,11 +149,12 @@ describe('skills/difyctl tree', async () => {
   })
 
   it('maps stay short and leaves link only to siblings', () => {
-    for (const [doc, body] of text) {
-      if ((depth.get(doc) as number) < LEAF_DEPTH) {
-        expect(body.split('\n').length, doc).toBeLessThan(MAP_MAX_LINES)
-        continue
-      }
+    const maps = [...text].filter(([doc]) => (depth.get(doc) as number) < LEAF_DEPTH)
+    const leaves = [...text].filter(([doc]) => (depth.get(doc) as number) >= LEAF_DEPTH)
+
+    for (const [doc, body] of maps) expect(body.split('\n').length, doc).toBeLessThan(MAP_MAX_LINES)
+
+    for (const [doc, body] of leaves) {
       for (const target of links(doc, body))
         expect(dirname(target), `${doc} → ${target}`).toBe(dirname(doc))
     }
@@ -168,12 +169,15 @@ describe('skills/difyctl tree', async () => {
   })
 
   it('every difyctl command exists locally or in the catalog', () => {
-    for (const { doc, span } of commands) {
-      const words = leadingWords(span)
-      if (words.length === 0) {
-        expect(span, `${doc}: difyctl ${span} names no command`).toMatch(NON_WORD_START)
-        continue
-      }
+    const withWords = commands
+      .map((entry) => ({ ...entry, words: leadingWords(entry.span) }))
+      .filter((entry) => entry.words.length > 0)
+    const withoutWords = commands.filter((entry) => leadingWords(entry.span).length === 0)
+
+    for (const { doc, span } of withoutWords)
+      expect(span, `${doc}: difyctl ${span} names no command`).toMatch(NON_WORD_START)
+
+    for (const { doc, span, words } of withWords) {
       const found = words[0] === HELP_WORD || nodeAt(tree, words) !== undefined
       expect(found, `${doc}: difyctl ${span}`).toBe(true)
     }

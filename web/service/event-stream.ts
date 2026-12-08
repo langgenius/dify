@@ -30,7 +30,9 @@ import type {
 import { ORPCError } from '@orpc/client'
 import { toast } from '@/app/notifications'
 import { isAppAccessError } from '@/features/app-access-error/state'
+import { CLIENT_STREAM_ERROR_CODES } from './stream-error'
 import { resolveWebAppAddress } from './webapp-address'
+import { captureWebAppAuthSession, getWebAppLoginMode } from './webapp-auth'
 
 export type IOnDataMoreInfo = {
   event?: string
@@ -43,7 +45,7 @@ export type IOnDataMoreInfo = {
 
 export type IOnData = (message: string, isFirstMessage: boolean, moreInfo: IOnDataMoreInfo) => void
 export type IOnMessageReplace = (messageReplace: MessageReplace) => void
-export type IOnCompleted = (hasError?: boolean, errorMessage?: string) => void
+export type IOnCompleted = (hasError?: boolean, errorMessage?: string) => void | Promise<void>
 export type IOnError = (msg: string, code?: string, identity?: IOnDataMoreInfo) => void
 
 type UnhandledEventError = {
@@ -215,7 +217,7 @@ const isWebAppAuthorizationError = (data: unknown) => {
   if (
     data.code === 'web_app_access_denied' ||
     data.code === 'web_sso_auth_required' ||
-    data.code === 'unauthorized' ||
+    (data.code === 'unauthorized' && getWebAppLoginMode(resolveWebAppAddress()) !== 'end_user') ||
     data.reason === 'APPDEPLOY_WEB_APP_ACCESS_DENIED'
   )
     return true
@@ -233,12 +235,12 @@ const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
   if (isAppAccessError(error)) {
     // The app-access dialog owns this failure, so it is reported without a toast.
     if (!(error instanceof ORPCError)) {
-      onCompleted?.(true, 'The request is no longer active.')
+      void onCompleted?.(true, 'The request is no longer active.')
       return
     }
     const { message, code } = getErrorBody(error)
     if (onError) onError(message, code)
-    else onCompleted?.(true, message)
+    else void onCompleted?.(true, message)
     return
   }
   if (error instanceof ORPCError && typeof error.status === 'number') {
@@ -263,6 +265,8 @@ const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
 const consumeFrames = async (
   frames: AsyncIterable<unknown> | unknown[],
   callbacks: StreamCallbacks,
+  isRequestCurrent: () => boolean,
+  abortController: AbortController,
 ) => {
   const { onCompleted, onUnhandledEvent } = callbacks
   let isFirstMessage = true
@@ -281,7 +285,7 @@ const consumeFrames = async (
 
   const fail = (moreInfo: IOnDataMoreInfo & { errorMessage: string }) => {
     onData('', false, moreInfo)
-    onCompleted?.(true, moreInfo.errorMessage)
+    void onCompleted?.(true, moreInfo.errorMessage)
   }
 
   /** Returns false when the frame ends the stream with an error. */
@@ -291,9 +295,9 @@ const consumeFrames = async (
         conversationId: undefined,
         messageId: '',
         errorMessage: 'Invalid response data',
-        errorCode: 'invalid_data',
+        errorCode: CLIENT_STREAM_ERROR_CODES.invalidData,
       })
-      onCompleted?.(true, 'Invalid response data')
+      void onCompleted?.(true, 'Invalid response data')
       return false
     }
     lastFrame = frame
@@ -348,24 +352,43 @@ const consumeFrames = async (
       })
       return false
     }
-    console.warn(`Unknown event: ${String(event)}`, frame)
+    console.warn(
+      `Unknown event: ${typeof event === 'string' ? event : JSON.stringify(event)}`,
+      frame,
+    )
     return true
   }
 
   const iterator = (Array.isArray(frames) ? frames.values() : frames[Symbol.asyncIterator]()) as
     | AsyncIterator<unknown>
     | Iterator<unknown>
+  const retireStream = () => {
+    abortController.abort()
+    void iterator.return?.()
+  }
   while (true) {
+    if (!isRequestCurrent()) {
+      retireStream()
+      return
+    }
     let result: IteratorResult<unknown>
     try {
       result = await iterator.next()
     } catch (error) {
+      if (!isRequestCurrent()) {
+        retireStream()
+        return
+      }
       fail({
         conversationId: field(lastFrame, 'conversation_id'),
         messageId: field(lastFrame, 'message_id') ?? '',
         errorMessage: String(error),
-        errorCode: 'stream_read_error',
+        errorCode: CLIENT_STREAM_ERROR_CODES.streamRead,
       })
+      return
+    }
+    if (!isRequestCurrent()) {
+      retireStream()
       return
     }
     if (result.done) break
@@ -373,7 +396,7 @@ const consumeFrames = async (
     try {
       shouldContinue = dispatch(result.value)
     } catch (error) {
-      fail({ conversationId: undefined, messageId: '', errorMessage: `${error}` })
+      fail({ conversationId: undefined, messageId: '', errorMessage: String(error) })
       shouldContinue = false
     }
     if (!shouldContinue) {
@@ -381,7 +404,8 @@ const consumeFrames = async (
       return
     }
   }
-  onCompleted?.()
+  if (!isRequestCurrent()) return
+  await onCompleted?.()
 }
 
 /**
@@ -390,10 +414,20 @@ const consumeFrames = async (
  */
 export function streamEvents(request: StreamRequest, callbacks: StreamCallbacks): void {
   const abortController = new AbortController()
+  const isRequestCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
   callbacks.getAbortController?.(abortController)
   request(streamRequestOptions(abortController.signal)).then(
-    (output) => consumeFrames(toFrames(output), callbacks),
-    (error: unknown) => handleRequestError(error, callbacks),
+    (output) => {
+      if (!isRequestCurrent()) {
+        abortController.abort()
+        return
+      }
+      void consumeFrames(toFrames(output), callbacks, isRequestCurrent, abortController)
+    },
+    (error: unknown) => {
+      if (!isRequestCurrent() || (callbacks.isPublicAPI && abortController.signal.aborted)) return
+      handleRequestError(error, callbacks)
+    },
   )
 }
 
@@ -427,7 +461,7 @@ export function streamGeneratorEvents<TPlan, TResult>(
   const fail = (error: unknown) => {
     // Aborts are intentional (modal close / regenerate), so they are never surfaced.
     if (isAbortError(error)) return
-    onError?.(`${error}`)
+    onError?.(String(error))
   }
 
   const run = async () => {

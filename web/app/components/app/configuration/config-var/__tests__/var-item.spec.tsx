@@ -20,7 +20,7 @@ describe('VarItem', () => {
     )
 
     expect(screen.getByTitle('api_key · API Key')).toBeInTheDocument()
-    expect(screen.getByText('required')).toBeInTheDocument()
+    expect(screen.getByText('REQUIRED')).toBeInTheDocument()
 
     await user.tab()
     expect(screen.getByRole('button', { name: 'api_key' })).toHaveFocus()

@@ -87,6 +87,14 @@ from services.quota_service import QuotaService, unlimited
 from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
 
+
+def _evaluation_snippets(session: Session) -> SnippetService:
+    """Use configured repositories while retaining the caller's transaction ownership."""
+    from extensions.ext_application_services import application_services
+
+    return application_services().snippets.with_session(session)
+
+
 logger = logging.getLogger(__name__)
 
 KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE = "knowledge-retrieval-v2"
@@ -296,7 +304,7 @@ class EvaluationService:
         Postcondition: saved input fields or workflow Start inputs are returned;
         trigger workflows are rejected even when saved input fields exist.
         """
-        snippet_service = SnippetService(session=session)
+        snippet_service = _evaluation_snippets(session)
         workflow = snippet_service.get_published_workflow(snippet=snippet)
         if not workflow:
             workflow = snippet_service.get_draft_workflow(snippet=snippet)
@@ -1511,7 +1519,7 @@ class EvaluationService:
             )
             if snippet is None:
                 return None
-            return SnippetService(session=session).get_published_workflow_by_id(snippet, workflow_id)
+            return _evaluation_snippets(session).get_published_workflow_by_id(snippet, workflow_id)
 
         app = session.scalar(
             select(App).where(
@@ -1774,7 +1782,7 @@ class EvaluationService:
     ) -> None:
         """Stop already-resolved Agent runs after the owning DB change commits."""
         from clients.agent_backend import create_agent_backend_run_client
-        from services.agent.workspace_service import AgentWorkspaceService
+        from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
         from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
         if not checkpoints:
@@ -1804,8 +1812,7 @@ class EvaluationService:
         for binding_id in dict.fromkeys(binding_id for _, binding_id in checkpoints if binding_id):
             try:
                 with session_factory.create_session() as session:
-                    retired_binding_id = AgentWorkspaceService.retire_binding(
-                        session=session,
+                    retired_binding_id = AgentWorkspaceRepository(session=session).retire_binding(
                         tenant_id=tenant_id,
                         binding_id=binding_id,
                     )
@@ -2494,7 +2501,7 @@ class EvaluationService:
     ) -> Workflow | None:
         """Resolve only the published workflow for the target (no draft fallback)."""
         if target_type == EvaluationTargetType.SNIPPETS.value and isinstance(target, CustomizedSnippet):
-            return SnippetService(session=session).get_published_workflow(snippet=target)
+            return _evaluation_snippets(session).get_published_workflow(snippet=target)
         if target_type == EvaluationTargetType.APPS.value and isinstance(target, App):
             return WorkflowService().get_published_workflow(app_model=target, session=session)
         return None
@@ -2508,7 +2515,7 @@ class EvaluationService:
     ) -> Workflow | None:
         """Resolve the *published* (preferred) or *draft* workflow for the target."""
         if target_type == EvaluationTargetType.SNIPPETS.value and isinstance(target, CustomizedSnippet):
-            snippet_service = SnippetService(session=session)
+            snippet_service = _evaluation_snippets(session)
             workflow = snippet_service.get_published_workflow(snippet=target)
             if not workflow:
                 workflow = snippet_service.get_draft_workflow(snippet=target)
@@ -2772,12 +2779,11 @@ class EvaluationService:
         from core.app.apps.workflow.app_generator import WorkflowAppGenerator
         from core.app.entities.app_invoke_entities import InvokeFrom
         from core.evaluation.runners import get_service_account_for_app, get_service_account_for_snippet
+        from extensions.ext_application_services import application_services
         from services.workflow_execution_identity import build_workflow_execution_identity
         from services.workflow_run_agg import WorkflowRunAgg
 
         if target_type == EvaluationTargetType.SNIPPETS.value:
-            from services.snippet_generate_service import SnippetGenerateService
-
             snippet = session.scalar(
                 select(CustomizedSnippet).where(
                     CustomizedSnippet.id == target_id,
@@ -2789,7 +2795,7 @@ class EvaluationService:
 
             service_account = get_service_account_for_snippet(session, target_id, tenant_id)
 
-            pinned_workflow = SnippetService(session=session).get_published_workflow_by_id(
+            pinned_workflow = _evaluation_snippets(session).get_published_workflow_by_id(
                 snippet,
                 target_workflow_version_id,
             )
@@ -2799,12 +2805,11 @@ class EvaluationService:
                 )
 
             try:
-                return SnippetGenerateService.run_published(
+                return application_services().snippet_generation.run_published(
                     snippet=snippet,
                     user=service_account,
                     args={"inputs": item.inputs},
                     invoke_from=InvokeFrom.SERVICE_API,
-                    session_maker=session_factory.get_session_maker(),
                     workflow_id=target_workflow_version_id,
                     task_id=task_id,
                     capture_agent_evaluation_trace=True,
@@ -2842,7 +2847,10 @@ class EvaluationService:
                     f"Pinned workflow version {target_workflow_version_id} no longer exists for app {target_id}."
                 )
 
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=application_services().knowledge.retrieval,
+            )
             response = cls.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,
@@ -3002,8 +3010,11 @@ class EvaluationService:
         except UnicodeDecodeError as e:
             raise EvaluationDatasetInvalidError("CSV file must be UTF-8 encoded.") from e
 
-        reader = csv.reader(io.StringIO(decoded))
-        rows = list(reader)
+        reader = csv.reader(io.StringIO(decoded, newline=""), strict=True)
+        try:
+            rows = list(reader)
+        except csv.Error as e:
+            raise EvaluationDatasetInvalidError(f"Malformed CSV near line {reader.line_num}.") from e
         if len(rows) < 2:
             raise EvaluationDatasetInvalidError("Dataset must have at least a header row and one data row.")
 
@@ -3309,9 +3320,11 @@ class EvaluationService:
 
         def _worker(item: EvaluationDatasetInput) -> NodeRunResult:
             with flask_app.app_context():
+                from extensions.ext_application_services import application_services
+                from machinery.context import RequestContext
                 from models.account import Account, TenantAccountJoin
                 from models.dataset import Dataset
-                from services.hit_testing_service import HitTestingService
+                from services.knowledge.hit_testing.entities import HitTestingRequest
 
                 with session_factory.create_session() as thread_session:
                     dataset = thread_session.scalar(
@@ -3336,16 +3349,14 @@ class EvaluationService:
                     account.set_tenant_id_with_session(tenant_id, session=thread_session)
 
                     query = str(item.inputs.get("query", ""))
-                    enforce_knowledge_rate_limit(tenant_id)
-                    response = HitTestingService.retrieve(
-                        session=thread_session,
-                        dataset=dataset,
-                        query=query,
-                        account=account,
-                        retrieval_model=None,
-                        external_retrieval_model={},
-                        limit=10,
-                    )
+                enforce_knowledge_rate_limit(tenant_id)
+                response = application_services().knowledge.hit_testing.retrieve(
+                    RequestContext("", None, account_id, tenant_id),
+                    dataset_id=dataset_id,
+                    request=HitTestingRequest(
+                        query=query, retrieval_model=None, external_retrieval_model=None, attachment_ids=None
+                    ),
+                )
 
                 records = response.get("records", [])
                 result_list: list[dict[str, Any]] = []

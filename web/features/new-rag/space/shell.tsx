@@ -15,7 +15,7 @@ import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
 import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -79,6 +79,7 @@ export function KnowledgeSpaceShell({
   children: ReactNode
   knowledgeSpaceId: string
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tDataset } = useTranslation(['dataset'])
   const { t: tCommon } = useTranslation(['common', 'navigation'])
@@ -196,7 +197,7 @@ export function KnowledgeSpaceShell({
     'flex h-8 shrink-0 items-center gap-2 rounded-lg pr-1 pl-3 system-sm-medium'
   const navItemClassName = cn(
     navItemLayoutClassName,
-    'outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+    'text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid aria-[current=page]:bg-components-menu-item-bg-active aria-[current=page]:font-semibold aria-[current=page]:text-text-accent',
   )
   const navIcon = (className: string) => (
     <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
@@ -329,9 +330,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                overviewActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(overviewActive ? 'i-ri-layout-grid-fill' : 'i-ri-layout-grid-line')}
@@ -344,9 +342,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                sourcesActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(sourcesActive ? 'i-ri-book-open-fill' : 'i-ri-book-open-line')}
@@ -359,9 +354,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                documentsActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(documentsActive ? 'i-ri-file-text-fill' : 'i-ri-file-text-line')}
@@ -374,9 +366,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                retrievalTestActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(retrievalTestActive ? 'i-ri-search-eye-fill' : 'i-ri-search-eye-line')}
@@ -389,9 +378,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                qualityActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(qualityActive ? 'i-ri-shield-check-fill' : 'i-ri-shield-check-line')}
@@ -404,9 +390,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                tidyActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(tidyActive ? 'i-ri-sparkling-fill' : 'i-ri-sparkling-line')}
@@ -419,9 +402,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                settingsActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(settingsActive ? 'i-ri-equalizer-2-fill' : 'i-ri-equalizer-2-line')}

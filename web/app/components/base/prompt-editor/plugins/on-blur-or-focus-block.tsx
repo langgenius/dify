@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND } from 'lexical'
@@ -8,7 +7,7 @@ type OnBlurBlockProps = {
   onBlur?: () => void
   onFocus?: () => void
 }
-const OnBlurBlock: FC<OnBlurBlockProps> = ({ onBlur, onFocus }) => {
+const OnBlurBlock = ({ onBlur, onFocus }: OnBlurBlockProps) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {

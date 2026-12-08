@@ -108,15 +108,6 @@ DatasourceInfoList = Annotated[
 ]
 
 
-class DatasourceNodeRunApiEntity(BaseModel):
-    pipeline_id: str
-    node_id: str
-    inputs: dict[str, Any]
-    datasource_type: DatasourceType
-    credential_id: str | None = None
-    is_published: bool
-
-
 class PipelineRunApiEntity(BaseModel):
     inputs: Mapping[str, Any] = Field(
         description=(

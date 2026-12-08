@@ -1,6 +1,5 @@
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowRightSLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { getIterationDurationMap, getIterationResultList } from '../utils/format-log/iteration'
@@ -75,7 +74,7 @@ const IterationLogTrigger = ({
 
   return (
     <Button
-      className="flex w-full cursor-pointer items-center self-stretch rounded-lg bg-components-button-tertiary-bg-hover px-3 py-2 inset-ring-0 hover:bg-components-button-tertiary-bg-hover"
+      className="flex w-full items-center self-stretch rounded-lg bg-components-button-tertiary-bg-hover px-3 py-2 inset-ring-0 hover:bg-components-button-tertiary-bg-hover"
       onClick={handleOnShowIterationDetail}
     >
       <span
@@ -94,7 +93,10 @@ const IterationLogTrigger = ({
           </>
         )}
       </div>
-      <RiArrowRightSLine className="size-4 shrink-0 text-components-button-tertiary-text" />
+      <span
+        aria-hidden="true"
+        className="i-ri-arrow-right-s-line size-4 shrink-0 text-components-button-tertiary-text"
+      />
     </Button>
   )
 }

@@ -169,7 +169,11 @@
   "results.status.passed": "Geslaagd",
   "results.title": "Testdetails",
   "title": "Evaluatie",
-  "unavailableUntilPublished": "Publiceer eerst om de evaluatie in te stellen.",
-  "upgradePreview.description": "Upgrade naar een Professional- of Team-abonnement om metrics te configureren en batchtests op je eigen gegevens uit te voeren.",
-  "upgradePreview.title": "Je bekijkt een voorbeeld van evaluatie met voorbeeldgegevens"
+  "unpublishedPreview.apps.description": "Evaluatie draait alleen op gepubliceerde workflows.",
+  "unpublishedPreview.apps.title": "Publiceer je workflow voordat je de evaluatie instelt.",
+  "unpublishedPreview.goToOrchestrate": "Naar Orchestrate",
+  "unpublishedPreview.snippets.description": "Evaluatie draait alleen op gepubliceerde fragmenten.",
+  "unpublishedPreview.snippets.title": "Publiceer je fragment voordat je de evaluatie instelt.",
+  "upgradePreview.description": "Voer batchtests uit met meerdere metrics om de prestaties te beoordelen en te verbeteren.",
+  "upgradePreview.title": "Upgrade om je apps, knowledge bases en agenten te evalueren"
 }

@@ -1,5 +1,5 @@
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type KnowledgeBaseInfoProps = {
@@ -8,10 +8,10 @@ type KnowledgeBaseInfoProps = {
   onChange: (data: { name?: string; description?: string }) => void
 }
 
-const KnowledgeBaseInfo: React.FC<KnowledgeBaseInfoProps> = ({ name, description, onChange }) => {
+const KnowledgeBaseInfo = ({ name, description, onChange }: KnowledgeBaseInfoProps) => {
   const { t } = useTranslation(['dataset'])
-  const nameInputId = React.useId()
-  const descriptionInputId = React.useId()
+  const nameInputId = useId()
+  const descriptionInputId = useId()
 
   return (
     <div className="flex flex-col gap-4 self-stretch">

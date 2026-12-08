@@ -1,8 +1,14 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactElement, RefObject } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useState } from 'react'
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
 import { ContactChannelIcon } from '@/features/contacts/management/channel-icon'
 import { getContactChannelLabel } from '@/features/contacts/management/channel-utils'
@@ -24,7 +30,6 @@ export function RecipientContactPreview({
   returnFocus,
 }: RecipientContactPreviewProps) {
   const { t } = useTranslation(['workflow', 'contacts'])
-  const [open, setOpen] = useState(false)
   const providers = [...(contact?.email ? ['email'] : []), ...new Set(contact?.im_providers ?? [])]
   const sourceLabel = (source: ContactOption['type']) =>
     source === 'platform'
@@ -32,7 +37,7 @@ export function RecipientContactPreview({
       : t(($) => $[`nodes.humanInputV2.recipients.contactSource.${source}`], { ns: 'workflow' })
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover>
       <PopoverTrigger render={children} openOnHover delay={300} closeDelay={150} />
       {contact && (
         <PopoverContent
@@ -59,9 +64,9 @@ export function RecipientContactPreview({
               <PopoverTitle className="min-w-0 system-md-medium wrap-anywhere text-text-primary">
                 {contact.name}
               </PopoverTitle>
-              <span className="mt-0.5 shrink-0 rounded-[5px] bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
+              <Badge size="xs" className="mt-0.5">
                 {sourceLabel(contact.type)}
-              </span>
+              </Badge>
             </div>
             {contact.email && (
               <div className="flex items-center gap-0.5">
@@ -115,18 +120,14 @@ export function RecipientContactPreview({
                   </p>
                 </div>
                 {onReplace && (
-                  <Button
-                    size="small"
-                    className="self-start"
-                    onClick={() => {
-                      setOpen(false)
-                      onReplace()
-                    }}
+                  <PopoverClose
+                    render={<Button size="small" className="self-start" />}
+                    onClick={onReplace}
                   >
                     {t(($) => $['nodes.humanInputV2.recipients.useThisInstead'], {
                       ns: 'workflow',
                     })}
-                  </Button>
+                  </PopoverClose>
                 )}
               </div>
             </>

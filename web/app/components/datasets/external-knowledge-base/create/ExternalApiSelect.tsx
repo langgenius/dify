@@ -1,6 +1,4 @@
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiAddLine, RiArrowDownSLine } from '@remixicon/react'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -17,12 +15,12 @@ type ExternalApiSelectProps = {
   onSelect: (item: ApiItem) => void
 }
 
-const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
+const ExternalApiSelect = ({
   'aria-labelledby': ariaLabelledBy,
   items,
   value,
   onSelect,
-}) => {
+}: ExternalApiSelectProps) => {
   const { t } = useTranslation(['dataset'])
   const [isOpen, setIsOpen] = useState(false)
   const selectedItem = items.find((item) => item.value === value)
@@ -37,7 +35,7 @@ const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
       <button
         type="button"
         aria-labelledby={ariaLabelledBy}
-        className={`flex w-full cursor-pointer appearance-none items-center justify-between gap-0.5 self-stretch rounded-lg border-0 bg-components-input-bg-normal px-2 py-1 text-start hover:bg-state-base-hover-alt ${isOpen && 'bg-state-base-hover-alt'}`}
+        className={`flex w-full appearance-none items-center justify-between gap-0.5 self-stretch rounded-lg border-0 bg-components-input-bg-normal px-2 py-1 text-start hover:bg-state-base-hover-alt ${isOpen && 'bg-state-base-hover-alt'}`}
         onClick={() => setIsOpen(!isOpen)}
       >
         {selectedItem ? (
@@ -57,8 +55,9 @@ const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
             {t(($) => $['selectExternalKnowledgeAPI.placeholder'], { ns: 'dataset' })}
           </span>
         )}
-        <RiArrowDownSLine
-          className={`size-4 text-text-quaternary transition-transform ${isOpen ? 'text-text-secondary' : ''}`}
+        <span
+          aria-hidden="true"
+          className={`i-ri-arrow-down-s-line size-4 text-text-quaternary transition-transform ${isOpen ? 'text-text-secondary' : ''}`}
         />
       </button>
       {isOpen && (
@@ -67,7 +66,7 @@ const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
             <button
               type="button"
               key={item.value}
-              className="flex w-full cursor-pointer appearance-none items-center border-0 bg-transparent p-1 text-start"
+              className="flex w-full appearance-none items-center border-0 bg-transparent p-1 text-start"
               onClick={() => handleSelect(item)}
             >
               <span className="flex w-full items-center gap-2 self-stretch rounded-lg p-2 hover:bg-state-base-hover">
@@ -89,11 +88,11 @@ const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
               render={
                 <button
                   type="button"
-                  className="flex w-full cursor-pointer appearance-none items-center gap-2 self-stretch rounded-lg border-0 bg-transparent p-2 text-start hover:bg-state-base-hover"
+                  className="flex w-full appearance-none items-center gap-2 self-stretch rounded-lg border-0 bg-transparent p-2 text-start hover:bg-state-base-hover"
                 />
               }
             >
-              <RiAddLine className="size-4 text-text-secondary" />
+              <span aria-hidden="true" className="i-ri-add-line size-4 text-text-secondary" />
               <span className="grow overflow-hidden system-sm-medium text-ellipsis text-text-secondary">
                 {t(($) => $.createNewExternalAPI, { ns: 'dataset' })}
               </span>
