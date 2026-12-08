@@ -133,18 +133,37 @@ def test_init_sets_table_name_index_hash_and_type(vastbase_module: ModuleType, m
 
 
 def test_get_cursor_closes_commits_and_returns_connection(vastbase_module: ModuleType) -> None:
+    class _FakeCursor:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    class _FakeConnection:
+        def __init__(self, cursor: _FakeCursor) -> None:
+            self._cursor = cursor
+            self.committed = False
+
+        def cursor(self) -> _FakeCursor:
+            return self._cursor
+
+        def commit(self) -> None:
+            self.committed = True
+
     vector = _vector(vastbase_module)
-    conn = MagicMock()
-    cur = MagicMock()
-    vector.pool.getconn.return_value = conn
-    conn.cursor.return_value = cur
+    cur = _FakeCursor()
+    conn = _FakeConnection(cur)
+    returned: list[_FakeConnection] = []
+    vector.pool.getconn = lambda: conn
+    vector.pool.putconn = returned.append
 
     with vector._get_cursor() as got_cur:
         assert got_cur is cur
 
-    cur.close.assert_called_once()
-    conn.commit.assert_called_once()
-    assert vector.pool.putconn.call_args.args == (conn,)
+    assert cur.closed is True
+    assert conn.committed is True
+    assert returned == [conn]
 
 
 def test_create_calls_collection_insert_and_index(vastbase_module: ModuleType) -> None:
