@@ -20,7 +20,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
-from controllers.console.app import log_export_results, workflow_app_log, workflow_log_export
+from controllers.console.app import workflow_app_log, workflow_log_export
+from controllers.console.workspace import log_export_results
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
 from extensions.application_services.rbac import RBACServices
