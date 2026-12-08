@@ -45,6 +45,14 @@ In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL prese
 - **THEN** the file remains available for download from that step
 - **AND** the answer continues to display
 
+#### Scenario: Loop and Iteration replies stream in order
+
+- **GIVEN** a published Chatflow with an `Answer` inside a Loop or Iteration and a final `Answer` after it
+- **WHEN** a visitor sends a message that runs the container for three rounds
+- **THEN** the visitor sees the start of each reply before the model finishes generating it
+- **AND** the three replies appear exactly once in round order
+- **AND** the final `Answer` appears after the container finishes and before the workflow completes
+
 ### Requirement: Stream workflow execution events for end-user runs
 
 Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-user-created runs owned by the caller in that app (reporting unowned or missing runs as not found), returning a single terminal finish event for completed runs or live/snapshot-prefixed SSE events for active runs (remaining open across pauses when `continue_on_pause` is true).
