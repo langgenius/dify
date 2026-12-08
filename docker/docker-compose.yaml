@@ -413,7 +413,7 @@ services:
   # Bounded outbound A2A I/O stays on a dedicated queue and worker pool.
   worker_external_agents:
     <<: *shared-worker-config
-    image: langgenius/dify-api:1.20.0
+    image: langgenius/dify-api:1.19.0
     profiles:
       - external-agents
     environment:
