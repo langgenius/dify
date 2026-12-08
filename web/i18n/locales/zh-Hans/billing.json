@@ -37,7 +37,7 @@
   "plansCommon.priority.standard": "标准",
   "plansCommon.priority.top-priority": "最高优先级",
   "plansCommon.receiptInfo": "只有团队所有者和团队管理员才能订阅和查看账单信息",
-  "plansCommon.taxTip": "所有订阅价格（按月/按年）均不含适用税费（如增值税、销售税）。",
+  "plansCommon.taxTip": "价格不含适用税费，结账时可能会另行收取。",
   "plansCommon.title.description": "选择最适合您团队需求的套餐。",
   "plansCommon.triggerEvents.tooltip": "通过定时、Webhook 或插件触发器自动启动工作流的事件。",
   "plansCommon.unavailable": "不可用",
