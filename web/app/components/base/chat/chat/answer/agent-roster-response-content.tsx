@@ -114,13 +114,6 @@ function getThoughtKey(thought: ThoughtItem) {
   return thought.id || `${thought.message_id}-${thought.position}`
 }
 
-function hashString(value: string) {
-  let hash = 5381
-  for (let i = 0; i < value.length; i++) hash = ((hash << 5) + hash) ^ value.charCodeAt(i)
-
-  return (hash >>> 0).toString(36)
-}
-
 function hasVisibleActivity(thought: ThoughtItem, showThoughts: boolean) {
   return (
     (showThoughts && !!thought.thought?.trim()) || !!thought.tool || !!thought.message_files?.length
@@ -131,10 +124,10 @@ function getAgentActivityEntries(item: ChatItem, showThoughts: boolean): AgentAc
   if (item.agent_response_parts?.length) {
     const keyOccurrences = new Map<string, number>()
 
-    return item.agent_response_parts.flatMap<AgentActivityEntry>((part) => {
+    return item.agent_response_parts.flatMap<AgentActivityEntry>((part, partIndex) => {
       const baseKey =
         part.type === 'message'
-          ? `message-${part.content.length}-${hashString(part.content)}`
+          ? `message-part-${partIndex}`
           : `thought-${getThoughtKey(part.thought)}`
       const occurrence = keyOccurrences.get(baseKey) ?? 0
       keyOccurrences.set(baseKey, occurrence + 1)

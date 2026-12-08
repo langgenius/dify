@@ -2,7 +2,8 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cloneElement, isValidElement } from 'react'
 import { useChatIsResponding } from '../chat/chat/context'
 import ThinkingDetails from './thinking-details'
-import { useElapsedTimer } from './use-elapsed-timer'
+import ThinkingElapsedLabel from './thinking-elapsed-label'
+import { useLatchedCompletion } from './use-elapsed-timer'
 
 const hasEndThink = (children: ReactNode): boolean => {
   if (typeof children === 'string') return children.includes('[ENDTHINKFLAG]')
@@ -26,38 +27,49 @@ const removeEndThink = (children: ReactNode): ReactNode => {
   return children
 }
 
-const useThinkTimer = (children: ReactNode, responseState?: 'active' | 'complete') => {
-  const isResponding = useChatIsResponding()
-  const endThinkDetected = hasEndThink(children)
-  const responseActive = responseState ? responseState === 'active' : isResponding === true
-  // Stop when the marker arrives (normal completion) or the response is no longer
-  // active (false = user stopped, undefined = historical conversation).
-  return useElapsedTimer(endThinkDetected || !responseActive)
-}
-
 type ThinkBlockProps = ComponentProps<'details'> & {
   'data-think'?: boolean
   responseState?: 'active' | 'complete'
 }
 
-const ThinkBlock = ({ children, responseState, ...props }: ThinkBlockProps) => {
-  const { elapsedTime, hasStarted, isComplete } = useThinkTimer(children, responseState)
-  const displayContent = removeEndThink(children)
-  const { 'data-think': isThink = false, className, open, ...rest } = props
-
-  if (!isThink) return <details {...props}>{children}</details>
+const ThinkDisclosure = ({
+  children,
+  responseState,
+  className,
+  open,
+  ...rest
+}: Omit<ThinkBlockProps, 'data-think'>) => {
+  const isResponding = useChatIsResponding()
+  const endThinkDetected = hasEndThink(children)
+  const responseActive = responseState ? responseState === 'active' : isResponding === true
+  // Stop when the marker arrives (normal completion) or the response is no longer
+  // active (false = user stopped, undefined = historical conversation).
+  const isComplete = useLatchedCompletion(endThinkDetected || !responseActive)
+  const displayContent = endThinkDetected ? removeEndThink(children) : children
 
   return (
     <ThinkingDetails
       {...rest}
-      data-think={isThink}
+      data-think
       className={className}
       open={open}
       isComplete={isComplete}
-      elapsedTime={hasStarted ? elapsedTime : undefined}
+      elapsedLabel={<ThinkingElapsedLabel isComplete={isComplete} />}
     >
       {displayContent}
     </ThinkingDetails>
+  )
+}
+
+const ThinkBlock = ({ children, responseState, ...props }: ThinkBlockProps) => {
+  const { 'data-think': isThink = false, ...rest } = props
+
+  if (!isThink) return <details {...props}>{children}</details>
+
+  return (
+    <ThinkDisclosure {...rest} responseState={responseState}>
+      {children}
+    </ThinkDisclosure>
   )
 }
 

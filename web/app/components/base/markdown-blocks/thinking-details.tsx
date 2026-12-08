@@ -1,20 +1,20 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 
 type ThinkingDetailsProps = ComponentProps<'details'> & {
   isComplete: boolean
-  elapsedTime?: number
+  elapsedLabel?: ReactNode
 }
 
 /**
  * Presentational collapsible "thinking" shell: the chevron summary with the
  * "Thinking…/Thought (Xs)" label and the bordered content body. Driver-agnostic
- * — callers compute `isComplete` and only pass `elapsedTime` when it was observed.
+ * — callers compute `isComplete` and compose any elapsed-time leaf in `elapsedLabel`.
  */
 const ThinkingDetails = ({
   isComplete,
-  elapsedTime,
+  elapsedLabel,
   className,
   open,
   children,
@@ -36,7 +36,7 @@ const ThinkingDetails = ({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
           {status}
-          {elapsedTime !== undefined && <span aria-hidden>({elapsedTime.toFixed(1)}s)</span>}
+          {elapsedLabel}
         </div>
       </summary>
       <div className="ms-2 border-s border-components-panel-border bg-components-panel-bg-alt p-3 text-text-secondary">
