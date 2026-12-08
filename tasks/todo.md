@@ -157,7 +157,7 @@
   - Acceptance: 仅 minimal early-return 路径加入 transcript（history 后、model 前）；standard/workflow 层集合不变
   - Verify: `tests/unit_tests/clients/agent_backend/test_request_builder.py`
   - Files: `api/clients/agent_backend/{__init__.py,request_builder.py}`
-- 完成（minimal transcript 核心）：新增 `dify-agent/src/dify_agent/layers/transcript/`（Config/State/Capability），固定 workspace 文件 `./.dify_transcript.json`，通过 shell 基 64 读写并用 `ModelMessagesTypeAdapter` 校验；首次请求初始化，`before_model_request` 比较 hash、采纳编辑并保留 tail、非法编辑恢复 `.dify_transcript.last_good.json` 并追加持久 `[harness]` notice；`after_run` 保存最终回复与 `[harness]` 状态行；注册 `transcript` 模块（依赖 shell）。API minimal early-return 路径新增 `DIFY_TRANSCRIPT_LAYER_ID`，standard/workflow 不加入。验证：dify-agent transcript **4 passed**、runtime+layers **541 passed/4 skipped**、typecheck 0 errors；API request builder + agent_app + workflow **187 passed**；ruff 全绿
+- 完成（minimal transcript 核心）：新增 `dify-agent/src/dify_agent/layers/transcript/`（Config/State/Capability），固定 workspace 文件 `./.dify_transcript.json`，通过 shell 基 64 读写并用 `ModelMessagesTypeAdapter` 校验；首次请求初始化，`before_model_request` 比较 hash、采纳编辑并保留 tail、非法编辑恢复 `.dify_transcript.last_good.json` 并追加持久 `[harness]` notice；`after_run` 保存最终回复与 `[harness]` 状态行；注册 `transcript` 模块（依赖 shell）。API minimal early-return 路径新增 `DIFY_TRANSCRIPT_LAYER_ID`，standard/workflow 不加入。验证：dify-agent transcript **5 passed**、runtime+layers **541 passed/4 skipped**、typecheck 0 errors；API request builder + agent_app + workflow **187 passed**；ruff 全绿
 
 - [ ] **Task B5**: E2E `@transcript` 场景
   - Acceptance: 首轮生成文件、轮内编辑生效、非法编辑回退并出现 notice
