@@ -486,6 +486,8 @@ def test_a_claim_refuses_another_space_and_an_expired_upload(world: _World) -> N
     world.clock[0] = _NOW + timedelta(days=1)
     with pytest.raises(KnowledgeFSStagedUploadNotFoundError):
         world.service.claim(context=CONTEXT, control_space_id=_SPACE, upload_id=late)
+    assert world.row(late).status is Status.UPLOADED
+    assert world.service.expire_staged_uploads(limit=5) == 1
     assert world.row(late).status is Status.EXPIRED
 
 

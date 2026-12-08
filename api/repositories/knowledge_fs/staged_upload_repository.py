@@ -3,9 +3,10 @@
 Every change locks the row first and runs in its own short session, so two requests for the same
 upload see each other's decisions. The domain decides each step; this module applies it.
 
-A row that ends (aborted or expired) commits first and owes the removal of its stored file until
-``file_released_at`` is set. Files are removed after that commit, never inside the row's
-transaction, and a removal that fails is retried by the next cleanup run.
+A row that ends (aborted or expired) is committed first, marked in ``last_error_code`` as still
+owing the removal of its stored file. Files are removed after that commit, never inside the row's
+transaction; the mark is cleared once the removal succeeded, and a removal that fails is retried by
+the next cleanup run within ``FILE_RELEASE_RETRY_WINDOW``.
 """
 
 import logging
@@ -17,10 +18,12 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from domain.knowledge_fs.staged_upload import (
+    ENDED_STATUSES,
     EXPIRABLE_STATUSES,
-    RELEASED_FILE_STATUSES,
+    FILE_RELEASE_RETRY_WINDOW,
     StagedUploadAbortStep,
     StagedUploadClaimStep,
+    StagedUploadFileRelease,
     StagedUploadFinishStep,
     abort_step,
     claim_step,
@@ -103,6 +106,7 @@ class SQLAlchemyStagedUploadRepository:
                 status=row.status,
                 claimed_space_id=row.control_space_id,
                 requested_space_id=control_space_id,
+                has_upload_session=row.upload_session_id is not None,
                 expires_at=row.expires_at,
                 now=_naive(now),
             )
@@ -116,7 +120,7 @@ class SQLAlchemyStagedUploadRepository:
                     row.row_version += 1
                     session.commit()
                     raise KnowledgeFSStagedUploadNotFoundError("KnowledgeFS staged upload has expired")
-                case StagedUploadClaimStep.ENDED:
+                case StagedUploadClaimStep.LEAVE_FOR_CLEANUP | StagedUploadClaimStep.ENDED:
                     raise KnowledgeFSStagedUploadNotFoundError("KnowledgeFS staged upload has expired")
                 case StagedUploadClaimStep.START:
                     row.status = KnowledgeFSStagedUploadStatus.CLAIMING
@@ -201,9 +205,7 @@ class SQLAlchemyStagedUploadRepository:
             row.row_version += 1
             session.commit()
 
-    def abort(
-        self, *, workspace_id: str, account_id: str, upload_id: str, now: datetime
-    ) -> StagedUploadAbortStep | None:
+    def abort(self, *, workspace_id: str, account_id: str, upload_id: str) -> StagedUploadAbortStep | None:
         with self._session_maker() as session:
             row = session.scalar(_owned(workspace_id, account_id, upload_id).with_for_update())
             if row is None:
@@ -211,15 +213,11 @@ class SQLAlchemyStagedUploadRepository:
             step = abort_step(status=row.status, has_upload_session=row.upload_session_id is not None)
             if step is StagedUploadAbortStep.ABORT:
                 row.status = KnowledgeFSStagedUploadStatus.ABORTED
+                row.last_error_code = _file_release(session, row)
                 row.row_version += 1
                 session.commit()
         if step is StagedUploadAbortStep.ABORT:
-            self._release_files(
-                sa.select(KnowledgeFSStagedUpload.id, UploadFile.key)
-                .join(UploadFile, UploadFile.id == KnowledgeFSStagedUpload.upload_file_id)
-                .where(KnowledgeFSStagedUpload.id == upload_id, KnowledgeFSStagedUpload.file_released_at.is_(None)),
-                now=now,
-            )
+            self._release_files(_owing_files().where(KnowledgeFSStagedUpload.id == upload_id))
         return step
 
     def expire_unclaimed(self, *, now: datetime, limit: int) -> int:
@@ -237,32 +235,32 @@ class SQLAlchemyStagedUploadRepository:
             ).all()
             for row in rows:
                 row.status = KnowledgeFSStagedUploadStatus.EXPIRED
+                row.last_error_code = _file_release(session, row)
                 row.row_version += 1
+            expired = [row.id for row in rows]
             session.commit()
-            expired = len(rows)
+        # The retry window must not skip the first removal: a row may be reached long after its expiry.
+        self._release_files(_owing_files().where(KnowledgeFSStagedUpload.id.in_(expired)))
         self._release_files(
-            sa.select(KnowledgeFSStagedUpload.id, UploadFile.key)
-            .join(UploadFile, UploadFile.id == KnowledgeFSStagedUpload.upload_file_id)
+            _owing_files()
             .where(
-                KnowledgeFSStagedUpload.status.in_(RELEASED_FILE_STATUSES),
-                KnowledgeFSStagedUpload.upload_session_id.is_(None),
-                KnowledgeFSStagedUpload.file_released_at.is_(None),
+                KnowledgeFSStagedUpload.id.not_in(expired),
+                KnowledgeFSStagedUpload.expires_at > _naive(now - FILE_RELEASE_RETRY_WINDOW),
             )
-            .order_by(KnowledgeFSStagedUpload.id)
-            .limit(limit),
-            now=now,
+            .order_by(KnowledgeFSStagedUpload.expires_at, KnowledgeFSStagedUpload.id)
+            .limit(limit)
         )
-        return expired
+        return len(expired)
 
-    def _release_files(self, owed: sa.Select[tuple[str, str]], *, now: datetime) -> None:
-        """Remove the stored files of the ended rows ``owed`` selects, then record each removal.
+    def _release_files(self, owing: sa.Select[tuple[str, str]]) -> None:
+        """Remove the stored files of the ended rows ``owing`` selects, then clear each row's mark.
 
-        Precondition: every selected row is committed as ended. Postcondition: each file whose
-        removal succeeded has ``file_released_at`` set; a failed removal is logged and stays owed.
+        Precondition: every selected row is committed as ended and marked. Postcondition: each row
+        whose file was removed is no longer marked; a failed removal is logged and stays marked.
         Removing a file twice does nothing, so two cleanup runs may overlap.
         """
         with self._session_maker() as session:
-            files = session.execute(owed).tuples().all()
+            files = session.execute(owing).tuples().all()
         released = [upload_id for upload_id, key in files if self._removed(key)]
         if released:
             with self._session_maker() as session:
@@ -270,14 +268,14 @@ class SQLAlchemyStagedUploadRepository:
                     sa.update(KnowledgeFSStagedUpload)
                     .where(
                         KnowledgeFSStagedUpload.id.in_(released),
-                        KnowledgeFSStagedUpload.file_released_at.is_(None),
+                        KnowledgeFSStagedUpload.last_error_code == StagedUploadFileRelease.PENDING,
                     )
-                    .values(file_released_at=_naive(now))
+                    .values(last_error_code=None)
                 )
                 session.commit()
 
     def _removed(self, key: str) -> bool:
-        """Remove one stored file; ``False`` when storage failed, so the removal stays owed."""
+        """Remove one stored file; ``False`` when storage failed, so the row stays marked."""
         try:
             self._storage.delete(key)
         except Exception:
@@ -310,6 +308,27 @@ def _owned(workspace_id: str, account_id: str, upload_id: str) -> sa.Select[tupl
         KnowledgeFSStagedUpload.id == upload_id,
         KnowledgeFSStagedUpload.tenant_id == workspace_id,
         KnowledgeFSStagedUpload.account_id == account_id,
+    )
+
+
+def _file_release(session: Session, row: KnowledgeFSStagedUpload) -> StagedUploadFileRelease | None:
+    """The mark an ending row gets: pending while its ``UploadFile`` row still exists, else none."""
+    return StagedUploadFileRelease.PENDING if session.get(UploadFile, row.upload_file_id) is not None else None
+
+
+def _owing_files() -> sa.Select[tuple[str, str]]:
+    """Ended rows still marked as owing the removal of their file, with the file's storage key.
+
+    A row with an upload session never owes it: KnowledgeFS may be reading the file.
+    """
+    return (
+        sa.select(KnowledgeFSStagedUpload.id, UploadFile.key)
+        .join(UploadFile, UploadFile.id == KnowledgeFSStagedUpload.upload_file_id)
+        .where(
+            KnowledgeFSStagedUpload.status.in_(ENDED_STATUSES),
+            KnowledgeFSStagedUpload.last_error_code == StagedUploadFileRelease.PENDING,
+            KnowledgeFSStagedUpload.upload_session_id.is_(None),
+        )
     )
 
 

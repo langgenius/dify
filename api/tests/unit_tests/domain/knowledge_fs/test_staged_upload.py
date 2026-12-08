@@ -40,28 +40,35 @@ def test_the_last_extension_decides_the_stored_content_type(file_name: str, cont
 
 
 @pytest.mark.parametrize(
-    ("status", "claimed_space", "expires_at", "step"),
+    ("status", "claimed_space", "has_upload_session", "expires_at", "step"),
     [
-        (Status.CLAIMED, "space-1", EARLIER, StagedUploadClaimStep.REPLAY),
-        (Status.CLAIMED, "space-2", LATER, StagedUploadClaimStep.OTHER_SPACE),
-        (Status.ABORTED, None, LATER, StagedUploadClaimStep.ENDED),
-        (Status.EXPIRED, "space-1", LATER, StagedUploadClaimStep.ENDED),
-        (Status.UPLOADED, None, NOW, StagedUploadClaimStep.EXPIRE),
-        (Status.CLAIMING, "space-2", EARLIER, StagedUploadClaimStep.EXPIRE),
-        (Status.CLAIMING, "space-2", LATER, StagedUploadClaimStep.OTHER_SPACE),
-        (Status.FAILED, "space-2", LATER, StagedUploadClaimStep.OTHER_SPACE),
-        (Status.CLAIMING, "space-1", LATER, StagedUploadClaimStep.RESUME),
-        (Status.FAILED, "space-1", LATER, StagedUploadClaimStep.START),
-        (Status.UPLOADED, None, LATER, StagedUploadClaimStep.START),
+        (Status.CLAIMED, "space-1", True, EARLIER, StagedUploadClaimStep.REPLAY),
+        (Status.CLAIMED, "space-2", True, LATER, StagedUploadClaimStep.OTHER_SPACE),
+        (Status.ABORTED, None, False, LATER, StagedUploadClaimStep.ENDED),
+        (Status.EXPIRED, "space-1", False, LATER, StagedUploadClaimStep.ENDED),
+        (Status.UPLOADED, None, False, NOW, StagedUploadClaimStep.LEAVE_FOR_CLEANUP),
+        (Status.FAILED, "space-1", False, EARLIER, StagedUploadClaimStep.LEAVE_FOR_CLEANUP),
+        (Status.FAILED, "space-1", True, EARLIER, StagedUploadClaimStep.EXPIRE),
+        (Status.CLAIMING, "space-2", False, EARLIER, StagedUploadClaimStep.EXPIRE),
+        (Status.CLAIMING, "space-2", False, LATER, StagedUploadClaimStep.OTHER_SPACE),
+        (Status.FAILED, "space-2", False, LATER, StagedUploadClaimStep.OTHER_SPACE),
+        (Status.CLAIMING, "space-1", True, LATER, StagedUploadClaimStep.RESUME),
+        (Status.FAILED, "space-1", False, LATER, StagedUploadClaimStep.START),
+        (Status.UPLOADED, None, False, LATER, StagedUploadClaimStep.START),
     ],
 )
 def test_a_claim_begins_by_status_space_and_time(
-    status: Status, claimed_space: str | None, expires_at: datetime, step: StagedUploadClaimStep
+    status: Status,
+    claimed_space: str | None,
+    has_upload_session: bool,
+    expires_at: datetime,
+    step: StagedUploadClaimStep,
 ) -> None:
     decided = claim_step(
         status=status,
         claimed_space_id=claimed_space,
         requested_space_id="space-1",
+        has_upload_session=has_upload_session,
         expires_at=expires_at,
         now=NOW,
     )

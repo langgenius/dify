@@ -50,13 +50,27 @@ _DOCUMENT_CONTENT_TYPES = {
     "xml": "application/xml",
 }
 
-_ENDED = frozenset({KnowledgeFSStagedUploadStatus.ABORTED, KnowledgeFSStagedUploadStatus.EXPIRED})
+# Statuses of a row that ended and gave up its file.
+ENDED_STATUSES = (KnowledgeFSStagedUploadStatus.ABORTED, KnowledgeFSStagedUploadStatus.EXPIRED)
+_ENDED = frozenset(ENDED_STATUSES)
 # Statuses a failed claim leaves as they are: a finished claim, or a row that no longer holds a file.
 _FAILURE_KEEPS = frozenset({KnowledgeFSStagedUploadStatus.CLAIMED, *_ENDED})
 # Statuses whose file may be removed once the row expired, as long as no upload session exists.
 EXPIRABLE_STATUSES = (KnowledgeFSStagedUploadStatus.UPLOADED, KnowledgeFSStagedUploadStatus.FAILED)
-# Statuses whose stored file must be removed: an ended row no longer holds its file.
-RELEASED_FILE_STATUSES = (KnowledgeFSStagedUploadStatus.ABORTED, KnowledgeFSStagedUploadStatus.EXPIRED)
+# How long the cleanup task keeps retrying the removal of an ended row's file, counted from the
+# row's expiry; a file whose storage stays broken longer is left in storage.
+FILE_RELEASE_RETRY_WINDOW = timedelta(days=7)
+
+
+class StagedUploadFileRelease(StrEnum):
+    """The mark an ended row carries in ``last_error_code`` while its stored file is still to be removed.
+
+    A row is committed as ended with this mark first; the file is removed after that commit and the
+    mark is cleared once the removal succeeded. Ended rows record no claim failure, so the column is
+    free for it.
+    """
+
+    PENDING = "file_release_pending"
 
 
 def document_content_type(file_name: str) -> str | None:
@@ -78,6 +92,9 @@ class StagedUploadClaimStep(StrEnum):
     OTHER_SPACE = "other_space"
     # The row ran out of time just now: record ``expired``, then refuse.
     EXPIRE = "expire"
+    # The row ran out of time and still holds a file no upload session owns: refuse and leave the
+    # row as it is, so the cleanup task removes the file and records ``expired``.
+    LEAVE_FOR_CLEANUP = "leave_for_cleanup"
     # Aborted or expired before: refuse.
     ENDED = "ended"
     # A claim into the asked knowledge base stopped half way: carry on from where it stopped.
@@ -91,13 +108,16 @@ def claim_step(
     status: KnowledgeFSStagedUploadStatus,
     claimed_space_id: str | None,
     requested_space_id: str,
+    has_upload_session: bool,
     expires_at: datetime,
     now: datetime,
 ) -> StagedUploadClaimStep:
     """Decide how a claim of the row into ``requested_space_id`` begins.
 
     A claimed row answers for its own knowledge base even after its time ran out; every other
-    row is refused once its time ran out, before its knowledge base is compared.
+    row is refused once its time ran out, before its knowledge base is compared. An expired row
+    whose file the cleanup task removes is left untouched for that task, so its file is not kept
+    behind an ``expired`` status the task never revisits.
     """
     if status is KnowledgeFSStagedUploadStatus.CLAIMED:
         return (
@@ -108,6 +128,8 @@ def claim_step(
     if status in _ENDED:
         return StagedUploadClaimStep.ENDED
     if expires_at <= now:
+        if status in EXPIRABLE_STATUSES and not has_upload_session:
+            return StagedUploadClaimStep.LEAVE_FOR_CLEANUP
         return StagedUploadClaimStep.EXPIRE
     if claimed_space_id is not None and claimed_space_id != requested_space_id:
         return StagedUploadClaimStep.OTHER_SPACE

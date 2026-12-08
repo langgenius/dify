@@ -307,7 +307,8 @@ class StagedUploadStore(Protocol):
     ) -> ClaimReplay | ClaimToRun:
         """Decide how a claim begins and record it on the row.
 
-        A row whose time ran out is committed ``expired`` before it is refused. Raises
+        A row whose time ran out is refused: one that holds a file no upload session owns is left for
+        ``expire_unclaimed``, any other is committed ``expired`` first. Raises
         ``KnowledgeFSStagedUploadNotFoundError`` when the account has no such upload, its stored file
         is gone, or it was discarded or expired, and ``KnowledgeFSStagedUploadConflictError`` when
         the upload belongs to another knowledge base or a finished claim names no documents.
@@ -353,22 +354,21 @@ class StagedUploadStore(Protocol):
         """Mark the row ``failed`` with ``error_code``, unless the domain keeps its status."""
         ...
 
-    def abort(
-        self, *, workspace_id: str, account_id: str, upload_id: str, now: datetime
-    ) -> StagedUploadAbortStep | None:
+    def abort(self, *, workspace_id: str, account_id: str, upload_id: str) -> StagedUploadAbortStep | None:
         """Decide whether the row may be discarded; ``None`` when it is gone.
 
         A discarded row is committed as ``aborted`` first; its stored file is removed afterwards,
-        and a removal that fails is left owed for ``expire_unclaimed`` to retry.
+        and a removal that fails is left for ``expire_unclaimed`` to retry.
         """
         ...
 
     def expire_unclaimed(self, *, now: datetime, limit: int) -> int:
         """Expire at most ``limit`` rows whose time ran out before any upload session existed.
 
-        Then removes the stored files still owed by at most ``limit`` ended rows, including rows a
-        claim found expired and discards whose removal failed. A row with an upload session keeps its
-        file: KnowledgeFS may be reading it. Returns how many rows became ``expired``.
+        This includes rows a claim found expired and left for this task. Removes their stored files,
+        then retries those still owed by at most ``limit`` rows that ended earlier and expired within
+        the retry window, including discards whose removal failed. A row with an upload session keeps
+        its file: KnowledgeFS may be reading it. Returns how many rows became ``expired``.
         """
         ...
 

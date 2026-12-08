@@ -199,7 +199,6 @@ class UploadsService:
             workspace_id=context.active_workspace_id,
             account_id=context.account_id,
             upload_id=upload_id,
-            now=self._clock(),
         )
         match step:
             case None:
@@ -218,7 +217,7 @@ class UploadsService:
     def expire_staged_uploads(self, *, limit: int) -> int:
         """Expire at most ``limit`` staged uploads whose time ran out before any claim opened a session.
 
-        Also removes the stored files that ended uploads still owe. Returns how many uploads
+        Also retries removing the stored files that ended uploads still owe. Returns how many uploads
         expired. KnowledgeFS cleans up after an upload session itself.
         """
         return self._staged_uploads.expire_unclaimed(now=self._clock(), limit=limit)

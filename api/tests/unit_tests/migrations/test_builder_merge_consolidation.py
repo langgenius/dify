@@ -12,7 +12,6 @@ from tests.helpers.builder_migration import (
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
-    CURRENT_HEAD_REVISION,
     END_USER_AUTH_MERGE_REVISION,
     EXTERNAL_AGENT_REVISION,
     FILE_TRANSFER_REVISION,
@@ -90,14 +89,14 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
 )
 def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [CURRENT_HEAD_REVISION]
+    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
     steps = _upgrade_steps(scripts, starting, "head")
-    assert [step.revision.revision for step in steps] == [*pending, CURRENT_HEAD_REVISION]
+    assert [step.revision.revision for step in steps] == pending
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))
     for step in steps:
         maintainer.update_to_step(step)
-    assert maintainer.heads == {CURRENT_HEAD_REVISION}
+    assert maintainer.heads == {FINAL_MERGE_REVISION}
 
 
 @pytest.mark.parametrize("revision", _RETIRED_REVISIONS)

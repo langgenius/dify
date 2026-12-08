@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from domain.knowledge_fs.staged_upload import StagedUploadAbortStep
+from domain.knowledge_fs.staged_upload import StagedUploadAbortStep, StagedUploadFileRelease
 from enums.creator import CreatorUserRole
 from enums.knowledge_fs import KnowledgeFSStagedUploadStatus as Status
 from extensions.storage.storage_type import StorageType
@@ -88,6 +88,7 @@ def _row(
     expires_at: datetime = _LATER,
     control_space_id: str | None = None,
     upload_session_id: str | None = None,
+    last_error_code: str | None = None,
 ) -> KnowledgeFSStagedUpload:
     row = KnowledgeFSStagedUpload(
         tenant_id=_WORKSPACE,
@@ -103,6 +104,7 @@ def _row(
         knowledge_space_id=_KNOWLEDGE_SPACE if upload_session_id else None,
         upload_session_id=upload_session_id,
     )
+    row.last_error_code = last_error_code
     if status is Status.CLAIMED:
         row.document_asset_id = "asset-0"
         row.compilation_job_id = "job-0"
@@ -213,7 +215,7 @@ def test_a_claim_starts_on_an_uploaded_row(
     assert (stored.status, stored.control_space_id, stored.row_version) == (Status.CLAIMING, _SPACE, 1)
 
 
-def test_a_claim_past_its_time_records_the_expiry(
+def test_a_claim_past_its_time_leaves_an_unclaimed_row_for_cleanup(
     repository: SQLAlchemyStagedUploadRepository, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _seed(sqlite_session_factory, _file(), _row(expires_at=datetime(2026, 8, 10, 12)))
@@ -221,7 +223,21 @@ def test_a_claim_past_its_time_records_the_expiry(
     with pytest.raises(KnowledgeFSStagedUploadNotFoundError):
         _begin(repository)
     stored = _stored(sqlite_session_factory)
-    assert (stored.status, stored.file_released_at) == (Status.EXPIRED, None)
+    assert (stored.status, stored.row_version) == (Status.UPLOADED, 0)
+
+
+def test_a_claim_past_its_time_records_the_expiry_of_a_row_being_claimed(
+    repository: SQLAlchemyStagedUploadRepository, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    _seed(
+        sqlite_session_factory,
+        _file(),
+        _row(status=Status.CLAIMING, control_space_id=_SPACE, expires_at=datetime(2026, 8, 10, 12)),
+    )
+
+    with pytest.raises(KnowledgeFSStagedUploadNotFoundError):
+        _begin(repository)
+    assert _stored(sqlite_session_factory).status is Status.EXPIRED
 
 
 def test_cleanup_removes_the_file_of_a_row_a_claim_found_expired(
@@ -233,11 +249,11 @@ def test_cleanup_removes_the_file_of_a_row_a_claim_found_expired(
     with pytest.raises(KnowledgeFSStagedUploadNotFoundError):
         _begin(repository)
 
-    assert repository.expire_unclaimed(now=_NOW, limit=10) == 0
+    assert repository.expire_unclaimed(now=_NOW, limit=10) == 1
     assert repository.expire_unclaimed(now=_NOW, limit=10) == 0
 
     assert storage.deleted == [_KEY]
-    assert _stored(sqlite_session_factory).file_released_at == datetime(2026, 8, 10, 12)
+    assert _stored(sqlite_session_factory).status is Status.EXPIRED
 
 
 def test_cleanup_keeps_the_file_of_an_expired_row_with_an_upload_session(
@@ -256,8 +272,7 @@ def test_cleanup_keeps_the_file_of_an_expired_row_with_an_upload_session(
     assert repository.expire_unclaimed(now=_NOW, limit=10) == 0
 
     assert storage.deleted == []
-    stored = _stored(sqlite_session_factory)
-    assert (stored.status, stored.file_released_at) == (Status.EXPIRED, None)
+    assert _stored(sqlite_session_factory).status is Status.EXPIRED
 
 
 def test_a_claim_into_another_space_changes_nothing(
@@ -444,14 +459,14 @@ def test_discarding_removes_the_bytes_once(
     _seed(sqlite_session_factory, _file(), _row())
 
     def abort() -> StagedUploadAbortStep | None:
-        return repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id=_UPLOAD, now=_NOW)
+        return repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id=_UPLOAD)
 
     assert abort() is StagedUploadAbortStep.ABORT
     assert abort() is StagedUploadAbortStep.ALREADY_ENDED
-    assert repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id="missing", now=_NOW) is None
+    assert repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id="missing") is None
     assert storage.deleted == [_KEY]
     stored = _stored(sqlite_session_factory)
-    assert (stored.status, stored.file_released_at) == (Status.ABORTED, datetime(2026, 8, 10, 12))
+    assert (stored.status, stored.last_error_code) == (Status.ABORTED, None)
 
 
 def test_a_discard_commits_even_when_storage_fails_and_cleanup_retries_the_file(
@@ -462,16 +477,17 @@ def test_a_discard_commits_even_when_storage_fails_and_cleanup_retries_the_file(
     _seed(sqlite_session_factory, _file(), _row())
     storage.failing = True
 
-    step = repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id=_UPLOAD, now=_NOW)
+    step = repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id=_UPLOAD)
 
     assert step is StagedUploadAbortStep.ABORT
     stored = _stored(sqlite_session_factory)
-    assert (stored.status, stored.file_released_at) == (Status.ABORTED, None)
+    assert (stored.status, stored.last_error_code) == (Status.ABORTED, StagedUploadFileRelease.PENDING)
 
     storage.failing = False
     assert repository.expire_unclaimed(now=_NOW, limit=10) == 0
+    assert repository.expire_unclaimed(now=_NOW, limit=10) == 0
     assert storage.deleted == [_KEY]
-    assert _stored(sqlite_session_factory).file_released_at == datetime(2026, 8, 10, 12)
+    assert _stored(sqlite_session_factory).last_error_code is None
 
 
 def test_a_prepared_row_keeps_its_bytes(
@@ -481,7 +497,7 @@ def test_a_prepared_row_keeps_its_bytes(
 ) -> None:
     _seed(sqlite_session_factory, _file(), _row(status=Status.FAILED, upload_session_id="session-1"))
 
-    step = repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id=_UPLOAD, now=_NOW)
+    step = repository.abort(workspace_id=_WORKSPACE, account_id=_ACCOUNT, upload_id=_UPLOAD)
 
     assert step is StagedUploadAbortStep.PREPARED
     assert storage.deleted == []
@@ -491,6 +507,7 @@ def test_a_prepared_row_keeps_its_bytes(
     ("row", "expired"),
     [
         (_row(expires_at=datetime(2026, 8, 10, 12)), 1),
+        (_row(expires_at=datetime(2026, 7, 1, 12)), 1),
         (_row(), 0),
         (_row(expires_at=datetime(2026, 8, 10, 11), upload_session_id="session-1"), 0),
         (_row(status=Status.CLAIMING, expires_at=datetime(2026, 8, 10, 11)), 0),
@@ -509,10 +526,10 @@ def test_cleanup_expires_only_unclaimed_rows_past_their_time_without_a_session(
     assert storage.deleted == [_KEY] * expired
     stored = _stored(sqlite_session_factory)
     assert (stored.status is Status.EXPIRED) is bool(expired)
-    assert (stored.file_released_at is not None) is bool(expired)
+    assert stored.last_error_code is None
 
 
-def test_cleanup_leaves_a_file_owed_while_storage_fails(
+def test_cleanup_keeps_the_mark_while_storage_fails(
     repository: SQLAlchemyStagedUploadRepository,
     sqlite_session_factory: sessionmaker[Session],
     storage: RecordingStorage,
@@ -523,4 +540,52 @@ def test_cleanup_leaves_a_file_owed_while_storage_fails(
     assert repository.expire_unclaimed(now=_NOW, limit=10) == 1
 
     stored = _stored(sqlite_session_factory)
-    assert (stored.status, stored.file_released_at) == (Status.EXPIRED, None)
+    assert (stored.status, stored.last_error_code) == (Status.EXPIRED, StagedUploadFileRelease.PENDING)
+
+
+@pytest.mark.parametrize(
+    ("row", "removed"),
+    [
+        (_row(status=Status.EXPIRED, last_error_code=StagedUploadFileRelease.PENDING), True),
+        (
+            _row(
+                status=Status.ABORTED,
+                expires_at=datetime(2026, 8, 3, 13),
+                last_error_code=StagedUploadFileRelease.PENDING,
+            ),
+            True,
+        ),
+        (
+            _row(
+                status=Status.EXPIRED,
+                expires_at=datetime(2026, 8, 3, 12),
+                last_error_code=StagedUploadFileRelease.PENDING,
+            ),
+            False,
+        ),
+        (_row(status=Status.EXPIRED), False),
+        (_row(status=Status.ABORTED, last_error_code="UploadFailed"), False),
+        (
+            _row(
+                status=Status.EXPIRED,
+                upload_session_id="session-1",
+                last_error_code=StagedUploadFileRelease.PENDING,
+            ),
+            False,
+        ),
+        (_row(status=Status.FAILED, last_error_code=StagedUploadFileRelease.PENDING), False),
+    ],
+)
+def test_cleanup_retries_only_marked_ended_rows_within_the_window(
+    repository: SQLAlchemyStagedUploadRepository,
+    sqlite_session_factory: sessionmaker[Session],
+    storage: RecordingStorage,
+    row: KnowledgeFSStagedUpload,
+    removed: bool,
+) -> None:
+    _seed(sqlite_session_factory, _file(), row)
+
+    assert repository.expire_unclaimed(now=_NOW, limit=10) == 0
+
+    assert storage.deleted == ([_KEY] if removed else [])
+    assert (_stored(sqlite_session_factory).last_error_code is None) is (removed or row.last_error_code is None)
