@@ -1,6 +1,7 @@
 import type { ExternalAgentWorkflowPreviewNodeData } from '../types'
 import type { Shape as WorkflowStoreShape } from '@/app/components/workflow/store/workflow'
 import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
+import type { Locale } from '@/i18n/locale'
 import type { consoleClient } from '@/service/console'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -130,16 +131,19 @@ export function createExternalAgentWorkflowGraph({
 export async function renderExternalAgentWorkflow({
   graph,
   name = 'Contract Review Agent',
+  locale = 'en-US',
   initialStoreState = {},
 }: {
   graph?: WorkflowDataUpdater
   name?: string
+  locale?: Locale
   initialStoreState?: Partial<WorkflowStoreShape>
 } = {}) {
   await page.viewport(1280, 1000)
   const i18n = createInstance()
   await i18n.init({
-    lng: 'en-US',
+    lng: locale,
+    fallbackLng: 'en-US',
     resources: {
       'en-US': { agentRoster, app, common, navigation, workflowAgent, workflowDebug, workflow },
     },
