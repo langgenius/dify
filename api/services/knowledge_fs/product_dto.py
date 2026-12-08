@@ -21,8 +21,10 @@ from pydantic import (
 )
 
 from domain.knowledge_fs.source_edit import normalize_source_url as normalize_website_url
+from enums.knowledge_fs import KnowledgeFSScoreThresholdStage
 from fields.base import ResponseModel
-from fields.knowledge_fs.quality import KnowledgeFSTraceScoresResponse
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery
+from fields.knowledge_fs.quality import KnowledgeFSTraceEntriesQuery, KnowledgeFSTraceScoresResponse
 from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
 from fields.knowledge_fs.sources import (
     KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
@@ -30,6 +32,7 @@ from fields.knowledge_fs.sources import (
     KnowledgeFSSourceEditOnlineDocumentSelectionPayload,
     KnowledgeFSSourceEditOnlineDriveSelectionPayload,
     KnowledgeFSSourceEditWebsiteSelectionPayload,
+    KnowledgeFSSourceListQuery,
     KnowledgeFSSourceSyncPolicyPayload,
     KnowledgeFSSyncPolicyFields,
 )
@@ -66,7 +69,6 @@ from services.knowledge_fs.retrieval_contracts import (
 )
 from services.knowledge_fs.spaces.contracts import (
     KnowledgeFSDefaultRetrievalMode,
-    KnowledgeFSScoreThresholdStage,
     ModelChoice,
     RetrievalProfileChoice,
     SpaceCreation,
@@ -608,13 +610,6 @@ class KnowledgeFSSpaceListQuery(BaseModel):
         return normalized or None
 
 
-class KnowledgeFSCursorQuery(BaseModel):
-    limit: int = Field(default=50, ge=1, le=100)
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 # Who produced a retrieval trace: the console retrieval test, a KnowledgeFS workflow node, the
 # service API, an agent, or an MCP client. Mirrors KnowledgeFS `AnswerTraceSourceSchema`.
 type KnowledgeFSTraceSource = Literal["retrieval_test", "workflow", "service_api", "agent", "mcp"]
@@ -808,10 +803,6 @@ class KnowledgeFSStatResponse(ResponseModel):
     target_id: str = Field(validation_alias=AliasChoices("target_id", "targetId"))
     preview: bool | None = None
     version: int | None = Field(default=None, ge=1)
-
-
-class KnowledgeFSSourceListQuery(KnowledgeFSCursorQuery):
-    limit: int = Field(default=50, ge=1, le=200)
 
 
 class KnowledgeFSTechnicalSummary(BaseModel):
@@ -2261,10 +2252,6 @@ class KnowledgeFSAnswerTraceResponse(ResponseModel):
     )
     source: KnowledgeFSTraceSource = "retrieval_test"
     steps: list[KnowledgeFSAnswerTraceStepResponse]
-
-
-class KnowledgeFSTraceEntriesQuery(KnowledgeFSCursorQuery):
-    limit: int = Field(default=100, ge=1, le=200)
 
 
 class KnowledgeFSTraceEntryResponse(ResponseModel):

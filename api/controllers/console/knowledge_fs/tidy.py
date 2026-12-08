@@ -1,8 +1,11 @@
 """Console routes of Tidy: reviewing duplicate, similar and conflicting passages of a knowledge base."""
 
+from http import HTTPStatus
+from typing import Self
+
 from flask_restx import Resource
-from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, model_validator
-from pydantic.alias_generators import to_snake
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.alias_generators import to_camel
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -39,15 +42,15 @@ class KnowledgeFSTidySettingsPayload(BaseModel):
     enabled: bool
     # Conflict detection calls the space's reasoning model; duplicate detection never does.
     conflicts: bool | None = None
-    expectedRevision: int = Field(ge=0)  # noqa: N815  # Public field name.
-    acknowledgeTokenUsage: bool = False  # noqa: N815  # Public field name.
+    expected_revision: int = Field(ge=0)
+    acknowledge_token_usage: bool = False
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
 
     @model_validator(mode="after")
-    def require_acknowledgment(self) -> "KnowledgeFSTidySettingsPayload":
+    def require_acknowledgment(self) -> Self:
         """Accept enabling billable conflict detection only with explicit token acknowledgment."""
-        if self.enabled and self.conflicts is not False and not self.acknowledgeTokenUsage:
+        if self.enabled and self.conflicts is not False and not self.acknowledge_token_usage:
             raise ValueError("Acknowledge model token usage before enabling conflict detection")
         return self
 
@@ -55,8 +58,8 @@ class KnowledgeFSTidySettingsPayload(BaseModel):
         return TidySettingsChange(
             enabled=self.enabled,
             conflicts=self.conflicts,
-            expected_revision=self.expectedRevision,
-            acknowledge_token_usage=self.acknowledgeTokenUsage,
+            expected_revision=self.expected_revision,
+            acknowledge_token_usage=self.acknowledge_token_usage,
         )
 
 
@@ -94,48 +97,48 @@ class KnowledgeFSTidyScanQuery(BaseModel):
 class KnowledgeFSTidyFurtherAction(BaseModel):
     """Another finding settled in the same transaction as the one the request addresses."""
 
-    findingId: str = Field(pattern=r"^[a-f0-9]{64}$")  # noqa: N815  # Public field name.
-    expectedRevision: int = Field(gt=0)  # noqa: N815  # Public field name.
+    finding_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_revision: int = Field(gt=0)
     action: TidyFurtherActionName
-    documentId: str | None = None  # noqa: N815  # Public field name.
+    document_id: str | None = None
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
 
     @model_validator(mode="after")
-    def require_document(self) -> "KnowledgeFSTidyFurtherAction":
+    def require_document(self) -> Self:
         """A document disable must explicitly identify the selected evidence side."""
-        if self.action == TidyFurtherActionName.DISABLE_DOCUMENT and not self.documentId:
+        if self.action == TidyFurtherActionName.DISABLE_DOCUMENT and not self.document_id:
             raise ValueError("Choose the document to disable")
         return self
 
     def to_action(self) -> TidyFurtherAction:
         return TidyFurtherAction(
-            finding_id=self.findingId,
-            expected_revision=self.expectedRevision,
+            finding_id=self.finding_id,
+            expected_revision=self.expected_revision,
             action=self.action,
-            document_id=self.documentId,
+            document_id=self.document_id,
         )
 
 
 class KnowledgeFSTidyActionPayload(BaseModel):
-    expectedRevision: int = Field(gt=0)  # noqa: N815  # Public field name.
+    expected_revision: int = Field(gt=0)
     action: TidyActionName
-    documentId: str | None = None  # noqa: N815  # Public field name.
+    document_id: str | None = None
     # ``adopt`` only: ``documentId`` is the side that is right, and this text replaces the
     # conflicting passage of the other document. Only the knowledge base's indexed copy changes.
     replacement: str | None = Field(default=None, min_length=1, max_length=20_000)
     # Applied with this action, all or none: a keep-one merge disables every other copy at once.
     also: list[KnowledgeFSTidyFurtherAction] | None = Field(default=None, min_length=1, max_length=63)
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
 
     @model_validator(mode="after")
-    def require_document(self) -> "KnowledgeFSTidyActionPayload":
+    def require_document(self) -> Self:
         """Actions on one evidence side must explicitly identify the side the user selected."""
-        if self.action == TidyActionName.DISABLE_DOCUMENT and not self.documentId:
+        if self.action == TidyActionName.DISABLE_DOCUMENT and not self.document_id:
             raise ValueError("Choose the document to disable")
         if self.action == TidyActionName.ADOPT and not (
-            self.documentId and self.replacement and self.replacement.strip()
+            self.document_id and self.replacement and self.replacement.strip()
         ):
             raise ValueError("Choose the document to keep and the new wording")
         if self.action != TidyActionName.ADOPT and self.replacement is not None:
@@ -146,9 +149,9 @@ class KnowledgeFSTidyActionPayload(BaseModel):
 
     def to_action(self) -> TidyAction:
         return TidyAction(
-            expected_revision=self.expectedRevision,
+            expected_revision=self.expected_revision,
             action=self.action,
-            document_id=self.documentId,
+            document_id=self.document_id,
             replacement=self.replacement,
             also=None if self.also is None else tuple(further.to_action() for further in self.also),
         )
@@ -157,17 +160,15 @@ class KnowledgeFSTidyActionPayload(BaseModel):
 class _TidyResponse(ResponseModel):
     """A Tidy response body: camelCase on the wire, read from the snake_case result records."""
 
-    model_config = ConfigDict(
-        alias_generator=AliasGenerator(validation_alias=lambda name: AliasChoices(name, to_snake(name)))
-    )
+    model_config = ConfigDict(alias_generator=to_camel)
 
 
 class KnowledgeFSTidySettingsResponse(_TidyResponse):
     enabled: bool
     conflicts: bool
     revision: int
-    lastError: TidySettingsError | None  # noqa: N815  # Public field name.
-    updatedAt: str  # noqa: N815  # Public field name.
+    last_error: TidySettingsError | None
+    updated_at: str
 
 
 class KnowledgeFSTidyFindingCountResponse(_TidyResponse):
@@ -186,24 +187,24 @@ class KnowledgeFSTidyDocumentProgressResponse(_TidyResponse):
 class KnowledgeFSTidyCurrentScanResponse(_TidyResponse):
     """How far the scanner is through the document it is scanning now."""
 
-    documentId: str  # noqa: N815  # Public field name.
+    document_id: str
     title: str
-    passagesDone: int  # noqa: N815  # Public field name.
-    passagesTotal: int  # noqa: N815  # Public field name.
+    passages_done: int
+    passages_total: int
 
 
 class KnowledgeFSTidySummaryResponse(_TidyResponse):
     findings: list[KnowledgeFSTidyFindingCountResponse]
     documents: KnowledgeFSTidyDocumentProgressResponse
-    modelCalls: int  # noqa: N815  # Public field name.
+    model_calls: int
     current: KnowledgeFSTidyCurrentScanResponse | None = None
 
 
 class KnowledgeFSTidyEvidenceResponse(_TidyResponse):
-    documentId: str  # noqa: N815  # Public field name.
+    document_id: str
     revision: int
     title: str
-    chunkId: str  # noqa: N815  # Public field name.
+    chunk_id: str
     start: int
     end: int
     text: str
@@ -218,8 +219,8 @@ class KnowledgeFSTidyFindingResponse(_TidyResponse):
     similarity: float | None
     status: TidyFindingStatus
     revision: int
-    actionId: str | None  # noqa: N815  # Public field name.
-    createdAt: str  # noqa: N815  # Public field name.
+    action_id: str | None
+    created_at: str
     stale: bool = False
 
 
@@ -227,31 +228,31 @@ class KnowledgeFSTidyDocumentCardResponse(_TidyResponse):
     """What the review page shows about a document a finding quotes."""
 
     title: str
-    mimeType: str  # noqa: N815  # Public field name.
-    sizeBytes: int  # noqa: N815  # Public field name.
-    publishedAt: str  # noqa: N815  # Public field name.
+    mime_type: str
+    size_bytes: int
+    published_at: str
     enabled: bool
 
 
 class KnowledgeFSTidyFindingListResponse(_TidyResponse):
     items: list[KnowledgeFSTidyFindingResponse]
-    nextCursor: str | None  # noqa: N815  # Public field name.
+    next_cursor: str | None
     # Keyed by document id; absent from KnowledgeFS releases before document cards existed.
     documents: dict[str, KnowledgeFSTidyDocumentCardResponse] = Field(default_factory=dict)
 
 
 class KnowledgeFSTidyScanResponse(_TidyResponse):
-    documentId: str  # noqa: N815  # Public field name.
+    document_id: str
     title: str
     state: TidyScanState
     windows: int
-    modelCalls: int  # noqa: N815  # Public field name.
+    model_calls: int
     error: str | None
 
 
 class KnowledgeFSTidyScanListResponse(_TidyResponse):
     items: list[KnowledgeFSTidyScanResponse]
-    nextCursor: str | None  # noqa: N815  # Public field name.
+    next_cursor: str | None
 
 
 class KnowledgeFSTidyRetryResponse(_TidyResponse):
@@ -279,7 +280,7 @@ register_response_schema_models(
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/tidy/settings")
 class KnowledgeFSTidySettingsApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidySettingsResponse.__name__])
+    @console_ns.response(HTTPStatus.OK, "Tidy result", console_ns.models[KnowledgeFSTidySettingsResponse.__name__])
     @console_account_admission()
     @knowledge_fs_enabled
     def get(self, request_context: RequestContext, control_space_id: str):
@@ -291,7 +292,7 @@ class KnowledgeFSTidySettingsApi(Resource):
         return dump_response(KnowledgeFSTidySettingsResponse, settings)
 
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidySettingsResponse.__name__])
+    @console_ns.response(HTTPStatus.OK, "Tidy result", console_ns.models[KnowledgeFSTidySettingsResponse.__name__])
     @console_ns.expect(console_ns.models[KnowledgeFSTidySettingsPayload.__name__])
     @console_account_admission()
     @knowledge_fs_enabled
@@ -308,7 +309,7 @@ class KnowledgeFSTidySettingsApi(Resource):
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/tidy/summary")
 class KnowledgeFSTidySummaryApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidySummaryResponse.__name__])
+    @console_ns.response(HTTPStatus.OK, "Tidy result", console_ns.models[KnowledgeFSTidySummaryResponse.__name__])
     @console_account_admission()
     @knowledge_fs_enabled
     def get(self, request_context: RequestContext, control_space_id: str):
@@ -323,7 +324,7 @@ class KnowledgeFSTidySummaryApi(Resource):
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/tidy/findings")
 class KnowledgeFSTidyFindingsApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyFindingListResponse.__name__])
+    @console_ns.response(HTTPStatus.OK, "Tidy result", console_ns.models[KnowledgeFSTidyFindingListResponse.__name__])
     @console_ns.doc(params=query_params_from_model(KnowledgeFSTidyFindingQuery))
     @console_account_admission()
     @knowledge_fs_enabled
@@ -343,7 +344,7 @@ class KnowledgeFSTidyFindingsApi(Resource):
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/tidy/scans")
 class KnowledgeFSTidyScansApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyScanListResponse.__name__])
+    @console_ns.response(HTTPStatus.OK, "Tidy result", console_ns.models[KnowledgeFSTidyScanListResponse.__name__])
     @console_ns.doc(params=query_params_from_model(KnowledgeFSTidyScanQuery))
     @console_account_admission()
     @knowledge_fs_enabled
@@ -366,7 +367,7 @@ class KnowledgeFSTidyActionApi(Resource):
     @error_responses(
         *KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError
     )
-    @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyFindingResponse.__name__])
+    @console_ns.response(HTTPStatus.OK, "Tidy result", console_ns.models[KnowledgeFSTidyFindingResponse.__name__])
     @console_ns.expect(console_ns.models[KnowledgeFSTidyActionPayload.__name__])
     @console_account_admission()
     @knowledge_fs_enabled
@@ -395,7 +396,7 @@ class KnowledgeFSTidyActionApi(Resource):
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/tidy/retry")
 class KnowledgeFSTidyRetryApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.response(200, "Tidy result", console_ns.models[KnowledgeFSTidyRetryResponse.__name__])
+    @console_ns.response(HTTPStatus.OK, "Tidy result", console_ns.models[KnowledgeFSTidyRetryResponse.__name__])
     @console_account_admission()
     @knowledge_fs_enabled
     def post(self, request_context: RequestContext, control_space_id: str):

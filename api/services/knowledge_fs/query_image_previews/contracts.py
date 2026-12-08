@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Protocol
+from typing import Protocol, Self
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +30,7 @@ class QueryImage:
     name: str | None = None
     preview_url: str | None = None
 
-    def with_preview(self, preview: QueryImagePreview) -> "QueryImage":
+    def with_preview(self, preview: QueryImagePreview) -> Self:
         """Return the image with the preview's name and URL; size and type recorded by the run are kept."""
         return replace(
             self,

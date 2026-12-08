@@ -19,8 +19,8 @@ from services.knowledge_fs.product_dto import KnowledgeFSPublicFailureResponse
 from services.knowledge_fs_capability import KnowledgeFSCapabilityConfigurationError
 
 
-class KnowledgeFSDisabledHTTPError(BaseHTTPException):
-    """Agent Knowledge Base is switched off: its routes answer as if they did not exist."""
+class _PlainNotFoundHTTPError(BaseHTTPException):
+    """A 404 that carries the generic body the console has always received for it."""
 
     error_code = "not_found"
     description = (
@@ -28,6 +28,18 @@ class KnowledgeFSDisabledHTTPError(BaseHTTPException):
         "If you entered the URL manually please check your spelling and try again."
     )
     code = 404
+
+
+class _PlainTooLargeHTTPError(BaseHTTPException):
+    """A 413 that carries the generic body the console has always received for it."""
+
+    error_code = "request_entity_too_large"
+    description = "The data value transmitted exceeds the capacity limit."
+    code = 413
+
+
+class KnowledgeFSDisabledHTTPError(_PlainNotFoundHTTPError):
+    """Agent Knowledge Base is switched off: its routes answer as if they did not exist."""
 
 
 class _KnowledgeFSFailureHTTPError(BaseHTTPException):
@@ -108,15 +120,8 @@ class KnowledgeFSRateLimitHTTPError(_KnowledgeFSFailureHTTPError):
     code = 429
 
 
-class KnowledgeFSPreviewJobNotFoundHTTPError(BaseHTTPException):
+class KnowledgeFSPreviewJobNotFoundHTTPError(_PlainNotFoundHTTPError):
     """A datasource preview job is not one of the caller's, or it expired; answered as a plain 404."""
-
-    error_code = "not_found"
-    description = (
-        "The requested URL was not found on the server. "
-        "If you entered the URL manually please check your spelling and try again."
-    )
-    code = 404
 
 
 class KnowledgeFSPreviewUrlMissingHTTPError(BaseHTTPException):
@@ -135,21 +140,12 @@ class KnowledgeFSCapabilityKeysUnavailableHTTPError(BaseHTTPException):
     code = 503
 
 
-class KnowledgeFSQueryImageNotFoundHTTPError(BaseHTTPException):
+class KnowledgeFSQueryImageNotFoundHTTPError(_PlainNotFoundHTTPError):
     """A query image is not an upload the caller can use; answered as a plain 404, as clients expect."""
 
-    error_code = "not_found"
-    description = (
-        "The requested URL was not found on the server. "
-        "If you entered the URL manually please check your spelling and try again."
-    )
-    code = 404
 
-
-class KnowledgeFSQueryImageTooLargeHTTPError(BaseHTTPException):
-    error_code = "request_entity_too_large"
-    description = "The data value transmitted exceeds the capacity limit."
-    code = 413
+class KnowledgeFSQueryImageTooLargeHTTPError(_PlainTooLargeHTTPError):
+    """A query image is larger than the upload limit."""
 
 
 class KnowledgeFSSpaceTagsInvalidHTTPError(BaseHTTPException):
@@ -196,13 +192,8 @@ class KnowledgeFSDownloadTooLargeHTTPError(BaseHTTPException):
 
 
 # The staged-upload answers keep the generic bodies the console has always received for them.
-class KnowledgeFSStagedUploadNotFoundHTTPError(BaseHTTPException):
-    error_code = "not_found"
-    description = (
-        "The requested URL was not found on the server. "
-        "If you entered the URL manually please check your spelling and try again."
-    )
-    code = 404
+class KnowledgeFSStagedUploadNotFoundHTTPError(_PlainNotFoundHTTPError):
+    """A staged upload is not one of the caller's, or it is gone."""
 
 
 class KnowledgeFSStagedUploadConflictHTTPError(BaseHTTPException):
@@ -214,10 +205,8 @@ class KnowledgeFSStagedUploadConflictHTTPError(BaseHTTPException):
     code = 409
 
 
-class KnowledgeFSStagedUploadTooLargeHTTPError(BaseHTTPException):
-    error_code = "request_entity_too_large"
-    description = "The data value transmitted exceeds the capacity limit."
-    code = 413
+class KnowledgeFSStagedUploadTooLargeHTTPError(_PlainTooLargeHTTPError):
+    """A staged upload is larger than the upload limit."""
 
 
 class KnowledgeFSStagedUploadInvalidHTTPError(BaseHTTPException):
@@ -279,6 +268,7 @@ KNOWLEDGE_FS_SPACE_CALL_ERRORS = (
 __all__ = [
     "KNOWLEDGE_FS_SPACE_CALL_ERRORS",
     "KnowledgeFSAccessDeniedHTTPError",
+    "KnowledgeFSCapabilityKeysUnavailableHTTPError",
     "KnowledgeFSConflictHTTPError",
     "KnowledgeFSDisabledHTTPError",
     "KnowledgeFSDocumentObjectNotFoundHTTPError",
@@ -289,11 +279,16 @@ __all__ = [
     "KnowledgeFSMultimodalManifestNotFoundHTTPError",
     "KnowledgeFSObjectStorageUnavailableHTTPError",
     "KnowledgeFSOperationUnavailableHTTPError",
+    "KnowledgeFSPreviewJobNotFoundHTTPError",
+    "KnowledgeFSPreviewUrlMissingHTTPError",
+    "KnowledgeFSQueryImageNotFoundHTTPError",
+    "KnowledgeFSQueryImageTooLargeHTTPError",
     "KnowledgeFSRateLimitHTTPError",
     "KnowledgeFSRequestRejectedHTTPError",
     "KnowledgeFSRequestTooLargeHTTPError",
     "KnowledgeFSResourceNotFoundHTTPError",
     "KnowledgeFSSpaceNotFoundHTTPError",
+    "KnowledgeFSSpaceTagsInvalidHTTPError",
     "KnowledgeFSStagedUploadConflictHTTPError",
     "KnowledgeFSStagedUploadInvalidHTTPError",
     "KnowledgeFSStagedUploadNotFoundHTTPError",

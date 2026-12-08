@@ -43,8 +43,10 @@ from controllers.console.knowledge_fs.request_checks import (
     knowledge_fs_query,
     knowledge_fs_validate,
 )
+from enums.knowledge_fs import KnowledgeFSTraceMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -52,7 +54,6 @@ from machinery.context import RequestContext
 # Shared with the Service API, which takes or answers with them too.
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
-    KnowledgeFSCursorQuery,
     KnowledgeFSQueryAdmissionResponse,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSResearchTaskCreatePayload,
@@ -66,7 +67,6 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.retrieval.contracts import (
     AdmittedQuery,
     EventStream,
-    KnowledgeFSRequestedRetrievalMode,
     ResearchTaskEventsRequest,
     ResearchTaskLimits,
     ResearchTaskPlanRequest,
@@ -194,8 +194,8 @@ def _stream_response(upstream: EventStream) -> Response:
     return Response(generate(), status=upstream.status_code, headers=headers, direct_passthrough=True)
 
 
-def _mode(mode: str | None) -> KnowledgeFSRequestedRetrievalMode | None:
-    return None if mode is None else KnowledgeFSRequestedRetrievalMode(mode)
+def _mode(mode: str | None) -> KnowledgeFSTraceMode | None:
+    return None if mode is None else KnowledgeFSTraceMode(mode)
 
 
 def _research_task_events_url(*, task_id: str, knowledge_space_id: str) -> str:

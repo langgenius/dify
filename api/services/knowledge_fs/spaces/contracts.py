@@ -11,7 +11,11 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
-from enums.knowledge_fs import KnowledgeFSControlSpaceState, KnowledgeFSControlSpaceVisibility
+from enums.knowledge_fs import (
+    KnowledgeFSControlSpaceState,
+    KnowledgeFSControlSpaceVisibility,
+    KnowledgeFSScoreThresholdStage,
+)
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
@@ -96,11 +100,6 @@ class SpaceFilter:
     creator_ids: tuple[str, ...] | None
     tag_ids: tuple[str, ...] | None
     query: str | None
-
-
-class KnowledgeFSScoreThresholdStage(StrEnum):
-    MODE_FINAL = "mode-final"
-    RERANK = "rerank"
 
 
 class KnowledgeFSDefaultRetrievalMode(StrEnum):

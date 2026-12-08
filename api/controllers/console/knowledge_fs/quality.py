@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from http import HTTPStatus
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from flask import Response
@@ -29,10 +29,11 @@ from controllers.console.knowledge_fs.request_checks import (
     knowledge_fs_idempotency_key,
     knowledge_fs_validate,
 )
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSTraceMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from fields.knowledge_fs.quality import KnowledgeFSTraceScoresResponse
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery
+from fields.knowledge_fs.quality import KnowledgeFSTraceEntriesQuery, KnowledgeFSTraceScoresResponse
 from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -54,7 +55,6 @@ from services.knowledge_fs.quality.contracts import (
     KnowledgeFSGoldenQuestionStatusReason,
     KnowledgeFSQualityReplayState,
     KnowledgeFSTraceEntryKind,
-    KnowledgeFSTraceMode,
     KnowledgeFSTraceSource,
     KnowledgeFSTraceStepStatus,
     QualityReplayFilter,
@@ -72,26 +72,8 @@ def _distinct_non_blank(values: list[str]) -> list[str]:
     return list(dict.fromkeys(item.strip() for item in values if item.strip()))
 
 
-class KnowledgeFSTraceListQuery(BaseModel):
-    limit: int = Field(default=50, ge=1, le=100)
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
+class KnowledgeFSTraceListQuery(KnowledgeFSCursorQuery):
     source: KnowledgeFSTraceSource | None = Field(default=None)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSTraceEntriesQuery(BaseModel):
-    limit: int = Field(default=100, ge=1, le=200)
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSQualityListQuery(BaseModel):
-    limit: int = Field(default=50, ge=1, le=100)
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class KnowledgeFSQualityReplayListQuery(BaseModel):
@@ -173,7 +155,7 @@ class KnowledgeFSGoldenQuestionEvidenceMatchPayload(BaseModel):
         return _distinct_non_blank(value)
 
     @model_validator(mode="after")
-    def require_one_lookup(self) -> "KnowledgeFSGoldenQuestionEvidenceMatchPayload":
+    def require_one_lookup(self) -> Self:
         if bool(self.evidence) == bool(self.node_ids):
             raise ValueError("Provide exactly one of evidence or node_ids")
         return self
@@ -282,7 +264,7 @@ class KnowledgeFSQualityReplayPayload(BaseModel):
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
 
     @model_validator(mode="after")
-    def validate_selection(self) -> "KnowledgeFSQualityReplayPayload":
+    def validate_selection(self) -> Self:
         if (self.golden_question_ids is None) == (self.selection is None):
             raise ValueError("provide exactly one of golden_question_ids or selection")
         return self
@@ -589,7 +571,7 @@ class KnowledgeFSSpaceTracesApi(Resource):
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/golden-questions")
 class KnowledgeFSSpaceGoldenQuestionsApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSQualityListQuery))
+    @console_ns.doc(params=query_params_from_model(KnowledgeFSCursorQuery))
     @console_ns.response(
         HTTPStatus.OK,
         "Agent Knowledge Base golden questions",
@@ -597,8 +579,8 @@ class KnowledgeFSSpaceGoldenQuestionsApi(Resource):
     )
     @console_account_admission()
     @knowledge_fs_enabled
-    @knowledge_fs_validate(KnowledgeFSQualityListQuery)
-    def get(self, query: KnowledgeFSQualityListQuery, request_context: RequestContext, control_space_id: str):
+    @knowledge_fs_validate(KnowledgeFSCursorQuery)
+    def get(self, query: KnowledgeFSCursorQuery, request_context: RequestContext, control_space_id: str):
         with knowledge_fs_space_call_errors():
             questions = application_services().knowledge_fs.quality.list_golden_questions(
                 context=request_context, control_space_id=control_space_id, limit=query.limit, cursor=query.cursor
@@ -722,7 +704,7 @@ class KnowledgeFSSpaceBadCasesApi(Resource):
     @error_responses(
         *KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError, KnowledgeFSConflictHTTPError
     )
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSQualityListQuery))
+    @console_ns.doc(params=query_params_from_model(KnowledgeFSCursorQuery))
     @console_ns.response(
         HTTPStatus.OK,
         "Agent Knowledge Base bad cases",
@@ -730,8 +712,8 @@ class KnowledgeFSSpaceBadCasesApi(Resource):
     )
     @console_account_admission()
     @knowledge_fs_enabled
-    @knowledge_fs_validate(KnowledgeFSQualityListQuery)
-    def get(self, query: KnowledgeFSQualityListQuery, request_context: RequestContext, control_space_id: str):
+    @knowledge_fs_validate(KnowledgeFSCursorQuery)
+    def get(self, query: KnowledgeFSCursorQuery, request_context: RequestContext, control_space_id: str):
         with knowledge_fs_space_call_errors():
             bad_cases = application_services().knowledge_fs.quality.list_bad_cases(
                 context=request_context, control_space_id=control_space_id, limit=query.limit, cursor=query.cursor

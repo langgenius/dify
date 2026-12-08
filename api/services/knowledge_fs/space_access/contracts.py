@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
+from machinery.context import RequestContext
 from services.knowledge_fs.operations import KnowledgeFSOperation
 
 
@@ -51,3 +52,24 @@ class WorkspaceAccess(Protocol):
         operations outside any knowledge base. Raises as ``SpaceAccess.authorize`` does.
         """
         ...
+
+
+def authorize_request(
+    space_access: SpaceAccess,
+    context: RequestContext,
+    control_space_id: str,
+    operation: KnowledgeFSOperation,
+    *,
+    resource_id: str | None = None,
+) -> SpaceGrant:
+    """Grant the request's account one operation on a knowledge base of its active workspace.
+
+    Raises as ``SpaceAccess.authorize`` does.
+    """
+    return space_access.authorize(
+        workspace_id=context.active_workspace_id,
+        account_id=context.account_id,
+        control_space_id=control_space_id,
+        operation=operation,
+        resource_id=resource_id,
+    )

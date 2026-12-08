@@ -8,7 +8,7 @@ from urllib.parse import quote, urlencode
 
 from flask import Response
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.schema import (
@@ -31,6 +31,7 @@ from controllers.console.knowledge_fs.error import (
 from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled, knowledge_fs_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery
 from fields.knowledge_fs.document_revision import KnowledgeFSDocumentRevisionResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -58,14 +59,7 @@ class KnowledgeFSDocumentMultimodalAssetQuery(BaseModel):
     variant: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._=-]+$")
 
 
-class KnowledgeFSDocumentRevisionListQuery(BaseModel):
-    limit: int = Field(default=50, ge=1, le=100)
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSDocumentChunkListQuery(KnowledgeFSDocumentRevisionListQuery):
+class KnowledgeFSDocumentChunkListQuery(KnowledgeFSCursorQuery):
     query: str | None = Field(default=None, min_length=1, max_length=512)
 
 
@@ -325,7 +319,7 @@ class KnowledgeFSSpaceDocumentMultimodalAssetApi(Resource):
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/documents/<string:document_id>/revisions")
 class KnowledgeFSSpaceDocumentRevisionsApi(Resource):
     @error_responses(*KNOWLEDGE_FS_SPACE_CALL_ERRORS, KnowledgeFSResourceNotFoundHTTPError)
-    @console_ns.doc(params=query_params_from_model(KnowledgeFSDocumentRevisionListQuery))
+    @console_ns.doc(params=query_params_from_model(KnowledgeFSCursorQuery))
     @console_ns.response(
         HTTPStatus.OK,
         "Agent Knowledge Base document revisions",
@@ -333,10 +327,10 @@ class KnowledgeFSSpaceDocumentRevisionsApi(Resource):
     )
     @console_account_admission()
     @knowledge_fs_enabled
-    @knowledge_fs_validate(KnowledgeFSDocumentRevisionListQuery)
+    @knowledge_fs_validate(KnowledgeFSCursorQuery)
     def get(
         self,
-        query: KnowledgeFSDocumentRevisionListQuery,
+        query: KnowledgeFSCursorQuery,
         request_context: RequestContext,
         control_space_id: str,
         document_id: str,

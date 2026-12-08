@@ -4,7 +4,7 @@ from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from http import HTTPStatus
-from typing import Literal
+from typing import Literal, Self
 from urllib.parse import quote
 
 from flask import Response, send_file
@@ -183,7 +183,7 @@ class KnowledgeFSDocumentReindexPayload(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
     @model_validator(mode="after")
-    def validate_target(self) -> "KnowledgeFSDocumentReindexPayload":
+    def validate_target(self) -> Self:
         """Exactly one target: ``all`` set to true, or a non-empty list of ids."""
         if bool(self.all) == bool(self.document_ids):
             raise ValueError("Exactly one of all=true or document_ids is required")

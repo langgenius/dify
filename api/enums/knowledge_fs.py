@@ -11,6 +11,21 @@ class KnowledgeFSRetrievalMode(StrEnum):
     RESEARCH = "research"
 
 
+class KnowledgeFSTraceMode(StrEnum):
+    """The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS."""
+
+    AUTO = "auto"
+    DEEP = "deep"
+    FAST = "fast"
+    RESEARCH = "research"
+
+
+# The retrieval stage a knowledge base's score threshold applies to.
+class KnowledgeFSScoreThresholdStage(StrEnum):
+    MODE_FINAL = "mode-final"
+    RERANK = "rerank"
+
+
 class KnowledgeFSDocumentRevisionState(StrEnum):
     """Where one uploaded version of a document stands: only the ``active`` one is searched."""
 

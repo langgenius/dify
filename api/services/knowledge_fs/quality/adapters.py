@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSTraceMode
 from services.knowledge_fs.errors import KnowledgeFSProductRemoteError
 from services.knowledge_fs.quality.contracts import (
     AnswerTrace,
@@ -36,7 +36,6 @@ from services.knowledge_fs.quality.contracts import (
     KnowledgeFSGoldenQuestionStatusReason,
     KnowledgeFSQualityReplayState,
     KnowledgeFSTraceEntryKind,
-    KnowledgeFSTraceMode,
     KnowledgeFSTraceSource,
     KnowledgeFSTraceStepStatus,
     QualityReplay,
@@ -46,8 +45,9 @@ from services.knowledge_fs.quality.contracts import (
     TraceEntryPage,
     TracePage,
 )
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
+from services.knowledge_fs.query_image_previews.adapters import QueryImageReply
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, filled_query
+from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 # How KnowledgeFS names "every active golden question" in a replay request.
@@ -55,14 +55,6 @@ _SELECT_ALL_ACTIVE = "all-active"
 # The origin KnowledgeFS records for golden questions created from imported rows.
 _IMPORT_SOURCE = "csv"
 _INVALID_EVIDENCE_MATCH = "KnowledgeFS returned an invalid evidence match response"
-
-
-class _QueryImageReply(KnowledgeFSReply):
-    upload_file_id: str
-    byte_size: int | None = Field(default=None, ge=0)
-    mime_type: str | None = None
-    name: str | None = None
-    preview_url: str | None = Field(default=None, validation_alias="preview_url")
 
 
 class _TraceProfileReply(KnowledgeFSReply):
@@ -99,7 +91,7 @@ class _TraceSummaryReply(KnowledgeFSReply):
     open_bad_case_id: str | None = None
     profile: _TraceProfileReply
     query: str
-    query_images: list[_QueryImageReply] = Field(default_factory=list)
+    query_images: list[QueryImageReply] = Field(default_factory=list)
     result_count: int = Field(ge=0)
     scores: _TraceScoresReply
     source: KnowledgeFSTraceSource = KnowledgeFSTraceSource.RETRIEVAL_TEST
@@ -107,7 +99,7 @@ class _TraceSummaryReply(KnowledgeFSReply):
 
 
 class _TracePageReply(KnowledgeFSReply):
-    data: list[_TraceSummaryReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_TraceSummaryReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -126,7 +118,7 @@ class _AnswerTraceReply(KnowledgeFSReply):
     knowledge_space_id: str
     mode: KnowledgeFSTraceMode
     query: str
-    query_images: list[_QueryImageReply] = Field(default_factory=list)
+    query_images: list[QueryImageReply] = Field(default_factory=list)
     source: KnowledgeFSTraceSource = KnowledgeFSTraceSource.RETRIEVAL_TEST
     steps: list[_TraceStepReply]
 
@@ -143,7 +135,7 @@ class _TraceEntryReply(KnowledgeFSReply):
 
 class _TraceEntryPageReply(KnowledgeFSReply):
     consistency_class: str | None = None
-    data: list[_TraceEntryReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_TraceEntryReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
     path: str
     preview: bool | None = None
@@ -219,7 +211,7 @@ _MATCH_POLICIES = frozenset(policy.value for policy in KnowledgeFSGoldenQuestion
 
 
 class _GoldenQuestionPageReply(KnowledgeFSReply):
-    data: list[_GoldenQuestionReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_GoldenQuestionReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -266,7 +258,7 @@ class _BadCaseReply(KnowledgeFSReply):
 
 
 class _BadCasePageReply(KnowledgeFSReply):
-    data: list[_BadCaseReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_BadCaseReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -367,7 +359,7 @@ class _ReplayReply(KnowledgeFSReply):
 
 
 class _ReplayPageReply(KnowledgeFSReply):
-    data: list[_ReplayReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_ReplayReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -385,26 +377,15 @@ _REPLAY = TypeAdapter(QualityReplay)
 _REPLAY_PAGE = TypeAdapter(QualityReplayPage)
 
 
-def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: object) -> RecordT:
-    return read_reply(reply, record, body, subject="Quality")
-
-
-def _query(*items: tuple[str, str | None]) -> tuple[tuple[str, str], ...]:
-    """Query parameters without the ones the caller left unset or empty."""
-    return tuple((name, value) for name, value in items if value)
-
-
-def _optional(*items: tuple[str, JsonValue]) -> dict[str, JsonValue]:
-    """A request body without the fields the caller left unset; KnowledgeFS refuses explicit nulls."""
-    return {name: value for name, value in items if value is not None}
+_read = ReplyReader("Quality")
 
 
 def _page_query(*, limit: int, cursor: str | None) -> tuple[tuple[str, str], ...]:
-    return _query(("limit", str(limit)), ("cursor", cursor))
+    return filled_query(("limit", str(limit)), ("cursor", cursor))
 
 
 def _draft_body(draft: GoldenQuestionDraft) -> JsonValue:
-    metadata = _optional(
+    metadata = compact_body(
         ("annotation", draft.annotation),
         ("evidenceText", draft.evidence_text),
         ("matchPolicy", draft.match_policy.value),
@@ -419,13 +400,13 @@ def _draft_body(draft: GoldenQuestionDraft) -> JsonValue:
 
 
 def _edit_body(edit: GoldenQuestionEdit) -> JsonValue:
-    metadata = _optional(
+    metadata = compact_body(
         ("annotation", edit.annotation),
         ("evidenceText", edit.evidence_text),
         ("matchPolicy", None if edit.match_policy is None else edit.match_policy.value),
         ("sourceBadCaseId", edit.source_bad_case_id),
     )
-    return _optional(
+    return compact_body(
         ("expectedEvidenceIds", None if edit.expected_evidence_ids is None else list(edit.expected_evidence_ids)),
         ("metadata", metadata),
         ("question", edit.question),
@@ -482,7 +463,7 @@ def _import_body(rows: GoldenQuestionImport) -> JsonValue:
 
 
 def _replay_body(request: QualityReplayRequest) -> JsonValue:
-    return _optional(
+    return compact_body(
         ("goldenQuestionIds", None if request.golden_question_ids is None else list(request.golden_question_ids)),
         ("mode", None if request.mode is None else request.mode.value),
         ("selection", _SELECT_ALL_ACTIVE if request.golden_question_ids is None else None),
@@ -494,7 +475,7 @@ class RemoteQualityGateway:
         self._remote = remote
 
     def list_traces(self, *, grant: SpaceGrant, cursor: str | None, source: KnowledgeFSTraceSource | None) -> TracePage:
-        query = _query(("cursor", cursor), ("source", None if source is None else source.value))
+        query = filled_query(("cursor", cursor), ("source", None if source is None else source.value))
         return _read(_TracePageReply, _TRACE_PAGE, self._remote.json(grant=grant, query=query))
 
     def get_trace(self, *, grant: SpaceGrant, trace_id: str) -> AnswerTrace:
@@ -546,7 +527,7 @@ class RemoteQualityGateway:
         return _read(_BadCaseReply, _BAD_CASE, reply)
 
     def update_bad_case(self, *, grant: SpaceGrant, bad_case_id: str, change: BadCaseChange) -> BadCase:
-        body = _optional(
+        body = compact_body(
             ("expectedRevision", change.expected_revision),
             ("reason", change.reason),
             ("replayRunId", change.replay_run_id),
@@ -561,13 +542,11 @@ class RemoteQualityGateway:
         return _read(_BadCaseTraceReferenceReply, _BAD_CASE_TRACE_REFERENCE, reply)
 
     def create_replay(self, *, grant: SpaceGrant, request: QualityReplayRequest, idempotency_key: str) -> QualityReplay:
-        reply = self._remote.json(
-            grant=grant, payload=_replay_body(request), headers=(("Idempotency-Key", idempotency_key),)
-        )
+        reply = self._remote.json(grant=grant, payload=_replay_body(request), idempotency_key=idempotency_key)
         return _read(_ReplayReply, _REPLAY, reply)
 
     def list_replays(self, *, grant: SpaceGrant, filters: QualityReplayFilter) -> QualityReplayPage:
-        query = _query(
+        query = filled_query(
             ("limit", str(filters.limit)),
             ("cursor", filters.cursor),
             ("mode", None if filters.mode is None else filters.mode.value),
@@ -579,6 +558,6 @@ class RemoteQualityGateway:
         reply = self._remote.json(
             grant=grant,
             path_parameters=(("runId", run_id),),
-            query=_query(("evidenceItemId", evidence_item_id)),
+            query=filled_query(("evidenceItemId", evidence_item_id)),
         )
         return _read(_ReplayReply, _REPLAY, reply)

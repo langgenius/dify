@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from fields.knowledge_fs.common import KnowledgeFSExpectedRevisionPayload
+
 
 class KnowledgeFSDocumentReferenceQuery(BaseModel):
     document_asset_id: str = Field(min_length=1, max_length=255)
@@ -30,10 +32,8 @@ class KnowledgeFSBackgroundTaskListQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class KnowledgeFSDocumentDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+class KnowledgeFSDocumentDeletePayload(KnowledgeFSExpectedRevisionPayload):
+    pass
 
 
 class KnowledgeFSLogicalDocumentDeletePayload(BaseModel):

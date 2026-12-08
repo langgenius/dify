@@ -25,7 +25,7 @@ from services.knowledge_fs.retrieval.contracts import (
     StreamAdmission,
     StreamCredentials,
 )
-from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
+from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant, authorize_request
 
 
 class RetrievalService:
@@ -95,7 +95,9 @@ class RetrievalService:
     def list_research_tasks(
         self, *, context: RequestContext, control_space_id: str, cursor: str | None
     ) -> ResearchTaskPage:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_RESEARCH_TASKS, resource_id=None)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_RESEARCH_TASKS, resource_id=None
+        )
         page = self._gateway.list_research_tasks(grant=grant, cursor=cursor)
         return replace(page, data=self._with_previews(page.data, context=context))
 
@@ -103,7 +105,9 @@ class RetrievalService:
         self, *, context: RequestContext, control_space_id: str, request: ResearchTaskRequest
     ) -> ResearchTask:
         """Create a research task; the caller is authorized before its images are marked used."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_RESEARCH_TASK, resource_id=None)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.CREATE_RESEARCH_TASK, resource_id=None
+        )
         self._query_images.check(
             workspace_id=context.active_workspace_id,
             account_id=context.account_id,
@@ -122,17 +126,22 @@ class RetrievalService:
             upload_file_ids=request.query_image_ids,
             mark_used=False,
         )
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.PLAN_RESEARCH_TASK, resource_id=None)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.PLAN_RESEARCH_TASK, resource_id=None
+        )
         return self._gateway.plan_research_task(grant=grant, request=request)
 
     def get_research_task(self, *, context: RequestContext, control_space_id: str, task_id: str) -> ResearchTask:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_RESEARCH_TASK, resource_id=task_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.GET_RESEARCH_TASK, resource_id=task_id
+        )
         task = self._gateway.get_research_task(grant=grant, task_id=task_id)
         return self._with_previews((task,), context=context)[0]
 
     def cancel_research_task(self, *, context: RequestContext, control_space_id: str, task_id: str) -> ResearchTask:
         """Cancel the task; the reply's query images are returned as KnowledgeFS sent them, without previews."""
-        grant = self._grant(
+        grant = authorize_request(
+            self._space_access,
             context,
             control_space_id,
             KnowledgeFSOperation.CANCEL_RESEARCH_TASK,
@@ -149,29 +158,14 @@ class RetrievalService:
         cursor: str | None,
         limit: int,
     ) -> ResearchTaskPartialPage:
-        grant = self._grant(
+        grant = authorize_request(
+            self._space_access,
             context,
             control_space_id,
             KnowledgeFSOperation.LIST_RESEARCH_TASK_PARTIALS,
             resource_id=task_id,
         )
         return self._gateway.list_research_task_partials(grant=grant, task_id=task_id, cursor=cursor, limit=limit)
-
-    def _grant(
-        self,
-        context: RequestContext,
-        control_space_id: str,
-        operation: KnowledgeFSOperation,
-        *,
-        resource_id: str | None,
-    ) -> SpaceGrant:
-        return self._space_access.authorize(
-            workspace_id=context.active_workspace_id,
-            account_id=context.account_id,
-            control_space_id=control_space_id,
-            operation=operation,
-            resource_id=resource_id,
-        )
 
     def _with_previews(self, tasks: tuple[ResearchTask, ...], *, context: RequestContext) -> tuple[ResearchTask, ...]:
         # One preview lookup for the images of all tasks, as one page of tasks is shown at once.

@@ -26,7 +26,7 @@ from services.knowledge_fs.errors import (
     KnowledgeFSSpaceNotFoundError,
 )
 from services.knowledge_fs.operations import KnowledgeFSOperation
-from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
+from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant, authorize_request
 from services.knowledge_fs.uploads.contracts import (
     ClaimedDocument,
     ClaimReplay,
@@ -233,7 +233,7 @@ class UploadsService:
         ``UploadRequestTooLargeError`` above the operation's limit.
         """
         operation = KnowledgeFSOperation.CREATE_DOCUMENT
-        grant = self._grant(context, control_space_id, operation)
+        grant = authorize_request(self._space_access, context, control_space_id, operation)
         max_bytes = self._gateway.max_body_bytes(operation)
         with self._admission.admit(reserved_bytes=max_bytes):
             grant = self._fresh(grant, context, control_space_id)
@@ -257,7 +257,9 @@ class UploadsService:
     def create_upload_session(
         self, *, context: RequestContext, control_space_id: str, upload: NewUploadSession, idempotency_key: str
     ) -> CreatedUploadSession:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_UPLOAD_SESSION)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.CREATE_UPLOAD_SESSION
+        )
         return self._gateway.create_upload_session(grant=grant, upload=upload, idempotency_key=idempotency_key)
 
     def presign_upload_session_part(
@@ -270,8 +272,12 @@ class UploadsService:
         checksum_sha256_base64: str,
         size: int,
     ) -> PresignedUpload:
-        grant = self._grant(
-            context, control_space_id, KnowledgeFSOperation.PRESIGN_UPLOAD_SESSION_PART, upload_session_id
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.PRESIGN_UPLOAD_SESSION_PART,
+            resource_id=upload_session_id,
         )
         return self._gateway.presign_upload_session_part(
             grant=grant,
@@ -290,13 +296,25 @@ class UploadsService:
         parts: tuple[UploadedPart, ...] | None,
     ) -> UploadSessionChange:
         """Complete the session; ``parts`` lists the parts of a multipart upload and is ``None`` otherwise."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.COMPLETE_UPLOAD_SESSION, upload_session_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.COMPLETE_UPLOAD_SESSION,
+            resource_id=upload_session_id,
+        )
         return self._gateway.complete_upload_session(grant=grant, upload_session_id=upload_session_id, parts=parts)
 
     def abort_upload_session(
         self, *, context: RequestContext, control_space_id: str, upload_session_id: str
     ) -> UploadSessionChange:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.ABORT_UPLOAD_SESSION, upload_session_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.ABORT_UPLOAD_SESSION,
+            resource_id=upload_session_id,
+        )
         return self._gateway.abort_upload_session(grant=grant, upload_session_id=upload_session_id)
 
     def upload_small_file(
@@ -308,7 +326,9 @@ class UploadsService:
         ``UploadRequestTooLargeError`` above the operation's limit.
         """
         operation = KnowledgeFSOperation.UPLOAD_SMALL_FILE
-        grant = self._grant(context, control_space_id, operation, upload_session_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, operation, resource_id=upload_session_id
+        )
         max_bytes = self._gateway.max_body_bytes(operation)
         with self._admission.admit(reserved_bytes=max_bytes):
             grant = self._fresh(grant, context, control_space_id, upload_session_id)
@@ -372,7 +392,13 @@ class UploadsService:
             checksum_sha256_base64=upload.checksum_sha256_base64,
             content_type=upload.content_type,
         )
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.COMPLETE_UPLOAD_SESSION, upload_session_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.COMPLETE_UPLOAD_SESSION,
+            resource_id=upload_session_id,
+        )
         completed = self._gateway.complete_upload_session(
             grant=grant, upload_session_id=upload_session_id, parts=None
         ).session
@@ -391,7 +417,9 @@ class UploadsService:
         self, *, context: RequestContext, control_space_id: str, upload: StagedClaimFile
     ) -> tuple[str, str]:
         """Open the upload session of a claim and remember it on the row; returns its id and knowledge base."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_UPLOAD_SESSION)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.CREATE_UPLOAD_SESSION
+        )
         created = self._gateway.create_upload_session(
             grant=grant,
             upload=NewUploadSession(
@@ -423,21 +451,6 @@ class UploadsService:
         if not recorded:
             raise KnowledgeFSStagedUploadConflictError("KnowledgeFS staged upload claim changed")
         return created.session.id, knowledge_space_id
-
-    def _grant(
-        self,
-        context: RequestContext,
-        control_space_id: str,
-        operation: KnowledgeFSOperation,
-        resource_id: str | None = None,
-    ) -> SpaceGrant:
-        return self._space_access.authorize(
-            workspace_id=context.active_workspace_id,
-            account_id=context.account_id,
-            control_space_id=control_space_id,
-            operation=operation,
-            resource_id=resource_id,
-        )
 
     def _fresh(
         self, grant: SpaceGrant, context: RequestContext, control_space_id: str, resource_id: str | None = None

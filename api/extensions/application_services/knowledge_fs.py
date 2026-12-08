@@ -1,7 +1,6 @@
 """Composition root for the Agent Knowledge Base (KnowledgeFS) console use cases."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -46,7 +45,7 @@ from services.knowledge_fs.retrieval.adapters import (
     UploadedQueryImageReferences,
 )
 from services.knowledge_fs.retrieval.application import RetrievalService
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
+from services.knowledge_fs.runtime import KnowledgeFSRuntime, get_knowledge_fs_runtime
 from services.knowledge_fs.source_imports.adapters import CeleryImportFinisher, RemoteSourceImportsGateway
 from services.knowledge_fs.source_imports.application import SourceImportsService
 from services.knowledge_fs.source_previews.adapters import PluginDatasourcePreviews, RemotePreviewJobsGateway
@@ -102,10 +101,6 @@ class KnowledgeFSServices:
     uploads: UploadsService
 
 
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
-
-
 def build_knowledge_fs_services(
     *, database_client: sessionmaker[Session], files: UploadFileCreator
 ) -> KnowledgeFSServices:
@@ -114,9 +109,13 @@ def build_knowledge_fs_services(
     The capability issuer and the remote client are resolved on each call, so a deployment
     without KnowledgeFS configured starts normally and fails only the requests that need it.
     """
-    space_access = CapabilitySpaceAccess(load_issuer=lambda: get_knowledge_fs_runtime(database_client).broker)
-    remote = KnowledgeFSRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote)
-    file_remote = KnowledgeFSFileRemoteCalls(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote)
+
+    def load_runtime() -> KnowledgeFSRuntime:
+        return get_knowledge_fs_runtime(database_client)
+
+    space_access = CapabilitySpaceAccess(load_issuer=lambda: load_runtime().broker)
+    remote = KnowledgeFSRemoteCalls(load_remote=lambda: load_runtime().remote)
+    file_remote = KnowledgeFSFileRemoteCalls(load_remote=lambda: load_runtime().remote)
     object_storage = KnowledgeFSObjectStorageService()
     source_imports = SourceImportsService(
         space_access=space_access,
@@ -131,7 +130,7 @@ def build_knowledge_fs_services(
             )
         ),
         app_bindings=AppBindingsService(
-            records=ManagedAppBindings(load_management=lambda: get_knowledge_fs_runtime(database_client).app_bindings)
+            records=ManagedAppBindings(load_management=lambda: load_runtime().app_bindings)
         ),
         document_detail=DocumentDetailService(
             space_access=space_access,
@@ -151,7 +150,7 @@ def build_knowledge_fs_services(
         retrieval=RetrievalService(
             space_access=space_access,
             gateway=RemoteRetrievalGateway(remote=remote),
-            streams=RemoteRetrievalStreams(load_remote=lambda: get_knowledge_fs_runtime(database_client).remote),
+            streams=RemoteRetrievalStreams(load_remote=lambda: load_runtime().remote),
             query_images=UploadedQueryImageReferences(session_maker=database_client),
             query_image_previews=UploadedQueryImagePreviews(session_maker=database_client),
         ),
@@ -160,9 +159,7 @@ def build_knowledge_fs_services(
             previews=PluginDatasourcePreviews(
                 load_engine=lambda: KnowledgeFSInitialSourcePreviewService(database_client)
             ),
-            workspace_access=CapabilityWorkspaceAccess(
-                load_issuer=lambda: get_knowledge_fs_runtime(database_client).broker
-            ),
+            workspace_access=CapabilityWorkspaceAccess(load_issuer=lambda: load_runtime().broker),
             jobs=RemotePreviewJobsGateway(remote=remote),
         ),
         sources=SourcesService(
@@ -171,32 +168,28 @@ def build_knowledge_fs_services(
             reimports=SourceImportReimports(source_imports=source_imports),
         ),
         space_members=SpaceMembersService(
-            records=ControlPlaneSpaceMembers(
-                load_control_plane=lambda: get_knowledge_fs_runtime(database_client).control_plane
-            )
+            records=ControlPlaneSpaceMembers(load_control_plane=lambda: load_runtime().control_plane)
         ),
         space_overview=SpaceOverviewService(
             space_access=space_access,
             gateway=RemoteSpaceOverviewGateway(remote=remote),
-            linked_apps=AppBindingLinkedApps(
-                load_counter=lambda: get_knowledge_fs_runtime(database_client).app_bindings
-            ),
+            linked_apps=AppBindingLinkedApps(load_counter=lambda: load_runtime().app_bindings),
         ),
         space_settings=SpaceSettingsService(
             space_access=space_access, gateway=RemoteSpaceSettingsGateway(remote=remote)
         ),
         spaces=SpacesService(
             directory=ControlPlaneSpaceDirectory(
-                load_catalog=lambda: get_knowledge_fs_runtime(database_client).product,
+                load_catalog=lambda: load_runtime().product,
                 load_permissions=DifyKnowledgeFSProductRBACPort,
             ),
             records=ControlPlaneSpaceRecords(
                 load_commands=lambda: KnowledgeFSControlSpaceCommandService(database_client),
-                load_control_plane=lambda: get_knowledge_fs_runtime(database_client).control_plane,
+                load_control_plane=lambda: load_runtime().control_plane,
             ),
             space_access=space_access,
             metadata=RemoteSpaceMetadataGateway(remote=remote),
-            tags=ControlPlaneSpaceTags(load_tags=lambda: get_knowledge_fs_runtime(database_client).space_tags),
+            tags=ControlPlaneSpaceTags(load_tags=lambda: load_runtime().space_tags),
             initial_sources=CeleryInitialSourceImports(),
         ),
         tidy=TidyService(space_access=space_access, gateway=RemoteTidyGateway(remote=remote)),
@@ -211,8 +204,8 @@ def build_knowledge_fs_services(
             size_limits=FeatureServiceUploadSizeLimits(
                 knowledge_file_size_limit=FeatureService.get_knowledge_file_size_limit
             ),
-            readiness=RuntimeKnowledgeFSReadiness(load_runtime=lambda: get_knowledge_fs_runtime(database_client)),
-            clock=_utc_now,
+            readiness=RuntimeKnowledgeFSReadiness(load_runtime=load_runtime),
+            clock=utcnow,
         ),
     )
 

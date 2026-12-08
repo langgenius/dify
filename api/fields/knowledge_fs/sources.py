@@ -4,11 +4,15 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery, KnowledgeFSExpectedRevisionPayload
 
-class KnowledgeFSSourceDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
 
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+class KnowledgeFSSourceDeletePayload(KnowledgeFSExpectedRevisionPayload):
+    pass
+
+
+class KnowledgeFSSourceListQuery(KnowledgeFSCursorQuery):
+    limit: int = Field(default=50, ge=1, le=200)
 
 
 class KnowledgeFSSourceConnectionListQuery(BaseModel):

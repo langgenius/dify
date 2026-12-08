@@ -14,7 +14,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSTraceMode
 from services.knowledge_fs.query_image_previews.contracts import QueryImage
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
@@ -29,15 +29,6 @@ class KnowledgeFSTraceSource(StrEnum):
     SERVICE_API = "service_api"
     AGENT = "agent"
     MCP = "mcp"
-
-
-class KnowledgeFSTraceMode(StrEnum):
-    """The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS."""
-
-    AUTO = "auto"
-    DEEP = "deep"
-    FAST = "fast"
-    RESEARCH = "research"
 
 
 class KnowledgeFSTraceStepStatus(StrEnum):

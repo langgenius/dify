@@ -9,6 +9,9 @@ from pydantic.alias_generators import to_camel
 
 from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 
+# A page of items: KnowledgeFS releases name the list ``data`` or ``items``.
+ITEMS_OR_DATA = AliasChoices("data", "items")
+
 
 def either_spelling(name: str) -> AliasChoices:
     """Accept a field under its snake_case or camelCase name.
@@ -44,3 +47,13 @@ def check_reply(reply: type[BaseModel], body: object, *, subject: str) -> None:
         reply.model_validate(body)
     except ValidationError as error:
         raise KnowledgeFSRemoteReplyInvalidError(f"KnowledgeFS returned an invalid {subject} reply") from error
+
+
+class ReplyReader:
+    """``read_reply`` bound to the subject one slice names in its errors."""
+
+    def __init__(self, subject: str) -> None:
+        self._subject = subject
+
+    def __call__[RecordT](self, reply: type[BaseModel], record: TypeAdapter[RecordT], body: object) -> RecordT:
+        return read_reply(reply, record, body, subject=self._subject)

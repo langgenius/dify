@@ -4,10 +4,10 @@ Every capability gateway builds its remote request here, so the path template, t
 binding and the transport check of an operation are applied in one place.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Protocol
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
 from services.knowledge_fs.errors import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRequestRejectedError
 from services.knowledge_fs.operation_specs import (
@@ -28,6 +28,28 @@ _SPACE_IN_QUERY_KINDS = frozenset(
     {KnowledgeFSResourceKind.JOB, KnowledgeFSResourceKind.QUERY, KnowledgeFSResourceKind.RESEARCH_TASK}
 )
 _SPACE_PATH_PREFIX = "/knowledge-spaces/"
+IDEMPOTENCY_HEADER = "Idempotency-Key"
+_JSON_OBJECT = TypeAdapter(dict[str, object])
+
+
+def compact_body(*items: tuple[str, JsonValue]) -> dict[str, JsonValue]:
+    """A request body of the given fields in order, without the ones left unset; KnowledgeFS refuses explicit nulls."""
+    return {name: value for name, value in items if value is not None}
+
+
+def compact_query(*items: tuple[str, str | int | None]) -> tuple[tuple[str, str], ...]:
+    """Query parameters in the given order, without the ones the caller left unset."""
+    return tuple((name, str(value)) for name, value in items if value is not None)
+
+
+def filled_query(*items: tuple[str, str | None]) -> tuple[tuple[str, str], ...]:
+    """Query parameters in the given order, without the ones the caller left unset or empty."""
+    return tuple((name, value) for name, value in items if value)
+
+
+def json_object(value: Mapping[str, object] | None) -> JsonValue | None:
+    """A mapping as a JSON object body field, or ``None`` when there is none."""
+    return None if value is None else _JSON_OBJECT.dump_python(dict(value), mode="json")
 
 
 class KnowledgeFSJSONRemote(Protocol):
@@ -46,7 +68,7 @@ class KnowledgeFSRemoteCalls:
         payload: JsonValue | None = None,
         query: tuple[tuple[str, str], ...] = (),
         path_parameters: tuple[tuple[str, str], ...] = (),
-        headers: tuple[tuple[str, str], ...] = (),
+        idempotency_key: str | None = None,
         resource_id: str | None = None,
     ) -> JsonValue:
         """Run the granted operation as one buffered JSON request and return the decoded reply.
@@ -57,6 +79,7 @@ class KnowledgeFSRemoteCalls:
 
         An operation on a job, a query or a research task whose path does not name the knowledge
         base carries the knowledge base as the last ``knowledgeSpaceId`` query parameter.
+        ``idempotency_key`` is sent as the ``Idempotency-Key`` header.
         """
         operation = grant.operation
         spec = KNOWLEDGE_FS_OPERATION_SPECS[operation]
@@ -78,7 +101,7 @@ class KnowledgeFSRemoteCalls:
                 trace_id=grant.trace_id,
                 payload=payload,
                 query=query,
-                headers=headers,
+                headers=() if idempotency_key is None else ((IDEMPOTENCY_HEADER, idempotency_key),),
                 resource_id=resource_id,
                 path_parameters=path_parameters,
             )

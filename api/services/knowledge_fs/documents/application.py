@@ -43,7 +43,7 @@ from services.knowledge_fs.documents.contracts import (
 )
 from services.knowledge_fs.documents.errors import LogicalDocumentNotDownloadableError
 from services.knowledge_fs.operations import KnowledgeFSOperation
-from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
+from services.knowledge_fs.space_access.contracts import SpaceAccess, authorize_request
 
 
 class DocumentsService:
@@ -63,13 +63,21 @@ class DocumentsService:
         status: KnowledgeFSDocumentDisplayStatus | None,
     ) -> LogicalDocumentPage:
         """List documents, only those whose title matches ``query`` and in ``status`` when given."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_LOGICAL_DOCUMENTS)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_LOGICAL_DOCUMENTS
+        )
         return self._gateway.list_logical_documents(grant=grant, cursor=cursor, limit=limit, query=query, status=status)
 
     def get_logical_document(
         self, *, context: RequestContext, control_space_id: str, document_id: str
     ) -> LogicalDocument:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_LOGICAL_DOCUMENT, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.GET_LOGICAL_DOCUMENT,
+            resource_id=document_id,
+        )
         return self._gateway.get_logical_document(grant=grant, document_id=document_id)
 
     def update_logical_document_availability(
@@ -82,8 +90,12 @@ class DocumentsService:
         expected_row_version: int,
     ) -> LogicalDocument:
         """Switch whether the document is searched; refused once its row version moved past the expected one."""
-        grant = self._grant(
-            context, control_space_id, KnowledgeFSOperation.UPDATE_LOGICAL_DOCUMENT_AVAILABILITY, document_id
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.UPDATE_LOGICAL_DOCUMENT_AVAILABILITY,
+            resource_id=document_id,
         )
         return self._gateway.update_logical_document_availability(
             grant=grant, document_id=document_id, enabled=enabled, expected_row_version=expected_row_version
@@ -97,7 +109,12 @@ class DocumentsService:
         documents: tuple[DocumentAvailabilityChange, ...],
         enabled: bool,
     ) -> BulkAvailabilityResult:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.BULK_UPDATE_LOGICAL_DOCUMENT_AVAILABILITY)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.BULK_UPDATE_LOGICAL_DOCUMENT_AVAILABILITY,
+        )
         return self._gateway.bulk_update_logical_document_availability(
             grant=grant, documents=documents, enabled=enabled
         )
@@ -112,7 +129,13 @@ class DocumentsService:
         idempotency_key: str,
     ) -> DeletionAccepted:
         """Start the durable deletion of the document and every revision of it."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.DELETE_LOGICAL_DOCUMENT, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.DELETE_LOGICAL_DOCUMENT,
+            resource_id=document_id,
+        )
         return self._gateway.delete_logical_document(
             grant=grant, document_id=document_id, expected_revision=expected_revision, idempotency_key=idempotency_key
         )
@@ -125,14 +148,18 @@ class DocumentsService:
         documents: tuple[DocumentDeletionRequest, ...],
         idempotency_key: str,
     ) -> BulkDeletionAccepted:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.BULK_DELETE_LOGICAL_DOCUMENTS)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.BULK_DELETE_LOGICAL_DOCUMENTS
+        )
         return self._gateway.bulk_delete_logical_documents(
             grant=grant, documents=documents, idempotency_key=idempotency_key
         )
 
     def get_deletion_job(self, *, context: RequestContext, control_space_id: str, job_id: str) -> DeletionJob:
         """Read how far a durable deletion got."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_DELETION_JOB, job_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.GET_DELETION_JOB, resource_id=job_id
+        )
         return self._gateway.get_deletion_job(grant=grant, job_id=job_id)
 
     def open_logical_document_file(
@@ -177,7 +204,13 @@ class DocumentsService:
             context=context, control_space_id=control_space_id, document_id=document_id
         )
         revision = document.active or self._latest_failed_revision(context, control_space_id, document_id, document)
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT, revision.document_asset_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.GET_DOCUMENT,
+            resource_id=revision.document_asset_id,
+        )
         asset = self._gateway.get_document(grant=grant, document_id=revision.document_asset_id)
         if asset.version != revision.document_asset_version:
             raise LogicalDocumentNotDownloadableError("Logical document revision asset version is unavailable")
@@ -192,19 +225,23 @@ class DocumentsService:
 
     def list_documents(self, *, context: RequestContext, control_space_id: str, cursor: str | None) -> DocumentPage:
         """List the uploaded files (document assets) of the knowledge base, a page from ``cursor`` on."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_DOCUMENTS)
+        grant = authorize_request(self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_DOCUMENTS)
         return self._gateway.list_documents(grant=grant, cursor=cursor)
 
     def get_document(self, *, context: RequestContext, control_space_id: str, document_id: str) -> Document:
         """Read one uploaded file (document asset); ``document_id`` is the asset id."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT, document_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT, resource_id=document_id
+        )
         return self._gateway.get_document(grant=grant, document_id=document_id)
 
     def resolve_document_reference(
         self, *, context: RequestContext, control_space_id: str, document_asset_id: str, document_asset_version: int
     ) -> ResolvedDocumentReference:
         """Find the logical document and revision one version of an asset belongs to."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.RESOLVE_DOCUMENT_REFERENCE)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.RESOLVE_DOCUMENT_REFERENCE
+        )
         return self._gateway.resolve_document_reference(
             grant=grant, document_asset_id=document_asset_id, document_asset_version=document_asset_version
         )
@@ -219,7 +256,13 @@ class DocumentsService:
         patch: DocumentMetadata,
     ) -> LogicalDocument:
         """Set the custom field values in ``patch`` on the document; a ``None`` value clears the field."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.UPDATE_DOCUMENT_METADATA, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.UPDATE_DOCUMENT_METADATA,
+            resource_id=document_id,
+        )
         return self._gateway.update_document_metadata(
             grant=grant, document_id=document_id, expected_row_version=expected_row_version, patch=patch
         )
@@ -234,7 +277,9 @@ class DocumentsService:
         idempotency_key: str,
     ) -> DeletionAccepted:
         """Start the durable deletion of one uploaded file; ``document_id`` is the asset id."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.DELETE_DOCUMENT, document_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.DELETE_DOCUMENT, resource_id=document_id
+        )
         return self._gateway.delete_document(
             grant=grant, document_id=document_id, expected_revision=expected_revision, idempotency_key=idempotency_key
         )
@@ -247,32 +292,40 @@ class DocumentsService:
         documents: tuple[DocumentDeletionRequest, ...],
         idempotency_key: str,
     ) -> BulkDeletionAccepted:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.BULK_DELETE_DOCUMENTS)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.BULK_DELETE_DOCUMENTS
+        )
         return self._gateway.bulk_delete_documents(grant=grant, documents=documents, idempotency_key=idempotency_key)
 
     def reindex_documents(
         self, *, context: RequestContext, control_space_id: str, target: DocumentReindexTarget
     ) -> DocumentReindexResult:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.REINDEX_DOCUMENTS)
+        grant = authorize_request(self._space_access, context, control_space_id, KnowledgeFSOperation.REINDEX_DOCUMENTS)
         return self._gateway.reindex_documents(grant=grant, target=target)
 
     def list_metadata_fields(
         self, *, context: RequestContext, control_space_id: str, cursor: str | None, limit: int
     ) -> MetadataFieldPage:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_METADATA_FIELDS)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_METADATA_FIELDS
+        )
         return self._gateway.list_metadata_fields(grant=grant, cursor=cursor, limit=limit)
 
     def create_metadata_field(
         self, *, context: RequestContext, control_space_id: str, name: str, field_type: KnowledgeFSMetadataFieldType
     ) -> MetadataField:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_METADATA_FIELD)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.CREATE_METADATA_FIELD
+        )
         return self._gateway.create_metadata_field(grant=grant, name=name, field_type=field_type)
 
     def update_metadata_field(
         self, *, context: RequestContext, control_space_id: str, field_id: str, expected_row_version: int, name: str
     ) -> MetadataField:
         """Rename the field; refused once its row version moved past the expected one."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.UPDATE_METADATA_FIELD)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.UPDATE_METADATA_FIELD
+        )
         return self._gateway.update_metadata_field(
             grant=grant, field_id=field_id, expected_row_version=expected_row_version, name=name
         )
@@ -280,25 +333,43 @@ class DocumentsService:
     def delete_metadata_field(
         self, *, context: RequestContext, control_space_id: str, field_id: str, expected_row_version: int
     ) -> MetadataFieldDeletion:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.DELETE_METADATA_FIELD)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.DELETE_METADATA_FIELD
+        )
         return self._gateway.delete_metadata_field(
             grant=grant, field_id=field_id, expected_row_version=expected_row_version
         )
 
     def get_compilation_job(self, *, context: RequestContext, control_space_id: str, job_id: str) -> CompilationJob:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_COMPILATION_JOB, job_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.GET_COMPILATION_JOB, resource_id=job_id
+        )
         return self._gateway.get_compilation_job(grant=grant, job_id=job_id)
 
     def cancel_compilation_job(self, *, context: RequestContext, control_space_id: str, job_id: str) -> CompilationJob:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CANCEL_COMPILATION_JOB, job_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.CANCEL_COMPILATION_JOB,
+            resource_id=job_id,
+        )
         return self._gateway.cancel_compilation_job(grant=grant, job_id=job_id)
 
     def retry_compilation_job(self, *, context: RequestContext, control_space_id: str, job_id: str) -> CompilationJob:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.RETRY_COMPILATION_JOB, job_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.RETRY_COMPILATION_JOB,
+            resource_id=job_id,
+        )
         return self._gateway.retry_compilation_job(grant=grant, job_id=job_id)
 
     def get_bulk_job(self, *, context: RequestContext, control_space_id: str, job_id: str) -> BulkJob:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_BULK_JOB, job_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.GET_BULK_JOB, resource_id=job_id
+        )
         return self._gateway.get_bulk_job(grant=grant, job_id=job_id)
 
     def list_background_tasks(
@@ -311,7 +382,9 @@ class DocumentsService:
         task_ids: str | None,
     ) -> BackgroundTaskPage:
         """List tasks newest first; ``task_ids`` (comma-separated) asks for exactly those tasks."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_BACKGROUND_TASKS)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_BACKGROUND_TASKS
+        )
         return self._gateway.list_background_tasks(grant=grant, cursor=cursor, limit=limit, task_ids=task_ids)
 
     def cancel_background_task(
@@ -322,7 +395,13 @@ class DocumentsService:
         task_kind: KnowledgeFSBackgroundTaskKind,
         task_id: str,
     ) -> BackgroundTask:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CANCEL_BACKGROUND_TASK, task_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.CANCEL_BACKGROUND_TASK,
+            resource_id=task_id,
+        )
         return self._gateway.cancel_background_task(grant=grant, task_kind=task_kind, task_id=task_id)
 
     def retry_background_task(
@@ -333,7 +412,13 @@ class DocumentsService:
         task_kind: KnowledgeFSBackgroundTaskKind,
         task_id: str,
     ) -> BackgroundTask:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.RETRY_BACKGROUND_TASK, task_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.RETRY_BACKGROUND_TASK,
+            resource_id=task_id,
+        )
         return self._gateway.retry_background_task(grant=grant, task_kind=task_kind, task_id=task_id)
 
     def _latest_failed_revision(
@@ -345,24 +430,15 @@ class DocumentsService:
         """
         if document.status != KnowledgeFSLogicalDocumentStatus.FAILED:
             raise LogicalDocumentNotDownloadableError("Logical document has no downloadable revision")
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_DOCUMENT_REVISIONS, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.LIST_DOCUMENT_REVISIONS,
+            resource_id=document_id,
+        )
         revisions = self._gateway.list_document_revisions(grant=grant, document_id=document_id, limit=1)
         latest = revisions.data[0] if revisions.data else None
         if latest is None or latest.state != KnowledgeFSDocumentRevisionState.FAILED:
             raise LogicalDocumentNotDownloadableError("Logical document has no downloadable revision")
         return latest
-
-    def _grant(
-        self,
-        context: RequestContext,
-        control_space_id: str,
-        operation: KnowledgeFSOperation,
-        resource_id: str | None = None,
-    ) -> SpaceGrant:
-        return self._space_access.authorize(
-            workspace_id=context.active_workspace_id,
-            account_id=context.account_id,
-            control_space_id=control_space_id,
-            operation=operation,
-            resource_id=resource_id,
-        )

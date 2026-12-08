@@ -5,7 +5,7 @@ from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from typing import Literal
 
-from pydantic import AliasChoices, Field, JsonValue, TypeAdapter
+from pydantic import Field, JsonValue, TypeAdapter
 
 from services.knowledge_fs.document_detail.contracts import DocumentRevisionPage
 from services.knowledge_fs.document_detail.revision_replies import RevisionReply, read_revision_page
@@ -63,16 +63,10 @@ from services.knowledge_fs.download_service import (
     KnowledgeFSDownloadUnavailableError,
 )
 from services.knowledge_fs.product_dto import KnowledgeFSDocumentDownloadDescriptor
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_query
+from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicFailureResponse
 from services.knowledge_fs.space_access.contracts import SpaceGrant
-
-_IDEMPOTENCY_HEADER = "Idempotency-Key"
-
-
-def _items_or_data() -> AliasChoices:
-    return AliasChoices("data", "items")
 
 
 class _DocumentReply(KnowledgeFSReply):
@@ -92,7 +86,7 @@ class _DocumentReply(KnowledgeFSReply):
 
 
 class _DocumentPageReply(KnowledgeFSReply):
-    data: list[_DocumentReply] = Field(validation_alias=_items_or_data())
+    data: list[_DocumentReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -145,7 +139,7 @@ class _BackgroundTaskReply(KnowledgeFSReply):
 
 
 class _BackgroundTaskPageReply(KnowledgeFSReply):
-    data: list[_BackgroundTaskReply] = Field(validation_alias=_items_or_data())
+    data: list[_BackgroundTaskReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -169,7 +163,7 @@ class _LogicalDocumentReply(KnowledgeFSReply):
 
 
 class _LogicalDocumentPageReply(KnowledgeFSReply):
-    data: list[_LogicalDocumentReply] = Field(validation_alias=_items_or_data())
+    data: list[_LogicalDocumentReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -199,7 +193,7 @@ class _MetadataFieldReply(KnowledgeFSReply):
 
 
 class _MetadataFieldPageReply(KnowledgeFSReply):
-    data: list[_MetadataFieldReply] = Field(validation_alias=_items_or_data())
+    data: list[_MetadataFieldReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -344,17 +338,7 @@ _BULK_JOB = TypeAdapter(BulkJob)
 _REINDEX = TypeAdapter(DocumentReindexResult)
 
 
-def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    return read_reply(reply, record, body, subject="documents")
-
-
-def _query(*items: tuple[str, str | int | None]) -> tuple[tuple[str, str], ...]:
-    """Query parameters in the given order, without the ones the caller left unset."""
-    return tuple((name, str(value)) for name, value in items if value is not None)
-
-
-def _idempotency(key: str) -> tuple[tuple[str, str], ...]:
-    return ((_IDEMPOTENCY_HEADER, key),)
+_read = ReplyReader("documents")
 
 
 def _deletions(documents: tuple[DocumentDeletionRequest, ...]) -> list[JsonValue]:
@@ -388,7 +372,7 @@ class RemoteDocumentsGateway:
     ) -> LogicalDocumentPage:
         reply = self._remote.json(
             grant=grant,
-            query=_query(("cursor", cursor), ("limit", limit), ("query", query), ("status", status)),
+            query=compact_query(("cursor", cursor), ("limit", limit), ("query", query), ("status", status)),
         )
         return _read(_LogicalDocumentPageReply, _LOGICAL_DOCUMENT_PAGE, reply)
 
@@ -434,7 +418,7 @@ class RemoteDocumentsGateway:
         return _read(_DeletionJobReply, _DELETION_JOB, reply)
 
     def list_documents(self, *, grant: SpaceGrant, cursor: str | None) -> DocumentPage:
-        reply = self._remote.json(grant=grant, query=_query(("cursor", cursor or None)))
+        reply = self._remote.json(grant=grant, query=compact_query(("cursor", cursor or None)))
         return _read(_DocumentPageReply, _DOCUMENT_PAGE, reply)
 
     def get_document(self, *, grant: SpaceGrant, document_id: str) -> Document:
@@ -443,7 +427,7 @@ class RemoteDocumentsGateway:
 
     def list_document_revisions(self, *, grant: SpaceGrant, document_id: str, limit: int) -> DocumentRevisionPage:
         reply = self._remote.json(
-            grant=grant, path_parameters=(("documentId", document_id),), query=_query(("limit", limit))
+            grant=grant, path_parameters=(("documentId", document_id),), query=compact_query(("limit", limit))
         )
         return read_revision_page(reply, subject="documents")
 
@@ -452,7 +436,9 @@ class RemoteDocumentsGateway:
     ) -> ResolvedDocumentReference:
         reply = self._remote.json(
             grant=grant,
-            query=_query(("documentAssetId", document_asset_id), ("documentAssetVersion", document_asset_version)),
+            query=compact_query(
+                ("documentAssetId", document_asset_id), ("documentAssetVersion", document_asset_version)
+            ),
         )
         return _read(_ResolvedReferenceReply, _RESOLVED_REFERENCE, reply)
 
@@ -483,7 +469,7 @@ class RemoteDocumentsGateway:
         return _read(_ReindexReply, _REINDEX, reply)
 
     def list_metadata_fields(self, *, grant: SpaceGrant, cursor: str | None, limit: int) -> MetadataFieldPage:
-        reply = self._remote.json(grant=grant, query=_query(("cursor", cursor), ("limit", limit)))
+        reply = self._remote.json(grant=grant, query=compact_query(("cursor", cursor), ("limit", limit)))
         return _read(_MetadataFieldPageReply, _METADATA_FIELD_PAGE, reply)
 
     def create_metadata_field(
@@ -508,7 +494,7 @@ class RemoteDocumentsGateway:
         reply = self._remote.json(
             grant=grant,
             path_parameters=(("fieldId", field_id),),
-            query=_query(("expectedRowVersion", expected_row_version)),
+            query=compact_query(("expectedRowVersion", expected_row_version)),
         )
         return _read(_MetadataFieldDeletionReply, _METADATA_FIELD_DELETION, reply)
 
@@ -529,7 +515,8 @@ class RemoteDocumentsGateway:
     ) -> BackgroundTaskPage:
         # Empty values are left out, as unset ones are.
         reply = self._remote.json(
-            grant=grant, query=_query(("limit", limit), ("cursor", cursor or None), ("taskIds", task_ids or None))
+            grant=grant,
+            query=compact_query(("limit", limit), ("cursor", cursor or None), ("taskIds", task_ids or None)),
         )
         return _read(_BackgroundTaskPageReply, _BACKGROUND_TASK_PAGE, reply)
 
@@ -552,7 +539,7 @@ class RemoteDocumentsGateway:
             grant=grant,
             path_parameters=(("documentId", document_id),),
             payload={"expectedRevision": expected_revision},
-            headers=_idempotency(idempotency_key),
+            idempotency_key=idempotency_key,
         )
         return read_deletion_accepted(reply)
 
@@ -560,7 +547,7 @@ class RemoteDocumentsGateway:
         self, grant: SpaceGrant, documents: tuple[DocumentDeletionRequest, ...], idempotency_key: str
     ) -> BulkDeletionAccepted:
         reply = self._remote.json(
-            grant=grant, payload={"documents": _deletions(documents)}, headers=_idempotency(idempotency_key)
+            grant=grant, payload={"documents": _deletions(documents)}, idempotency_key=idempotency_key
         )
         return _read(_BulkDeletionAcceptedReply, _BULK_DELETION_ACCEPTED, reply)
 

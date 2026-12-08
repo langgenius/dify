@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
-from pydantic import AliasChoices, Field, JsonValue, TypeAdapter
+from pydantic import AliasChoices, Field, TypeAdapter
 
 from services.knowledge_fs.errors import (
     KnowledgeFSAccessDeniedError,
@@ -12,7 +12,7 @@ from services.knowledge_fs.errors import (
 )
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
+from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.space_overview.contracts import (
     ActivityFilter,
@@ -168,7 +168,7 @@ class _AttentionReply(KnowledgeFSReply):
 
 
 class _AttentionListReply(KnowledgeFSReply):
-    data: list[_AttentionReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_AttentionReply] = Field(validation_alias=ITEMS_OR_DATA)
 
 
 class _ActivityActorReply(KnowledgeFSReply):
@@ -192,7 +192,7 @@ class _ActivityReply(KnowledgeFSReply):
 
 
 class _ActivityPageReply(KnowledgeFSReply):
-    data: list[_ActivityReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_ActivityReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -204,8 +204,7 @@ _ATTENTION_LIST = TypeAdapter(AttentionList)
 _ACTIVITY_PAGE = TypeAdapter(ActivityPage)
 
 
-def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    return read_reply(reply, record, body, subject="overview")
+_read = ReplyReader("overview")
 
 
 def _wire_time(value: datetime) -> str:

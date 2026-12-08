@@ -15,6 +15,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSTraceMode
 from services.knowledge_fs.documents.contracts import PublicFailure
 from services.knowledge_fs.query_image_previews.contracts import QueryImage
 from services.knowledge_fs.space_access.contracts import SpaceGrant
@@ -32,23 +33,6 @@ class KnowledgeFSResearchTaskStage(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELED = "canceled"
-
-
-class KnowledgeFSRequestedRetrievalMode(StrEnum):
-    """The retrieval mode a run was asked with; ``auto`` leaves the choice to KnowledgeFS."""
-
-    AUTO = "auto"
-    DEEP = "deep"
-    FAST = "fast"
-    RESEARCH = "research"
-
-
-class KnowledgeFSResolvedRetrievalMode(StrEnum):
-    """The retrieval mode KnowledgeFS chose for a run."""
-
-    DEEP = "deep"
-    FAST = "fast"
-    RESEARCH = "research"
 
 
 class KnowledgeFSQueryLanguage(StrEnum):
@@ -81,7 +65,7 @@ class ResearchTask:
     cost: FreeFormObject
     limits: ResearchTaskLimits | None
     stage: KnowledgeFSResearchTaskStage
-    mode: KnowledgeFSRequestedRetrievalMode | None
+    mode: KnowledgeFSTraceMode | None
     top_k: int | None
     metadata: FreeFormObject
     error: str | None
@@ -126,9 +110,9 @@ class RetrievalPlan:
     fts_top_k: int
     fusion_limit: int
     query_language: KnowledgeFSQueryLanguage
-    requested_mode: KnowledgeFSRequestedRetrievalMode
+    requested_mode: KnowledgeFSTraceMode
     rerank_candidate_limit: int
-    resolved_mode: KnowledgeFSResolvedRetrievalMode
+    resolved_mode: KnowledgeFSRetrievalMode
     strategy_version: str
     top_k: int
 
@@ -158,7 +142,7 @@ class ResearchTaskRequest:
 
     query: str | None
     query_image_ids: tuple[str, ...]
-    mode: KnowledgeFSRequestedRetrievalMode | None
+    mode: KnowledgeFSTraceMode | None
     top_k: int | None
     budget_usd: float | None
     limits: ResearchTaskLimits | None
@@ -172,7 +156,7 @@ class ResearchTaskPlanRequest:
     query: str | None
     query_image_ids: tuple[str, ...]
     budget_usd: float | None
-    mode: KnowledgeFSRequestedRetrievalMode | None
+    mode: KnowledgeFSTraceMode | None
     top_k: int | None
 
 
@@ -211,7 +195,7 @@ class AdmittedQuery:
     knowledge_space_id: str
     query: str | None
     query_image_ids: tuple[str, ...]
-    mode: KnowledgeFSRequestedRetrievalMode | None
+    mode: KnowledgeFSTraceMode | None
     active_document_ids: tuple[str, ...]
     active_entity_ids: tuple[str, ...]
     session_id: str | None

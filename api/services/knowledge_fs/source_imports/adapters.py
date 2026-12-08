@@ -5,21 +5,15 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Self
 
-from pydantic import (
-    AliasChoices,
-    Field,
-    JsonValue,
-    TypeAdapter,
-    model_validator,
-)
+from pydantic import Field, JsonValue, TypeAdapter, model_validator
 
 from enums.knowledge_fs import KnowledgeFSSourceStatus
 from services.knowledge_fs.errors import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, json_object
+from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicErrorCode, KnowledgeFSPublicFailureResponse
 from services.knowledge_fs.source_imports.contracts import (
     AtomicSourceUpdate,
@@ -53,12 +47,11 @@ from services.knowledge_fs.sources.contracts import (
     SyncPolicySetting,
 )
 from services.knowledge_fs.sources.replies import read_source, read_source_workflow, read_sync_policy
+from services.knowledge_fs.sources.request_bodies import source_path, sync_policy_body
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
-_IDEMPOTENCY_HEADER = "Idempotency-Key"
 _TREE_VIEW = "tree"
 _UNKNOWN_IMPORT_FAILURE = "Agent Knowledge Base could not import this source document."
-_JSON_OBJECT = TypeAdapter(dict[str, object])
 
 
 class _PreviewPageReply(KnowledgeFSReply):
@@ -70,7 +63,7 @@ class _PreviewPageReply(KnowledgeFSReply):
 
 
 class _PreviewPagePageReply(KnowledgeFSReply):
-    data: list[_PreviewPageReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_PreviewPageReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -145,17 +138,7 @@ _SOURCE_FILES = TypeAdapter(SourceFiles)
 _IMPORT_OUTCOME = TypeAdapter(ImportOutcome)
 
 
-def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    return read_reply(reply, record, body, subject="source import")
-
-
-def _present(*items: tuple[str, JsonValue | None]) -> dict[str, JsonValue]:
-    """A request body of the given fields in order, without the ones left unset."""
-    return {name: value for name, value in items if value is not None}
-
-
-def _json_object(value: Mapping[str, object | None] | None) -> JsonValue | None:
-    return None if value is None else _JSON_OBJECT.dump_python(dict(value), mode="json")
+_read = ReplyReader("source import")
 
 
 def _import_state(source: Source) -> SourceImportState:
@@ -169,24 +152,8 @@ def _import_state(source: Source) -> SourceImportState:
     )
 
 
-def _idempotency(key: str) -> tuple[tuple[str, str], ...]:
-    return ((_IDEMPOTENCY_HEADER, key),)
-
-
-def _source_path(source_id: str) -> tuple[tuple[str, str], ...]:
-    return (("sourceId", source_id),)
-
-
 def _run_path(run_id: str) -> tuple[tuple[str, str], ...]:
     return (("runId", run_id),)
-
-
-def _sync_policy_body(setting: SyncPolicySetting) -> dict[str, JsonValue]:
-    return _present(
-        ("customIntervalSeconds", setting.custom_interval_seconds),
-        ("enabled", setting.enabled),
-        ("mode", setting.mode.value),
-    )
 
 
 def _atomic_fields(update: AtomicSourceUpdate | None) -> dict[str, JsonValue]:
@@ -195,20 +162,20 @@ def _atomic_fields(update: AtomicSourceUpdate | None) -> dict[str, JsonValue]:
         return {}
     source = update.source
     return {
-        "sourceUpdate": _present(
+        "sourceUpdate": compact_body(
             ("expectedVersion", source.expected_version),
-            ("metadata", _json_object(source.metadata)),
+            ("metadata", json_object(source.metadata)),
             ("name", source.name),
-            ("providerParameters", _json_object(source.provider_parameters)),
+            ("providerParameters", json_object(source.provider_parameters)),
             ("status", None if source.status is None else source.status.value),
             ("uri", source.uri),
         ),
-        "desiredSyncPolicy": _sync_policy_body(update.sync_policy),
+        "desiredSyncPolicy": sync_policy_body(update.sync_policy),
     }
 
 
 def _online_document_item(item: OnlineDocumentItem) -> dict[str, JsonValue]:
-    return _present(
+    return compact_body(
         ("etag", item.etag),
         ("lastEditedTime", item.last_edited_time),
         ("name", item.name),
@@ -220,7 +187,7 @@ def _online_document_item(item: OnlineDocumentItem) -> dict[str, JsonValue]:
 
 
 def _online_drive_item(item: OnlineDriveItem) -> dict[str, JsonValue]:
-    return _present(
+    return compact_body(
         ("bucket", item.bucket),
         ("etag", item.etag),
         ("id", item.id),
@@ -253,9 +220,7 @@ class RemoteSourceImportsGateway:
         self._remote = remote
 
     def preview_crawl(self, *, grant: SpaceGrant, source_id: str, idempotency_key: str) -> SourceWorkflow:
-        reply = self._remote.json(
-            grant=grant, path_parameters=_source_path(source_id), headers=_idempotency(idempotency_key)
-        )
+        reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), idempotency_key=idempotency_key)
         return read_source_workflow(reply)
 
     def import_website_crawl(
@@ -265,7 +230,7 @@ class RemoteSourceImportsGateway:
             None
             if crawl.pages is None
             else [
-                _present(
+                compact_body(
                     ("content", page.content),
                     ("description", page.description),
                     ("sourceUrl", page.source_url),
@@ -276,14 +241,14 @@ class RemoteSourceImportsGateway:
         )
         body = {
             **_atomic_fields(crawl.atomic_update),
-            **_present(
+            **compact_body(
                 ("sourceUrls", list(crawl.source_urls)),
                 ("pages", pages),
                 ("replaceExistingSelection", crawl.replace_existing_selection),
             ),
         }
         reply = self._remote.json(
-            grant=grant, path_parameters=_source_path(source_id), payload=body, headers=_idempotency(idempotency_key)
+            grant=grant, path_parameters=source_path(source_id), payload=body, idempotency_key=idempotency_key
         )
         return read_source_workflow(reply)
 
@@ -292,9 +257,9 @@ class RemoteSourceImportsGateway:
     ) -> SourceWorkflow:
         reply = self._remote.json(
             grant=grant,
-            path_parameters=_source_path(source_id),
+            path_parameters=source_path(source_id),
             payload=_provider_items_body(items),
-            headers=_idempotency(idempotency_key),
+            idempotency_key=idempotency_key,
         )
         return read_source_workflow(reply)
 
@@ -302,7 +267,9 @@ class RemoteSourceImportsGateway:
         return read_source_workflow(self._remote.json(grant=grant, path_parameters=_run_path(run_id)))
 
     def cancel_workflow(self, *, grant: SpaceGrant, run_id: str, reason: str | None) -> SourceWorkflow:
-        reply = self._remote.json(grant=grant, path_parameters=_run_path(run_id), payload=_present(("reason", reason)))
+        reply = self._remote.json(
+            grant=grant, path_parameters=_run_path(run_id), payload=compact_body(("reason", reason))
+        )
         return read_source_workflow(reply)
 
     def retry_workflow(self, *, grant: SpaceGrant, run_id: str) -> SourceWorkflow:
@@ -322,7 +289,7 @@ class RemoteSourceImportsGateway:
             grant=grant,
             path_parameters=_run_path(run_id),
             payload={"pageIds": list(page_ids)},
-            headers=_idempotency(idempotency_key),
+            idempotency_key=idempotency_key,
         )
         return read_source_workflow(reply)
 
@@ -342,7 +309,7 @@ class RemoteSourceImportsGateway:
             + ((("parentId", parent_id),) if parent_id else ())
             + ((("view", _TREE_VIEW),) if tree_view else ())
         )
-        reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), query=query)
+        reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), query=query)
         return _read(_SourcePagesReply, _SOURCE_PAGES, reply)
 
     def import_pages(
@@ -350,7 +317,7 @@ class RemoteSourceImportsGateway:
     ) -> ImportOutcome:
         body: dict[str, JsonValue] = {
             "pages": [
-                _present(
+                compact_body(
                     ("lastEditedTime", page.last_edited_time),
                     ("name", page.name),
                     ("pageId", page.page_id),
@@ -360,7 +327,7 @@ class RemoteSourceImportsGateway:
                 for page in pages
             ]
         }
-        reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
+        reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), payload=body)
         return _read(_ImportOutcomeReply, _IMPORT_OUTCOME, reply)
 
     def list_files(self, *, grant: SpaceGrant, source_id: str, file_filter: SourceFileFilter) -> SourceFiles:
@@ -372,7 +339,7 @@ class RemoteSourceImportsGateway:
             ("prefix", file_filter.prefix),
         )
         query = tuple((name, value) for name, value in given if value is not None)
-        reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), query=query)
+        reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), query=query)
         return _read(_SourceFilesReply, _SOURCE_FILES, reply)
 
     def import_files(
@@ -380,15 +347,17 @@ class RemoteSourceImportsGateway:
     ) -> ImportOutcome:
         body: dict[str, JsonValue] = {
             "files": [
-                _present(("bucket", file.bucket), ("id", file.id), ("mimeType", file.mime_type), ("name", file.name))
+                compact_body(
+                    ("bucket", file.bucket), ("id", file.id), ("mimeType", file.mime_type), ("name", file.name)
+                )
                 for file in files
             ]
         }
-        reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
+        reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), payload=body)
         return _read(_ImportOutcomeReply, _IMPORT_OUTCOME, reply)
 
     def read_import_state(self, *, grant: SpaceGrant, source_id: str) -> SourceImportState:
-        return _import_state(read_source(self._remote.json(grant=grant, path_parameters=_source_path(source_id))))
+        return _import_state(read_source(self._remote.json(grant=grant, path_parameters=source_path(source_id))))
 
     def write_import_state(
         self,
@@ -399,18 +368,18 @@ class RemoteSourceImportsGateway:
         change: ImportStateChange,
         status: KnowledgeFSSourceStatus,
     ) -> SourceImportState:
-        body = _present(
+        body = compact_body(
             ("expectedVersion", expected_version),
-            ("metadata", _json_object(metadata_change(change))),
+            ("metadata", json_object(metadata_change(change))),
             ("status", status.value),
         )
         with _refusals({HTTPStatus.CONFLICT: SourceStateConflictError}):
-            reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
+            reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), payload=body)
         return _import_state(read_source(reply))
 
     def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:
         try:
-            reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id))
+            reply = self._remote.json(grant=grant, path_parameters=source_path(source_id))
         except KnowledgeFSProductResourceNotFoundError:
             return None
         return read_sync_policy(reply).revision
@@ -425,12 +394,12 @@ class RemoteSourceImportsGateway:
         expected_source_version: int,
     ) -> None:
         body = {
-            **_sync_policy_body(setting),
+            **sync_policy_body(setting),
             "expectedRevision": expected_revision,
             "expectedSourceVersion": expected_source_version,
         }
         with _refusals({HTTPStatus.CONFLICT: SyncPolicyConflictError, HTTPStatus.BAD_REQUEST: SyncPolicyRefusedError}):
-            reply = self._remote.json(grant=grant, path_parameters=_source_path(source_id), payload=body)
+            reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), payload=body)
         read_sync_policy(reply)
 
 

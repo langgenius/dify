@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import JsonValue
 
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSTraceMode
 from machinery.context import RequestContext
 from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError
 from services.knowledge_fs.operations import KnowledgeFSOperation
@@ -32,7 +32,6 @@ from services.knowledge_fs.quality.contracts import (
     KnowledgeFSBadCaseStatus,
     KnowledgeFSGoldenQuestionMatchPolicy,
     KnowledgeFSQualityReplayState,
-    KnowledgeFSTraceMode,
     KnowledgeFSTraceSource,
     QualityReplay,
     QualityReplayFilter,

@@ -5,8 +5,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 from pydantic.alias_generators import to_camel
 
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSScoreThresholdStage
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body
 from services.knowledge_fs.remote_replies import KnowledgeFSReply, check_reply, read_reply
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.space_settings.contracts import (
@@ -17,7 +17,6 @@ from services.knowledge_fs.space_settings.contracts import (
     KnowledgeFSProfileMigrationRunState,
     KnowledgeFSReadinessIssueCode,
     KnowledgeFSReadinessIssueField,
-    KnowledgeFSScoreThresholdStage,
     ModelSelection,
     ProfileMigration,
     RetrievalProfile,
@@ -140,21 +139,16 @@ def _model_body(model: ModelSelection) -> dict[str, JsonValue]:
     return {"model": model.model, "pluginId": model.plugin_id, "provider": model.provider}
 
 
-def _optional(*items: tuple[str, JsonValue]) -> dict[str, JsonValue]:
-    """A request body without the fields the caller left unset; KnowledgeFS refuses explicit nulls."""
-    return {name: value for name, value in items if value is not None}
-
-
 def _retrieval_body(profile: RetrievalProfile) -> dict[str, JsonValue]:
     rerank_model = profile.rerank.model
     return {
         "defaultMode": profile.default_mode.value,
         "reasoningModel": _model_body(profile.reasoning_model),
-        "rerank": _optional(
+        "rerank": compact_body(
             ("enabled", profile.rerank.enabled),
             ("model", None if rerank_model is None else _model_body(rerank_model)),
         ),
-        "scoreThreshold": _optional(
+        "scoreThreshold": compact_body(
             ("enabled", profile.score_threshold.enabled),
             ("stage", profile.score_threshold.stage.value),
             ("value", profile.score_threshold.value),
@@ -171,7 +165,7 @@ class RemoteSpaceSettingsGateway:
         return _settings(self._remote.json(grant=grant))
 
     def update_draft(self, *, grant: SpaceGrant, change: SpaceSettingsChange) -> SpaceSettings:
-        body = _optional(
+        body = compact_body(
             ("embedding", None if change.embedding is None else _model_body(change.embedding)),
             ("retrieval", None if change.retrieval is None else _retrieval_body(change.retrieval)),
             ("expectedRevision", change.expected_revision),

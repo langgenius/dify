@@ -3,9 +3,10 @@
 from collections.abc import Callable, Sequence
 from typing import Literal, Protocol
 
-from pydantic import AliasChoices, Field, JsonValue, TypeAdapter
+from pydantic import Field, JsonValue, TypeAdapter
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSTraceMode
 from services.knowledge_fs.errors import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSQueryImageError,
@@ -15,16 +16,15 @@ from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_dto import KnowledgeFSResearchTaskLimits
 from services.knowledge_fs.product_operations import is_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
+from services.knowledge_fs.query_image_previews.adapters import QueryImageReply
 from services.knowledge_fs.query_images import validate_query_image_references
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, resolve_product_path
-from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, json_object, resolve_product_path
+from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.retrieval.contracts import (
     AdmittedQuery,
     EventStream,
     KnowledgeFSQueryLanguage,
-    KnowledgeFSRequestedRetrievalMode,
     KnowledgeFSResearchTaskStage,
-    KnowledgeFSResolvedRetrievalMode,
     ResearchTask,
     ResearchTaskEventsRequest,
     ResearchTaskLimits,
@@ -49,30 +49,18 @@ _QUERY_IMAGE_TOO_LARGE = frozenset(
 )
 
 
-def _items_or_data() -> AliasChoices:
-    return AliasChoices("data", "items")
-
-
-class _QueryImageReply(KnowledgeFSReply):
-    upload_file_id: str
-    byte_size: int | None = Field(default=None, ge=0)
-    mime_type: str | None = None
-    name: str | None = None
-    preview_url: str | None = Field(default=None, validation_alias="preview_url")
-
-
 class _ResearchTaskReply(KnowledgeFSReply):
     id: str
     knowledge_space_id: str
     query: str
-    query_images: list[_QueryImageReply] = Field(default_factory=list)
+    query_images: list[QueryImageReply] = Field(default_factory=list)
     budget_usd: float | None = Field(default=None, ge=0)
     completed_at: float | None = None
     cost: dict[str, object]
     # Read with the request model, which refuses unknown bounds, as the console always has.
     limits: KnowledgeFSResearchTaskLimits | None = None
     stage: KnowledgeFSResearchTaskStage
-    mode: KnowledgeFSRequestedRetrievalMode | None = None
+    mode: KnowledgeFSTraceMode | None = None
     top_k: int | None = None
     metadata: dict[str, object]
     error: str | None = None
@@ -82,7 +70,7 @@ class _ResearchTaskReply(KnowledgeFSReply):
 
 
 class _ResearchTaskPageReply(KnowledgeFSReply):
-    data: list[_ResearchTaskReply] = Field(validation_alias=_items_or_data())
+    data: list[_ResearchTaskReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -95,7 +83,7 @@ class _ResearchTaskPartialReply(KnowledgeFSReply):
 
 
 class _ResearchTaskPartialPageReply(KnowledgeFSReply):
-    data: list[_ResearchTaskPartialReply] = Field(validation_alias=_items_or_data())
+    data: list[_ResearchTaskPartialReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -110,9 +98,9 @@ class _RetrievalPlanReply(KnowledgeFSReply):
     fts_top_k: int = Field(ge=0)
     fusion_limit: int = Field(ge=0)
     query_language: KnowledgeFSQueryLanguage
-    requested_mode: KnowledgeFSRequestedRetrievalMode
+    requested_mode: KnowledgeFSTraceMode
     rerank_candidate_limit: int = Field(ge=0)
-    resolved_mode: KnowledgeFSResolvedRetrievalMode
+    resolved_mode: KnowledgeFSRetrievalMode
     strategy_version: str
     top_k: int = Field(ge=1)
 
@@ -135,13 +123,7 @@ _RESEARCH_TASK_PARTIAL_PAGE = TypeAdapter(ResearchTaskPartialPage)
 _RESEARCH_TASK_PLAN = TypeAdapter(ResearchTaskPlan)
 
 
-def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    return read_reply(reply, record, body, subject="retrieval")
-
-
-def _present(*items: tuple[str, JsonValue]) -> dict[str, JsonValue]:
-    """Request fields in order, without the ones left unset; KnowledgeFS refuses explicit nulls."""
-    return {name: value for name, value in items if value is not None}
+_read = ReplyReader("retrieval")
 
 
 def _query_images_body(upload_file_ids: tuple[str, ...]) -> JsonValue:
@@ -152,7 +134,7 @@ def _query_images_body(upload_file_ids: tuple[str, ...]) -> JsonValue:
 def _limits_body(limits: ResearchTaskLimits | None) -> JsonValue:
     if limits is None:
         return None
-    return _present(
+    return compact_body(
         ("maxRetrievalSteps", limits.max_retrieval_steps),
         ("maxScannedResources", limits.max_scanned_resources),
         ("maxToolCalls", limits.max_tool_calls),
@@ -160,12 +142,12 @@ def _limits_body(limits: ResearchTaskLimits | None) -> JsonValue:
     )
 
 
-def _mode_body(mode: KnowledgeFSRequestedRetrievalMode | None) -> JsonValue:
+def _mode_body(mode: KnowledgeFSTraceMode | None) -> JsonValue:
     return None if mode is None else mode.value
 
 
 def _research_task_body(request: ResearchTaskRequest, *, knowledge_space_id: str) -> JsonValue:
-    body = _present(
+    body = compact_body(
         ("query", request.query),
         ("queryImages", _query_images_body(request.query_image_ids)),
         ("mode", _mode_body(request.mode)),
@@ -173,13 +155,13 @@ def _research_task_body(request: ResearchTaskRequest, *, knowledge_space_id: str
         ("budgetUsd", request.budget_usd),
         ("limits", _limits_body(request.limits)),
     )
-    body["metadata"] = _JSON_OBJECT.dump_python(request.metadata, mode="json")
+    body["metadata"] = json_object(request.metadata)
     body["knowledgeSpaceId"] = knowledge_space_id
     return body
 
 
 def _plan_body(request: ResearchTaskPlanRequest, *, knowledge_space_id: str) -> JsonValue:
-    body = _present(
+    body = compact_body(
         ("query", request.query),
         ("queryImages", _query_images_body(request.query_image_ids)),
         ("budgetUsd", request.budget_usd),
@@ -188,9 +170,6 @@ def _plan_body(request: ResearchTaskPlanRequest, *, knowledge_space_id: str) -> 
     )
     body["knowledgeSpaceId"] = knowledge_space_id
     return body
-
-
-_JSON_OBJECT = TypeAdapter(dict[str, object])
 
 
 class RemoteRetrievalGateway:
@@ -231,7 +210,7 @@ class KnowledgeFSStreamRemote(Protocol):
 
 
 def _admitted_query_body(query: AdmittedQuery) -> JsonValue:
-    body = _present(
+    body = compact_body(
         ("query", query.query),
         ("queryImages", _query_images_body(query.query_image_ids)),
         ("mode", _mode_body(query.mode)),

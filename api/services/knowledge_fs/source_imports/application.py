@@ -16,7 +16,6 @@ from domain.knowledge_fs.source_import_markers import (
     CompletedImportMarker,
     ImportMarker,
     ImportMarkerKind,
-    MarkerSyncPolicy,
     RecordedSyncPolicy,
 )
 from enums.knowledge_fs import KnowledgeFSSourceStatus
@@ -60,7 +59,7 @@ from services.knowledge_fs.source_imports.errors import (
     SyncPolicyRefusedError,
 )
 from services.knowledge_fs.sources.contracts import ImportedSourceUpdate, SourceWorkflow, SyncPolicySetting
-from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
+from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant, authorize_request
 
 _ACTIVE_STATES = frozenset(
     {
@@ -83,7 +82,13 @@ class SourceImportsService:
         self, *, context: RequestContext, control_space_id: str, source_id: str, idempotency_key: str
     ) -> SourceWorkflow:
         """Start a crawl of the website source whose pages are only previewed, not imported."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.PREVIEW_SOURCE_CRAWL, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.PREVIEW_SOURCE_CRAWL,
+            resource_id=source_id,
+        )
         return self._gateway.preview_crawl(grant=grant, source_id=source_id, idempotency_key=idempotency_key)
 
     def import_website_crawl(
@@ -95,7 +100,13 @@ class SourceImportsService:
         crawl: WebsiteCrawlImport,
         idempotency_key: str,
     ) -> SourceWorkflow:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.IMPORT_SELECTED_SOURCE_CRAWL, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.IMPORT_SELECTED_SOURCE_CRAWL,
+            resource_id=source_id,
+        )
         return self._gateway.import_website_crawl(
             grant=grant, source_id=source_id, crawl=crawl, idempotency_key=idempotency_key
         )
@@ -109,7 +120,13 @@ class SourceImportsService:
         items: ProviderItemsImport,
         idempotency_key: str,
     ) -> SourceWorkflow:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.IMPORT_SOURCE_WORKFLOW, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.IMPORT_SOURCE_WORKFLOW,
+            resource_id=source_id,
+        )
         return self._gateway.import_provider_items(
             grant=grant, source_id=source_id, items=items, idempotency_key=idempotency_key
         )
@@ -120,7 +137,13 @@ class SourceImportsService:
     def cancel_workflow(
         self, *, context: RequestContext, control_space_id: str, run_id: str, reason: str | None
     ) -> SourceWorkflow:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CANCEL_SOURCE_WORKFLOW, run_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.CANCEL_SOURCE_WORKFLOW,
+            resource_id=run_id,
+        )
         return self._gateway.cancel_workflow(grant=grant, run_id=run_id, reason=reason)
 
     def retry_workflow(self, *, context: RequestContext, control_space_id: str, run_id: str) -> SourceWorkflow:
@@ -152,7 +175,13 @@ class SourceImportsService:
     def list_preview_pages(
         self, *, context: RequestContext, control_space_id: str, run_id: str, cursor: str | None, limit: int
     ) -> PreviewPagePage:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_CRAWL_PREVIEW_PAGES, run_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.LIST_CRAWL_PREVIEW_PAGES,
+            resource_id=run_id,
+        )
         return self._gateway.list_preview_pages(grant=grant, run_id=run_id, cursor=cursor, limit=limit)
 
     def select_preview_pages(
@@ -164,7 +193,13 @@ class SourceImportsService:
         page_ids: tuple[str, ...],
         idempotency_key: str,
     ) -> SourceWorkflow:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.SELECT_CRAWL_PREVIEW_PAGES, run_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.SELECT_CRAWL_PREVIEW_PAGES,
+            resource_id=run_id,
+        )
         return self._gateway.select_preview_pages(
             grant=grant, run_id=run_id, page_ids=page_ids, idempotency_key=idempotency_key
         )
@@ -229,7 +264,9 @@ class SourceImportsService:
         tree_view: bool,
     ) -> SourcePages:
         """List the provider pages of an online-document source; ``tree_view`` lists one branch of the tree."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_PAGES, source_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_PAGES, resource_id=source_id
+        )
         return self._gateway.list_pages(
             grant=grant, source_id=source_id, cursor=cursor, limit=limit, parent_id=parent_id, tree_view=tree_view
         )
@@ -242,7 +279,13 @@ class SourceImportsService:
         source_id: str,
         pages: tuple[SourcePageSelection, ...],
     ) -> ImportOutcome:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.IMPORT_SOURCE_PAGES, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.IMPORT_SOURCE_PAGES,
+            resource_id=source_id,
+        )
         return self._gateway.import_pages(grant=grant, source_id=source_id, pages=pages)
 
     def list_files(
@@ -254,7 +297,9 @@ class SourceImportsService:
         file_filter: SourceFileFilter,
     ) -> SourceFiles:
         """List the files of an online-drive source that ``file_filter`` selects."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_FILES, source_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_FILES, resource_id=source_id
+        )
         return self._gateway.list_files(grant=grant, source_id=source_id, file_filter=file_filter)
 
     def import_files(
@@ -265,7 +310,13 @@ class SourceImportsService:
         source_id: str,
         files: tuple[SourceFileSelection, ...],
     ) -> ImportOutcome:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.IMPORT_SOURCE_FILES, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.IMPORT_SOURCE_FILES,
+            resource_id=source_id,
+        )
         return self._gateway.import_files(grant=grant, source_id=source_id, files=files)
 
     def finish_import(
@@ -477,13 +528,7 @@ class SourceImportsService:
                 ImportMarker(
                     kind=kind,
                     workflow_id=workflow.id,
-                    sync_policy=RecordedSyncPolicy.of(
-                        MarkerSyncPolicy(
-                            mode=commit.sync_policy.mode,
-                            enabled=commit.sync_policy.enabled,
-                            custom_interval_seconds=commit.sync_policy.custom_interval_seconds,
-                        )
-                    ),
+                    sync_policy=RecordedSyncPolicy.of(commit.sync_policy),
                     preview_workflow_id=preview_workflow_id,
                 ),
             )
@@ -578,13 +623,6 @@ class SourceImportsService:
             workspace_id, account_id, control_space_id, KnowledgeFSOperation.GET_SOURCE_WORKFLOW, run_id
         )
         return self._gateway.get_workflow(grant=grant, run_id=run_id)
-
-    def _grant(
-        self, context: RequestContext, control_space_id: str, operation: KnowledgeFSOperation, resource_id: str
-    ) -> SpaceGrant:
-        return self._grant_for(
-            context.active_workspace_id, context.account_id, control_space_id, operation, resource_id
-        )
 
     def _grant_for(
         self,

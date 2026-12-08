@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSScoreThresholdStage
 from machinery.context import RequestContext
 from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError
 from services.knowledge_fs.operations import KnowledgeFSOperation
@@ -18,7 +18,6 @@ from services.knowledge_fs.space_settings.contracts import (
     KnowledgeFSProfileMigrationCheckpoint,
     KnowledgeFSProfileMigrationRebuildScope,
     KnowledgeFSProfileMigrationRunState,
-    KnowledgeFSScoreThresholdStage,
     ModelSelection,
     ProfileMigration,
     ReadinessCapabilities,

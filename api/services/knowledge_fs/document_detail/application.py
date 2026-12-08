@@ -17,7 +17,7 @@ from services.knowledge_fs.document_detail.errors import (
     DocumentMultimodalManifestNotFoundError,
 )
 from services.knowledge_fs.operations import KnowledgeFSOperation
-from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
+from services.knowledge_fs.space_access.contracts import SpaceAccess, authorize_request
 
 # The largest stored file the console serves for a document item.
 MULTIMODAL_ASSET_MAX_BYTES = 25 * 1024 * 1024
@@ -32,7 +32,13 @@ class DocumentDetailService:
         self._assets = assets
 
     def get_outline(self, *, context: RequestContext, control_space_id: str, document_id: str) -> DocumentOutline:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT_OUTLINE, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.GET_DOCUMENT_OUTLINE,
+            resource_id=document_id,
+        )
         return self._gateway.get_outline(grant=grant, document_id=document_id)
 
     def get_multimodal_manifest(
@@ -92,7 +98,13 @@ class DocumentDetailService:
     def list_revisions(
         self, *, context: RequestContext, control_space_id: str, document_id: str, cursor: str | None
     ) -> DocumentRevisionPage:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_DOCUMENT_REVISIONS, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.LIST_DOCUMENT_REVISIONS,
+            resource_id=document_id,
+        )
         return self._gateway.list_revisions(grant=grant, document_id=document_id, cursor=cursor)
 
     def list_chunks(
@@ -106,7 +118,13 @@ class DocumentDetailService:
         query_text: str | None,
     ) -> DocumentChunkPage:
         """List the chunks of one revision, only those matching ``query_text`` when it is given."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_DOCUMENT_CHUNKS, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.LIST_DOCUMENT_CHUNKS,
+            resource_id=document_id,
+        )
         return self._gateway.list_chunks(
             grant=grant, document_id=document_id, revision=revision, cursor=cursor, query_text=query_text
         )
@@ -114,28 +132,27 @@ class DocumentDetailService:
     def get_chunk(
         self, *, context: RequestContext, control_space_id: str, document_id: str, revision: int, chunk_id: str
     ) -> DocumentChunk:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT_CHUNK, document_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.GET_DOCUMENT_CHUNK,
+            resource_id=document_id,
+        )
         return self._gateway.get_chunk(grant=grant, document_id=document_id, revision=revision, chunk_id=chunk_id)
 
     def _document_manifest(
         self, context: RequestContext, control_space_id: str, document_id: str
     ) -> MultimodalManifest | None:
         """The document's manifest, or ``None`` when KnowledgeFS answered for another document or knowledge base."""
-        grant = self._grant(
-            context, control_space_id, KnowledgeFSOperation.GET_DOCUMENT_MULTIMODAL_MANIFEST, document_id
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.GET_DOCUMENT_MULTIMODAL_MANIFEST,
+            resource_id=document_id,
         )
         manifest = self._gateway.get_multimodal_manifest(grant=grant, document_id=document_id)
         if manifest.document_asset_id != document_id or manifest.knowledge_space_id != grant.knowledge_space_id:
             return None
         return manifest
-
-    def _grant(
-        self, context: RequestContext, control_space_id: str, operation: KnowledgeFSOperation, document_id: str
-    ) -> SpaceGrant:
-        return self._space_access.authorize(
-            workspace_id=context.active_workspace_id,
-            account_id=context.account_id,
-            control_space_id=control_space_id,
-            operation=operation,
-            resource_id=document_id,
-        )

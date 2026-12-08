@@ -2,7 +2,7 @@
 
 from machinery.context import RequestContext
 from services.knowledge_fs.operations import KnowledgeFSOperation
-from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
+from services.knowledge_fs.space_access.contracts import SpaceAccess, authorize_request
 from services.knowledge_fs.space_overview.contracts import (
     ActivityFilter,
     ActivityPage,
@@ -31,10 +31,14 @@ class SpaceOverviewService:
     ) -> OverviewStats:
         """The headline numbers over ``window``, with the apps Dify links to the knowledge base."""
         stats = self._gateway.get_stats(
-            grant=self._grant(context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_STATS)
+            grant=authorize_request(
+                self._space_access, context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_STATS
+            )
         )
         outcomes = self._gateway.get_query_outcomes(
-            grant=self._grant(context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_QUERY_OUTCOMES),
+            grant=authorize_request(
+                self._space_access, context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_QUERY_OUTCOMES
+            ),
             window=window,
         )
         linked_apps = self._linked_apps.count_active(
@@ -48,20 +52,26 @@ class SpaceOverviewService:
         self, *, context: RequestContext, control_space_id: str, window: KnowledgeFSOverviewWindow
     ) -> QueryOutcomes:
         return self._gateway.get_query_outcomes(
-            grant=self._grant(context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_QUERY_OUTCOMES),
+            grant=authorize_request(
+                self._space_access, context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_QUERY_OUTCOMES
+            ),
             window=window,
         )
 
     def get_inventory(self, *, context: RequestContext, control_space_id: str) -> Inventory:
         return self._gateway.get_inventory(
-            grant=self._grant(context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_INVENTORY)
+            grant=authorize_request(
+                self._space_access, context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_INVENTORY
+            )
         )
 
     def list_attention(
         self, *, context: RequestContext, control_space_id: str, include_dismissed: bool, limit: int
     ) -> AttentionList:
         return self._gateway.list_attention(
-            grant=self._grant(context, control_space_id, KnowledgeFSOperation.LIST_OVERVIEW_ATTENTION),
+            grant=authorize_request(
+                self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_OVERVIEW_ATTENTION
+            ),
             include_dismissed=include_dismissed,
             limit=limit,
         )
@@ -70,21 +80,17 @@ class SpaceOverviewService:
         self, *, context: RequestContext, control_space_id: str, activity_filter: ActivityFilter
     ) -> ActivityPage:
         return self._gateway.list_activity(
-            grant=self._grant(context, control_space_id, KnowledgeFSOperation.LIST_OVERVIEW_ACTIVITY),
+            grant=authorize_request(
+                self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_OVERVIEW_ACTIVITY
+            ),
             activity_filter=activity_filter,
         )
 
     def get_health(self, *, context: RequestContext, control_space_id: str) -> Health:
         return self._gateway.get_health(
-            grant=self._grant(context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_HEALTH)
-        )
-
-    def _grant(self, context: RequestContext, control_space_id: str, operation: KnowledgeFSOperation) -> SpaceGrant:
-        return self._space_access.authorize(
-            workspace_id=context.active_workspace_id,
-            account_id=context.account_id,
-            control_space_id=control_space_id,
-            operation=operation,
+            grant=authorize_request(
+                self._space_access, context, control_space_id, KnowledgeFSOperation.GET_OVERVIEW_HEALTH
+            )
         )
 
 

@@ -4,6 +4,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime
 from http import HTTPStatus
+from typing import Self
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -20,7 +21,7 @@ from controllers.console.knowledge_fs.error import (
     knowledge_fs_space_call_errors,
 )
 from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled, knowledge_fs_validate
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSScoreThresholdStage
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.knowledge_fs.space_settings import KnowledgeFSActiveProfileRevisions
@@ -35,7 +36,6 @@ from services.knowledge_fs.space_settings.contracts import (
     KnowledgeFSProfileMigrationRunState,
     KnowledgeFSReadinessIssueCode,
     KnowledgeFSReadinessIssueField,
-    KnowledgeFSScoreThresholdStage,
     ModelSelection,
     RerankProfile,
     RetrievalProfile,
@@ -91,7 +91,7 @@ class KnowledgeFSProductRetrievalProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
     @model_validator(mode="after")
-    def validate_mode_threshold(self) -> "KnowledgeFSProductRetrievalProfile":
+    def validate_mode_threshold(self) -> Self:
         if (
             self.default_mode != KnowledgeFSRetrievalMode.RESEARCH
             and self.score_threshold.enabled
@@ -126,7 +126,7 @@ class KnowledgeFSSettingsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
     @model_validator(mode="after")
-    def validate_setting_present(self) -> "KnowledgeFSSettingsPayload":
+    def validate_setting_present(self) -> Self:
         if self.embedding is None and self.retrieval is None:
             raise ValueError("At least one Agent Knowledge Base setting must be supplied")
         if self.retrieval is not None and (not self.retrieval.rerank.enabled or self.retrieval.rerank.model is None):

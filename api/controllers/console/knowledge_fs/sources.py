@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Annotated
+from typing import Annotated, Self
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
@@ -48,6 +48,7 @@ from fields.knowledge_fs.sources import (
     KnowledgeFSSourceEditOnlineDocumentSelectionPayload,
     KnowledgeFSSourceEditOnlineDriveSelectionPayload,
     KnowledgeFSSourceEditWebsiteSelectionPayload,
+    KnowledgeFSSourceListQuery,
     KnowledgeFSSourceSyncPolicyPayload,
 )
 from libs.external_api import error_responses
@@ -88,13 +89,6 @@ class KnowledgeFSSourceConnectionAuthKind(StrEnum):
     ENDPOINT = "endpoint"
 
 
-class KnowledgeFSSourceListQuery(BaseModel):
-    limit: int = Field(default=50, ge=1, le=200)
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSSourceDeleteQuery(BaseModel):
     documents: KnowledgeFSDeletionMode = KnowledgeFSDeletionMode.CASCADE
 
@@ -124,7 +118,7 @@ class KnowledgeFSSourceCreatePayload(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
     @model_validator(mode="after")
-    def validate_credential_binding(self) -> "KnowledgeFSSourceCreatePayload":
+    def validate_credential_binding(self) -> Self:
         if self.connection_id is not None and self.credentials is not None:
             raise ValueError("connection_id and credentials are mutually exclusive")
         return self
@@ -163,7 +157,7 @@ class KnowledgeFSSourceUpdatePayload(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def validate_update_present(self) -> "KnowledgeFSSourceUpdatePayload":
+    def validate_update_present(self) -> Self:
         if self.metadata is not None and "parameters" in self.metadata:
             raise ValueError("Use providerParameters to update provider parameters")
         if self.selection is not None and self.sync_policy is None:

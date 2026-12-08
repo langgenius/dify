@@ -19,6 +19,7 @@ How markers are stored in the source's metadata is the gateway's concern.
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Self
 
 from enums.knowledge_fs import KnowledgeFSSyncPolicyMode
 
@@ -38,7 +39,9 @@ class ImportMarkerInvalidError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class MarkerSyncPolicy:
+class SyncPolicySetting:
+    """When a source should sync; ``custom_interval_seconds`` is set exactly when ``mode`` is ``custom``."""
+
     mode: KnowledgeFSSyncPolicyMode
     enabled: bool
     custom_interval_seconds: int | None
@@ -55,7 +58,7 @@ class RecordedSyncPolicy:
     value: object
 
     @classmethod
-    def of(cls, policy: MarkerSyncPolicy) -> "RecordedSyncPolicy":
+    def of(cls, policy: SyncPolicySetting) -> Self:
         """The stored form of ``policy``; every field is kept, an unset interval as ``None``."""
         return cls(
             {
@@ -65,7 +68,7 @@ class RecordedSyncPolicy:
             }
         )
 
-    def decode(self) -> MarkerSyncPolicy:
+    def decode(self) -> SyncPolicySetting:
         """The sync policy this marker asks for.
 
         Raises ``ImportMarkerInvalidError`` when it is not a mapping of ``enabled`` (a boolean),
@@ -92,7 +95,9 @@ class RecordedSyncPolicy:
             raise ImportMarkerInvalidError("Import marker sync interval is invalid")
         if (mode == KnowledgeFSSyncPolicyMode.CUSTOM) != (interval is not None):
             raise ImportMarkerInvalidError("Import marker sync interval does not match its mode")
-        return MarkerSyncPolicy(mode=KnowledgeFSSyncPolicyMode(mode), enabled=enabled, custom_interval_seconds=interval)
+        return SyncPolicySetting(
+            mode=KnowledgeFSSyncPolicyMode(mode), enabled=enabled, custom_interval_seconds=interval
+        )
 
 
 # The sync policy of a source whose first website crawl did not record one.
@@ -108,11 +113,11 @@ class ImportMarker:
     sync_policy: RecordedSyncPolicy
     preview_workflow_id: str | None = None
 
-    def of_run(self, workflow_id: str) -> "ImportMarker | None":
+    def of_run(self, workflow_id: str) -> Self | None:
         """This marker when it belongs to ``workflow_id``, else ``None``."""
         return self if self.workflow_id == workflow_id else None
 
-    def for_run(self, workflow_id: str) -> "ImportMarker":
+    def for_run(self, workflow_id: str) -> Self:
         """The pending marker of ``workflow_id`` that resumes this import."""
         return replace(self, workflow_id=workflow_id)
 
@@ -140,7 +145,7 @@ class CompletedImportMarker:
     marker: ImportMarker
     policy_revision: int | None
 
-    def of_run(self, workflow_id: str) -> "CompletedImportMarker | None":
+    def of_run(self, workflow_id: str) -> Self | None:
         return self if self.marker.workflow_id == workflow_id else None
 
 
@@ -153,7 +158,7 @@ class FailedImportMarker:
     error_code: str | None
     error_message: str | None
 
-    def of_run(self, workflow_id: str) -> "FailedImportMarker | None":
+    def of_run(self, workflow_id: str) -> Self | None:
         return self if self.marker.workflow_id == workflow_id else None
 
 

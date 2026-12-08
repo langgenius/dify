@@ -2563,243 +2563,54 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
-[importlinter:contract:knowledge-fs-tidy-application-boundary]
-name = KnowledgeFS Tidy use cases and contracts are framework, persistence and wire-format neutral
+[importlinter:contract:knowledge-fs-application-boundary]
+name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
 type = forbidden
 source_modules =
+    services.knowledge_fs.agent_access.application
+    services.knowledge_fs.agent_access.contracts
+    services.knowledge_fs.app_bindings.application
+    services.knowledge_fs.app_bindings.contracts
+    services.knowledge_fs.app_bindings.errors
+    services.knowledge_fs.capability_keys.contracts
+    services.knowledge_fs.capability_keys.errors
+    services.knowledge_fs.document_detail.application
+    services.knowledge_fs.document_detail.contracts
+    services.knowledge_fs.document_detail.errors
+    services.knowledge_fs.documents.application
+    services.knowledge_fs.documents.contracts
+    services.knowledge_fs.documents.errors
     services.knowledge_fs.operations
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.quality.contracts
+    services.knowledge_fs.query_image_previews.contracts
+    services.knowledge_fs.retrieval.application
+    services.knowledge_fs.retrieval.contracts
+    services.knowledge_fs.retrieval.errors
+    services.knowledge_fs.source_imports.application
+    services.knowledge_fs.source_imports.contracts
+    services.knowledge_fs.source_imports.errors
+    services.knowledge_fs.source_previews.application
+    services.knowledge_fs.source_previews.contracts
+    services.knowledge_fs.source_previews.errors
+    services.knowledge_fs.sources.application
+    services.knowledge_fs.sources.contracts
+    services.knowledge_fs.sources.errors
     services.knowledge_fs.space_access.contracts
-    services.knowledge_fs.tidy.application
-    services.knowledge_fs.tidy.contracts
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_operations
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.tidy.adapters
-
-[importlinter:contract:console-knowledge-fs-tidy-controller-boundary]
-name = Console Tidy handlers reach KnowledgeFS only through the Tidy contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.request_checks
-    controllers.console.knowledge_fs.tidy
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.tidy.adapters
-    services.knowledge_fs.tidy.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-space-settings-application-boundary]
-name = KnowledgeFS Space settings use cases, rule and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
+    services.knowledge_fs.space_members.application
+    services.knowledge_fs.space_members.contracts
+    services.knowledge_fs.space_members.errors
+    services.knowledge_fs.space_overview.application
+    services.knowledge_fs.space_overview.contracts
     services.knowledge_fs.space_settings.application
     services.knowledge_fs.space_settings.change_rule
     services.knowledge_fs.space_settings.contracts
     services.knowledge_fs.space_settings.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_operations
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.space_settings.adapters
-    services.knowledge_fs.space_settings.public_failures
-
-[importlinter:contract:console-knowledge-fs-space-settings-controller-boundary]
-name = Console Space settings handlers reach KnowledgeFS only through the Space settings contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.space_settings
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.space_settings.adapters
-    services.knowledge_fs.space_settings.application
-    services.knowledge_fs.space_settings.change_rule
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-quality-application-boundary]
-name = KnowledgeFS Quality use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.quality.application
-    services.knowledge_fs.quality.contracts
-    services.knowledge_fs.query_image_previews.contracts
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_operations
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.quality.adapters
-    services.knowledge_fs.query_image_previews.adapters
-
-[importlinter:contract:console-knowledge-fs-quality-controller-boundary]
-name = Console Quality handlers reach KnowledgeFS only through the Quality contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.quality
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.quality.adapters
-    services.knowledge_fs.quality.application
-    services.knowledge_fs.query_image_previews.adapters
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-document-detail-application-boundary]
-name = KnowledgeFS Document detail use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.document_detail.application
-    services.knowledge_fs.document_detail.contracts
-    services.knowledge_fs.document_detail.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.download_service
-    services.knowledge_fs.object_storage
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_operations
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.document_detail.adapters
-
-[importlinter:contract:console-knowledge-fs-document-detail-controller-boundary]
-name = Console Document detail handlers reach KnowledgeFS only through the Document detail contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.document_detail
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    extensions.ext_storage
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.download_service
-    services.knowledge_fs.object_storage
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.document_detail.adapters
-    services.knowledge_fs.document_detail.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-documents-application-boundary]
-name = KnowledgeFS Documents use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.documents.application
-    services.knowledge_fs.documents.contracts
-    services.knowledge_fs.documents.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.download_service
-    services.knowledge_fs.object_storage
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_operations
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.documents.adapters
-
-[importlinter:contract:knowledge-fs-uploads-application-boundary]
-name = KnowledgeFS Uploads use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
+    services.knowledge_fs.spaces.application
+    services.knowledge_fs.spaces.contracts
+    services.knowledge_fs.spaces.errors
+    services.knowledge_fs.tidy.application
+    services.knowledge_fs.tidy.contracts
     services.knowledge_fs.uploads.application
     services.knowledge_fs.uploads.contracts
     services.knowledge_fs.uploads.errors
@@ -2811,590 +2622,141 @@ forbidden_modules =
     flask
     models
     pydantic
+    redis
     repositories
-    sqlalchemy
-    tasks
-    werkzeug
     services.file_scan
     services.file_service
+    services.knowledge_agent
+    services.knowledge_fs.agent_access.adapters
+    services.knowledge_fs.app_binding_management
+    services.knowledge_fs.app_bindings.adapters
+    services.knowledge_fs.capability_keys.adapters
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.control_space_commands
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.document_detail.adapters
+    services.knowledge_fs.documents.adapters
+    services.knowledge_fs.download_service
     services.knowledge_fs.object_storage
     services.knowledge_fs.operation_specs
     services.knowledge_fs.product_dto
+    services.knowledge_fs.product_operations
     services.knowledge_fs.product_remote
+    services.knowledge_fs.product_service
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.query_image_previews.adapters
+    services.knowledge_fs.query_images
     services.knowledge_fs.remote_calls
+    services.knowledge_fs.retrieval.adapters
+    services.knowledge_fs.source_imports.adapters
+    services.knowledge_fs.source_previews.adapters
+    services.knowledge_fs.sources.adapters
     services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.space_members.adapters
+    services.knowledge_fs.space_overview.adapters
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.public_failures
+    services.knowledge_fs.space_tag_service
+    services.knowledge_fs.spaces.adapters
+    services.knowledge_fs.tidy.adapters
     services.knowledge_fs.uploads.adapters
-# The claim names the error a shared KnowledgeFS error wraps; that shared module types its
-# remote failures with the public failure model, which is the only way pydantic is reached.
+    services.knowledge_fs_capability
+    sqlalchemy
+    tasks
+    werkzeug
 
-[importlinter:contract:console-knowledge-fs-uploads-controller-boundary]
-name = Console Uploads handlers reach KnowledgeFS only through the Uploads contracts and the composition root
+[importlinter:contract:console-knowledge-fs-controller-boundary]
+name = Console KnowledgeFS handlers reach KnowledgeFS only through slice contracts and the composition root
 type = forbidden
 source_modules =
+    controllers.console.knowledge_fs.agent_access
+    controllers.console.knowledge_fs.app_bindings
+    controllers.console.knowledge_fs.capability_keys
+    controllers.console.knowledge_fs.document_detail
+    controllers.console.knowledge_fs.documents
+    controllers.console.knowledge_fs.quality
+    controllers.console.knowledge_fs.request_checks
+    controllers.console.knowledge_fs.retrieval
+    controllers.console.knowledge_fs.source_imports
+    controllers.console.knowledge_fs.source_previews
+    controllers.console.knowledge_fs.sources
+    controllers.console.knowledge_fs.space_members
+    controllers.console.knowledge_fs.space_overview
+    controllers.console.knowledge_fs.space_settings
+    controllers.console.knowledge_fs.spaces
+    controllers.console.knowledge_fs.tidy
     controllers.console.knowledge_fs.uploads
 forbidden_modules =
     core.db
     domain
     extensions.ext_database
+    extensions.ext_redis
     extensions.ext_storage
     models
     repositories
-    sqlalchemy
-    werkzeug
     services.file_scan
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.object_storage
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.uploads.adapters
-    services.knowledge_fs.uploads.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-source-imports-application-boundary]
-name = KnowledgeFS source import use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.source_imports.application
-    services.knowledge_fs.source_imports.contracts
-    services.knowledge_fs.source_imports.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_remote
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.source_imports.adapters
-    services.knowledge_fs.sources.adapters
-# The shared KnowledgeFS errors type their remote failures with the public failure model,
-# which is the only way pydantic is reached.
-
-[importlinter:contract:console-knowledge-fs-source-imports-controller-boundary]
-name = Console source import handlers reach KnowledgeFS only through the source import contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.source_imports
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.source_imports.adapters
-    services.knowledge_fs.source_imports.application
-    services.knowledge_fs.sources.adapters
-    services.knowledge_fs.sources.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-retrieval-application-boundary]
-name = KnowledgeFS retrieval use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.retrieval.application
-    services.knowledge_fs.retrieval.contracts
-    services.knowledge_fs.retrieval.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_remote
-    services.knowledge_fs.query_images
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.retrieval.adapters
-    services.knowledge_fs.space_access.adapters
-# The shared KnowledgeFS errors type their remote failures with the public failure model,
-# which is the only way pydantic is reached.
-
-[importlinter:contract:console-knowledge-fs-retrieval-controller-boundary]
-name = Console retrieval handlers reach KnowledgeFS only through the retrieval contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.retrieval
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.query_images
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.retrieval.adapters
-    services.knowledge_fs.retrieval.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-space-overview-application-boundary]
-name = KnowledgeFS space overview use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.space_overview.application
-    services.knowledge_fs.space_overview.contracts
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.app_binding_management
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_remote
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.space_overview.adapters
-
-[importlinter:contract:console-knowledge-fs-space-overview-controller-boundary]
-name = Console space overview handlers reach KnowledgeFS only through the overview contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.space_overview
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.app_binding_management
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.space_overview.adapters
-    services.knowledge_fs.space_overview.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-spaces-application-boundary]
-name = KnowledgeFS knowledge base use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.spaces.application
-    services.knowledge_fs.spaces.contracts
-    services.knowledge_fs.spaces.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.control_plane_service
-    services.knowledge_fs.control_space_commands
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_remote
-    services.knowledge_fs.product_service
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.space_tag_service
-    services.knowledge_fs.spaces.adapters
-# The shared KnowledgeFS errors still describe an upstream failure body with the retrieval wire model.
-
-[importlinter:contract:console-knowledge-fs-spaces-controller-boundary]
-name = Console knowledge base handlers reach KnowledgeFS only through the spaces contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.spaces
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.control_plane_service
-    services.knowledge_fs.control_space_commands
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_service
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.space_tag_service
-    services.knowledge_fs.spaces.adapters
-    services.knowledge_fs.spaces.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-agent-access-application-boundary]
-name = KnowledgeFS agent connection use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.agent_access.application
-    services.knowledge_fs.agent_access.contracts
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    redis
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_agent
-    services.knowledge_fs.agent_access.adapters
-
-[importlinter:contract:console-knowledge-fs-agent-access-controller-boundary]
-name = Console agent connection handlers reach the knowledge-agent records only through the agent access contracts
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.agent_access
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    extensions.ext_redis
-    models
-    repositories
-    sqlalchemy
-    werkzeug
     services.knowledge_agent.access_service
     services.knowledge_agent.authorization
     services.knowledge_agent.grants
     services.knowledge_fs.agent_access.adapters
     services.knowledge_fs.agent_access.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-app-bindings-application-boundary]
-name = KnowledgeFS app binding use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.app_bindings.application
-    services.knowledge_fs.app_bindings.contracts
-    services.knowledge_fs.app_bindings.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
     services.knowledge_fs.app_binding_management
-    services.knowledge_fs.control_plane_service
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_service
-    services.knowledge_fs.app_bindings.adapters
-
-[importlinter:contract:console-knowledge-fs-app-bindings-controller-boundary]
-name = Console app binding handlers reach KnowledgeFS only through the app binding contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.app_bindings
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.app_binding_management
-    services.knowledge_fs.control_plane_service
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_service
-    services.knowledge_fs.runtime
     services.knowledge_fs.app_bindings.adapters
     services.knowledge_fs.app_bindings.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-space-members-application-boundary]
-name = KnowledgeFS member and channel use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.space_members.application
-    services.knowledge_fs.space_members.contracts
-    services.knowledge_fs.space_members.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.app_binding_management
-    services.knowledge_fs.control_plane_service
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_service
-    services.knowledge_fs.space_members.adapters
-
-[importlinter:contract:console-knowledge-fs-space-members-controller-boundary]
-name = Console member and channel handlers reach KnowledgeFS only through the member and channel contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.space_members
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.app_binding_management
-    services.knowledge_fs.control_plane_service
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_service
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_members.adapters
-    services.knowledge_fs.space_members.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-capability-keys-application-boundary]
-name = KnowledgeFS capability key use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.capability_keys.contracts
-    services.knowledge_fs.capability_keys.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs_capability
     services.knowledge_fs.capability_keys.adapters
-
-[importlinter:contract:console-knowledge-fs-capability-keys-controller-boundary]
-name = Console capability key handlers reach KnowledgeFS only through the capability key contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.capability_keys
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.control_space_commands
     services.knowledge_fs.data_facade
+    services.knowledge_fs.document_detail.adapters
+    services.knowledge_fs.document_detail.application
+    services.knowledge_fs.documents.adapters
+    services.knowledge_fs.documents.application
+    services.knowledge_fs.download_service
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.product_service
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.query_image_previews.adapters
+    services.knowledge_fs.query_images
     services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs_capability
-    services.knowledge_fs.capability_keys.adapters
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-source-previews-application-boundary]
-name = KnowledgeFS datasource preview use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.source_previews.application
-    services.knowledge_fs.source_previews.contracts
-    services.knowledge_fs.source_previews.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs_capability
-    services.knowledge_fs.source_previews.adapters
-
-[importlinter:contract:console-knowledge-fs-source-previews-controller-boundary]
-name = Console datasource preview handlers reach KnowledgeFS only through the datasource preview contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.source_previews
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs_capability
-    services.knowledge_fs.source_previews.adapters
-    services.knowledge_fs.source_previews.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:knowledge-fs-sources-application-boundary]
-name = KnowledgeFS Sources use cases and contracts are framework, persistence and wire-format neutral
-type = forbidden
-source_modules =
-    services.knowledge_fs.sources.application
-    services.knowledge_fs.sources.contracts
-    services.knowledge_fs.sources.errors
-forbidden_modules =
-    celery
-    configs
-    controllers
-    extensions
-    flask
-    models
-    pydantic
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.operation_specs
-    services.knowledge_fs.product_dto
-    services.knowledge_fs.product_remote
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.source_imports.adapters
-    services.knowledge_fs.space_access.adapters
-    services.knowledge_fs.sources.adapters
-# The shared KnowledgeFS errors type their remote failures with the public failure model,
-# which is the only way pydantic is reached.
-
-[importlinter:contract:console-knowledge-fs-sources-controller-boundary]
-name = Console Sources handlers reach KnowledgeFS only through the Sources contracts and the composition root
-type = forbidden
-source_modules =
-    controllers.console.knowledge_fs.sources
-forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.remote_calls
+    services.knowledge_fs.retrieval.adapters
+    services.knowledge_fs.retrieval.application
     services.knowledge_fs.runtime
     services.knowledge_fs.source_imports.adapters
     services.knowledge_fs.source_imports.application
-    services.knowledge_fs.space_access
+    services.knowledge_fs.source_previews.adapters
+    services.knowledge_fs.source_previews.application
     services.knowledge_fs.sources.adapters
     services.knowledge_fs.sources.application
+    services.knowledge_fs.space_access
+    services.knowledge_fs.space_members.adapters
+    services.knowledge_fs.space_members.application
+    services.knowledge_fs.space_overview.adapters
+    services.knowledge_fs.space_overview.application
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.application
+    services.knowledge_fs.space_settings.change_rule
+    services.knowledge_fs.space_tag_service
+    services.knowledge_fs.spaces.adapters
+    services.knowledge_fs.spaces.application
+    services.knowledge_fs.tidy.adapters
+    services.knowledge_fs.tidy.application
+    services.knowledge_fs.uploads.adapters
+    services.knowledge_fs.uploads.application
+    services.knowledge_fs_capability
+    sqlalchemy
+    werkzeug
 # The composition root (extensions.ext_application_services) wires the adapters,
 # so only direct imports are checked here.
 allow_indirect_imports = True
 
-[importlinter:contract:console-knowledge-fs-documents-controller-boundary]
-name = Console Documents handlers reach KnowledgeFS only through the Documents contracts and the composition root
+[importlinter:contract:console-knowledge-fs-space-overview-product-dto-boundary]
+name = Console space overview handlers read no KnowledgeFS product DTOs
 type = forbidden
 source_modules =
-    controllers.console.knowledge_fs.documents
+    controllers.console.knowledge_fs.space_overview
 forbidden_modules =
-    core.db
-    domain
-    extensions.ext_database
-    extensions.ext_storage
-    models
-    repositories
-    sqlalchemy
-    werkzeug
-    services.knowledge_fs.data_facade
-    services.knowledge_fs.download_service
-    services.knowledge_fs.object_storage
-    services.knowledge_fs.remote_calls
-    services.knowledge_fs.runtime
-    services.knowledge_fs.space_access
-    services.knowledge_fs.documents.adapters
-    services.knowledge_fs.documents.application
-# The composition root (extensions.ext_application_services) wires the adapters,
-# so only direct imports are checked here.
+    services.knowledge_fs.product_dto
 allow_indirect_imports = True
 
 [importlinter:contract:draft-variable-service-boundary]

@@ -19,7 +19,7 @@ from services.knowledge_fs.operation_specs import KNOWLEDGE_FS_OPERATION_SPECS
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteMultipartFile
 from services.knowledge_fs.remote_calls import KnowledgeFSFileRemoteCalls, KnowledgeFSRemoteCalls
-from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.uploads.contracts import (
     CreatedUploadSession,
@@ -133,8 +133,7 @@ _SESSION_CHANGE = TypeAdapter(UploadSessionChange)
 _DOCUMENT_UPLOAD = TypeAdapter(DocumentUploadAccepted)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    return read_reply(reply, record, body, subject="uploads")
+_read = ReplyReader("uploads")
 
 
 def _part(part: UploadedPart) -> JsonValue:

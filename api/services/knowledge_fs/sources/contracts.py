@@ -16,6 +16,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from domain.knowledge_fs.source_edit import ContentSelection, KnowledgeFSSourceSelectionKind
+from domain.knowledge_fs.source_import_markers import SyncPolicySetting
 from enums.knowledge_fs import KnowledgeFSSourceStatus, KnowledgeFSSourceType, KnowledgeFSSyncPolicyMode
 from services.knowledge_fs.documents.contracts import DeletionAccepted, KnowledgeFSDeletionMode, PublicFailure
 from services.knowledge_fs.space_access.contracts import SpaceGrant
@@ -60,15 +61,6 @@ class KnowledgeFSSourceConnectionStatus(StrEnum):
     EXPIRED = "expired"
     ERROR = "error"
     REVOKED = "revoked"
-
-
-@dataclass(frozen=True, slots=True)
-class SyncPolicySetting:
-    """When a source should sync; ``custom_interval_seconds`` is set exactly when ``mode`` is ``custom``."""
-
-    mode: KnowledgeFSSyncPolicyMode
-    enabled: bool
-    custom_interval_seconds: int | None
 
 
 @dataclass(frozen=True, slots=True)

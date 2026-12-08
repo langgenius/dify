@@ -21,6 +21,10 @@ from services.knowledge_fs.product_remote import (
 from services.knowledge_fs.remote_calls import (
     KnowledgeFSFileRemoteCalls,
     KnowledgeFSRemoteCalls,
+    compact_body,
+    compact_query,
+    filled_query,
+    json_object,
     path_segment,
     resolve_product_path,
 )
@@ -130,7 +134,7 @@ def test_a_call_on_a_query_names_the_space_last_in_the_query_and_carries_its_hea
         grant=_grant(KnowledgeFSOperation.LIST_TRACE_EVIDENCE),
         query=(("limit", "25"),),
         path_parameters=(("traceId", "trace-9"),),
-        headers=(("Idempotency-Key", "key-00001"),),
+        idempotency_key="key-00001",
     )
 
     assert remote.requests[0]["path"] == "/queries/trace-9/evidence"
@@ -218,3 +222,17 @@ def test_a_file_call_refuses_an_operation_of_another_transport() -> None:
         calls.binary(grant=_grant(KnowledgeFSOperation.CREATE_DOCUMENT), resource_id="s", body=b"a")
 
     assert remote.requests == []
+
+
+def test_compact_body_and_query_leave_out_unset_values_in_order() -> None:
+    assert compact_body(("b", 1), ("a", None), ("c", False)) == {"b": 1, "c": False}
+    assert compact_query(("limit", 25), ("cursor", None), ("q", "")) == (("limit", "25"), ("q", ""))
+
+
+def test_filled_query_also_leaves_out_empty_values() -> None:
+    assert filled_query(("cursor", ""), ("q", "x"), ("status", None)) == (("q", "x"),)
+
+
+def test_json_object_dumps_a_mapping_and_keeps_none() -> None:
+    assert json_object(None) is None
+    assert json_object({"a": (1, 2)}) == {"a": [1, 2]}

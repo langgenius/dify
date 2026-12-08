@@ -9,8 +9,8 @@ from domain.knowledge_fs.source_import_markers import (
     ImportMarker,
     ImportMarkerInvalidError,
     ImportMarkerKind,
-    MarkerSyncPolicy,
     RecordedSyncPolicy,
+    SyncPolicySetting,
 )
 from enums.knowledge_fs import KnowledgeFSSyncPolicyMode
 from services.knowledge_fs.source_imports.contracts import ImportEnded, ImportPending, ImportResumed
@@ -160,6 +160,6 @@ def test_initial_import_counts_only_for_website_sources() -> None:
 
 
 def test_recorded_policy_decodes_custom_interval() -> None:
-    policy = MarkerSyncPolicy(mode=KnowledgeFSSyncPolicyMode.CUSTOM, enabled=True, custom_interval_seconds=7_200)
+    policy = SyncPolicySetting(mode=KnowledgeFSSyncPolicyMode.CUSTOM, enabled=True, custom_interval_seconds=7_200)
 
     assert RecordedSyncPolicy.of(policy).decode() == policy

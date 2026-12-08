@@ -2,10 +2,12 @@
 
 from collections.abc import Mapping, Sequence
 
+from pydantic import Field
 from sqlalchemy.orm import Session, sessionmaker
 
 from services.knowledge_fs.query_image_previews.contracts import QueryImagePreview
 from services.knowledge_fs.query_images import load_query_image_previews
+from services.knowledge_fs.remote_replies import KnowledgeFSReply
 
 
 class UploadedQueryImagePreviews:
@@ -32,3 +34,13 @@ class UploadedQueryImagePreviews:
             )
             for upload_file_id, preview in stored.items()
         }
+
+
+class QueryImageReply(KnowledgeFSReply):
+    """A query image as a KnowledgeFS reply names it; quality traces and research tasks both carry them."""
+
+    upload_file_id: str
+    byte_size: int | None = Field(default=None, ge=0)
+    mime_type: str | None = None
+    name: str | None = None
+    preview_url: str | None = Field(default=None, validation_alias="preview_url")

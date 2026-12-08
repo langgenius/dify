@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import JsonValue
 
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSScoreThresholdStage
 from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
@@ -19,7 +19,6 @@ from services.knowledge_fs.space_settings.contracts import (
     KnowledgeFSProfileMigrationRunState,
     KnowledgeFSReadinessIssueCode,
     KnowledgeFSReadinessIssueField,
-    KnowledgeFSScoreThresholdStage,
     ModelSelection,
     ModelSettings,
     ReadinessIssue,

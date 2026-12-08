@@ -2,7 +2,7 @@
 
 import pytest
 
-from enums.knowledge_fs import KnowledgeFSRetrievalMode
+from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSScoreThresholdStage
 from services.knowledge_fs.space_settings.change_rule import (
     DraftEdit,
     EmbeddingProfileReplacement,
@@ -11,7 +11,6 @@ from services.knowledge_fs.space_settings.change_rule import (
 )
 from services.knowledge_fs.space_settings.contracts import (
     ActiveProfileRevisions,
-    KnowledgeFSScoreThresholdStage,
     ModelSelection,
     RerankProfile,
     RetrievalProfile,

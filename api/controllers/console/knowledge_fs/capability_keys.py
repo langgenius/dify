@@ -15,6 +15,7 @@ from controllers.console.knowledge_fs.error import (
 )
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from libs.helper import dump_response
 from services.knowledge_fs.capability_keys.errors import CapabilityKeysUnavailableError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
@@ -52,7 +53,7 @@ class KnowledgeFSJWKSApi(Resource):
             raise KnowledgeFSCapabilityKeysUnavailableHTTPError() from error
         if keys is None:
             raise KnowledgeFSDisabledHTTPError()
-        response = jsonify(KnowledgeFSJWKSResponse.model_validate({"keys": keys}).model_dump(mode="json"))
+        response = jsonify(dump_response(KnowledgeFSJWKSResponse, {"keys": keys}))
         response.headers["Cache-Control"] = (
             f"public, max-age={dify_config.KNOWLEDGE_FS_JWKS_CACHE_MAX_AGE_SECONDS}, must-revalidate"
         )

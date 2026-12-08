@@ -13,7 +13,7 @@ from typing import Literal
 
 from flask import request
 from flask_restx import Resource
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -43,17 +43,14 @@ from controllers.console.knowledge_fs.request_checks import (
 from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery
 from libs.exception import RelayedHTTPError
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 
 # Shared with the Service API documents list, which answers with the same models.
-from services.knowledge_fs.product_dto import (
-    KnowledgeFSCursorQuery,
-    KnowledgeFSDocumentListResponse,
-    KnowledgeFSDocumentResponse,
-)
+from services.knowledge_fs.product_dto import KnowledgeFSDocumentListResponse, KnowledgeFSDocumentResponse
 from services.knowledge_fs.uploads.contracts import (
     KnowledgeFSUploadSessionMode,
     KnowledgeFSUploadSessionStatus,
@@ -137,11 +134,11 @@ class KnowledgeFSUploadSessionAbortPayload(BaseModel):
 
 class KnowledgeFSStagedUploadResponse(ResponseModel):
     id: str
-    file_name: str = Field(validation_alias=AliasChoices("file_name", "fileName"))
-    content_type: str = Field(validation_alias=AliasChoices("content_type", "contentType"))
-    size_bytes: int = Field(gt=0, validation_alias=AliasChoices("size_bytes", "sizeBytes"))
+    file_name: str
+    content_type: str
+    size_bytes: int = Field(gt=0)
     status: KnowledgeFSStagedUploadStatus
-    expires_at: datetime = Field(validation_alias=AliasChoices("expires_at", "expiresAt"))
+    expires_at: datetime
 
 
 class KnowledgeFSDocumentStagedUploadAcceptedResponse(ResponseModel):
@@ -163,19 +160,13 @@ class KnowledgeFSDocumentUploadLogicalDocumentResponse(ResponseModel):
 
 class KnowledgeFSDocumentUploadAcceptedResponse(ResponseModel):
     asset: KnowledgeFSDocumentResponse
-    asset_status_url: str | None = Field(
-        default=None, validation_alias=AliasChoices("asset_status_url", "assetStatusUrl")
-    )
-    compilation_job: KnowledgeFSDocumentUploadCompilationJobResponse = Field(
-        validation_alias=AliasChoices("compilation_job", "compilationJob")
-    )
-    document_revision: int = Field(ge=1, validation_alias=AliasChoices("document_revision", "documentRevision"))
-    logical_document: KnowledgeFSDocumentUploadLogicalDocumentResponse = Field(
-        validation_alias=AliasChoices("logical_document", "logicalDocument")
-    )
-    logical_document_id: str = Field(validation_alias=AliasChoices("logical_document_id", "logicalDocumentId"))
+    asset_status_url: str | None = None
+    compilation_job: KnowledgeFSDocumentUploadCompilationJobResponse
+    document_revision: int = Field(ge=1)
+    logical_document: KnowledgeFSDocumentUploadLogicalDocumentResponse
+    logical_document_id: str
     status: Literal["accepted"] | None = None
-    status_url: str = Field(validation_alias=AliasChoices("status_url", "statusUrl"))
+    status_url: str
 
 
 class KnowledgeFSDocumentCreateAcceptedResponse(
@@ -185,30 +176,20 @@ class KnowledgeFSDocumentCreateAcceptedResponse(
 
 
 class KnowledgeFSUploadSessionResponse(ResponseModel):
-    compilation_job_id: str | None = Field(
-        default=None, validation_alias=AliasChoices("compilation_job_id", "compilationJobId")
-    )
-    completed_at: int | None = Field(default=None, validation_alias=AliasChoices("completed_at", "completedAt"))
-    document_asset_id: str | None = Field(
-        default=None, validation_alias=AliasChoices("document_asset_id", "documentAssetId")
-    )
-    expected_size_bytes: int = Field(gt=0, validation_alias=AliasChoices("expected_size_bytes", "expectedSizeBytes"))
-    expires_at: int = Field(ge=0, validation_alias=AliasChoices("expires_at", "expiresAt"))
+    compilation_job_id: str | None = None
+    completed_at: int | None = None
+    document_asset_id: str | None = None
+    expected_size_bytes: int = Field(gt=0)
+    expires_at: int = Field(ge=0)
     id: str = Field(min_length=1, max_length=255)
     mode: KnowledgeFSUploadSessionMode
-    multipart_part_count: int | None = Field(
-        default=None, ge=1, validation_alias=AliasChoices("multipart_part_count", "multipartPartCount")
-    )
-    multipart_part_size_bytes: int | None = Field(
-        default=None,
-        gt=0,
-        validation_alias=AliasChoices("multipart_part_size_bytes", "multipartPartSizeBytes"),
-    )
+    multipart_part_count: int | None = Field(default=None, ge=1)
+    multipart_part_size_bytes: int | None = Field(default=None, gt=0)
     status: KnowledgeFSUploadSessionStatus
 
 
 class KnowledgeFSPresignedUploadResponse(ResponseModel):
-    expires_at: int = Field(ge=0, validation_alias=AliasChoices("expires_at", "expiresAt"))
+    expires_at: int = Field(ge=0)
     headers: dict[str, str]
     method: Literal["PUT"]
     url: str = Field(min_length=1, max_length=8_192)

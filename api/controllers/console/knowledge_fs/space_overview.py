@@ -62,7 +62,7 @@ class KnowledgeFSOverviewActivityListQuery(BaseModel):
     result: KnowledgeFSActivityResult | None = None
     to_at: datetime | None = Field(default=None, validation_alias=AliasChoices("to_at", "to"))
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(extra="forbid", validate_by_name=True, validate_by_alias=True)
 
     @field_validator("from_at", "to_at")
     @classmethod

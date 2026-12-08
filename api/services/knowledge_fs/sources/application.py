@@ -39,7 +39,7 @@ from services.knowledge_fs.sources.contracts import (
     SyncPolicyChange,
 )
 from services.knowledge_fs.sources.errors import SourceSelectionKindChangedError
-from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant
+from services.knowledge_fs.space_access.contracts import SpaceAccess, authorize_request
 
 
 class SourcesService:
@@ -49,26 +49,34 @@ class SourcesService:
         self._reimports = reimports
 
     def list_source_providers(self, *, context: RequestContext, control_space_id: str) -> SourceProviders:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_PROVIDERS)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_PROVIDERS
+        )
         return self._gateway.list_source_providers(grant=grant)
 
     def list_source_connections(
         self, *, context: RequestContext, control_space_id: str, cursor: str | None, limit: int
     ) -> SourceConnectionPage:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_CONNECTIONS)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_SOURCE_CONNECTIONS
+        )
         return self._gateway.list_source_connections(grant=grant, cursor=cursor, limit=limit)
 
     def create_source_connection(
         self, *, context: RequestContext, control_space_id: str, connection: NewSourceConnection
     ) -> SourceConnection:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_SOURCE_CONNECTION)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.CREATE_SOURCE_CONNECTION
+        )
         return self._gateway.create_source_connection(grant=grant, connection=connection)
 
     def refresh_source_connection(
         self, *, context: RequestContext, control_space_id: str, connection_id: str, expected_version: int
     ) -> SourceConnection:
         """Have KnowledgeFS renew the connection's credentials; refused once it moved past ``expected_version``."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.REFRESH_SOURCE_CONNECTION)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.REFRESH_SOURCE_CONNECTION
+        )
         return self._gateway.refresh_source_connection(
             grant=grant, connection_id=connection_id, expected_version=expected_version
         )
@@ -76,11 +84,11 @@ class SourcesService:
     def list_sources(
         self, *, context: RequestContext, control_space_id: str, cursor: str | None, limit: int
     ) -> SourcePage:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.LIST_SOURCES)
+        grant = authorize_request(self._space_access, context, control_space_id, KnowledgeFSOperation.LIST_SOURCES)
         return self._gateway.list_sources(grant=grant, cursor=cursor, limit=limit)
 
     def create_source(self, *, context: RequestContext, control_space_id: str, source: NewSource) -> Source:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.CREATE_SOURCE)
+        grant = authorize_request(self._space_access, context, control_space_id, KnowledgeFSOperation.CREATE_SOURCE)
         return self._gateway.create_source(grant=grant, source=source)
 
     def get_source(self, *, context: RequestContext, control_space_id: str, source_id: str) -> Source:
@@ -148,7 +156,9 @@ class SourcesService:
         idempotency_key: str,
     ) -> DeletionAccepted:
         """Start the durable deletion of the source, deleting or keeping its documents as ``documents`` says."""
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.DELETE_SOURCE, source_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.DELETE_SOURCE, resource_id=source_id
+        )
         return self._gateway.delete_source(
             grant=grant,
             source_id=source_id,
@@ -158,23 +168,39 @@ class SourcesService:
         )
 
     def test_source(self, *, context: RequestContext, control_space_id: str, source_id: str) -> CredentialTest:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.TEST_SOURCE, source_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.TEST_SOURCE, resource_id=source_id
+        )
         return self._gateway.test_source(grant=grant, source_id=source_id)
 
     def sync_source(
         self, *, context: RequestContext, control_space_id: str, source_id: str, idempotency_key: str
     ) -> SourceWorkflow:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.SYNC_SOURCE, source_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.SYNC_SOURCE, resource_id=source_id
+        )
         return self._gateway.sync_source(grant=grant, source_id=source_id, idempotency_key=idempotency_key)
 
     def get_sync_policy(self, *, context: RequestContext, control_space_id: str, source_id: str) -> SourceSyncPolicy:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY,
+            resource_id=source_id,
+        )
         return self._gateway.get_sync_policy(grant=grant, source_id=source_id)
 
     def update_sync_policy(
         self, *, context: RequestContext, control_space_id: str, source_id: str, change: SyncPolicyChange
     ) -> SourceSyncPolicy:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.UPDATE_SOURCE_SYNC_POLICY, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.UPDATE_SOURCE_SYNC_POLICY,
+            resource_id=source_id,
+        )
         return self._gateway.update_sync_policy(grant=grant, source_id=source_id, change=change)
 
     def _reimport(
@@ -211,29 +237,24 @@ class SourcesService:
         return replace(self._read_source(context, control_space_id, source_id), sync_workflow=workflow)
 
     def _policy_revision(self, context: RequestContext, control_space_id: str, source_id: str) -> int:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY, source_id)
+        grant = authorize_request(
+            self._space_access,
+            context,
+            control_space_id,
+            KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY,
+            resource_id=source_id,
+        )
         revision = self._gateway.find_sync_policy_revision(grant=grant, source_id=source_id)
         return 0 if revision is None else revision
 
     def _update(self, context: RequestContext, control_space_id: str, source_id: str, update: SourceUpdate) -> Source:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.UPDATE_SOURCE, source_id)
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.UPDATE_SOURCE, resource_id=source_id
+        )
         return self._gateway.update_source(grant=grant, source_id=source_id, update=update)
 
     def _read_source(self, context: RequestContext, control_space_id: str, source_id: str) -> Source:
-        grant = self._grant(context, control_space_id, KnowledgeFSOperation.GET_SOURCE, source_id)
-        return self._gateway.get_source(grant=grant, source_id=source_id)
-
-    def _grant(
-        self,
-        context: RequestContext,
-        control_space_id: str,
-        operation: KnowledgeFSOperation,
-        resource_id: str | None = None,
-    ) -> SpaceGrant:
-        return self._space_access.authorize(
-            workspace_id=context.active_workspace_id,
-            account_id=context.account_id,
-            control_space_id=control_space_id,
-            operation=operation,
-            resource_id=resource_id,
+        grant = authorize_request(
+            self._space_access, context, control_space_id, KnowledgeFSOperation.GET_SOURCE, resource_id=source_id
         )
+        return self._gateway.get_source(grant=grant, source_id=source_id)

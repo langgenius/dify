@@ -3,8 +3,8 @@
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 from pydantic.alias_generators import to_camel
 
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.remote_replies import read_reply
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, compact_query
+from services.knowledge_fs.remote_replies import ReplyReader
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.tidy.contracts import (
     TidyAction,
@@ -131,17 +131,11 @@ _SCAN_PAGE = TypeAdapter(TidyScanPage)
 _RETRY = TypeAdapter(TidyRetryResult)
 
 
-def _read[RecordT](reply: type[_Reply], record: TypeAdapter[RecordT], body: JsonValue) -> RecordT:
-    return read_reply(reply, record, body, subject="Tidy")
-
-
-def _optional(*items: tuple[str, JsonValue]) -> dict[str, JsonValue]:
-    """A request body without the fields the caller left unset; KnowledgeFS refuses explicit nulls."""
-    return {name: value for name, value in items if value is not None}
+_read = ReplyReader("Tidy")
 
 
 def _further_action_body(action: TidyFurtherAction) -> JsonValue:
-    return _optional(
+    return compact_body(
         ("findingId", action.finding_id),
         ("expectedRevision", action.expected_revision),
         ("action", action.action.value),
@@ -157,7 +151,7 @@ class RemoteTidyGateway:
         return _read(_SettingsReply, _SETTINGS, self._remote.json(grant=grant))
 
     def update_settings(self, *, grant: SpaceGrant, change: TidySettingsChange) -> TidySettings:
-        body = _optional(
+        body = compact_body(
             ("enabled", change.enabled),
             ("conflicts", change.conflicts),
             ("expectedRevision", change.expected_revision),
@@ -169,15 +163,15 @@ class RemoteTidyGateway:
         return _read(_SummaryReply, _SUMMARY, self._remote.json(grant=grant))
 
     def list_findings(self, *, grant: SpaceGrant, filters: TidyFindingFilter) -> TidyFindingPage:
-        query = _query(("cursor", filters.cursor), ("status", filters.status), ("kind", filters.kind))
+        query = compact_query(("cursor", filters.cursor), ("status", filters.status), ("kind", filters.kind))
         return _read(_FindingPageReply, _FINDING_PAGE, self._remote.json(grant=grant, query=query))
 
     def list_scans(self, *, grant: SpaceGrant, filters: TidyScanFilter) -> TidyScanPage:
-        query = _query(("cursor", filters.cursor), ("state", filters.state))
+        query = compact_query(("cursor", filters.cursor), ("state", filters.state))
         return _read(_ScanPageReply, _SCAN_PAGE, self._remote.json(grant=grant, query=query))
 
     def act_on_finding(self, *, grant: SpaceGrant, finding_id: str, action: TidyAction) -> TidyFinding:
-        body = _optional(
+        body = compact_body(
             ("expectedRevision", action.expected_revision),
             ("action", action.action.value),
             ("documentId", action.document_id),
@@ -189,7 +183,3 @@ class RemoteTidyGateway:
 
     def retry_scans(self, *, grant: SpaceGrant) -> TidyRetryResult:
         return _read(_RetryReply, _RETRY, self._remote.json(grant=grant))
-
-
-def _query(*items: tuple[str, str | None]) -> tuple[tuple[str, str], ...]:
-    return tuple((name, str(value)) for name, value in items if value is not None)

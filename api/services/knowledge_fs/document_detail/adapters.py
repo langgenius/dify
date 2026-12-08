@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from datetime import datetime
 
-from pydantic import AliasChoices, Field, TypeAdapter
+from pydantic import Field, TypeAdapter
 
 from services.knowledge_fs.document_detail.contracts import (
     DocumentChunk,
@@ -27,8 +27,8 @@ from services.knowledge_fs.download_service import (
 )
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageError, KnowledgeFSObjectStorageService
 from services.knowledge_fs.product_dto import KnowledgeFSDocumentDownloadDescriptor
-from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.remote_replies import KnowledgeFSReply, read_reply
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, filled_query
+from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 
@@ -122,7 +122,7 @@ class _ChunkReply(KnowledgeFSReply):
 
 
 class _ChunkPageReply(KnowledgeFSReply):
-    data: list[_ChunkReply] = Field(validation_alias=AliasChoices("data", "items"))
+    data: list[_ChunkReply] = Field(validation_alias=ITEMS_OR_DATA)
     next_cursor: str | None = None
 
 
@@ -132,13 +132,7 @@ _CHUNK = TypeAdapter(DocumentChunk)
 _CHUNK_PAGE = TypeAdapter(DocumentChunkPage)
 
 
-def _read[RecordT](reply: type[KnowledgeFSReply], record: TypeAdapter[RecordT], body: object) -> RecordT:
-    return read_reply(reply, record, body, subject="document detail")
-
-
-def _query(*items: tuple[str, str | None]) -> tuple[tuple[str, str], ...]:
-    """Query parameters without the ones the caller left unset or empty."""
-    return tuple((name, value) for name, value in items if value)
+_read = ReplyReader("document detail")
 
 
 class RemoteDocumentDetailGateway:
@@ -155,7 +149,7 @@ class RemoteDocumentDetailGateway:
 
     def list_revisions(self, *, grant: SpaceGrant, document_id: str, cursor: str | None) -> DocumentRevisionPage:
         reply = self._remote.json(
-            grant=grant, path_parameters=(("documentId", document_id),), query=_query(("cursor", cursor))
+            grant=grant, path_parameters=(("documentId", document_id),), query=filled_query(("cursor", cursor))
         )
         return read_revision_page(reply, subject="document detail")
 
@@ -165,7 +159,7 @@ class RemoteDocumentDetailGateway:
         reply = self._remote.json(
             grant=grant,
             path_parameters=(("documentId", document_id), ("revision", str(revision))),
-            query=_query(("cursor", cursor), ("query", query_text)),
+            query=filled_query(("cursor", cursor), ("query", query_text)),
         )
         return _read(_ChunkPageReply, _CHUNK_PAGE, reply)
 
