@@ -72,8 +72,6 @@ export function cursorAt(user: DemoUserId, seconds: number, reducedMotion: boole
   }
 }
 
-export type CursorFrame = ReturnType<typeof cursorAt>
-
 type DemoMessageId = (typeof demoMessages)[number]['id']
 
 export const visibleMessagesAt = (seconds: number) =>

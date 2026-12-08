@@ -3,7 +3,7 @@ import { createContext, use, useEffectEvent, useLayoutEffect, useSyncExternalSto
 
 export const TimelineContext = createContext<Timeline | null>(null)
 
-export function useTimelineApi(own?: Timeline) {
+function useTimelineApi(own?: Timeline) {
   const timeline = own ?? use(TimelineContext)
   if (!timeline) throw new Error('useTimelineApi must be used inside a TimelineContext provider.')
   return timeline
