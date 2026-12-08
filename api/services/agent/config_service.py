@@ -14,7 +14,6 @@ Soul reference only.
 from __future__ import annotations
 
 import io
-import logging
 import mimetypes
 import os.path
 import urllib.parse
@@ -32,7 +31,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from configs import dify_config
 from core.app.file_access.controller import DatabaseFileAccessController
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
-from core.logging import AGENT_AUDIT_LOGGER_NAME
 from core.tools.signature import bind_file_uri, sign_tool_file_uri
 from extensions.ext_storage import storage
 from models.agent_config_entities import (
@@ -58,11 +56,6 @@ from services.agent.config_skill_normalize_service import ConfigSkillNormalizeSe
 from services.agent.skill_package_service import SkillPackageError
 from services.entities.file_grant_entities import FileKind
 from services.skill_management_service import SkillManagementService, SkillManagementServiceError
-
-logger = logging.getLogger(__name__)
-# Audit trail for agent config mutations, kept under a dedicated name so its
-# level and routing can be managed independently of the general app logger.
-audit_logger = logging.getLogger(AGENT_AUDIT_LOGGER_NAME)
 
 
 class AgentConfigMutationSurface(StrEnum):
@@ -830,24 +823,11 @@ class AgentConfigService:
         config_version_kind: AgentConfigVersionKind,
         note: str,
     ) -> dict[str, object]:
-        """Replace the agent's own config note and return the committed text.
-
-        Unlike other config mutations, the note is writable for the agent's own
-        config during normal runs (self-managed memory), not just build drafts.
-        """
+        """Replace the caller's Build draft note and return the committed text."""
         selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
-            target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB, note_write=True)
+            target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB)
             target.agent_soul.config_note = note
-        audit_logger.info(
-            "Agent config note updated: tenant_id=%s agent_id=%s user_id=%s config_version_id=%s kind=%s note_chars=%d",
-            tenant_id,
-            agent_id,
-            user_id,
-            config_version_id,
-            config_version_kind.value,
-            len(target.agent_soul.config_note),
-        )
         return {"note": target.agent_soul.config_note}
 
     def get_prompt(
@@ -899,25 +879,15 @@ class AgentConfigService:
         except AgentConfigTargetError as exc:
             raise _target_error(exc) from exc
 
-    def _lock_writable_target(
-        self, edit: AgentConfigEdit, *, surface: AgentConfigMutationSurface, note_write: bool = False
-    ) -> AgentConfigTarget:
+    def _lock_writable_target(self, edit: AgentConfigEdit, *, surface: AgentConfigMutationSurface) -> AgentConfigTarget:
         """Read the locked version and require write access from the calling surface."""
         target = edit.lock_target()
-        self._require_writable(target, surface=surface, note_write=note_write)
+        self._require_writable(target, surface=surface)
         return target
 
     @staticmethod
-    def _require_writable(
-        target: AgentConfigTarget, *, surface: AgentConfigMutationSurface, note_write: bool = False
-    ) -> None:
+    def _require_writable(target: AgentConfigTarget, *, surface: AgentConfigMutationSurface) -> None:
         if target.writable:
-            return
-        if note_write and surface == AgentConfigMutationSurface.AGENT_STUB:
-            # config_note is the agent's own self-managed memory. The agent only ever
-            # reaches its own config (the selection is agent_id-scoped), so a note write
-            # is allowed for the agent's own config of any version kind; every other
-            # mutation stays Build-Draft-only.
             return
         if surface == AgentConfigMutationSurface.CONSOLE and target.kind == AgentConfigVersionKind.DRAFT:
             return

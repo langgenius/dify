@@ -7,7 +7,6 @@ from logging.handlers import RotatingFileHandler
 from typing import override
 
 from configs import dify_config
-from core.logging import AGENT_AUDIT_LOGGER_NAME
 from dify_app import DifyApp
 
 
@@ -51,26 +50,12 @@ def init_app(app: DifyApp):
         force=True,
     )
 
-    _configure_agent_audit_logger()
-
     # Disable propagation for noisy loggers to avoid duplicate logs
     logging.getLogger("sqlalchemy.engine").propagate = False
 
     # Apply timezone if specified (only for text format)
     if dify_config.LOG_OUTPUT_FORMAT == "text":
         _apply_timezone(log_handlers)
-
-
-def _configure_agent_audit_logger() -> None:
-    """Pin the agent-config audit logger to INFO.
-
-    Audit records must survive a stricter global ``LOG_LEVEL`` (the documented
-    production guidance is ``ERROR``). A dedicated logger name lets deployments
-    route them separately; pinning its level keeps records from being filtered
-    at the source before the shared root handlers see them.
-    """
-
-    logging.getLogger(AGENT_AUDIT_LOGGER_NAME).setLevel(logging.INFO)
 
 
 def _create_formatter() -> logging.Formatter:

@@ -156,3 +156,143 @@ T1 harness 配置实体 (api)
 - 可并行：T4 ∥ T5 ∥ T6 ∥ T9（不同子系统）；T2 ∥ T3；T10 与 Phase 2/3 并行（仅依赖 T2）
 - 必须串行：T1→T3；T6→T7→T8；T2→T10；T11/T12 最后
 - 多 agent 会话建议：T9（api note）与 T4-T6（dify-agent 运行时）天然分仓，可双会话并行
+
+---
+
+# Plan v2: config_note 回退 + minimal transcript（Phase 2 Plan）
+
+> 对应 `SPEC.md`（已批准）与能力地图 `config-note-baseline` → `minimal-transcript`。
+> 本计划追加在原 minimal-harness 计划之后；旧计划作为历史保留，不回写。
+> 顺序硬约束：先完成 `config-note-baseline` 并验证，再开始 `minimal-transcript`。
+
+## 目标与边界
+
+- `config_note` 完全回到 upstream：仅 Build-Draft 可写，snapshot 不可变，正常 run 不暴露写入口，不保留 note 审计与 Go 路径限制。
+- transcript 仅 Agent App + minimal：workspace 固定文件 `./.dify_transcript.json`，`{"items": [ModelMessage...]}`，无字节上限，轮内采纳，非法编辑持久 notice + last_good 回退。
+- standard 与 workflow 零变化；不新增依赖；不改 shell 协议；不提交 `PLAN-autorefine.md` / `autorefine/`。
+
+## Phase A：config-note-baseline
+
+### Task A1：回退 API 配置面（request builders + repository）
+
+- Files：`api/core/app/apps/agent_app/runtime_request_builder.py`、`api/core/workflow/nodes/agent_v2/runtime_request_builder.py`、`api/repositories/agent/agent_config_repository.py`
+- 内容：移除 `expose_note` 参数/实参、`note=... if expose_note`、`note_writable` 赋值；删除 `_commit_snapshot_note()`，`commit()` 恢复 snapshot 一律拒绝；保留 `harness=agent_soul.harness`、shell timeout ceiling。
+- Acceptance：正常 run / snapshot 的 note 写入路径不存在；`commit()` 对 snapshot（含仅改 note）抛 `RuntimeError`。
+- Verify：`uv run --project . python -m pytest tests/unit_tests/core/app/apps/agent_app/test_runtime_request_builder.py tests/unit_tests/core/workflow/nodes/agent_v2/test_runtime_request_builder.py tests/unit_tests/repositories/agent -q --no-cov`
+- Size：M
+
+### Task A2：回退 service 写旁路与审计
+
+- Files：`api/services/agent/config_service.py`、`api/core/logging/__init__.py`、`api/extensions/ext_logging.py`、`api/tests/unit_tests/services/agent/test_config_service.py`、`api/tests/unit_tests/extensions/test_ext_logging.py`
+- 内容：删除 `note_write` 形参与 `_require_writable` 旁路；恢复 `update_note` 为 “Replace the caller's Build draft note” 并调用 `_lock_writable_target(edit, surface=AGENT_STUB)`；删除 `logging`/`logger`/`audit_logger`/`AGENT_AUDIT_LOGGER_NAME` 及 `_configure_agent_audit_logger()`（确认无其他引用后）；删除 note 审计测试，补“正常 run/snapshot 写 note 被拒、Build-Draft 成功”。
+- Acceptance：`update_note` 只在 Build-Draft 成功；审计 logger 不再存在；无残留引用。
+- Verify：`uv run --project . python -m pytest tests/unit_tests/services/agent/test_config_service.py tests/unit_tests/extensions/test_ext_logging.py -q --no-cov`；`ruff check` 改动文件
+- Size：M
+
+### Task A3：回退 dify-agent config 层 note 渲染
+
+- Files：`dify-agent/src/dify_agent/layers/config/configs.py`、`.../config/layer.py`、`dify-agent/tests/local/dify_agent/layers/config/test_layer.py`
+- 内容：删除 `note_writable`；删除 `_CONFIG_NOTE_HEADING`、`_NOTE_PUSH_HELP`、`_NOTE_PUSH_HINT`、`_format_note_section`、note 的 `_CONFIG_CONTEXT_EXCLUDE` 项与 push 提示分支；恢复 note 作为 manifest 只读字段；**保留** `expose_cli_help` 与 minimal 的 `hide_without_skills` 行为。
+- Acceptance：正常 run 不再出现 note push 提示；manifest 恢复 note 数据；minimal 不注入 CLI 参考的既有测试仍通过。
+- Verify：`uv run --project . --extra server python -m pytest tests/local/dify_agent/layers/config -q`；`make -C dify-agent typecheck`
+- Size：M
+
+### Task A4：回退 Go CLI note 路径限制
+
+- Files：`dify-agent-runtime/internal/agentcli/config.go`、`.../config_test.go`、`dify-agent-runtime/cmd/dify-agent-cli/main.go`、`.../main_test.go`、`dify-agent/src/dify_agent/layers/_agent_cli_help.json`
+- 内容：删除 `resolveConfigNotePath`/`resolveExistingPath` 与 `strings` 依赖；`RunConfigNotePush` 恢复 `filepath.Abs(targetPath)`；恢复 push 帮助文本（不再声明 `./.dify_conf` 限制），保留 pull `--to` 的“导出目的地”说明；删除 `TestResolveConfigNotePath*`，修正帮助断言并重新生成 CLI help。
+- Acceptance：`config note push <任意路径>` 与 upstream 行为一致；帮助/生成物一致。
+- Verify：`cd dify-agent-runtime && go test ./internal/agentcli ./cmd/dify-agent-cli`；`gofmt -l` clean；`make -C dify-agent-runtime gen-cli-help`
+- Size：S/M
+
+### Checkpoint A（人工/自动）
+
+- [ ] SPEC Success Criteria 1 的每一项有对应测试
+- [ ] API、dify-agent、Go 定向测试全绿；ruff/typecheck 绿
+- [ ] 无残留 `expose_note|note_writable|AGENT_AUDIT_LOGGER_NAME|resolveConfigNotePath`
+- [ ] 提交 `refactor(agent): restore baseline config_note behavior`，tracker 增加“九次变更：config_note 回退”
+
+## Phase B：minimal-transcript
+
+### Task B1：transcript 模块契约与注册
+
+- Files：新增 `dify-agent/src/dify_agent/layers/transcript/{__init__.py,configs.py,layer.py}`；`dify-agent/src/dify_agent/runtime/modules.py`；`dify-agent/tests/local/dify_agent/layers/transcript/`
+- 内容：`DifyTranscriptLayerConfig(path=".dify_transcript.json", shell: str | None)`（`extra="forbid"`）；`State` 保存 `last_saved_hash`、`last_saved_item_count`、`last_notified_hash`；Capability 引用 shell；`REGISTRY` 注册 `transcript`，`_REFERENCES` 声明依赖 `shell`；`get_instructions()` 输出 minimal 专用提示（固定路径、可编辑、下一次请求前生效、非法回退、不得写密钥）。
+- Acceptance：模块可被 `load_modules` 校验；standard/workflow 组合不加载；`extra="forbid"`。
+- Verify：新增模块测试 + `make -C dify-agent typecheck`
+- Size：M
+
+### Task B2：文件读写、校验与 last_good
+
+- Files：`transcript/layer.py`（或 `storage.py`）、tests
+- 内容：通过 `ShellSession.run_remote_script_complete()` 在 workspace 读写固定路径；写入用 base64/`printf` 避免引号问题；解析 `{"items": [...]}` 后用 `ModelMessagesTypeAdapter.validate_json`；维护 `./.dify_transcript.last_good.json`；sha256 记录；文件不存在时以当前 `ctx.messages` 初始化；只接受结构合法消息，不执行内容。
+- Acceptance：往返保真；非法 JSON/schema 拒绝；last_good 可恢复；大 transcript 不因字节数被拒。
+- Verify：`uv run --project . --extra server python -m pytest tests/local/dify_agent/layers/transcript -q`
+- Size：M
+
+### Task B3：采纳、tail 保留、持久 notice 与状态行
+
+- Files：`transcript/layer.py`、tests
+- 内容：
+  - `before_model_request`：读取并比较 hash；变化且合法→`ctx.messages[:] = adopted + messages[last_saved_item_count:]`，追加成功 notice（简短）；非法→恢复 last_good、追加持久 `[harness]` notice、记录坏 hash 防重试；然后追加状态行并保存 transcript + meta。
+  - `after_run`：无后续模型请求时保存最终回复与状态行。
+  - 状态行内容：turn、context tokens、累计 in/out、耗时；写入 transcript，不进 receipt。
+  - 不修改 `prepare_model_request`；receipt 保持 request-only，天然在采纳后渲染。
+- Acceptance：轮内编辑在下一模型请求生效；tail 不丢；非法编辑回退且 run 不中断；notice 后续请求可见；文件被编辑时仍保存。
+- Verify：单元 + fake model 多步集成测试；断言 `capture_run_messages`/`history.save_messages` 持久化采纳结果。
+- Size：L（拆分提交：B3a 采纳/回退；B3b 状态行/after_run）
+
+### Task B4：API 组合与 layer id
+
+- Files：`api/clients/agent_backend/__init__.py`、`api/clients/agent_backend/request_builder.py`、`api/tests/unit_tests/clients/agent_backend/test_request_builder.py`
+- 内容：新增 `DIFY_TRANSCRIPT_LAYER_ID = "transcript"`；导入 `DifyTranscriptLayerConfig`；仅在 minimal early-return 的 layers 中加入（位于 history 之后、model 之前），配置 `shell=DIFY_SHELL_LAYER_ID`；standard/workflow 不加入。
+- Acceptance：minimal 请求含 transcript；standard/workflow 逐层不变；层引用合法。
+- Verify：`uv run --project . python -m pytest tests/unit_tests/clients/agent_backend/test_request_builder.py -q --no-cov`
+- Size：S
+
+### Task B5：E2E 场景
+
+- Files：`e2e/features/agent-v2/`（Gherkin + steps/support）、`openspec` 对应 spec（如项目要求）
+- 内容：`@agent-v2 @fake-model @transcript`：minimal 首轮生成文件；模型编辑后下一模型请求使用裁剪上下文；非法编辑被回退并出现 notice。
+- Acceptance：场景稳定通过；不与既有 harness 场景冲突。
+- Verify：Node 24 + `DEPLOYMENT_EDITION=COMMUNITY` 的 `e2e:full --tags "@agent-v2 and @fake-model and @transcript"`
+- Size：M（依赖 B1-B4）
+
+### Task B6：真实 qwen 验证（临时脚本，不提交）
+
+- 内容：本地 Docker + `qwen4-max`；验证文件生成、轮内编辑生效、非法回退、新会话不继承；记录 token/耗时。
+- Verify：脚本输出与 API/agent 日志；清理临时 Agent。
+- Size：S（依赖部署）
+
+### Checkpoint B（人工/自动）
+
+- [ ] SPEC Success Criteria 2-10 逐条有证据
+- [ ] transcript 单测/集成/E2E 全绿；request builder 三路矩阵绿
+- [ ] 全量定向回归：Agent App、agent_v2、config、runtime/history/receipt/compaction
+- [ ] 提交拆分：B1-B2 契约与存储；B3 采纳；B4 组合；B5 E2E；B6 验证记录
+- [ ] 更新 SPEC 状态、tasks/todo、PR #48022 描述与 issue #48023
+
+## 关键风险与缓解
+
+| 风险                                                  | 影响 | 缓解                                                                                                             |
+| ----------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------- |
+| 采纳写入 `ctx.messages` 后被 runner 原始消息覆盖      | High | 用 `capture_run_messages`/`history.save_messages` 写回归测试；只走 `RunContext.messages` owner                   |
+| `before_model_request` 时序与 receipt/compaction 冲突 | High | receipt 保持 `prepare_model_request`；采纳在更早的 `before_model_request`；集成测试断言 receipt 反映采纳后上下文 |
+| 工具输出 tail 丢失                                    | High | 以 `last_saved_item_count` 为界保留 `messages[n:]`；用例覆盖多工具调用                                           |
+| 非法编辑反复重试                                      | Med  | 记录坏文件 hash；同一 hash 只通知一次                                                                            |
+| 无字节上限导致 OOM/超大文件                           | Med  | 忠实 FreeHand；依赖上下文窗口、工具输出上限、模型自管理；后续单独加高水位保护                                    |
+| transcript 泄露敏感数据                               | Med  | 提示禁止密钥；固定路径；per-session workspace；不跨会话                                                          |
+| config_note 回退漏改测试/文档                         | Med  | 全仓 grep `expose_note                                                                                           | note_writable | AGENT_AUDIT_LOGGER_NAME | resolveConfigNotePath`；定向测试 |
+
+## 并行化
+
+- Phase A 内：A1/A2（API）与 A3（dify-agent）可并行；A4（Go）独立。
+- Phase B 内：B1→B2→B3 串行（同一模块）；B4 可在 B1 后并行；B5 依赖 B4；B6 依赖部署。
+- 不建议 A/B 两阶段并行：config_note 回退会改变 request builder 与 config 层测试基线，先稳定 A 再开 B。
+
+## 计划级开放决策（默认值）
+
+1. transcript 的 last_good 存放：默认 workspace 伴生文件 `./.dify_transcript.last_good.json`（避免把大内容塞进 session state）。
+2. 状态行格式：默认 `[harness] turn=<n> | context=<tokens> | total in <i> out <o> | <seconds>s`；与 receipt 文案区分。
+3. 首次保存时机：首个模型请求前只初始化文件（不含状态行）；首个响应/工具执行后按 FreeHand 保存。
+4. E2E 是否新增 OpenSpec requirement：按 `dify-openspec` 技能判断；若需要，先改 OpenSpec 再写 Gherkin。

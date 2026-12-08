@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"unicode/utf8"
 )
@@ -512,9 +511,6 @@ func RunConfigNotePull(env *Environment, localPath string) error {
 		return fmt.Errorf("parse manifest: %w", err)
 	}
 
-	// Unlike push, `--to` is an export destination: it only writes the agent's
-	// own note and never reads an external file, so it is intentionally not
-	// confined to ./.dify_conf.
 	targetPath := localPath
 	if targetPath == "" {
 		targetPath = filepath.Join(defaultConfigBase, "note.md")
@@ -533,39 +529,6 @@ func RunConfigNotePull(env *Environment, localPath string) error {
 	return nil
 }
 
-// resolveExistingPath returns the symlink-resolved form of path, or path
-// itself when it (or one of its components) does not exist yet.
-func resolveExistingPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
-	}
-	return path
-}
-
-// resolveConfigNotePath validates that a note push reads only from the config
-// directory. The note is shared across every end user of an agent, so reading
-// an arbitrary path would let one run copy unrelated local files into it.
-func resolveConfigNotePath(targetPath string) (string, error) {
-	basePath, err := filepath.Abs(defaultConfigBase)
-	if err != nil {
-		return "", fmt.Errorf("resolve config directory: %w", err)
-	}
-	absPath, err := filepath.Abs(targetPath)
-	if err != nil {
-		return "", fmt.Errorf("resolve path: %w", err)
-	}
-	resolvedBase := resolveExistingPath(basePath)
-	resolvedPath := resolveExistingPath(absPath)
-	relativePath, err := filepath.Rel(resolvedBase, resolvedPath)
-	if err != nil {
-		return "", fmt.Errorf("resolve relative path: %w", err)
-	}
-	if relativePath == "." || relativePath == ".." || strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("note path %q is outside %s", targetPath, defaultConfigBase)
-	}
-	return resolvedPath, nil
-}
-
 // RunConfigNotePush executes the `config note push` command.
 func RunConfigNotePush(env *Environment, localPath string) error {
 	var note string
@@ -580,9 +543,9 @@ func RunConfigNotePush(env *Environment, localPath string) error {
 		if targetPath == "" {
 			targetPath = filepath.Join(defaultConfigBase, "note.md")
 		}
-		absPath, err := resolveConfigNotePath(targetPath)
+		absPath, err := filepath.Abs(targetPath)
 		if err != nil {
-			return err
+			return fmt.Errorf("resolve path: %w", err)
 		}
 		data, err := os.ReadFile(absPath)
 		if err != nil {

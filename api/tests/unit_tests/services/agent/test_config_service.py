@@ -24,7 +24,6 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from typing_extensions import TypedDict
 
 from clients.agent_backend import AgentBackendAgentAppRunInput, AgentBackendModelConfig, AgentBackendRunRequestBuilder
-from core.logging import AGENT_AUDIT_LOGGER_NAME
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
@@ -48,7 +47,7 @@ from models.model import UploadFile
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.file.file_grant_repository import FileGrantRepository
-from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.config_assets_store import AgentConfigTarget
 from services.agent.config_service import (
     AgentConfigService,
@@ -1686,135 +1685,6 @@ def test_update_note_rolls_back_when_database_rejects_draft_write(
 
     with sqlite_session_factory() as session:
         assert session.get_one(AgentConfigDraft, BUILD_DRAFT).config_snapshot == original
-
-
-@pytest.mark.parametrize(
-    "kind",
-    [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT, AgentConfigVersionKind.BUILD_DRAFT],
-)
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_update_note_is_allowed_for_the_agents_own_config_of_any_kind(
-    kind: AgentConfigVersionKind, sqlite_session: Session
-) -> None:
-    """An Agent maintains its own self-managed memory note on any version kind via AGENT_STUB.
-
-    The selection is agent_id-scoped, so the note write can only ever reach the agent's
-    own config; relaxing the write gate here must not widen any other mutation.
-    """
-    if kind == AgentConfigVersionKind.SNAPSHOT:
-        version = _snapshot(soul=_soul(config_note=""))
-        version_id = SNAPSHOT
-    elif kind == AgentConfigVersionKind.BUILD_DRAFT:
-        version = _draft(
-            version_id=BUILD_DRAFT,
-            draft_type=AgentConfigDraftType.DEBUG_BUILD,
-            account_id=USER,
-            soul=_soul(config_note=""),
-        )
-        version_id = BUILD_DRAFT
-    else:
-        version = _draft(version_id=DRAFT, soul=_soul(config_note=""))
-        version_id = DRAFT
-    _persist_target(sqlite_session, version)
-
-    result = _service(sqlite_session).update_note(
-        tenant_id=TENANT,
-        agent_id=AGENT,
-        user_id=USER,
-        config_version_id=version_id,
-        config_version_kind=kind,
-        note="Remembered across runs.",
-    )
-
-    assert result == {"note": "Remembered across runs."}
-    sqlite_session.expire_all()
-    persisted = sqlite_session.get(
-        AgentConfigSnapshot if kind == AgentConfigVersionKind.SNAPSHOT else AgentConfigDraft, version_id
-    )
-    assert persisted is not None
-    assert persisted.config_snapshot.config_note == "Remembered across runs."
-
-
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_update_note_records_an_audit_log_without_the_note_text(
-    sqlite_session: Session, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Note writes are audited by identifiers and length, never by the note content."""
-    _persist_target(sqlite_session, _snapshot(soul=_soul(config_note="")))
-    note = "Secret memory text."
-    audit_logger_name = AGENT_AUDIT_LOGGER_NAME
-
-    with caplog.at_level("INFO", logger=audit_logger_name):
-        _service(sqlite_session).update_note(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            user_id=USER,
-            config_version_id=SNAPSHOT,
-            config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-            note=note,
-        )
-
-    records = [
-        record
-        for record in caplog.records
-        if record.name == audit_logger_name and record.getMessage().startswith("Agent config note")
-    ]
-    assert len(records) == 1
-    message = records[0].getMessage()
-    assert TENANT in message
-    assert AGENT in message
-    assert USER in message
-    assert SNAPSHOT in message
-    assert "kind=snapshot" in message
-    assert f"note_chars={len(note)}" in message
-    assert note not in message
-
-
-@pytest.mark.parametrize("kind", [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT])
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_update_env_stays_build_draft_only_when_note_is_writable(
-    kind: AgentConfigVersionKind, sqlite_session: Session
-) -> None:
-    """Relaxing note writes must not widen env mutation beyond Build drafts."""
-    version = _snapshot(soul=_soul()) if kind == AgentConfigVersionKind.SNAPSHOT else _draft(soul=_soul())
-    _persist_target(sqlite_session, version)
-
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        _service(sqlite_session).update_env(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            user_id=USER,
-            config_version_id=version.id,
-            config_version_kind=kind,
-            env_text="FOO=bar",
-        )
-
-    assert (exc_info.value.code, exc_info.value.status_code) == ("config_not_writable", 403)
-    sqlite_session.refresh(version)
-    assert version.config_snapshot.env.variables == []
-
-
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_repository_rejects_non_note_changes_to_a_snapshot(sqlite_session: Session) -> None:
-    """Snapshots stay immutable except for config_note at the repository boundary."""
-    _persist_target(sqlite_session, _snapshot(soul=_soul(config_note="keep")))
-    factory = sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-    repository = AgentConfigRepository(session_factory=factory)
-    selection = AgentConfigSelection(TENANT, AGENT, USER, SNAPSHOT, AgentConfigVersionKind.SNAPSHOT)
-
-    def tamper_prompt() -> None:
-        with repository.edit_config(selection) as edit:
-            target = edit.lock_target()
-            target.agent_soul.prompt.system_prompt = "tampered"
-
-    with pytest.raises(RuntimeError, match="Only config_note can be changed"):
-        tamper_prompt()
-
-    sqlite_session.expire_all()
-    persisted = sqlite_session.get(AgentConfigSnapshot, SNAPSHOT)
-    assert persisted is not None
-    assert persisted.config_snapshot.config_note == "keep"
-    assert persisted.config_snapshot.prompt.system_prompt != "tampered"
 
 
 @pytest.mark.parametrize("dirty_cached_draft", [False, True], ids=["cached", "dirty-cached"])
