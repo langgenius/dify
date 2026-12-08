@@ -1,8 +1,7 @@
 'use client'
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
@@ -22,8 +21,8 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
 
   const getLocalizedText = (obj: Record<string, string> | undefined) =>
     obj?.[locale] || obj?.['en-US'] || obj?.en_US || ''
-  const [isShowInstallModal, { setTrue: showInstallModal, setFalse: hideInstallModal }] =
-    useBoolean(false)
+  const [isShowInstallModal, setIsShowInstallModal] = useState(false)
+  const hideInstallModal = useCallback(() => setIsShowInstallModal(false), [])
   const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
 
   return (
@@ -46,7 +45,7 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
             variant="ghost"
             size="small"
             className="h-6 px-1.5 text-components-button-secondary-accent-text focus-visible:-outline-offset-2"
-            onClick={showInstallModal}
+            onClick={() => setIsShowInstallModal(true)}
           >
             {t(($) => $.installAction, { ns: 'plugin' })}
           </Button>
@@ -69,4 +68,4 @@ function UninstalledItem({ payload }: UninstalledItemProps) {
     </div>
   )
 }
-export default React.memo(UninstalledItem)
+export default memo(UninstalledItem)

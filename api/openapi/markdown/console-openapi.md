@@ -2235,6 +2235,7 @@ Get list of applications with pagination and filtering
 | name | query | Filter by app name | No | string |
 | openapi_visible | query | Only return apps with API access enabled | No | boolean |
 | page | query | Page number (1-99999) | No | integer, <br>**Default:** 1 |
+| published | query | Filter workflow and advanced-chat apps by whether they have a published version | No | boolean |
 | sort_by | query | Sort apps by last modified, recently created, or earliest created | No | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified |
 | tag_ids | query | Filter by tag IDs | No | [ string ] |
 
@@ -2346,6 +2347,7 @@ Get applications starred by the current account
 | name | query | Filter by app name | No | string |
 | openapi_visible | query | Only return apps with API access enabled | No | boolean |
 | page | query | Page number (1-99999) | No | integer, <br>**Default:** 1 |
+| published | query | Filter workflow and advanced-chat apps by whether they have a published version | No | boolean |
 | sort_by | query | Sort apps by last modified, recently created, or earliest created | No | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified |
 | tag_ids | query | Filter by tag IDs | No | [ string ] |
 
@@ -5561,6 +5563,8 @@ Sync draft workflow configuration
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/conversation-variables
+**List the member's conversation draft variables, creating missing ones from the defined defaults**
+
 Get conversation variables for workflow
 
 #### Parameters
@@ -5578,6 +5582,8 @@ Get conversation variables for workflow
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/conversation-variables
+**Replace the conversation variables defined on a chatflow draft**
+
 Update conversation variables for workflow draft
 
 #### Parameters
@@ -5601,8 +5607,6 @@ Update conversation variables for workflow draft
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/environment-variables
-**Get draft workflow**
-
 Get environment variables for workflow
 
 #### Parameters
@@ -5620,6 +5624,8 @@ Get environment variables for workflow
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/environment-variables
+**Replace the environment variables of a draft, or patch them by identifier when ``patch`` is set**
+
 Update environment variables for workflow draft
 
 #### Parameters
@@ -6310,7 +6316,7 @@ Delete all draft workflow variables
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/variables
-**Get draft workflow**
+**List the member's draft variables without values**
 
 Get draft workflow variables
 
@@ -6367,7 +6373,12 @@ Get a specific workflow variable
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /apps/{app_id}/workflows/draft/variables/{variable_id}
+**Rename a draft variable or replace its value**
+
 Update a workflow variable
+A file value is a file description, for example
+``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;
+a file-list variable takes a list of them.
 
 #### Parameters
 
@@ -6388,6 +6399,7 @@ Update a workflow variable
 | ---- | ----------- | ------ |
 | 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 404 | Variable not found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ConflictError](#conflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /apps/{app_id}/workflows/draft/variables/{variable_id}/reset
@@ -14090,6 +14102,7 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 204 | Pipeline template deleted |  |
+| 404 | Customized pipeline template not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /rag/pipeline/customized/templates/{template_id}
@@ -14110,6 +14123,7 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 204 | Pipeline template updated |  |
+| 404 | Customized pipeline template not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /rag/pipeline/customized/templates/{template_id}
@@ -14139,7 +14153,7 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | RAG pipeline dataset import started | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
-| 409 | Conflict | **application/json**: [DatasetNameDuplicateError](#datasetnameduplicateerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Invalid template | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /rag/pipeline/empty-dataset
@@ -14225,7 +14239,7 @@ Update account-level Step-by-step Tour state
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string |
+| pipeline_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -14262,6 +14276,7 @@ Update account-level Step-by-step Tour state
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [RagPipelineTransformResponse](#ragpipelinetransformresponse)<br> |
 | 404 | Dataset or pipeline not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [DatasetConcurrentUpdateError](#datasetconcurrentupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /rag/pipelines/{pipeline_id}/customized/publish
@@ -14283,6 +14298,7 @@ Update account-level Step-by-step Tour state
 | ---- | ----------- | ------ |
 | 204 | Pipeline template published |  |
 | 404 | Pipeline, workflow, or dataset not found | **application/json**: [PipelineNotFoundError](#pipelinenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [DatasetConcurrentUpdateError](#datasetconcurrentupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /rag/pipelines/{pipeline_id}/exports
@@ -14291,7 +14307,7 @@ Update account-level Step-by-step Tour state
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | include_secret | query | Whether to include secret values in the exported DSL | No | string, <br>**Default:** false |
-| pipeline_id | path |  | Yes | string |
+| pipeline_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -14521,8 +14537,6 @@ Update account-level Step-by-step Tour state
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/environment-variables
-**Get draft workflow**
-
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -14748,14 +14762,14 @@ Update account-level Step-by-step Tour state
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /rag/pipelines/{pipeline_id}/workflows/draft/variables
-**Get draft workflow**
+**List the member's draft variables without values**
 
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| limit | query |  | No | integer, <br>**Default:** 20 |
-| page | query |  | No | integer, <br>**Default:** 1 |
+| limit | query | Items per page | No | integer, <br>**Default:** 20 |
+| page | query | Page number | No | integer, <br>**Default:** 1 |
 | pipeline_id | path |  | Yes | string (uuid) |
 
 #### Responses
@@ -14799,6 +14813,12 @@ Update account-level Step-by-step Tour state
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}
+**Rename a draft variable or replace its value**
+
+A file value is a file description, for example
+``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;
+a file-list variable takes a list of them.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -14810,7 +14830,7 @@ Update account-level Step-by-step Tour state
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [WorkflowDraftVariablePatchPayload](#workflowdraftvariablepatchpayload)<br> |
+|  Yes | **application/json**: [WorkflowDraftVariableUpdatePayload](#workflowdraftvariableupdatepayload)<br> |
 
 #### Responses
 
@@ -14818,6 +14838,7 @@ Update account-level Step-by-step Tour state
 | ---- | ----------- | ------ |
 | 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 404 | Not Found | **application/json**: [PipelineNotFoundError](#pipelinenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ConflictError](#conflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}/reset
@@ -14989,7 +15010,7 @@ Update account-level Step-by-step Tour state
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
+| workflow_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -15007,7 +15028,7 @@ Update account-level Step-by-step Tour state
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
+| workflow_id | path |  | Yes | string (uuid) |
 
 #### Request Body
 
@@ -15031,7 +15052,7 @@ Update account-level Step-by-step Tour state
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
+| workflow_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -15839,6 +15860,8 @@ Get a specific draft workflow variable (snippet scope)
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}
+**Rename a draft variable or replace its value; file values are file descriptions**
+
 Update a draft workflow variable (snippet scope)
 
 #### Parameters
@@ -15860,6 +15883,7 @@ Update a draft workflow variable (snippet scope)
 | ---- | ----------- | ------ |
 | 200 | Variable updated successfully | **application/json**: [WorkflowDraftVariableResponse](#workflowdraftvariableresponse)<br> |
 | 404 | Variable not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [ConflictError](#conflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PUT] /snippets/{snippet_id}/workflows/draft/variables/{variable_id}/reset
@@ -16677,7 +16701,7 @@ Crawl website content
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Website crawl initiated successfully | **application/json**: [WebsiteCrawlResponse](#websitecrawlresponse)<br> |
-| 400 | Invalid crawl parameters | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid crawl parameters | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [CrawlFailedError](#crawlfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -16696,7 +16720,7 @@ Get website crawl status
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Crawl status retrieved successfully | **application/json**: [WebsiteCrawlProgressResponse](#websitecrawlprogressresponse)<br> |
-| 400 | Invalid provider | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid provider | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [CrawlFailedError](#crawlfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -25493,6 +25517,7 @@ This class is used to store the schema information of an api based tool.
 | name | string | Filter by app name | No |
 | openapi_visible | boolean | Only return apps with API access enabled | No |
 | page | integer, <br>**Default:** 1 | Page number (1-99999) | No |
+| published | boolean | Filter workflow and advanced-chat apps by whether they have a published version | No |
 | sort_by | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified | Sort apps by last modified, recently created, or earliest created<br>*Enum:* `"earliest_created"`, `"last_modified"`, `"recently_created"` | No |
 | tag_ids | [ string ] | Filter by tag IDs | No |
 
@@ -27141,6 +27166,14 @@ Enum class for configurate method of provider model.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ConfigurateMethod | string | Enum class for configurate method of provider model. |  |
+
+#### ConflictError
+
+The resource changed while the request was being processed. Please retry.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ConflictError |  | The resource changed while the request was being processed. Please retry. |  |
 
 #### ConnectionConfigurationInvalidError
 
@@ -32798,9 +32831,11 @@ Icon information model.
 
 #### IconType
 
+Supported App and Site icon representations.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IconType | string |  |  |
+| IconType | string | Supported App and Site icon representations. |  |
 
 #### IdentityMode
 
@@ -38549,13 +38584,6 @@ Too many owner transfer emails have been sent. Please try again in {minutes} min
 | total_count | integer |  | No |
 | total_pages | integer |  | No |
 
-#### PaginationQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| limit | integer, <br>**Default:** 20 |  | No |
-| page | integer, <br>**Default:** 1 |  | No |
-
 #### PaidPlanRequiredError
 
 This feature requires a paid plan.
@@ -42115,6 +42143,7 @@ Speech to text is disabled.
 | name | string | Filter by app name | No |
 | openapi_visible | boolean | Only return apps with API access enabled | No |
 | page | integer, <br>**Default:** 1 | Page number (1-99999) | No |
+| published | boolean | Filter workflow and advanced-chat apps by whether they have a published version | No |
 | sort_by | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created", <br>**Default:** last_modified | Sort apps by last modified, recently created, or earliest created<br>*Enum:* `"earliest_created"`, `"last_modified"`, `"recently_created"` | No |
 | tag_ids | [ string ] | Filter by tag IDs | No |
 
@@ -43983,7 +44012,7 @@ Webhook trigger not found for this node.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | options | object |  | Yes |
-| provider | string, <br>**Available values:** "firecrawl", "jinareader", "watercrawl" | *Enum:* `"firecrawl"`, `"jinareader"`, `"watercrawl"` | Yes |
+| provider | [WebsiteCrawlProvider](#websitecrawlprovider) |  | Yes |
 | url | string |  | Yes |
 
 #### WebsiteCrawlProgressResponse
@@ -43996,6 +44025,14 @@ Webhook trigger not found for this node.
 | status | string |  | Yes |
 | time_consuming | string<br>number |  | No |
 | total | integer |  | Yes |
+
+#### WebsiteCrawlProvider
+
+A website crawl provider.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WebsiteCrawlProvider | string | A website crawl provider. |  |
 
 #### WebsiteCrawlResponse
 
@@ -44016,7 +44053,7 @@ A remote crawl job or the immediately available single-page content.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| provider | string, <br>**Available values:** "firecrawl", "jinareader", "watercrawl" | *Enum:* `"firecrawl"`, `"jinareader"`, `"watercrawl"` | Yes |
+| provider | [WebsiteCrawlProvider](#websitecrawlprovider) |  | Yes |
 
 #### WebsiteInfo
 
@@ -44424,13 +44461,6 @@ Data entity
 | ---- | ---- | ----------- | -------- |
 | items | [ [WorkflowDraftVariableWithoutValueResponse](#workflowdraftvariablewithoutvalueresponse) ] |  | Yes |
 | total | integer |  | Yes |
-
-#### WorkflowDraftVariablePatchPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| name | string |  | No |
-| value |  |  | No |
 
 #### WorkflowDraftVariableResponse
 

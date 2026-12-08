@@ -170,7 +170,11 @@
   "results.status.passed": "Superato",
   "results.title": "Dettagli del test",
   "title": "Valutazione",
-  "unavailableUntilPublished": "Pubblica prima di configurare la valutazione.",
+  "unpublishedPreview.apps.description": "La valutazione viene eseguita solo sui workflow pubblicati.",
+  "unpublishedPreview.apps.title": "Pubblica il tuo workflow prima di configurare la valutazione.",
+  "unpublishedPreview.goToOrchestrate": "Vai a Orchestrazione",
+  "unpublishedPreview.snippets.description": "La valutazione viene eseguita solo sui frammenti pubblicati.",
+  "unpublishedPreview.snippets.title": "Pubblica il tuo frammento prima di configurare la valutazione.",
   "upgradePreview.description": "Esegui test batch con più metriche per valutare e migliorare le prestazioni.",
   "upgradePreview.title": "Esegui l’upgrade per valutare le tue applicazioni, basi di conoscenza e agenti"
 }

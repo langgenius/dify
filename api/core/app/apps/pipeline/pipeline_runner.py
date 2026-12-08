@@ -32,6 +32,7 @@ from models.dataset import Dataset, Pipeline
 from models.model import EndUser
 from models.workflow import Workflow
 from services.file_service import UploadFileCreator
+from services.knowledge.entities.resource_scope import DocumentRef
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -42,7 +43,9 @@ logger = logging.getLogger(__name__)
 class PipelineDocumentStore(Protocol):
     """Knowledge state required by a pipeline run, with explicit session ownership."""
 
-    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session) -> Dataset | None: ...
+    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session, dataset_id: str) -> Dataset | None: ...
+
+    def prepare_pipeline_replacement(self, session: Session, ref: DocumentRef) -> None: ...
 
     def next_document_position(
         self,
@@ -57,6 +60,7 @@ class PipelineDocumentStore(Protocol):
         session: Session,
         *,
         workspace_id: str,
+        datasource_type: str,
         payloads: Sequence[Mapping[str, object]],
     ) -> None: ...
 
@@ -97,6 +101,13 @@ class PipelineRunner(WorkflowBasedAppRunner):
             app_id=application_generate_entity.app_config.app_id,
         )
         self.application_generate_entity = application_generate_entity
+        self._dataset_workspace_id = application_generate_entity.app_config.tenant_id
+        self._dataset_id = application_generate_entity.dataset_id
+        self._document_id = (
+            application_generate_entity.document_id
+            if application_generate_entity.invoke_from != InvokeFrom.DEBUGGER
+            else None
+        )
         self.workflow_thread_pool_id = workflow_thread_pool_id
         self._workflow = workflow
         self._sys_user_id = system_user_id
@@ -117,7 +128,11 @@ class PipelineRunner(WorkflowBasedAppRunner):
         if self.application_generate_entity.single_iteration_run or self.application_generate_entity.single_loop_run:
             invoke_from = InvokeFrom.DEBUGGER
 
-        user_from = self._resolve_user_from(invoke_from)
+        user_from = (
+            self.application_generate_entity.user_from
+            if self.application_generate_entity.use_account_credentials
+            else UserFrom.END_USER
+        )
 
         user_id = None
         with create_session() as session:
@@ -132,12 +147,10 @@ class PipelineRunner(WorkflowBasedAppRunner):
             if not pipeline or pipeline.tenant_id != app_config.tenant_id:
                 raise ValueError("Pipeline not found")
 
-            dataset = self._documents.get_pipeline_dataset(pipeline, session=session)
-            if (
-                not dataset
-                or dataset.tenant_id != pipeline.tenant_id
-                or dataset.id != self.application_generate_entity.dataset_id
-            ):
+            dataset = self._documents.get_pipeline_dataset(
+                pipeline, session=session, dataset_id=self.application_generate_entity.dataset_id
+            )
+            if dataset is None:
                 raise ValueError("Pipeline dataset not found")
 
             document_id = self.application_generate_entity.document_id
@@ -245,9 +258,6 @@ class PipelineRunner(WorkflowBasedAppRunner):
 
         self._queue_manager.graph_runtime_state = graph_runtime_state
 
-        self._dataset_workspace_id = dataset_workspace_id
-        self._dataset_id = dataset_id
-        self._document_id = document_id
         return PreparedWorkflowRun(
             entry=workflow_entry,
             application_layers=self._graph_engine_layers,
@@ -312,29 +322,6 @@ class PipelineRunner(WorkflowBasedAppRunner):
 
         if not isinstance(graph_config.get("edges"), list):
             raise ValueError("edges in workflow graph must be a list")
-        # nodes = graph_config.get("nodes", [])
-        # edges = graph_config.get("edges", [])
-        # real_run_nodes = []
-        # real_edges = []
-        # exclude_node_ids = []
-        # for node in nodes:
-        #     node_id = node.get("id")
-        #     node_type = node.get("data", {}).get("type", "")
-        #     if node_type == "datasource":
-        #         if start_node_id != node_id:
-        #             exclude_node_ids.append(node_id)
-        #             continue
-        #     real_run_nodes.append(node)
-
-        # for edge in edges:
-        #     if edge.get("source") in exclude_node_ids:
-        #         continue
-        #     real_edges.append(edge)
-        # graph_config = dict(graph_config)
-        # graph_config["nodes"] = real_run_nodes
-        # graph_config["edges"] = real_edges
-        # init graph
-        # Create explicit graph init context for Graph.init.
         extra_context: dict[str, object] = {SUMMARY_INDEX_SERVICE_CONTEXT_KEY: self._summary_index_service}
         run_context = build_dify_run_context(
             tenant_id=workflow.tenant_id,

@@ -1796,6 +1796,11 @@ export type WorkflowDraftVariableUpdatePayload = {
   value?: unknown | null
 }
 
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
+}
+
 export type SecretVariableResetUnsupportedError = ErrorResponse & {
   code: 'secret_variable_reset_unsupported'
   status: 409
@@ -5305,6 +5310,7 @@ export type GetAppsData = {
     name?: string
     openapi_visible?: boolean
     page?: number
+    published?: boolean
     sort_by?: 'earliest_created' | 'last_modified' | 'recently_created'
     tag_ids?: Array<string>
   }
@@ -5470,6 +5476,7 @@ export type GetAppsStarredData = {
     name?: string
     openapi_visible?: boolean
     page?: number
+    published?: boolean
     sort_by?: 'earliest_created' | 'last_modified' | 'recently_created'
     tag_ids?: Array<string>
   }
@@ -10518,6 +10525,7 @@ export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdData = {
 
 export type PatchAppsByAppIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: AppNotFoundError | ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 

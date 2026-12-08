@@ -1,8 +1,6 @@
 'use client'
 import type { CrawlResultItem } from '@/models/datasets'
-import { XMarkIcon } from '@heroicons/react/20/solid'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import s from '../file-preview/index.module.css'
 
@@ -25,7 +23,7 @@ const WebsitePreview = ({ payload, hidePreview }: IProps) => {
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={hidePreview}
           >
-            <XMarkIcon className="size-4" aria-hidden="true"></XMarkIcon>
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </button>
         </div>
         <div className="title-sm-semi-bold wrap-break-word text-text-primary">{payload.title}</div>

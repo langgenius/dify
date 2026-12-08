@@ -20,9 +20,9 @@ const setup = async () => {
     namespace: 'note-format-detector',
     nodes: [LinkNode, ListNode, ListItemNode],
     children: (
-      <NoteEditorContext.Provider value={store}>
+      <NoteEditorContext value={store}>
         <Detector />
-      </NoteEditorContext.Provider>
+      </NoteEditorContext>
     ),
   })
   const editor = await waitForEditorReady(view.getEditor)

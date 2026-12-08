@@ -169,11 +169,6 @@ export type ResourceUserAccessSettingsResponse = {
   pagination: Pagination
 }
 
-export type UpdateResourceUserAccessSettingsRequest = {
-  accountId: string
-  accessPolicyIds: string[]
-}
-
 export type RemoveResourceAccessPolicyMemberBindingsRequest = {
   accessPolicyId: string
   accountIds: string[]

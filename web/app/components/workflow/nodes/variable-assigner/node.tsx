@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { VariableAssignerNodeType } from './types'
 import { memo, useMemo, useRef } from 'react'
@@ -7,7 +6,7 @@ import NodeGroupItem from './components/node-group-item'
 
 const i18nPrefix = 'nodes.variableAssigner'
 
-const Node: FC<NodeProps<VariableAssignerNodeType>> = (props) => {
+const Node = (props: NodeProps<VariableAssignerNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const ref = useRef<HTMLDivElement>(null)
   const { id, data } = props

@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
@@ -59,7 +59,7 @@ export type ResultPanelProps = {
   handleShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
 }
 
-const ResultPanel: FC<ResultPanelProps> = ({
+const ResultPanel = ({
   nodeInfo,
   inputs,
   inputs_truncated,
@@ -92,7 +92,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
   handleShowLoopResultList,
   onShowRetryDetail,
   handleShowAgentOrToolLog,
-}) => {
+}: ResultPanelProps) => {
   const { t } = useTranslation(['workflow'])
   const isIterationNode = nodeInfo?.node_type === BlockEnum.Iteration && !!nodeInfo?.details?.length
   const isLoopNode = nodeInfo?.node_type === BlockEnum.Loop && !!nodeInfo?.details?.length

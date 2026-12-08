@@ -13,7 +13,7 @@ import {
 } from './lint/governance.ts'
 import {
   difyUiComponentReactOverride,
-  disabledReactCompilerRules,
+  reactCompilerRules,
   webReactOverrides,
 } from './lint/react.ts'
 import {
@@ -112,7 +112,7 @@ export const lintConfig = {
       },
     ],
     'dify/require-disable-directive-description': 'error',
-    ...disabledReactCompilerRules,
+    ...reactCompilerRules,
     ...coreTypeAwareTypeScriptRules,
     ...jsxA11yRules,
   },

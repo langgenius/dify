@@ -169,7 +169,11 @@
   "results.status.passed": "통과",
   "results.title": "테스트 상세 정보",
   "title": "평가",
-  "unavailableUntilPublished": "평가를 설정하려면 먼저 게시하세요.",
+  "unpublishedPreview.apps.description": "평가는 게시된 워크플로에서만 실행됩니다.",
+  "unpublishedPreview.apps.title": "평가를 설정하기 전에 워크플로를 게시하세요.",
+  "unpublishedPreview.goToOrchestrate": "오케스트레이트로 이동",
+  "unpublishedPreview.snippets.description": "평가는 게시된 스니펫에서만 실행됩니다.",
+  "unpublishedPreview.snippets.title": "평가를 설정하기 전에 스니펫을 게시하세요.",
   "upgradePreview.description": "여러 지표로 배치 테스트를 실행해 성능을 평가하고 개선하세요.",
   "upgradePreview.title": "업그레이드하여 앱, 기술 자료, 에이전트를 평가하세요"
 }

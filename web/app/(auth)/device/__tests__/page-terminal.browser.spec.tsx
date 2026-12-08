@@ -2,7 +2,7 @@ import type { DeviceLookupReply } from '@/service/device-flow'
 import {
   resolvePostLoginRedirect,
   setPostLoginRedirect,
-} from '@/app/(auth)/signin/utils/post-login-redirect'
+} from '@/app/(auth)/signin/_utils/post-login-redirect'
 import { apiError, installFakeApi, route } from '@/test/fake-api'
 import { renderDevicePage } from './device-page-fixture'
 
