@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useEffect } from 'react'
+import { memo, useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -14,13 +14,19 @@ import { useWebAppStore } from '@/context/web-app-context'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { useGetUserCanAccessApp } from '@/service/access-control/use-app-access-control'
 import {
-  useGetWebAppAccountStatus,
-  useGetWebAppParams,
+  webAppAccountStatusQueryOptions,
   webAppInfoQueryOptions,
   webAppMetaQueryOptions,
+  webAppParamsQueryOptions,
 } from '@/service/share-queries'
 import { getWebAppScopeKey, resolveWebAppAddress } from '@/service/webapp-address'
-import { expireWebAppAccountSession, getWebAppLoginMode, webAppLogout } from '@/service/webapp-auth'
+import {
+  expireWebAppAccountSession,
+  getWebAppAuthSessionSnapshot,
+  getWebAppLoginMode,
+  subscribeWebAppAuthSession,
+  webAppLogout,
+} from '@/service/webapp-auth'
 
 const AuthenticatedApp = ({
   address,
@@ -34,12 +40,19 @@ const AuthenticatedApp = ({
   const updateAppParams = useWebAppStore((s) => s.updateAppParams)
   const updateWebAppMeta = useWebAppStore((s) => s.updateWebAppMeta)
   const updateUserCanAccessApp = useWebAppStore((s) => s.updateUserCanAccessApp)
+  const authSession = useSyncExternalStore(
+    subscribeWebAppAuthSession,
+    getWebAppAuthSessionSnapshot,
+    () => 0,
+  )
   const {
     isLoading: isLoadingAppParams,
     data: appParams,
     error: appParamsError,
-  } = useGetWebAppParams(address)
-  const { data: loginStatus, error: loginStatusError } = useGetWebAppAccountStatus(address)
+  } = useQuery(webAppParamsQueryOptions(address, authSession))
+  const { data: loginStatus, error: loginStatusError } = useQuery(
+    webAppAccountStatusQueryOptions(address, authSession),
+  )
   useEffect(() => {
     if (loginStatus?.logged_in === false && getWebAppLoginMode() === 'end_user')
       expireWebAppAccountSession()
