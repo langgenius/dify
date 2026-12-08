@@ -1,5 +1,5 @@
 import type { PluginPayload } from '../types'
-import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema } from '@/app/components/base/form/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -11,12 +11,13 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useForm, useSelector } from '@tanstack/react-form'
-import { memo, useCallback, useRef, useState } from 'react'
+import { Form } from '@langgenius/dify-ui/form'
+import { memo, useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { FormTypeEnum } from '@/app/components/base/form/types'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
 import { toast } from '@/app/notifications'
 import { ReadmeEntrance } from '../../readme-panel/entrance'
 import {
@@ -53,8 +54,10 @@ const OAuthClientSettings = ({
   onClientTypeChange,
 }: OAuthClientSettingsProps) => {
   const { t } = useTranslation(['common', 'plugin'])
+  const formId = useId()
   const [doingAction, setDoingAction] = useState(false)
   const doingActionRef = useRef(doingAction)
+  const submitActionRef = useRef<'save' | 'saveAndAuth'>('save')
   const handleSetDoingAction = useCallback((value: boolean) => {
     doingActionRef.current = value
     setDoingAction(value)
@@ -66,26 +69,15 @@ const OAuthClientSettings = ({
     },
     [onClose, onOpenChange],
   )
-  const defaultValues = schemas.reduce(
-    (acc, schema) => {
-      if (schema.default) acc[schema.name] = schema.default
-      return acc
-    },
-    {} as Record<string, unknown>,
-  )
+  const { values, handleValueChange, getSubmitValues } = useSchemaFormValues(schemas, editValues)
   const { mutateAsync: setPluginOAuthCustomClient } =
     useSetPluginOAuthCustomClientHook(pluginPayload)
-  const formRef = useRef<FormRefObject>(null)
+
   const handleConfirm = useCallback(async () => {
     if (doingActionRef.current) return false
 
     try {
-      const { isCheckValidated, values } = formRef.current?.getFormValues({
-        needCheckValidatedValues: true,
-        needTransformWhenSecretFieldIsPristine: true,
-      }) || { isCheckValidated: false, values: {} }
-      if (!isCheckValidated) return false
-      const { __oauth_client__, ...restValues } = values
+      const { __oauth_client__, ...restValues } = getSubmitValues({ maskPristineSecrets: true })
 
       handleSetDoingAction(true)
       await setPluginOAuthCustomClient({
@@ -103,6 +95,7 @@ const OAuthClientSettings = ({
       handleSetDoingAction(false)
     }
   }, [
+    getSubmitValues,
     onClose,
     onOpenChange,
     onUpdate,
@@ -121,6 +114,7 @@ const OAuthClientSettings = ({
       // before opening the permission dialog.
     }
   }, [handleConfirm, onRequestAuthorization])
+
   const { mutateAsync: deletePluginOAuthCustomClient } =
     useDeletePluginOAuthCustomClientHook(pluginPayload)
   const handleRemove = useCallback(async () => {
@@ -149,10 +143,8 @@ const OAuthClientSettings = ({
     onClose,
     onOpenChange,
   ])
-  const form = useForm({
-    defaultValues: editValues || defaultValues,
-  })
-  const __oauth_client__ = useSelector(form.store, (s) => s.values.__oauth_client__)
+
+  const __oauth_client__ = values.__oauth_client__
   const isDisabled = disabled || doingAction
   const hasSystemClient = schemas.some(
     (schema) =>
@@ -196,16 +188,27 @@ const OAuthClientSettings = ({
             <ReadmeEntrance pluginDetail={pluginPayload.detail} presentation="dialog" />
           )}
           {!hasSystemClient && redirectInfo}
-          <AuthForm
-            formFromProps={form}
-            ref={formRef}
-            formSchemas={schemas}
-            defaultValues={editValues || defaultValues}
-            disabled={disabled}
-            renderAfterField={(schema) =>
-              schema.name === '__oauth_client__' && hasSystemClient ? redirectInfo : null
-            }
-          />
+          <Form
+            id={formId}
+            className="space-y-4"
+            onFormSubmit={() => {
+              const action = submitActionRef.current
+              submitActionRef.current = 'save'
+              if (action === 'saveAndAuth') void handleConfirmAndAuthorize()
+              else void handleConfirm()
+            }}
+          >
+            <SchemaFormFields
+              schemas={schemas}
+              values={values}
+              onValueChange={handleValueChange}
+              disabled={disabled}
+              labelClassName="h-6 mb-1"
+              renderAfterField={(schema) =>
+                schema.name === '__oauth_client__' && hasSystemClient ? redirectInfo : null
+              }
+            />
+          </Form>
         </DialogBody>
         <DialogFooter>
           {__oauth_client__ === 'custom' && hasOriginalClientParams && (
@@ -222,10 +225,25 @@ const OAuthClientSettings = ({
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
           <div className="mx-1 h-4 w-px bg-divider-regular"></div>
-          <Button onClick={handleConfirm} disabled={isDisabled}>
+          <Button
+            type="submit"
+            form={formId}
+            onClick={() => {
+              submitActionRef.current = 'save'
+            }}
+            disabled={isDisabled}
+          >
             {t(($) => $['auth.saveOnly'], { ns: 'plugin' })}
           </Button>
-          <Button variant="primary" onClick={handleConfirmAndAuthorize} disabled={isDisabled}>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            onClick={() => {
+              submitActionRef.current = 'saveAndAuth'
+            }}
+            disabled={isDisabled}
+          >
             {t(($) => $['auth.saveAndAuth'], { ns: 'plugin' })}
           </Button>
         </DialogFooter>

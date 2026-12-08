@@ -2,7 +2,8 @@ import type { CredentialValue } from '@dify/contracts/api/console/workspaces/typ
 import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
 import type { PluginPayload } from '../types'
 import type { PermissionProfile } from './permission-selector'
-import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema } from '@/app/components/base/form/types'
+import type { SchemaFormValues } from '@/app/components/base/schema-form/types'
 import type { CredentialPermission } from '@/models/permission'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -15,12 +16,14 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { Form } from '@langgenius/dify-ui/form'
+import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
-import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
 import { PermissionLevel } from '@/models/permission'
 import { ReadmeEntrance } from '../../readme-panel/entrance'
 import {
@@ -63,6 +66,43 @@ type ApiKeyModalProps = ApiKeyModalCommonProps &
     | { pluginPayload?: PluginPayload; dataSource: ApiKeyModalDataSource }
   )
 
+const ApiKeyCredentialForm = ({
+  formId,
+  formSchemas,
+  editValues,
+  disabled,
+  onSubmit,
+}: {
+  formId: string
+  formSchemas: FormSchema[]
+  editValues?: Record<string, unknown>
+  disabled?: boolean
+  onSubmit: (values: SchemaFormValues) => void
+}) => {
+  const { values, handleValueChange, getSubmitValues } = useSchemaFormValues(
+    formSchemas,
+    editValues,
+  )
+
+  return (
+    <Form
+      id={formId}
+      className="space-y-4"
+      onFormSubmit={() => {
+        onSubmit(getSubmitValues({ maskPristineSecrets: true }))
+      }}
+    >
+      <SchemaFormFields
+        schemas={formSchemas}
+        values={values}
+        onValueChange={handleValueChange}
+        disabled={disabled}
+        labelClassName="h-6 mb-1"
+      />
+    </Form>
+  )
+}
+
 const ApiKeyModalContent = ({
   pluginPayload,
   dataSource,
@@ -79,6 +119,7 @@ const ApiKeyModalContent = ({
   dataSource: ApiKeyModalDataSource
 }) => {
   const { t } = useTranslation(['common', 'plugin'])
+  const formId = useId()
   const [doingAction, setDoingAction] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const doingActionRef = useRef(doingAction)
@@ -106,61 +147,52 @@ const ApiKeyModalContent = ({
       ...mergedData,
     ]
   }, [mergedData, dataSource.defaultName, t])
-  const defaultValues = formSchemas.reduce(
-    (acc, schema) => {
-      if (schema.default) acc[schema.name] = schema.default
-      return acc
+
+  const handleConfirm = useCallback(
+    async (values: SchemaFormValues) => {
+      if (doingActionRef.current) return
+
+      try {
+        const {
+          __name__,
+          __credential_id__,
+          __visibility__,
+          __partial_member_list__,
+          __created_by__,
+          ...restValues
+        } = values
+
+        handleSetDoingAction(true)
+        setSaveFailed(false)
+        const result = await dataSource.save({
+          credentials: restValues,
+          credentialId: typeof __credential_id__ === 'string' ? __credential_id__ : undefined,
+          name: typeof __name__ === 'string' ? __name__ : '',
+          visibility: permission,
+        })
+
+        if (!editValues && !__credential_id__ && result?.credentialId)
+          onCreated?.(result.credentialId)
+        onOpenChange?.(false)
+        onClose?.()
+        onUpdate?.()
+      } catch {
+        setSaveFailed(true)
+      } finally {
+        handleSetDoingAction(false)
+      }
     },
-    {} as Record<string, unknown>,
+    [
+      dataSource,
+      editValues,
+      onClose,
+      onCreated,
+      onOpenChange,
+      onUpdate,
+      handleSetDoingAction,
+      permission,
+    ],
   )
-  const formRef = useRef<FormRefObject>(null)
-  const handleConfirm = useCallback(async () => {
-    if (doingActionRef.current) return
-    const { isCheckValidated, values } = formRef.current?.getFormValues({
-      needCheckValidatedValues: true,
-      needTransformWhenSecretFieldIsPristine: true,
-    }) || { isCheckValidated: false, values: {} }
-    if (!isCheckValidated) return
-
-    try {
-      const {
-        __name__,
-        __credential_id__,
-        __visibility__,
-        __partial_member_list__,
-        __created_by__,
-        ...restValues
-      } = values
-
-      handleSetDoingAction(true)
-      setSaveFailed(false)
-      const result = await dataSource.save({
-        credentials: restValues,
-        credentialId: __credential_id__,
-        name: __name__ || '',
-        visibility: permission,
-      })
-
-      if (!editValues && !__credential_id__ && result?.credentialId)
-        onCreated?.(result.credentialId)
-      onOpenChange?.(false)
-      onClose?.()
-      onUpdate?.()
-    } catch {
-      setSaveFailed(true)
-    } finally {
-      handleSetDoingAction(false)
-    }
-  }, [
-    dataSource,
-    editValues,
-    onClose,
-    onCreated,
-    onOpenChange,
-    onUpdate,
-    handleSetDoingAction,
-    permission,
-  ])
 
   const isDisabled = disabled || isLoading || doingAction
   const handleOpenChange = useCallback(
@@ -195,11 +227,12 @@ const ApiKeyModalContent = ({
             </div>
           )}
           {!isLoading && !!mergedData.length && (
-            <AuthForm
-              ref={formRef}
+            <ApiKeyCredentialForm
+              formId={formId}
               formSchemas={formSchemas}
-              defaultValues={editValues || defaultValues}
+              editValues={editValues}
               disabled={disabled}
+              onSubmit={(values) => void handleConfirm(values)}
             />
           )}
           {!isLoading && !editValues && (
@@ -233,7 +266,7 @@ const ApiKeyModalContent = ({
           <Button onClick={() => handleOpenChange(false)} disabled={isDisabled}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
-          <Button variant="primary" onClick={handleConfirm} disabled={isDisabled}>
+          <Button type="submit" form={formId} variant="primary" disabled={isDisabled}>
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
         </DialogFooter>
