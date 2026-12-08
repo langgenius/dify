@@ -36,6 +36,7 @@ from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceSto
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
@@ -62,7 +63,7 @@ from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpReque
 from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import StringVariable
+from graphon.variables import ObjectSegment, SecretSegment, StringVariable
 from graphon.variables.input_entities import VariableEntityType
 from libs.datetime_utils import naive_utc_now
 from models import Account as _workflow_human_input_delivery_Account
@@ -86,10 +87,15 @@ from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
-from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowType
+from models.workflow import (
+    Workflow,
+    WorkflowDraftVariable,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowType,
+)
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.billing_client import billing
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
 from services.errors.workflow_service import (
@@ -100,10 +106,9 @@ from services.errors.workflow_service import (
 from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
-    _merge_environment_variable_patch,
     _rebuild_file_for_user_inputs_in_start_node,
     _rebuild_single_file,
     _setup_variable_pool,
@@ -792,7 +797,7 @@ class TestWorkflowServiceCases:
                     "services.agent.workflow_publish_service.WorkflowAgentPublishService.sync_agent_bindings_for_draft",
                     return_value={"retired-agent"},
                 ),
-                patch("services.workflow_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+                patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
             ):
                 result = workflow_service.sync_draft_workflow(
                     app_model=app,
@@ -1151,7 +1156,7 @@ class TestWorkflowServiceCases:
                     "services.agent.workflow_publish_service.WorkflowAgentPublishService.restore_agent_node_bindings_to_draft",
                     return_value={"retired-agent"},
                 ),
-                patch("services.workflow_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+                patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
             ):
                 result = workflow_service.restore_published_workflow_to_draft(
                     app_model=app,
@@ -1258,7 +1263,7 @@ class TestWorkflowServiceCases:
             app.workflow_id = current.id
             sqlite_session.commit()
 
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=app.tenant_id,
                 agent_ids=[source_agent.id],
                 account_id=account.id,
@@ -1390,46 +1395,6 @@ class TestWorkflowServiceCases:
         # ==================== Draft Workflow Variable Update Tests ====================
         # These tests verify updating draft workflow environment/conversation variables
 
-        def test_update_draft_workflow_environment_variables_updates_workflow(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_environment_variables updates draft fields."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
-            sqlite_session.add(workflow)
-            sqlite_session.commit()
-            variables = [StringVariable(id="env-id", name="region", value="us-east-1", selector=["env", "region"])]
-
-            workflow_service.update_draft_workflow_environment_variables(
-                app_model=app,
-                environment_variables=variables,
-                account=account,
-                session=sqlite_session,
-            )
-
-            assert workflow.environment_variables == variables
-            assert workflow.updated_by == account.id
-            sqlite_session.expire_all()
-            persisted_workflow = sqlite_session.get(Workflow, workflow.id)
-            assert persisted_workflow is not None
-            assert persisted_workflow.environment_variables == variables
-
-        def test_update_draft_workflow_environment_variables_raises_when_missing(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_environment_variables raises when draft missing."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-
-            with pytest.raises(ValueError, match="No draft workflow found."):
-                workflow_service.update_draft_workflow_environment_variables(
-                    app_model=app,
-                    environment_variables=[],
-                    account=account,
-                    session=sqlite_session,
-                )
-
         def test_patch_draft_workflow_environment_variables_merges_by_id(
             self, workflow_service: WorkflowService, sqlite_session: Session
         ) -> None:
@@ -1527,51 +1492,6 @@ class TestWorkflowServiceCases:
                     account=account,
                     session=sqlite_session,
                 )
-
-        def test_update_draft_workflow_conversation_variables_updates_workflow(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_conversation_variables updates draft fields."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
-            sqlite_session.add(workflow)
-            sqlite_session.commit()
-            variables = [
-                StringVariable(id="conversation-id", name="topic", value="sqlite", selector=["conversation", "topic"])
-            ]
-
-            workflow_service.update_draft_workflow_conversation_variables(
-                app_model=app,
-                conversation_variables=variables,
-                account=account,
-                session=sqlite_session,
-            )
-
-            assert workflow.conversation_variables == variables
-            assert workflow.updated_by == account.id
-            sqlite_session.expire_all()
-            persisted_workflow = sqlite_session.get(Workflow, workflow.id)
-            assert persisted_workflow is not None
-            assert persisted_workflow.conversation_variables == variables
-
-        def test_update_draft_workflow_conversation_variables_raises_when_missing(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test update_draft_workflow_conversation_variables raises when draft missing."""
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-
-            with pytest.raises(ValueError, match="No draft workflow found."):
-                workflow_service.update_draft_workflow_conversation_variables(
-                    app_model=app,
-                    conversation_variables=[],
-                    account=account,
-                    session=sqlite_session,
-                )
-
-        # ==================== Publish Workflow Tests ====================
-        # These tests verify creating published versions from draft workflows
 
         def test_publish_rejects_incomplete_end_user_auth_before_creating_version(
             self, workflow_service: WorkflowService, sqlite_session: Session
@@ -4097,6 +4017,77 @@ class TestWorkflowServiceCases:
                     mock_pool_cls.return_value, mock_build_bootstrap_variables.return_value
                 )
 
+        @pytest.mark.parametrize("grouped", [False, True], ids=["secret-output", "secret-inside-object"])
+        def test_single_step_rerun_preserves_secret_type_for_top_level_outputs(
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            sqlite_session: Session,
+            grouped: bool,
+        ) -> None:
+            app = make_app(mode=AppMode.WORKFLOW)
+            account = make_account()
+            selectors = [["loop", "credential"]]
+            aggregate = {
+                "type": BuiltinNodeTypes.VARIABLE_AGGREGATOR,
+                "title": "Credential",
+                "output_type": "string",
+                "variables": selectors,
+                "advanced_settings": {
+                    "group_enabled": grouped,
+                    "groups": [{"group_name": "output", "output_type": "string", "variables": selectors}],
+                },
+            }
+            workflow = make_workflow(graph={"nodes": [{"id": "aggregate", "data": aggregate}], "edges": []})
+            credential = SecretSegment(value="example-credential-123456")
+            source = WorkflowDraftVariable.new_node_variable(
+                app_id=app.id,
+                user_id=account.id,
+                node_id="loop",
+                name="credential",
+                value=credential,
+                node_execution_id=str(uuid4()),
+            )
+            edited = WorkflowDraftVariable.new_node_variable(
+                app_id=app.id,
+                user_id=account.id,
+                node_id="aggregate",
+                name="output",
+                value=SecretSegment(value="temporary-debug-value"),
+                node_execution_id=str(uuid4()),
+            )
+            edited.last_edited_at = naive_utc_now()
+            sqlite_session.add_all([source, edited])
+            sqlite_session.commit()
+
+            flask_app = Flask(__name__)
+            flask_app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
+            db.init_app(flask_app)
+            with (
+                flask_app.app_context(),
+                patch("services.workflow_service.enqueue_draft_node_execution_trace") as trace,
+            ):
+                execution = service.run_draft_workflow_node(
+                    app_model=app,
+                    draft_workflow=workflow,
+                    node_id="aggregate",
+                    user_inputs={},
+                    account=account,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
+
+            sqlite_session.expunge_all()
+            saved = sqlite_session.get(WorkflowDraftVariable, edited.id)
+            assert saved is not None
+            masked_group = {"output": credential.log}
+            expected_draft = ObjectSegment(value=masked_group) if grouped else credential
+            assert saved.get_value(session=sqlite_session) == expected_draft
+            assert saved.node_execution_id == execution.id
+            assert not saved.edited
+            assert execution.outputs_dict == {"output": masked_group if grouped else credential.log}
+            assert credential.value not in json.dumps(execution.outputs_dict)
+            assert trace.call_args.kwargs["outputs"] == execution.outputs_dict
+
         @pytest.mark.parametrize(
             "repository_type",
             [
@@ -4601,17 +4592,6 @@ class TestWorkflowServiceCases:
                 assert node.title == "Human Input"
                 assert node.node_data is node_data
                 assert node.variable_pool is variable_pool
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        "upsert",
-        [_env("new-id", "TAKEN"), _env("other-id", "TAKEN")],
-        ids=["new id reuses a name", "rename onto another variable's name"],
-    )
-    def test_environment_patch_rejects_a_name_another_id_uses(upsert: StringVariable) -> None:
-        current = [_env("taken-id", "TAKEN"), _env("other-id", "OTHER")]
-        with pytest.raises(ValueError, match="Environment variable names must be unique"):
-            _merge_environment_variable_patch(current, [upsert], [])
 
 
 """Tests for human-input delivery with a persisted draft workflow."""

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { Plugin, PluginStatus } from '@/app/components/plugins/types'
 import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
@@ -20,7 +19,7 @@ type ErrorPluginItemProps = {
   onClear: () => void
 }
 
-const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, language, onClear }) => {
+const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginItemProps) => {
   const { t } = useTranslation(['plugin'])
   const source = plugin.source
   const [showInstallModal, setShowInstallModal] = useState(false)

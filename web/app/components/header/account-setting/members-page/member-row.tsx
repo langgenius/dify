@@ -70,6 +70,7 @@ export const MemberRow = ({
               <DialogTrigger
                 ref={detailsTriggerRef}
                 payload={member}
+                // oxlint-disable-next-line shadcn/no-restyle -- The enclosing table row paints the row-wide focus outline via :has(:focus-visible).
                 className="max-w-full text-start wrap-break-word focus-visible:outline-none"
               >
                 {member.name}

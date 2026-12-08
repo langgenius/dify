@@ -1,6 +1,9 @@
 import type { CustomModel } from '../../../declarations'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createTestQueryClient } from '@/test/query-client'
 import { ModelTypeEnum } from '../../../declarations'
 import { useAuthService, useGetCredential } from '../use-auth-service'
 
@@ -27,31 +30,21 @@ vi.mock('@/service/console', async (importOriginal) => {
         mocks.providerCredentialOptions,
       'workspaces.current.modelProviders.byProvider.models.credentials.get':
         mocks.modelCredentialOptions,
+      'workspaces.current.modelProviders.byProvider.credentials.post': mocks.addProviderCredential,
+      'workspaces.current.modelProviders.byProvider.credentials.put': mocks.editProviderCredential,
+      'workspaces.current.modelProviders.byProvider.credentials.delete':
+        mocks.deleteProviderCredential,
+      'workspaces.current.modelProviders.byProvider.credentials.switch.post':
+        mocks.switchProviderCredential,
+      'workspaces.current.modelProviders.byProvider.models.credentials.post':
+        mocks.addModelCredential,
+      'workspaces.current.modelProviders.byProvider.models.credentials.put':
+        mocks.editModelCredential,
+      'workspaces.current.modelProviders.byProvider.models.credentials.delete':
+        mocks.deleteModelCredential,
+      'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
+        mocks.switchModelCredential,
     }),
-    consoleClient: {
-      workspaces: {
-        current: {
-          modelProviders: {
-            byProvider: {
-              credentials: {
-                post: mocks.addProviderCredential,
-                put: mocks.editProviderCredential,
-                delete: mocks.deleteProviderCredential,
-                switch: { post: mocks.switchProviderCredential },
-              },
-              models: {
-                credentials: {
-                  post: mocks.addModelCredential,
-                  put: mocks.editModelCredential,
-                  delete: mocks.deleteModelCredential,
-                  switch: { post: mocks.switchModelCredential },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
   }
 })
 
@@ -159,5 +152,25 @@ describe('useAuthService hooks', () => {
     // The model credential delete endpoint takes its fields as query parameters.
     expect(mocks.deleteModelCredential).toHaveBeenCalledWith({ params, query: ref })
     expect(mocks.switchModelCredential).toHaveBeenCalledWith({ params, body: ref })
+  })
+
+  it('should refresh the model provider domain after a credential write', async () => {
+    queryClient = createTestQueryClient(undefined, { invalidation: createMutationInvalidation() })
+    const providers = consoleQuery.workspaces.current.modelProviders.get.queryKey({ input: {} })
+    const modelList = consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+      input: { params: { model_type: ModelTypeEnum.textGeneration } },
+    })
+    for (const key of [providers, modelList]) queryClient.setQueryData(key, { data: [] })
+    const { result } = renderHook(() => useAuthService('openai'), { wrapper })
+
+    await act(async () => {
+      await (result.current.getAddCredentialService(false) as CredentialService)({
+        name: 'Main',
+        credentials: { key: 'v' },
+      })
+    })
+
+    expect(queryClient.getQueryState(providers)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(modelList)?.isInvalidated).toBe(false)
   })
 })

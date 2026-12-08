@@ -1,7 +1,6 @@
 'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiStickyNoteAddLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { AppCategories } from './constants'
 
@@ -44,7 +43,7 @@ export default function Sidebar({ current, categories, onClick, onCreateFromBlan
             className="flex w-full items-center gap-1 border-none bg-transparent px-3 py-1 text-start text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={onCreateFromBlank}
           >
-            <RiStickyNoteAddLine className="size-3.5" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-sticky-note-add-line size-3.5" />
             <span className="system-xs-regular">
               {t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
             </span>

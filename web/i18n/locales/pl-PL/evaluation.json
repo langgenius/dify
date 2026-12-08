@@ -171,7 +171,11 @@
   "results.status.passed": "Zaliczone",
   "results.title": "Szczegóły testu",
   "title": "Ewaluacja",
-  "unavailableUntilPublished": "Najpierw opublikuj, aby skonfigurować ocenę.",
+  "unpublishedPreview.apps.description": "Ewaluacja działa tylko na opublikowanych przepływach pracy.",
+  "unpublishedPreview.apps.title": "Opublikuj przepływ pracy przed skonfigurowaniem ewaluacji.",
+  "unpublishedPreview.goToOrchestrate": "Przejdź do orkiestracji",
+  "unpublishedPreview.snippets.description": "Ewaluacja działa tylko na opublikowanych fragmentach.",
+  "unpublishedPreview.snippets.title": "Opublikuj fragment przed skonfigurowaniem ewaluacji.",
   "upgradePreview.description": "Uruchamiaj testy wsadowe z wieloma metrykami, aby oceniać i poprawiać wydajność.",
   "upgradePreview.title": "Przejdź na wyższy plan, aby oceniać swoje aplikacje, bazy wiedzy i agentów"
 }

@@ -3,6 +3,7 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { DEFAULT_ITER_TIMES } from '@/app/components/workflow/constants'
+import { finishNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 
@@ -19,14 +20,7 @@ export const useWorkflowNodeIterationFinished = () => {
       const nodes = getNodes()
       setWorkflowRunningData(
         produce(workflowRunningData!, (draft) => {
-          const currentIndex = draft.tracing!.findIndex((item) => item.id === data.id)
-
-          if (currentIndex > -1) {
-            draft.tracing![currentIndex] = {
-              ...draft.tracing![currentIndex],
-              ...data,
-            }
-          }
+          finishNodeTrace(draft.tracing!, data)
         }),
       )
       setIterTimes(DEFAULT_ITER_TIMES)

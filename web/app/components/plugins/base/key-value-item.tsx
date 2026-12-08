@@ -6,13 +6,13 @@ import copy from 'copy-to-clipboard'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   label: string
   labelWidthClassName?: string
   value: string
   maskedValue?: string
   valueMaxWidthClassName?: string
-}>
+}
 
 function KeyValueItem({
   label,

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { InputValueTypes, Task, TextGenerationRunControl } from './types'
 import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'
@@ -50,7 +49,7 @@ type TextGenerationResultPanelProps = {
   visionConfig: VisionSettings
 }
 
-const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
+const TextGenerationResultPanel = ({
   runSnapshot,
   onTaskStart,
   connectionsReady = true,
@@ -84,7 +83,7 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
   siteInfo,
   textToSpeechEnabled,
   visionConfig,
-}) => {
+}: TextGenerationResultPanelProps) => {
   const { t } = useTranslation(['share'])
 
   const renderResult = (task?: Task) => (

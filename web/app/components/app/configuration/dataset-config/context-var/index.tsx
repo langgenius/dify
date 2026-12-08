@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
 import type { Props } from './var-picker'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarPicker from './var-picker'
 
-const ContextVar: FC<Props> = (props) => {
-  const titleId = React.useId()
+const ContextVar = (props: Props) => {
+  const titleId = useId()
 
   const { t } = useTranslation(['appDebug'])
   const { value, options } = props
@@ -46,4 +45,4 @@ const ContextVar: FC<Props> = (props) => {
   )
 }
 
-export default React.memo(ContextVar)
+export default memo(ContextVar)

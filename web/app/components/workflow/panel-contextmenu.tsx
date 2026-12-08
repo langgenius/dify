@@ -95,7 +95,7 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
         {canEditWorkflow && (
           <AddBlock
             renderTrigger={addBlockTrigger}
-            // The menu row owns the focus treatment, so the trigger adds no ring.
+            // oxlint-disable-next-line shadcn/no-restyle -- The menu row owns the focus treatment, so the trigger adds no outline.
             triggerClassName="focus-visible:outline-none"
             onClose={(details) => {
               if (details?.reason !== 'outside-press') onClose()

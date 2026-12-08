@@ -42,7 +42,7 @@ it('lets callers place TextLink and set its type but not restyle it', () => {
       import { TextLink } from '@/app/components/base/text-link'
       const examples = <>
         <TextLink href="/a" className="ms-1 inline-flex shrink-0 items-center gap-1 system-xs-medium" />
-        <TextLink href="/b" className="text-text-secondary underline no-underline underline-offset-4 decoration-2 focus-visible:ring-1 rounded-md" />
+        <TextLink href="/b" className="text-text-secondary underline no-underline underline-offset-4 decoration-2 focus-visible:outline-1 focus-visible:ring-1 rounded-md" />
       </>
     `),
   ).toEqual([
@@ -51,6 +51,7 @@ it('lets callers place TextLink and set its type but not restyle it', () => {
     'no-underline',
     'underline-offset-4',
     'decoration-2',
+    'focus-visible:outline-1',
     'focus-visible:ring-1',
     'rounded-md',
   ])

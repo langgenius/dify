@@ -1,12 +1,11 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { KnowledgeRetrievalNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import AppIcon from '@/app/components/base/app-icon'
 import { useDatasetsDetailStore } from '../../datasets-detail-store/store'
 
-const Node: FC<NodeProps<KnowledgeRetrievalNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<KnowledgeRetrievalNodeType>) => {
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
   const selectedDatasets = (data.dataset_ids ?? []).reduce<
     DatasetDetailWithPartialMembersResponse[]
@@ -42,4 +41,4 @@ const Node: FC<NodeProps<KnowledgeRetrievalNodeType>> = ({ data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

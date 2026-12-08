@@ -3,6 +3,7 @@
 import type { DocumentDisplayStatus } from './model'
 import type { LogicalDocument } from './models'
 import type { DocumentFilter } from './query-state'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -115,10 +116,7 @@ function DocumentStatus({
           <button
             type="button"
             aria-label={`${statusLabel}: ${failureReason}`}
-            className={cn(
-              className,
-              'rounded-sm text-start outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-            )}
+            className={cn(className, 'rounded-sm text-start')}
           >
             {content}
           </button>
@@ -244,11 +242,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
         >
           {document.title}
         </Link>
-        {revision !== undefined && (
-          <span className="flex min-h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-regular px-1 system-2xs-medium text-text-tertiary">
-            v{revision}
-          </span>
-        )}
+        {revision !== undefined && <Badge size="xs">v{revision}</Badge>}
       </div>
     </td>
   )

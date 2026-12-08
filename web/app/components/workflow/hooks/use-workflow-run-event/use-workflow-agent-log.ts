@@ -30,7 +30,9 @@ const agentLogItemFromStream = (data: AgentLogStreamData): AgentLogItem => ({
 export function recordAgentTraceLog(tracing: NodeTracing[] | undefined, data: AgentLogStreamData) {
   if (!tracing || isWorkflowAgentToolLog(data)) return
 
-  const traceIndex = tracing.findIndex((node) => node.node_id === data.node_id)
+  const traceIndex = tracing.findIndex(
+    (node) => (node.node_execution_id ?? node.id) === data.node_execution_id,
+  )
   const trace = tracing[traceIndex]
   if (!trace) return
 

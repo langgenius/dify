@@ -8,9 +8,9 @@ import * as React from 'react'
 import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Field, FieldError, FieldLabel } from '../../field'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   NumberField,
   NumberFieldControls,
@@ -187,7 +187,7 @@ describe('NumberField wrapper', () => {
   })
 })
 
-describe('Invalid focus colors', () => {
+describe('NumberField invalid focus colors', () => {
   it.each(['light', 'dark'])(
     'preserves error colors through keyboard and pointer focus in %s',
     async (theme) => {

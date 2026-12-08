@@ -79,6 +79,20 @@ async function setup() {
   return { trigger }
 }
 
+it('opens the connection guide from the endpoint help', async () => {
+  await setup()
+  const topic = dialog().getByRole('button', { name: 'A2A endpoint', exact: true })
+  await topic.click()
+  const help = page.getByRole('dialog', { name: 'A2A endpoint', exact: true })
+  await expect.element(help).toMatchTextContent(agentRoster['external.connection.endpointHint'])
+  await expect
+    .element(help.getByRole('link', { name: /^Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/external-agents#connect',
+    )
+})
+
 async function reachDetails() {
   await endpoint().fill('https://agents.example.test/contract')
   await verify().click()

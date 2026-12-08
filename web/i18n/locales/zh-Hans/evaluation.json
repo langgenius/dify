@@ -169,7 +169,11 @@
   "results.status.passed": "通过",
   "results.title": "测试详情",
   "title": "评测",
-  "unavailableUntilPublished": "请先发布，再配置评测。",
+  "unpublishedPreview.apps.description": "评测仅针对已发布的工作流运行。",
+  "unpublishedPreview.apps.title": "请先发布工作流，再配置评测。",
+  "unpublishedPreview.goToOrchestrate": "前往编排",
+  "unpublishedPreview.snippets.description": "评测仅针对已发布的 Snippet 运行。",
+  "unpublishedPreview.snippets.title": "请先发布 Snippet，再配置评测。",
   "upgradePreview.description": "使用多个指标运行批量测试，评估并提升性能。",
   "upgradePreview.title": "升级后即可评测你的应用、知识库和 Agent"
 }

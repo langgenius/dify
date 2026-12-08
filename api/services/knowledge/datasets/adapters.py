@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.helper.name_generator import generate_incremental_name
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from enums import CloudPlan
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -27,7 +26,7 @@ from repositories.knowledge.dataset_read_repository import (
     list_visible_datasets,
     list_visible_datasets_by_ids,
 )
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, _get_dataset
+from repositories.knowledge.dataset_repository import _get_dataset
 from repositories.knowledge.document_query_repository import (
     get_document_segment_counts,
     get_error_documents,
@@ -102,13 +101,11 @@ class SQLAlchemyDatasetOperations:
         tags: TagTargetQuery,
         app_queries: RelatedApps,
         members: MemberService,
-        datasets: SQLAlchemyDatasetRepository,
     ) -> None:
         self._sessions = session_factory
         self._tags = tags
         self._app_queries = app_queries
         self._members_service = members
-        self._datasets = datasets
 
     def visibility(self, context: RequestContext) -> DatasetVisibility:
         permissions = self._members_service.permissions(context.active_workspace_id, context.account_id)
@@ -315,9 +312,6 @@ class SQLAlchemyDatasetOperations:
             if dataset.permission == DatasetPermissionEnum.PARTIAL_TEAM:
                 result["partial_member_list"] = self._members(session, ref)
             return _normalize_provider(result)
-
-    def next_rag_pipeline_dataset_name(self, tenant_id: str) -> str:
-        return generate_incremental_name(self._datasets.list_names(tenant_id), "Untitled")
 
     def is_in_use(self, ref: DatasetRef) -> bool:
         with self._sessions() as session:

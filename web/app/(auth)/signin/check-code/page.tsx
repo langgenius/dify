@@ -21,9 +21,9 @@ import { encryptVerificationCode } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
-import Turnstile from '../components/turnstile'
-import { isEndUserSignIn } from '../utils/end-user-login'
-import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
+import Turnstile from '../_components/turnstile'
+import { isEndUserSignIn } from '../_utils/end-user-login'
+import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
 
 type CheckCodeFormValues = {
   code: string

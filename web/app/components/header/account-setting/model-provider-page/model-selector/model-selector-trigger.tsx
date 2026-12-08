@@ -1,5 +1,6 @@
 import type { Ref } from 'react'
 import type { ModelSelectorModel, ModelSelectorProvider, ModelSelectorValue } from './types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -105,7 +106,6 @@ function ModelSelectorTrigger({
     : tooltipI18nKey
       ? t(($) => $[tooltipI18nKey], { ns: 'modelProvider' })
       : statusLabel
-  const isCreditsExhausted = status === 'credits-exhausted'
   const shouldShowModelMeta = showModelMeta && status === 'active' && isModelCompatible
   const triggerTooltipLabel =
     isDeprecated && !isStatusUnavailable && showDeprecatedWarnIcon
@@ -145,7 +145,6 @@ function ModelSelectorTrigger({
                 className={cn(
                   'group/model-selector-trigger flex w-full min-w-0 items-center border-0 bg-components-input-bg-normal text-start text-components-input-text-filled transition-colors',
                   'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
-                  'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled motion-reduce:transition-none',
                   'data-[size=small]:h-6 data-[size=small]:gap-px data-[size=small]:rounded-md data-[size=small]:p-0.5',
                   'data-[size=medium]:h-8 data-[size=medium]:gap-0.5 data-[size=medium]:rounded-lg data-[size=medium]:p-1',
@@ -234,34 +233,31 @@ function ModelSelectorTrigger({
                   !isDisabled &&
                   !isStatusUnavailable &&
                   ((!isActive && statusI18nKey) || !isModelCompatible) && (
-                    <span
+                    <Badge
+                      tone="warning"
+                      size="md"
                       className={cn(
-                        'flex shrink-0 items-center gap-0.75 rounded-md border border-text-warning px-1.25 py-0.5',
                         showClear &&
                           'group-focus-within/model-selector-clearable:hidden group-focus-within/model-selector-trigger:hidden group-hover/model-selector-clearable:hidden group-hover/model-selector-trigger:hidden',
-                        isCreditsExhausted && 'min-w-5 justify-center bg-components-badge-bg-dimm',
                       )}
                     >
-                      <span aria-hidden className="i-ri-alert-fill size-3 text-text-warning" />
-                      <span className="system-xs-medium whitespace-nowrap text-text-warning">
-                        {statusLabel}
-                      </span>
-                    </span>
+                      <span aria-hidden className="i-ri-alert-fill size-3" />
+                      {statusLabel}
+                    </Badge>
                   )}
 
                 {isDeprecated && !isStatusUnavailable && showDeprecatedWarnIcon && (
-                  <span
+                  <Badge
+                    tone="warning"
+                    size="md"
                     className={cn(
-                      'flex shrink-0 items-center gap-0.75 rounded-md border border-text-warning bg-components-badge-bg-dimm px-1.25 py-0.5',
                       showClear &&
                         'group-focus-within/model-selector-clearable:hidden group-focus-within/model-selector-trigger:hidden group-hover/model-selector-clearable:hidden group-hover/model-selector-trigger:hidden',
                     )}
                   >
-                    <span aria-hidden className="i-ri-alert-fill size-3 text-text-warning" />
-                    <span className="system-xs-medium whitespace-nowrap text-text-warning">
-                      {statusLabel}
-                    </span>
-                  </span>
+                    <span aria-hidden className="i-ri-alert-fill size-3" />
+                    {statusLabel}
+                  </Badge>
                 )}
               </span>
             </span>

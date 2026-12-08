@@ -1,12 +1,16 @@
 import type { ExternalAgentOverview } from '../model'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
@@ -20,7 +24,9 @@ export type ExternalAgentConnectionProps = {
 
 export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
   const { overview } = props
-  const { t, i18n } = useTranslation(['agentRoster'])
+  const { t, i18n } = useTranslation(['agentRoster', 'common'])
+  const docLink = useDocLink({ product: 'self-host' })
+  const viewDocs = t(($) => $['userProfile.helpCenter'], { ns: 'common' })
   const canManage = useAtomValue(isCurrentWorkspaceManagerAtom)
   const verificationId = useId()
   const tracingId = useId()
@@ -53,7 +59,22 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
           <h2 className="system-sm-semibold text-text-primary">
             {t(($) => $['external.overview.connection'])}
           </h2>
-          <span aria-hidden className="i-ri-book-open-line size-3.5 text-text-tertiary" />
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <a
+                  href={docLink('/use-dify/build/new-agent/external-agents#connect')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={viewDocs}
+                  className={iconButtonVariants({ size: 'xs' })}
+                >
+                  <span aria-hidden className="i-ri-book-open-line size-3.5" />
+                </a>
+              }
+            />
+            <TooltipContent side="bottom">{viewDocs}</TooltipContent>
+          </Tooltip>
           <div className="ms-auto">
             {!props.readOnly && canManage && <EditExternalAgentConnection overview={overview} />}
           </div>
@@ -137,7 +158,13 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
           <Infotip>
             <InfotipTrigger aria-labelledby={tracingId} />
             <InfotipContent aria-labelledby={tracingId}>
-              {t(($) => $['external.overview.tracingHint'])}
+              {t(($) => $['external.overview.tracingHint'])}{' '}
+              <TextLink
+                href={docLink('/use-dify/build/new-agent/external-agents#internal-tracing')}
+                target="_blank"
+              >
+                {t(($) => $['operation.learnMore'], { ns: 'common' })}
+              </TextLink>
             </InfotipContent>
           </Infotip>
           {props.readOnly ? (
