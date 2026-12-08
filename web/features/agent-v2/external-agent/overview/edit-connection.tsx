@@ -8,6 +8,7 @@ import type {
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { ExternalConnectionSettings } from '../../roster/components/external-connection-verification'
+import type { ExternalAgentVerificationAction } from '../connection-analytics'
 import type { ExternalAgentOverview } from '../model'
 import type { ExternalConnectionComparisonSnapshot } from './edit-connection-snapshot'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -49,6 +50,7 @@ import {
   useExternalConnectionIdentity,
   useExternalConnectionVerification,
 } from '../../roster/components/external-connection-verification'
+import { useExternalAgentConnectionAnalytics } from '../connection-analytics'
 import { toExternalAgentOverview } from '../model'
 import { ExternalAgentRequestState } from '../request-state'
 import { EditConnectionConflict } from './edit-connection-conflict'
@@ -79,6 +81,7 @@ export function EditExternalAgentConnection({ overview }: { overview: ExternalAg
 
 function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview }) {
   const { t } = useTranslation(['agentRoster', 'common'])
+  const analytics = useExternalAgentConnectionAnalytics('edit')
   const dialogActionsRef = useRef<DialogActions>(null)
   const endpointRef = useRef<HTMLInputElement>(null)
   const sessionRef = useRef<{ pending: boolean }>(null)
@@ -96,7 +99,8 @@ function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview })
     save.mutate(
       { params: { agent_id: overview.asset.id }, body: attempt.body },
       {
-        onSuccess: () => {
+        onSuccess: (operation) => {
+          analytics.trackSaved(operation.resource_id)
           dialogActionsRef.current?.close()
           setRecovery(undefined)
         },
@@ -128,8 +132,11 @@ function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview })
           !open &&
           (save.isPending || sessionRef.current?.pending) &&
           details.reason !== 'imperative-action'
-        )
+        ) {
           details.cancel()
+          return
+        }
+        analytics.trackOpenChange(open, Boolean(recovery))
       }}
       onOpenChangeComplete={(open) => {
         if (!open) save.reset()
@@ -147,6 +154,7 @@ function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview })
           saving={save.isPending}
           recovery={recovery}
           onSave={submit}
+          onVerification={analytics.trackVerification}
           onDiscard={discardRecovery}
         />
       </DialogContent>
@@ -161,6 +169,7 @@ function EditConnectionSession({
   saving,
   recovery,
   onSave,
+  onVerification,
   onDiscard,
 }: {
   overview: ExternalAgentOverview
@@ -169,6 +178,7 @@ function EditConnectionSession({
   saving: boolean
   recovery: EditRecovery | undefined
   onSave: (attempt: EditRecovery, onRejected: (failure: unknown) => void) => void
+  onVerification: (action: ExternalAgentVerificationAction) => void
   onDiscard: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
@@ -195,6 +205,7 @@ function EditConnectionSession({
   )
   const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
   const verification = useExternalConnectionVerification(
+    onVerification,
     {
       agentId: overview.asset.id,
       revisionId: base?.connectionRevisionId ?? overview.connectionRevisionId,

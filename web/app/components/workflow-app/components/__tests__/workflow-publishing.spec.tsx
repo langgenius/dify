@@ -6,6 +6,7 @@ import { ORPCError } from '@orpc/client'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
@@ -56,6 +57,10 @@ const api = vi.hoisted(() => ({
   published:
     vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.publish.get>(),
 }))
+
+// boundary: observe successful publications at the Amplitude integration.
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
+
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useParams: () => ({ appId: 'app-1' }),
@@ -96,9 +101,12 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
+const publishReceipt = { result: 'success', created_at: 1704067200 }
+
 beforeEach(() => {
+  vi.mocked(trackEvent).mockClear()
   api.save.mockReset().mockResolvedValue({ result: 'success', hash: 'saved-hash', updated_at: 2 })
-  api.publish.mockReset().mockResolvedValue({ result: 'success', created_at: 1704067200 })
+  api.publish.mockReset().mockResolvedValue(publishReceipt)
   api.published.mockReset().mockResolvedValue(createWorkflowResponseFixture())
   api.app.mockReset()
   api.createTool.mockReset().mockResolvedValue({ result: 'success' })
@@ -347,11 +355,85 @@ it('waits for the current graph to save before publishing and updates the public
     params: { app_id: 'app-1' },
     body: { marked_name: '', marked_comment: '' },
   })
+  expect(trackEvent).toHaveBeenCalledWith('app_published_time', {
+    action_mode: 'app',
+    app_id: 'app-1',
+    app_name: 'Workflow app',
+    app_mode: 'workflow',
+    has_external_agent: false,
+  })
   expect(store.getState()).toMatchObject({
     publishedAt: 1704067200000,
     lastPublishedHasUserInput: true,
   })
 })
+
+it.each([
+  {
+    description: 'a bound node in the new snapshot',
+    bindingEpoch: 'binding-1',
+    refreshed: true,
+    expected: true,
+  },
+  {
+    description: 'a node without a persisted binding',
+    bindingEpoch: null,
+    refreshed: true,
+    expected: false,
+  },
+  {
+    description: 'a bound node only in the previous snapshot',
+    bindingEpoch: 'binding-1',
+    refreshed: false,
+    expected: false,
+  },
+])(
+  'tracks the Chatflow publication with $description',
+  async ({ bindingEpoch, refreshed, expected }) => {
+    const snapshot = createWorkflowResponseFixture({
+      created_at: publishReceipt.created_at,
+      graph: {
+        edges: [],
+        nodes: [
+          {
+            id: 'external-1',
+            data: {
+              type: BlockEnum.Agent,
+              version: '2',
+              agent_node_kind: 'external_a2a',
+              agent_binding: {
+                binding_type: 'roster_agent',
+                agent_id: 'agent-1',
+                binding_epoch: bindingEpoch,
+              },
+            },
+          },
+        ],
+      },
+    })
+    if (refreshed) {
+      api.publish.mockImplementationOnce(async () => {
+        api.published.mockResolvedValue({ ...snapshot, id: 'workflow-new' })
+        return publishReceipt
+      })
+    } else {
+      api.published.mockResolvedValue(snapshot)
+    }
+
+    const user = userEvent.setup()
+    renderEditor({ mode: 'advanced-chat' })
+    await user.click(await openPublisher(user))
+    await waitFor(() =>
+      expect(trackEvent).toHaveBeenCalledWith('app_published_time', {
+        action_mode: 'app',
+        app_id: 'app-1',
+        app_name: 'Workflow app',
+        app_mode: 'chatflow',
+        has_external_agent: expected,
+      }),
+    )
+  },
+)
 
 it('keeps publishing available for retry when saving the draft fails', async () => {
   const user = userEvent.setup()
@@ -435,8 +517,7 @@ it('shows the server advisory instead of a success toast after publishing', asyn
   const warning = vi.spyOn(toast, 'warning')
   const success = vi.spyOn(toast, 'success')
   api.publish.mockResolvedValueOnce({
-    result: 'success',
-    created_at: 1704067200,
+    ...publishReceipt,
     warning: '"Answer" ← "Producer"',
   })
   renderEditor()

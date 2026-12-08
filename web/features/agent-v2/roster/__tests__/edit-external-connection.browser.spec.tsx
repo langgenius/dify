@@ -1,5 +1,7 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { createExternalAgentReferences } from '@/test/console/external-agents'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { apiError } from '@/test/fake-api'
 import {
@@ -13,7 +15,13 @@ import { createExternalOperation, createExternalVerification } from './external-
 
 vi.unmock('react-i18next')
 
+// boundary: observe events at the Amplitude integration.
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
+
+beforeEach(() => vi.mocked(trackEvent).mockClear())
+
 const { requests, server, setup } = createEditConnectionFixture()
+const workspace = { workspace_id: TEST_WORKSPACE_ID, workspace_plan: 'team', mode: 'edit' }
 
 it('keeps the endpoint guide available for an existing connection', async () => {
   await setup()
@@ -129,6 +137,18 @@ it('keeps a saved Bearer credential without sending a mask and saves the verifie
       idempotency_key: expect.any(String),
     },
   })
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+    [
+      'external_agent_connect',
+      {
+        ...workspace,
+        action: 'saved',
+        external_agent_id: server.detail.asset.id,
+      },
+    ],
+  ])
 })
 
 it('keeps verified settings editable, invalidates their proof, and saves the refreshed proof on Enter', async () => {
@@ -195,6 +215,13 @@ it('shows a fixed save failure title and keeps the draft after a generic server 
   await expect.element(dialog().getByRole('alert')).toMatchTextContent('Bad Request')
   await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
   await expect.element(verify()).toBeEnabled()
+  await dialog().getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+    ['external_agent_connect', { ...workspace, action: 'abandoned', has_verified: true }],
+  ])
 })
 
 it('shows the referenced apps in the verified connection review before saving', async () => {

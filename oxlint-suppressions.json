@@ -3794,11 +3794,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow-app/components/workflow-header/features-trigger.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow-app/hooks/__tests__/use-DSL.spec.ts": {
     "react/hooks": {
       "count": 1
@@ -5829,11 +5824,6 @@
   },
   "web/features/agent-v2/external-agent/overview/agent-skills.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/external-agent/overview/test-run/use-test-run.ts": {
-    "react/exhaustive-effect-dependencies": {
       "count": 1
     }
   },
