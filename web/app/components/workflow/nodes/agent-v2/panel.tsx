@@ -30,6 +30,7 @@ import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/work
 import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import { consoleQuery } from '@/service/console'
 import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
+import { ErrorHandleTypeEnum } from '../_base/components/error-handle/types'
 import useNodeCrud from '../_base/hooks/use-node-crud'
 import { AgentOutputRoutes } from './components/agent-output-routes'
 import { AgentOutputVariables } from './components/agent-output-variables'
@@ -248,6 +249,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           id,
           data: {
             ...external,
+            error_strategy: ErrorHandleTypeEnum.failBranch,
             agent_task: current.agent_task ?? '',
             agent_output_routes: undefined,
             _targetBranches: [],

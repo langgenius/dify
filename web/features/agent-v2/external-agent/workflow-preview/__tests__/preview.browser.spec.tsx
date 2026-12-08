@@ -155,8 +155,10 @@ it('starts with an empty task and retains edits when closing and reopening the n
     .toBeVisible()
 })
 
-it('retains the wait limit and error strategy through panel reopening', async () => {
+it('defaults to None and retains edited error handling and wait limit settings', async () => {
   const { panel } = await setup()
+  const errorHandling = panel.getByRole('button', { name: 'None', exact: true })
+  await expect.element(errorHandling).toBeVisible()
   const enabled = panel.getByRole('switch', { name: 'External agent wait limit', exact: true })
   const minutes = panel.getByRole('textbox', { name: 'Wait limit', exact: true })
   await expect.element(enabled).toBeChecked()
@@ -170,15 +172,15 @@ it('retains the wait limit and error strategy through panel reopening', async ()
   await expect.element(enabled).not.toBeChecked()
   await enabled.click()
   await expect.element(minutes).toHaveValue('25')
-  const errorHandling = panel.getByRole('button', { name: 'Fail Branch', exact: true })
-  await expect.element(errorHandling).toBeVisible()
   await errorHandling.click()
-  await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Fail Branch/ }).click()
   const reopened = await closeAndReopen(panel)
   await expect
     .element(reopened.getByRole('textbox', { name: 'Wait limit', exact: true }))
     .toHaveValue('25')
-  await expect.element(reopened.getByRole('button', { name: 'None', exact: true })).toBeVisible()
+  await expect
+    .element(reopened.getByRole('button', { name: 'Fail Branch', exact: true }))
+    .toBeVisible()
   await expect
     .element(reopened.getByRole('combobox', { name: 'On timeout', exact: true }))
     .toMatchTextContent('End waiting')

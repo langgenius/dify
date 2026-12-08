@@ -391,7 +391,11 @@ it('keeps the external agent and its settings when inline creation fails', async
   const originalOutputs = [{ name: 'external_summary', type: 'string' as const, required: false }]
   const { panel } = await setup({
     graph: createExternalAgentWorkflowGraph({
-      nodeData: { agent_task: 'Keep this task', agent_declared_outputs: originalOutputs },
+      nodeData: {
+        agent_task: 'Keep this task',
+        agent_declared_outputs: originalOutputs,
+        error_strategy: 'fail-branch',
+      },
     }),
   })
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
