@@ -71,8 +71,8 @@ from core.workflow.system_variables import default_system_variables
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from extensions.storage.storage_type import StorageType
 from graphon.engine import Engine
+from graphon.engine.command import PauseCommand
 from graphon.engine.layer import Layer
-from graphon.engine.ready_queue import StartTask
 from graphon.engine_events import (
     EngineEvent,
     GraphRunAbortedEvent,
@@ -1493,13 +1493,25 @@ def _save_form(session: Session, *, status: HumanInputFormStatus) -> HumanInputF
 def _make_paused_workflow(
     runner: WorkflowBasedAppRunner, forms: list[HumanInputForm], *, human_input_form: HumanInputForm | None = None
 ) -> WorkflowEntry:
+    """Run to a real pause before arranging the supplied form-completion cases.
+
+    The initial execution advances the response filter together with the runtime.
+    A successor keeps resumable node work even if Start finishes before the pause
+    command is consumed. The drained entry retains both states for resumption.
+    """
     state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=perf_counter())
     state.variable_pool.add(("sys", "workflow_run_id"), "run-1")
     state.variable_pool.add(("sys", "app_id"), "app")
     graph = runner._init_graph(
         graph_config={
-            "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
-            "edges": [],
+            "nodes": [
+                {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                {
+                    "id": "after-pause",
+                    "data": {"type": "end", "title": "After pause", "outputs": []},
+                },
+            ],
+            "edges": [{"source": "start", "target": "after-pause"}],
         },
         graph_runtime_state=state,
         tenant_id="tenant",
@@ -1541,17 +1553,20 @@ def _make_paused_workflow(
         state.graph_execution.get_or_create_node_execution(
             frame_id=ROOT_FRAME_ID, node_id=human_input_form.node_id
         ).execution_id = human_input_form.id
-    state.graph_execution.start()
-    for form in forms:
-        state.graph_execution.pause(HitlRequired(session_id=form.id, node_id=form.node_id, node_title="Approval"))
-        state.variable_pool.add(human_input_container_selector(form.id), "outer-tool")
-    state.defer_ready_task(StartTask(frame_id=ROOT_FRAME_ID, node_id=graph.root_node.id))
-    return WorkflowEntry(
+    entry = WorkflowEntry(
         graph=graph,
         graph_config=graph.graph_config or {},
         call_depth=0,
         graph_runtime_state=state,
     )
+    entry.command_channel.send_command(PauseCommand(reason="Prepare form-completion cases"))
+    initial_events = list(entry.run())
+    assert isinstance(initial_events[-1], GraphRunPausedEvent), initial_events
+    state.graph_execution.pause_reasons = []
+    for form in forms:
+        state.graph_execution.pause(HitlRequired(session_id=form.id, node_id=form.node_id, node_title="Approval"))
+        state.variable_pool.add(human_input_container_selector(form.id), "outer-tool")
+    return entry
 
 
 def _resume_events(runner: WorkflowBasedAppRunner, entry: WorkflowEntry) -> Generator[EngineEvent]:
@@ -1752,6 +1767,7 @@ class TestWorkflowHumanInputCompletionCases:
         for event in _resume_events(runner, entry):
             runner.handle_event(entry, event)
 
+        assert isinstance(publish_spy.call_args_list[-1].args[0], QueueWorkflowSucceededEvent)
         completions = [
             call.args[0]
             for call in publish_spy.call_args_list
