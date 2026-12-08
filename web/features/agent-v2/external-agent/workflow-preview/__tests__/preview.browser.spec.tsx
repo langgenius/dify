@@ -111,7 +111,7 @@ it('links from the external Agent header and configuration guidance', async () =
     .element(page.getByRole('link', { name: /External agent task guide/ }))
     .toHaveAttribute(
       'href',
-      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#external-task$/),
+      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#give-it-a-task-2$/),
     )
 
   await panel.getByRole('button', { name: 'External agent wait limit', exact: true }).click()
