@@ -1,14 +1,17 @@
 import pytest
 from dify_trace_otel.config import OTelConfig
 from dify_trace_otel.provider import OTelProvider
+from dify_trace_sdk.egress import EgressResponse
 from dify_trace_sdk.errors import (
     EgressBlockedError,
     EgressError,
     ExportOutcomeUnknownError,
     ExportRejectedError,
     ExportRetryableError,
+    TraceProviderError,
     VerificationError,
 )
+from dify_trace_sdk.model import Trace
 from dify_trace_sdk.testing import RecordingEgress, message_trace, response, tool_fragment, workflow_trace
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
@@ -32,7 +35,7 @@ def test_verify_exports_no_spans_or_resources_and_has_no_console_link() -> None:
 
 
 @pytest.mark.parametrize("trace", [message_trace(), workflow_trace(), tool_fragment()])
-def test_export_retains_canonical_tree_timing_errors_and_ids(trace) -> None:
+def test_export_retains_canonical_tree_timing_errors_and_ids(trace: Trace) -> None:
     egress = RecordingEgress([response(200, b"")], grpc_target=None)
     config = OTelConfig(
         endpoint=ENDPOINT, service_name="my-dify", resource_attributes='{"env":"test","zones":["a","b"]}'
@@ -60,7 +63,7 @@ def test_export_retains_canonical_tree_timing_errors_and_ids(trace) -> None:
     assert egress.requests[0].sensitive_url is True
 
 
-def test_llm_attributes_are_queryable_and_wrapper_does_not_double_count_usage(monkeypatch) -> None:
+def test_llm_attributes_are_queryable_and_wrapper_does_not_double_count_usage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=unrelated-secret")
     monkeypatch.setenv("OTEL_SERVICE_NAME", "ambient-service")
     egress = RecordingEgress([response(200, b"")], grpc_target=None)
@@ -89,7 +92,9 @@ def test_llm_attributes_are_queryable_and_wrapper_does_not_double_count_usage(mo
         (501, ExportRejectedError),
     ],
 )
-def test_http_failures_use_pipeline_classification_without_response_secrets(status, error) -> None:
+def test_http_failures_use_pipeline_classification_without_response_secrets(
+    status: int, error: type[TraceProviderError]
+) -> None:
     egress = RecordingEgress([response(status, "secret-canary")], grpc_target=None)
     with pytest.raises(error) as caught:
         OTelProvider(egress).send(OTelConfig(endpoint=ENDPOINT), message_trace())
@@ -105,7 +110,9 @@ def test_http_failures_use_pipeline_classification_without_response_secrets(stat
         (EgressBlockedError("secret-canary"), ExportRejectedError),
     ],
 )
-def test_transport_failures_have_no_hidden_retry_or_secret_leak(failure, error) -> None:
+def test_transport_failures_have_no_hidden_retry_or_secret_leak(
+    failure: EgressError, error: type[TraceProviderError]
+) -> None:
     egress = RecordingEgress([failure], grpc_target=None)
     with pytest.raises(error) as caught:
         OTelProvider(egress).send(OTelConfig(endpoint=ENDPOINT), message_trace())
@@ -117,7 +124,7 @@ def test_transport_failures_have_no_hidden_retry_or_secret_leak(failure, error) 
 @pytest.mark.parametrize(
     "body", [b"not-protobuf", {"partialSuccess": {"rejectedSpans": 1, "errorMessage": "secret-canary"}}]
 )
-def test_partial_or_unreadable_acknowledgments_are_not_retryable(body) -> None:
+def test_partial_or_unreadable_acknowledgments_are_not_retryable(body: bytes | dict[str, object]) -> None:
     egress = RecordingEgress([response(200, body)], grpc_target=None)
     with pytest.raises(ExportOutcomeUnknownError) as caught:
         OTelProvider(egress).send(OTelConfig(endpoint=ENDPOINT), message_trace())
@@ -134,7 +141,7 @@ def test_partial_or_unreadable_acknowledgments_are_not_retryable(body) -> None:
         (EgressError("secret-canary", request_sent=False), "connection_failed"),
     ],
 )
-def test_verification_reports_fixed_safe_codes(reply, code) -> None:
+def test_verification_reports_fixed_safe_codes(reply: EgressResponse | EgressError, code: str) -> None:
     egress = RecordingEgress([reply], grpc_target=None)
     with pytest.raises(VerificationError) as caught:
         OTelProvider(egress).verify(OTelConfig(endpoint=ENDPOINT))

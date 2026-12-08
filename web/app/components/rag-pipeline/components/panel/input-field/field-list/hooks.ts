@@ -1,7 +1,6 @@
 import type { SortableItem } from './types'
 import type { MoreInfo, ValueSelector } from '@/app/components/workflow/types'
 import type { InputVar } from '@/models/pipeline'
-import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -30,10 +29,8 @@ export const useFieldList = ({
   const [removedVar, setRemovedVar] = useState<ValueSelector>([])
   const [removedIndex, setRemoveIndex] = useState(0)
   const { handleInputVarRename, isVarUsedInNodes, removeUsedVarInNodes } = usePipeline()
-  const [
-    isShowRemoveVarConfirm,
-    { setTrue: showRemoveVarConfirm, setFalse: hideRemoveVarConfirm },
-  ] = useBoolean(false)
+  const [isShowRemoveVarConfirm, setIsShowRemoveVarConfirm] = useState(false)
+  const hideRemoveVarConfirm = useCallback(() => setIsShowRemoveVarConfirm(false), [])
   const handleInputFieldsChange = useCallback(
     (newInputFields: InputVar[]) => {
       setInputFields(newInputFields)
@@ -62,7 +59,7 @@ export const useFieldList = ({
       const itemToRemove = inputFieldsRef.current[index]
       // Check if the variable is used in other nodes
       if (isVarUsedInNodes([VARIABLE_PREFIX, nodeId, itemToRemove!.variable || ''])) {
-        showRemoveVarConfirm()
+        setIsShowRemoveVarConfirm(true)
         setRemovedVar([VARIABLE_PREFIX, nodeId, itemToRemove!.variable || ''])
         setRemoveIndex(index)
         return
@@ -70,7 +67,7 @@ export const useFieldList = ({
       const newInputFields = inputFieldsRef.current.filter((_, i) => i !== index)
       handleInputFieldsChange(newInputFields)
     },
-    [handleInputFieldsChange, isVarUsedInNodes, nodeId, showRemoveVarConfirm],
+    [handleInputFieldsChange, isVarUsedInNodes, nodeId],
   )
   const onRemoveVarConfirm = useCallback(() => {
     const newInputFields = inputFieldsRef.current.filter((_, i) => i !== removedIndex)

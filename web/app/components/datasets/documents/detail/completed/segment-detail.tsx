@@ -2,7 +2,6 @@ import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiCollapseDiagonalLine, RiExpandDiagonalLine } from '@remixicon/react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
@@ -173,9 +172,15 @@ export function SegmentDetail({
             onClick={toggleFullScreen}
           >
             {fullScreen ? (
-              <RiCollapseDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-collapse-diagonal-line size-4 text-text-tertiary"
+              />
             ) : (
-              <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+              />
             )}
           </button>
           <button
@@ -184,7 +189,7 @@ export function SegmentDetail({
             className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={onCancel}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>

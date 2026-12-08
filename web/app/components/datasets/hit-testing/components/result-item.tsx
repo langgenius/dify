@@ -1,8 +1,6 @@
 'use client'
 import type { HitTestingRecord } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
 import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
@@ -26,8 +24,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
   const data = segment
   const { position, word_count, content, sign_content, keywords } = data
   const isParentChildRetrieval = !!(child_chunks && child_chunks.length > 0)
-  const [isFold, { toggle: toggleFold }] = useBoolean(false)
-  const Icon = isFold ? RiArrowRightSLine : RiArrowDownSLine
+  const [isFold, setIsFold] = useState(false)
 
   const [open, setOpen] = useState(false)
 
@@ -77,15 +74,18 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
               type="button"
               aria-expanded={!isFold}
               className={cn(
-                'inline-flex h-6 items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
+                'group inline-flex h-6 items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
                 isFold && 'bg-workflow-process-bg ps-1',
               )}
               onClick={(e) => {
                 e.stopPropagation()
-                toggleFold()
+                setIsFold((prev) => !prev)
               }}
             >
-              <Icon className={cn('size-4', isFold && 'opacity-50 rtl:rotate-180')} />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-down-s-line size-4 group-aria-[expanded=false]:i-ri-arrow-right-s-line group-aria-[expanded=false]:opacity-50 group-aria-[expanded=false]:rtl:rotate-180"
+              />
               <span className="text-xs font-semibold uppercase">
                 {t(($) => $[`${i18nPrefix}hitChunks`], {
                   ns: 'datasetHitTesting',

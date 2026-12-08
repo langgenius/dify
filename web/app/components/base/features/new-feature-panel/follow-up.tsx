@@ -10,10 +10,10 @@ import FeatureCard from '@/app/components/base/features/new-feature-panel/featur
 import { FollowUpSettingsDialog } from '@/app/components/base/features/new-feature-panel/follow-up-setting-modal'
 import { FeatureEnum } from '@/app/components/base/features/types'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 export function FollowUp({ disabled, onChange }: Props) {
   const { t } = useTranslation(['appDebug', 'common'])

@@ -7,7 +7,7 @@ import type {
 } from './declarations'
 import { ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -208,7 +208,7 @@ export const useMarketplaceAllPlugins = (
   const { plugins: collectionPlugins = [], isLoading: isCollectionLoading } =
     useMarketplacePluginsByCollectionId(enabled ? '__model-settings-pinned-models' : undefined)
   // Typing waits 500 ms before searching; clearing the search lists the whole category at once.
-  const debouncedSearchText = useDebounce(searchText, { wait: 500 })
+  const debouncedSearchText = useDebouncedValue(searchText, 500)
   const marketplaceSearchParams = useMemo<PluginsSearchParams | undefined>(() => {
     if (!enabled) return undefined
     if (searchText && debouncedSearchText) {

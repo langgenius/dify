@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 
 type GithubStarResponse = {
@@ -28,7 +27,7 @@ const githubStarQueryOptions = queryOptions({
   placeholderData: defaultData,
 })
 
-const GithubStar: FC<{ className: string }> = (props) => {
+const GithubStar = (props: { className: string }) => {
   const { isFetching, isError, data } = useQuery(githubStarQueryOptions)
 
   if (isFetching)

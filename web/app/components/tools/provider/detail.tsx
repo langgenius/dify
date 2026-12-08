@@ -29,9 +29,7 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { RiCloseLine } from '@remixicon/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -63,11 +61,11 @@ import { basePath } from '@/utils/var'
 import { AuthHeaderPrefix, AuthType, CollectionType } from '../types'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
+type Props = {
   collection: Collection
   onHide: () => void
   onRefreshData: () => void
-}>
+}
 
 const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const { t } = useTranslation(['common', 'plugin', 'tools'])
@@ -371,7 +369,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                         onClick={onHide}
                       >
-                        <RiCloseLine aria-hidden className="size-4" />
+                        <span aria-hidden="true" className="i-ri-close-line size-4" />
                       </IconButton>
                     </div>
                   </div>

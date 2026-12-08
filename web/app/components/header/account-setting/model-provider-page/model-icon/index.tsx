@@ -2,7 +2,6 @@ import type {
   ModelProviderSummaryResponse,
   ProviderWithModelsResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { ModelSelectorProvider } from '../model-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -21,13 +20,13 @@ type ModelIconProps = {
   size?: 16 | 20
   isDeprecated?: boolean
 }
-const ModelIcon: FC<ModelIconProps> = ({
+const ModelIcon = ({
   provider,
   className,
   modelName,
   size = 20,
   isDeprecated = false,
-}) => {
+}: ModelIconProps) => {
   const language = useLanguage()
   const lightIconUrl = provider?.icon_small ? renderI18nObject(provider.icon_small, language) : ''
   const darkIconUrl = provider?.icon_small_dark

@@ -5,6 +5,7 @@ import type { StepByStepTourSessionState } from '@/app/components/step-by-step-t
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
+import { focusManager } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
@@ -196,15 +197,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 it('renders real starred links before the workspace catalog', async () => {
-  api.starred.mockResolvedValue(page([app({ id: 'starred', name: 'Starred app' })]))
+  api.starred.mockResolvedValue(
+    page([app({ id: 'starred', name: 'Starred app', mode: 'workflow', workflow: null })]),
+  )
   await setup()
   const lists = within(catalog()).getAllByRole('list')
   expect(lists[0]).toHaveAccessibleName('app.studio.starred')
   expect(lists[1]).toHaveAccessibleName('app.studio.allApps')
-  expect(within(lists[0]!).getByRole('link', { name: 'Starred app' })).toHaveAttribute(
-    'href',
-    '/app/starred/configuration',
-  )
+  const starredLink = within(lists[0]!).getByRole('link', { name: 'Starred app' })
+  expect(starredLink).toHaveAttribute('href', '/app/starred/workflow')
+  expect(starredLink).toHaveAccessibleDescription('workflow.common.unpublished')
+  expect(within(starredLink).getByText('workflow.common.unpublished')).toBeVisible()
   expect(within(lists[1]!).getByRole('link', { name: 'Workflow app' })).toHaveAttribute(
     'href',
     '/app/app-2/workflow',
@@ -261,6 +264,67 @@ it('waits for both initial requests before announcing results', async () => {
 it('queries collaborators only for workflow apps when collaboration is enabled', async () => {
   await setup('', { features: { workflow_collaboration_enabled: true } })
   await waitFor(() => expect(api.online).toHaveBeenCalledWith({ body: { app_ids: ['app-2'] } }))
+})
+
+it('pauses favorites polling and focus refreshes during an unstar, then resumes tracking publications', async () => {
+  const draft = app({
+    name: 'Starred workflow',
+    mode: 'workflow',
+    workflow: null,
+    is_starred: true,
+  })
+  api.apps.mockResolvedValue(page([draft]))
+  api.starred.mockResolvedValue(page([draft]))
+  const pending = createDeferred<{ result: 'success' }>()
+  api.unstar.mockReturnValueOnce(pending.promise)
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const { user, queryClient } = await setup('?published=unpublished', {
+      features: { workflow_collaboration_enabled: true },
+    })
+    expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(2)
+
+    const favorites = screen.getByRole('list', { name: 'app.studio.starred' })
+    await user.click(
+      within(favorites).getByRole('button', { name: 'app.studio.starApp: Starred workflow' }),
+    )
+    await waitFor(() => expect(favorites).not.toBeInTheDocument())
+    const reads = api.starred.mock.calls.length
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: consoleQuery.apps.starred.get.key(),
+        refetchType: 'none',
+      })
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(api.starred).toHaveBeenCalledTimes(reads)
+    expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(1)
+
+    await act(async () => pending.reject(new Error('Unstar failed')))
+    await waitFor(() => expect(screen.getAllByRole('link', { name: draft.name })).toHaveLength(2))
+    api.apps.mockResolvedValue(page([]))
+    api.starred.mockResolvedValue(page([]))
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    await waitFor(() => expect(screen.queryAllByRole('link', { name: draft.name })).toHaveLength(0))
+    expect(emptyStatus()).toHaveTextContent('app.filterEmpty.noApps')
+  } finally {
+    focusManager.setFocused(undefined)
+    vi.useRealTimers()
+  }
+})
+
+it('does not poll Chatbot favorites while collaboration is enabled', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    await setup('?category=chat', { features: { workflow_collaboration_enabled: true } })
+    const reads = api.starred.mock.calls.length
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(api.starred).toHaveBeenCalledTimes(reads)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('combines real creator and tag selections with URL filters for both catalogs', async () => {
@@ -438,6 +502,58 @@ it('clears category selection back to all apps', async () => {
   expect(api.apps).toHaveBeenLastCalledWith({
     query: expect.not.objectContaining({ mode: expect.anything() }),
   })
+})
+
+it.each([
+  ['published', 'workflow.common.published'],
+  ['unpublished', 'workflow.common.unpublished'],
+])('filters apps by %s publish status', async (publishStatus, label) => {
+  const { user, onUrlUpdate } = await setup()
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
+  await user.click(await screen.findByRole('option', { name: label }))
+  await waitFor(() =>
+    expect(api.apps).toHaveBeenLastCalledWith({
+      query: expect.objectContaining({ published: publishStatus === 'published' }),
+    }),
+  )
+  expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('published')).toBe(publishStatus)
+})
+
+it('clears the publish status filter back to all apps', async () => {
+  const { user, onUrlUpdate } = await setup('?published=unpublished')
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
+  await user.click(screen.getByRole('option', { name: 'app.types.all' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('published')).toBe(false),
+  )
+  expect(api.apps).toHaveBeenLastCalledWith({
+    query: expect.not.objectContaining({ published: expect.anything() }),
+  })
+})
+
+it('ignores an incompatible publish filter in a direct link and on the next category change', async () => {
+  const { user, onUrlUpdate } = await setup('?category=chat&published=unpublished')
+  expect(
+    screen.queryByRole('combobox', { name: 'app.studio.filters.publishStatus' }),
+  ).not.toBeInTheDocument()
+  expect(api.apps).toHaveBeenLastCalledWith({
+    query: expect.not.objectContaining({ published: expect.anything() }),
+  })
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.types' }))
+  await user.click(await screen.findByRole('option', { name: 'app.types.workflow' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('category')).toBe('workflow'),
+  )
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has('published')).toBe(false)
+})
+
+it('drops the publish status filter when switching to a non-versioned category', async () => {
+  const { user, onUrlUpdate } = await setup('?published=unpublished')
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.types' }))
+  await user.click(await screen.findByRole('option', { name: 'app.types.chatbot' }))
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('published')).toBe(false),
+  )
 })
 
 it('ignores unsupported categories from the URL', async () => {

@@ -22,7 +22,7 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import Form from '@/app/components/header/account-setting/model-provider-page/model-modal/Form'
@@ -50,7 +50,7 @@ const NAME_FIELD = {
   help: null,
 } satisfies EndpointProviderConfigResponse
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   settings: EndpointProviderConfigResponse[]
   defaultValues?: Record<string, unknown>
@@ -58,7 +58,7 @@ type Props = Readonly<{
   onSaved: (value: EndpointUpdatePayload) => void
   isPending?: boolean
   pluginDetail: PluginDetail
-}>
+}
 
 const fieldTypes: Record<ProviderConfigType, FormTypeEnum> = {
   'text-input': FormTypeEnum.textInput,
@@ -135,9 +135,9 @@ function EndpointModalContent({
   const { t } = useTranslation(['common', 'plugin', 'tools'])
   const fields = [NAME_FIELD, ...settings]
   const formSchemas = fields.map(toFormSchema)
-  const [validationError, setValidationError] = React.useState<{ message: string } | null>(null)
-  const validationErrorRef = React.useRef<HTMLParagraphElement>(null)
-  const [tempCredential, setTempCredential] = React.useState<Record<string, unknown>>(() => {
+  const [validationError, setValidationError] = useState<{ message: string } | null>(null)
+  const validationErrorRef = useRef<HTMLParagraphElement>(null)
+  const [tempCredential, setTempCredential] = useState<Record<string, unknown>>(() => {
     const values: Record<string, unknown> = {
       ...Object.fromEntries(
         fields
@@ -156,7 +156,7 @@ function EndpointModalContent({
     return values
   })
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (validationError) validationErrorRef.current?.focus()
   }, [validationError])
 
@@ -249,4 +249,4 @@ function EndpointModalContent({
     </>
   )
 }
-export default React.memo(EndpointModal)
+export default memo(EndpointModal)
