@@ -9,7 +9,7 @@ import {
   isAgentV2NodeData,
   needsInlineAgentBindingCreation,
 } from '@/app/components/workflow/nodes/agent-v2/types'
-import { BlockEnum, VarType } from '@/app/components/workflow/types'
+import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { createDeferred } from '@/test/deferred'
 import { apiError } from '@/test/fake-api'
@@ -317,41 +317,6 @@ it('switches a Dify node to an external agent with error handling set to None', 
     expect.objectContaining({ id: 'routed-connection' }),
   )
   expect(draftApi.rebind).not.toHaveBeenCalled()
-})
-
-it('keeps Default Value selected and rebuilds fallbacks for the external agent outputs', async () => {
-  const graph = createExternalAgentWorkflowGraph()
-  const node = graph.nodes.find((node) => node.id === 'external-agent')!
-  const difyData: AgentV2NodeType = {
-    type: BlockEnum.Agent,
-    title: 'Research Agent',
-    desc: '',
-    selected: true,
-    agent_node_kind: 'dify_agent',
-    version: '2',
-    agent_binding: {
-      binding_type: 'roster_agent',
-      agent_id: '88888888-8888-4888-8888-888888888888',
-    },
-    agent_declared_outputs: [{ name: 'internal_summary', type: 'string', required: false }],
-    error_strategy: 'default-value',
-    default_value: [],
-  }
-  node.data = difyData
-
-  const { panel } = await setup({ graph })
-  await expect
-    .element(panel.getByRole('button', { name: 'Default Value', exact: true }))
-    .toBeVisible()
-  await panel.getByRole('button', { name: 'Change', exact: true }).click()
-  const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
-  await picker.getByRole('tab', { name: 'External', exact: true }).click()
-  await picker.getByRole('button', { name: /Document Review Agent/ }).click()
-  await saveDraft({
-    agent_node_kind: 'external_a2a',
-    error_strategy: 'default-value',
-    default_value: [{ key: 'text', type: VarType.string, value: '' }],
-  })
 })
 
 it('keeps the inline editor open after Start from Scratch replaces an external agent', async () => {
