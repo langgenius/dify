@@ -99,6 +99,7 @@ it.each([
   { limit: 0, usage: 0, now: 1, max: 1 },
   { limit: 100, usage: 25, now: 25, max: 100 },
   { limit: 100, usage: 100, now: 100, max: 100 },
+  { limit: 100, usage: 120, now: 100, max: 100 },
 ])(
   'renders trigger event and App Runs quotas with limit $limit and usage $usage',
   async ({ limit, usage, now, max }) => {
@@ -152,10 +153,74 @@ it('omits the App Runs card when Billing does not report App Runs', async () => 
   expect(screen.queryByRole('group', { name: 'billing.usagePage.appRuns' })).not.toBeInTheDocument()
 })
 
-it('shows the Cloud plan request limits and queue priorities without usage meters', async () => {
+it.each([
+  {
+    plan: 'sandbox',
+    requests: '50',
+    knowledgeRequests: '10',
+    queue: 'standard',
+    processing: 'standard',
+  },
+  {
+    plan: 'professional',
+    requests: '300',
+    knowledgeRequests: '100',
+    queue: 'faster',
+    processing: 'priority',
+  },
+  {
+    plan: 'team',
+    requests: '600',
+    knowledgeRequests: '1,000',
+    queue: 'priority',
+    processing: 'top-priority',
+  },
+] as const)(
+  'shows the $plan request limits and queue priorities without usage meters',
+  async ({ plan, requests, knowledgeRequests, queue, processing }) => {
+    const { queryClient, wrapper } = createConsoleQueryWrapper({
+      systemFeatures: { deployment_edition: 'CLOUD' },
+      features: { billing: { subscription: { plan } } },
+    })
+    queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
+      size: 256,
+      limit: 900,
+      usage_unknown: false,
+    })
+    render(<Billing />, { wrapper })
+
+    for (const [name, value] of [
+      ['billing.usagePage.appRequestRateLimit', `${requests}billing.usagePage.perMinute`],
+      [
+        'billing.usagePage.knowledgeRequestRateLimit',
+        `${knowledgeRequests}billing.usagePage.perMinute`,
+      ],
+      [
+        'billing.usagePage.workflowExecutionQueue',
+        `billing.usagePage.workflowExecutionSpeed.${queue}`,
+      ],
+      [
+        'billing.usagePage.documentProcessing',
+        `billing.usagePage.documentProcessingPriority.${processing}`,
+      ],
+    ] as const) {
+      const card = within(await screen.findByRole('group', { name }))
+      expect(card.getByTestId('billing-quota-value')).toHaveTextContent(value)
+      expect(card.queryByRole('meter')).not.toBeInTheDocument()
+    }
+  },
+)
+
+it('shows when a limited App Runs quota resets and places App Runs before knowledge documents', async () => {
   const { queryClient, wrapper } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD' },
-    features: { billing: { subscription: { plan: 'team' } } },
+    features: {
+      app_runs: {
+        usage: 412,
+        limit: 500,
+        reset_date: Math.floor(Date.now() / 1000) + 3 * 24 * 60 * 60,
+      },
+    },
   })
   queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
     size: 256,
@@ -164,22 +229,15 @@ it('shows the Cloud plan request limits and queue priorities without usage meter
   })
   render(<Billing />, { wrapper })
 
-  for (const [name, value] of [
-    ['billing.usagePage.appRequestRateLimit', '600billing.usagePage.perMinute'],
-    ['billing.usagePage.knowledgeRequestRateLimit', '1,000billing.usagePage.perMinute'],
-    [
-      'billing.usagePage.workflowExecutionQueue',
-      'billing.usagePage.workflowExecutionSpeed.priority',
-    ],
-    [
-      'billing.usagePage.documentProcessing',
-      'billing.usagePage.documentProcessingPriority.top-priority',
-    ],
-  ] as const) {
-    const card = within(await screen.findByRole('group', { name }))
-    expect(card.getByTestId('billing-quota-value')).toHaveTextContent(value)
-    expect(card.queryByRole('meter')).not.toBeInTheDocument()
-  }
+  const appRuns = await screen.findByRole('group', { name: 'billing.usagePage.appRuns' })
+  expect(within(appRuns).getByText(/billing\.usagePage\.resetsIn/)).toBeInTheDocument()
+  const names = screen
+    .getAllByRole('group')
+    .map((group) => group.getAttribute('aria-labelledby'))
+    .map((id) => (id ? document.getElementById(id)?.textContent : null))
+  expect(names.indexOf('billing.usagePage.appRuns')).toBe(
+    names.indexOf('billing.usagePage.knowledgeDocuments') - 1,
+  )
 })
 
 it('hides Cloud plan entitlements outside Cloud', async () => {

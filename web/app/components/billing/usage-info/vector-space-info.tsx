@@ -3,7 +3,7 @@ import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/fea
 import { useTranslation } from 'react-i18next'
 import { getVectorSpaceQuota } from '../quota'
 import { UsageInfo } from '../usage-info'
-import { UsageCard, UsageCardHeader, UsageCardLabel } from './usage-card'
+import { UsageCard, UsageCardHeader, UsageCardIcon, UsageCardLabel } from './usage-card'
 
 type Props = {
   className?: string
@@ -17,7 +17,8 @@ export function VectorSpaceInfo({ className, isSandboxPlan, vectorSpace }: Props
 
   if (!vectorSpace) {
     return (
-      <UsageCard className={className} iconClassName="i-ri-hard-drive-3-line">
+      <UsageCard className={className}>
+        <UsageCardIcon className="i-ri-hard-drive-3-line" />
         <UsageCardHeader>
           <UsageCardLabel>{name}</UsageCardLabel>
         </UsageCardHeader>

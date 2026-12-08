@@ -8,8 +8,10 @@ import {
   UsageCardHeader,
   UsageCardHelp,
   UsageCardHint,
+  UsageCardIcon,
   UsageCardLabel,
   UsageCardMeter,
+  UsageCardTrack,
   UsageCardValue,
 } from './usage-card'
 
@@ -49,9 +51,12 @@ export function UsageInfo({
   const storageHelp = !usageUnknown && storageMode ? storageTooltip : undefined
   const isUnlimited = limit === 'unlimited'
 
-  const total = isUnlimited ? t(($) => $['plansCommon.unlimited'], { ns: 'billing' }) : limit
   const shownUsage = isSandboxFull ? storageThreshold : usage
-  const shownTotal = isSandboxFull ? `${storageThreshold} ${unit}` : `${total}${unit}`
+  const shownTotal = isUnlimited
+    ? t(($) => $['plansCommon.unlimited'], { ns: 'billing' })
+    : isSandboxFull
+      ? `${storageThreshold} ${unit}`
+      : `${limit}${unit}`
   const resetText =
     typeof resetInDays === 'number'
       ? t(($) => $['usagePage.resetsIn'], { ns: 'billing', count: resetInDays })
@@ -60,12 +65,13 @@ export function UsageInfo({
   // Zero count quotas have no remaining capacity; storage keeps its separate limit convention.
   const isZeroQuota = !storageMode && limit === 0
   const meterMax = isSandboxFull ? storageThreshold : isUnlimited || limit <= 0 ? 1 : limit
-  const meterValue = isSandboxFull || isZeroQuota ? meterMax : Math.min(usage, meterMax)
+  const meterValue = isSandboxFull || isZeroQuota ? meterMax : usage
   const ratio = meterValue / meterMax
   const tone: MeterTone = ratio >= 1 ? 'error' : ratio >= 0.8 ? 'warning' : 'neutral'
 
   return (
-    <UsageCard className={className} iconClassName={iconClassName}>
+    <UsageCard className={className}>
+      {iconClassName ? <UsageCardIcon className={iconClassName} /> : null}
       <UsageCardHeader>
         <UsageCardLabel>{name}</UsageCardLabel>
         {tooltip || storageHelp ? (
@@ -94,25 +100,22 @@ export function UsageInfo({
         {resetText ? <UsageCardHint>{resetText}</UsageCardHint> : null}
       </UsageCardValue>
       {usageUnknown ? null : isBelowThreshold ? (
-        <div
-          aria-hidden="true"
-          className="overflow-hidden rounded-md bg-components-progress-bar-bg"
-        >
+        <UsageCardTrack>
           <div
             className={cn(
               'h-1 rounded-md bg-progress-bar-indeterminate-stripe',
               isSandboxPlan ? 'w-full' : 'w-7.5',
             )}
           />
-        </div>
+        </UsageCardTrack>
       ) : isUnlimited ? (
-        <div aria-hidden="true" className="h-1 rounded-md bg-components-progress-bar-bg" />
+        <UsageCardTrack />
       ) : (
         <UsageCardMeter
           value={meterValue}
           max={meterMax}
           tone={tone}
-          valueText={`${shownUsage} / ${shownTotal}`}
+          aria-valuetext={`${shownUsage} / ${shownTotal}`}
         />
       )}
     </UsageCard>

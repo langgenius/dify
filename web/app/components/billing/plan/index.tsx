@@ -11,23 +11,14 @@ import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { formatNumber } from '@/utils/format'
-import { ALL_PLANS } from '../config'
 import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
-import {
-  UsageCard,
-  UsageCardHeader,
-  UsageCardHelp,
-  UsageCardHint,
-  UsageCardLabel,
-  UsageCardValue,
-} from '../usage-info/usage-card'
 import { VectorSpaceInfo } from '../usage-info/vector-space-info'
 import Professional from './assets/professional'
 import Sandbox from './assets/sandbox'
 import Team from './assets/team'
+import { PlanLimitCards } from './plan-limit-cards'
 
 type Props = {
   loc: string
@@ -67,8 +58,6 @@ export function PlanComp({ loc }: Props) {
   )
   const { isAboutToExpire = false, isEducationAccount = false } = educationStatus ?? {}
   const type = features.billing.subscription.plan
-  const planInfo = ALL_PLANS[type]
-  const perMinute = t(($) => $['usagePage.perMinute'], { ns: 'billing' })
 
   const { handleEducationDiscount, isEducationDiscountLoading } = useEducationDiscount()
   if (isVectorSpacePending && !hasFetchedVectorSpace) return <PlanLoading />
@@ -172,66 +161,7 @@ export function PlanComp({ loc }: Props) {
           quota={getTriggerEventsQuota(features.trigger_event, type)}
           tooltip={t(($) => $['plansCommon.triggerEvents.tooltip'], { ns: 'billing' }) as string}
         />
-        {isCloudEdition && (
-          <>
-            <UsageCard iconClassName="i-custom-vender-workflow-api-aggregate">
-              <UsageCardHeader>
-                <UsageCardLabel>
-                  {t(($) => $['usagePage.appRequestRateLimit'], { ns: 'billing' })}
-                </UsageCardLabel>
-                <UsageCardHelp>
-                  {t(($) => $['usagePage.appRequestRateLimitTooltip'], { ns: 'billing' })}
-                </UsageCardHelp>
-              </UsageCardHeader>
-              <UsageCardValue>
-                {formatNumber(planInfo.appRequestRateLimit)}
-                <UsageCardHint>{perMinute}</UsageCardHint>
-              </UsageCardValue>
-            </UsageCard>
-            <UsageCard iconClassName="i-ri-book-read-line">
-              <UsageCardHeader>
-                <UsageCardLabel>
-                  {t(($) => $['usagePage.knowledgeRequestRateLimit'], { ns: 'billing' })}
-                </UsageCardLabel>
-              </UsageCardHeader>
-              <UsageCardValue>
-                {formatNumber(planInfo.documentsRequestQuota)}
-                <UsageCardHint>{perMinute}</UsageCardHint>
-              </UsageCardValue>
-            </UsageCard>
-            <UsageCard iconClassName="i-ri-node-tree">
-              <UsageCardHeader>
-                <UsageCardLabel>
-                  {t(($) => $['usagePage.workflowExecutionQueue'], { ns: 'billing' })}
-                </UsageCardLabel>
-              </UsageCardHeader>
-              <UsageCardValue>
-                {t(($) => $[`usagePage.workflowExecutionSpeed.${planInfo.workflowExecution}`], {
-                  ns: 'billing',
-                })}
-              </UsageCardValue>
-            </UsageCard>
-            <UsageCard iconClassName="i-ri-file-settings-line">
-              <UsageCardHeader>
-                <UsageCardLabel>
-                  {t(($) => $['usagePage.documentProcessing'], { ns: 'billing' })}
-                </UsageCardLabel>
-                <UsageCardHelp>
-                  {t(($) => $['usagePage.documentProcessingTooltip'], { ns: 'billing' })}
-                </UsageCardHelp>
-              </UsageCardHeader>
-              <UsageCardValue>
-                {t(
-                  ($) =>
-                    $[
-                      `usagePage.documentProcessingPriority.${planInfo.documentProcessingPriority}`
-                    ],
-                  { ns: 'billing' },
-                )}
-              </UsageCardValue>
-            </UsageCard>
-          </>
-        )}
+        {isCloudEdition && <PlanLimitCards plan={type} />}
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 'use client'
-import type { MeterTone } from '@langgenius/dify-ui/meter'
+import type { MeterProps, MeterTone } from '@langgenius/dify-ui/meter'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
@@ -16,11 +16,10 @@ function useUsageCardLabelId() {
 
 type UsageCardProps = {
   className?: string
-  iconClassName?: string
   children: ReactNode
 }
 
-export function UsageCard({ className, iconClassName, children }: UsageCardProps) {
+export function UsageCard({ className, children }: UsageCardProps) {
   const labelId = useId()
 
   return (
@@ -30,13 +29,14 @@ export function UsageCard({ className, iconClassName, children }: UsageCardProps
         aria-labelledby={labelId}
         className={cn('flex flex-col gap-2 rounded-xl bg-components-panel-bg p-4', className)}
       >
-        {iconClassName ? (
-          <span aria-hidden className={cn(iconClassName, 'size-4 text-text-tertiary')} />
-        ) : null}
         {children}
       </div>
     </UsageCardLabelIdContext>
   )
+}
+
+export function UsageCardIcon({ className }: { className: string }) {
+  return <span aria-hidden className={cn(className, 'size-4 text-text-tertiary')} />
 }
 
 export function UsageCardHeader({ children }: { children: ReactNode }) {
@@ -79,24 +79,27 @@ export function UsageCardHint({ children }: { children: ReactNode }) {
   )
 }
 
-type UsageCardMeterProps = {
-  value: number
-  max: number
+type UsageCardMeterProps = Pick<MeterProps, 'value' | 'max' | 'aria-valuetext'> & {
   tone: MeterTone
-  valueText: string
 }
 
-export function UsageCardMeter({ value, max, tone, valueText }: UsageCardMeterProps) {
+export function UsageCardMeter({ tone, ...props }: UsageCardMeterProps) {
   return (
-    <Meter
-      value={value}
-      max={max}
-      aria-labelledby={useUsageCardLabelId()}
-      getAriaValueText={() => valueText}
-    >
+    <Meter {...props} aria-labelledby={useUsageCardLabelId()}>
       <MeterTrack>
         <MeterIndicator tone={tone} />
       </MeterTrack>
     </Meter>
+  )
+}
+
+export function UsageCardTrack({ children }: { children?: ReactNode }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="h-1 overflow-hidden rounded-md bg-components-progress-bar-bg"
+    >
+      {children}
+    </div>
   )
 }
