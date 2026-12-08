@@ -12,7 +12,7 @@ from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_ROOT_APP_ID_KEY,
 )
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-from graphon.enums import WorkflowExecutionStatus
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from machinery.context import RequestContext
 from models import (
@@ -228,6 +228,9 @@ class WorkflowRunService:
             )
             for trace in traces:
                 if trace.retry_index is None and (cancellation := sent.get(trace.id)) is not None:
+                    if trace.status == WorkflowNodeExecutionStatus.PAUSED:
+                        trace.status = WorkflowNodeExecutionStatus.FAILED
+                        trace.error = trace.error or workflow_run.error or "User requested stop"
                     metadata = dict(trace.execution_metadata or {})
                     agent_log = dict(metadata["agent_log"]) if isinstance(metadata.get("agent_log"), Mapping) else {}
                     agent_log.update(

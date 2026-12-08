@@ -13,7 +13,7 @@ from core.workflow.node_execution_process_data import (
 )
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from graphon.entities.pause_reason import SchedulingPause
-from graphon.enums import WorkflowExecutionStatus
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from machinery.context import RequestContext
 from models import WorkflowRun, WorkflowRunTriggeredFrom
@@ -301,7 +301,9 @@ class TestWorkflowRunServiceCases:
         ) -> None:
             node_executions, workflow_runs = service_dependencies
             service = _workflow_run_service_service(service_dependencies)
-            workflow_runs.get_workflow_run_by_id.return_value = _workflow_run(status=WorkflowExecutionStatus.STOPPED)
+            workflow_run = _workflow_run(status=WorkflowExecutionStatus.STOPPED)
+            workflow_run.error = "Aborted: User requested stop"
+            workflow_runs.get_workflow_run_by_id.return_value = workflow_run
             workflow_runs.get_sent_external_cancellations.return_value = {
                 "exec-1": SentExternalCancellation(
                     invocation_id="inv-1",
@@ -316,6 +318,7 @@ class TestWorkflowRunServiceCases:
                 workflow_id="workflow-1",
                 triggered_from="workflow-run",
                 created_by="account-1",
+                status=WorkflowNodeExecutionStatus.PAUSED,
                 process_data=None,
                 execution_metadata={"agent_log": {"agent_id": "agent-1"}},
             )
@@ -348,6 +351,8 @@ class TestWorkflowRunServiceCases:
                 app_id="app-1",
                 run_id="run-1",
             )
+            assert root_trace.status == WorkflowNodeExecutionStatus.FAILED
+            assert root_trace.error == "Aborted: User requested stop"
             assert root_trace.process_data is None
             assert root_trace.execution_metadata == {
                 "agent_log": {

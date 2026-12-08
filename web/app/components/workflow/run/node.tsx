@@ -82,9 +82,14 @@ const NodePanel = ({
   const pauseReasons = use(WorkflowPauseReasonsContext)
   const externalWaiting =
     nodeInfo.status === 'paused' &&
+    !externalCancellation &&
     pauseReasons !== undefined &&
     isExternalWaitExecution(pauseReasons, nodeInfo.id, nodeInfo.node_execution_id)
-  const displayStatus = externalWaiting ? 'running' : nodeInfo.status
+  const displayStatus = externalWaiting
+    ? 'running'
+    : nodeInfo.status === 'paused' && externalCancellation
+      ? 'stopped'
+      : nodeInfo.status
   const [collapseState, doSetCollapseState] = useState<boolean>(() =>
     hideProcessDetail ? true : !nodeInfo.expand,
   )
