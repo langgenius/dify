@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { ModelCredentialDialog } from '@/app/components/header/account-setting/model-provider-page/model-modal/dialog'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import {
   createCatalogModelFixture,
@@ -37,6 +38,7 @@ const api = vi.hoisted(() => ({
     vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.credentials.post>(),
   editCredential:
     vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.credentials.put>(),
+  credits: vi.fn<typeof consoleClient.workspaces.current.modelProviders.credits.get>(),
   locale: 'en-US',
 }))
 vi.mock('#i18n', async (importOriginal) => ({
@@ -54,16 +56,17 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.credentials.post': api.addCredential,
+      'workspaces.current.modelProviders.byProvider.credentials.put': api.editCredential,
       'workspaces.current.modelProviders.summary.get': api.summary,
       'workspaces.current.modelProviders.get': api.providers,
+      'workspaces.current.modelProviders.credits.get': api.credits,
       'workspaces.current.modelProviders.byProvider.credentials.get': api.credential,
       'workspaces.current.models.modelTypes.byModelType.get': api.catalog,
       'workspaces.current.plugin.install.marketplace.post': api.install,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.tasks.byTaskId.get': api.task,
-      'workspaces.current.modelProviders.byProvider.credentials.post': api.addCredential,
-      'workspaces.current.modelProviders.byProvider.credentials.put': api.editCredential,
     }),
   }
 })
@@ -202,15 +205,18 @@ async function setup(
   const modelList = props.modelList ?? catalog
   const summary = options.summary ?? summaryFor(modelList)
   api.summary.mockResolvedValue(summary)
-  const queryClient = createConsoleQueryClient()
+  // Like the app's client: a successful write refreshes its own domain.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   queryClient.setQueryData(
     consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
     summary,
   )
-  queryClient.setQueryData(consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(), {
-    ...createModelCreditsFixture(),
-    ...options.credits,
-  })
+  const credits = { ...createModelCreditsFixture(), ...options.credits }
+  api.credits.mockResolvedValue(credits)
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(),
+    credits,
+  )
   const onSelect = vi.fn<HarnessProps['onSelect']>()
   const onHide = vi.fn()
   await act(async () =>
