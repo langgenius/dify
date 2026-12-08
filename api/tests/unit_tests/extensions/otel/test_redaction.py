@@ -1,12 +1,12 @@
 """Exception text is removed from exported spans; everything else is kept."""
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Status, StatusCode, Tracer
@@ -19,7 +19,7 @@ from extensions.otel.instrumentation import ExceptionLoggingHandler
 from extensions.otel.redaction import ContentRedactingSpanExporter
 
 MARKER = "SECRET"
-# Each continuation line imitates a part of a traceback that is otherwise kept.
+# Each continuation line imitates a part of a formatted traceback.
 MULTILINE_MESSAGE = "\n".join(
     [
         f"{MARKER} first line",
@@ -51,14 +51,17 @@ class _Pipeline:
         return original, redacted
 
 
-@pytest.fixture
-def pipeline() -> Iterator[_Pipeline]:
+def _build_pipeline(span_limits: SpanLimits | None = None) -> _Pipeline:
     original, redacted = InMemorySpanExporter(), InMemorySpanExporter()
-    provider = TracerProvider()
+    provider = TracerProvider(span_limits=span_limits, shutdown_on_exit=False)
     provider.add_span_processor(SimpleSpanProcessor(original))
     provider.add_span_processor(SimpleSpanProcessor(ContentRedactingSpanExporter(redacted)))
-    yield _Pipeline(provider.get_tracer("test", "1.0"), original, redacted)
-    provider.shutdown()
+    return _Pipeline(provider.get_tracer("test", "1.0"), original, redacted)
+
+
+@pytest.fixture
+def pipeline() -> _Pipeline:
+    return _build_pipeline()
 
 
 def _raise(message: str) -> None:
@@ -67,19 +70,9 @@ def _raise(message: str) -> None:
 
 def _raise_chained(message: str) -> None:
     try:
-        _raise(f"{MARKER} inner\n{MARKER}: inner continuation")
+        _raise(MULTILINE_MESSAGE)
     except ValueError as exc:
         raise RuntimeError(message) from exc
-
-
-def _stacktrace(span: ReadableSpan) -> str:
-    attributes = next(event.attributes for event in span.events if event.name == "exception")
-    assert attributes is not None
-    return str(attributes["exception.stacktrace"])
-
-
-def _frames(stacktrace: str) -> list[str]:
-    return [line for line in stacktrace.split("\n") if line.startswith('  File "/')]
 
 
 def _assert_structure_kept(original: ReadableSpan, redacted: ReadableSpan) -> None:
@@ -103,9 +96,9 @@ def _assert_structure_kept(original: ReadableSpan, redacted: ReadableSpan) -> No
     assert [(e.name, e.timestamp) for e in redacted.events] == [(e.name, e.timestamp) for e in original.events]
 
 
-def test_decorator_handler_keeps_frames_and_types_of_chained_exceptions(pipeline: _Pipeline) -> None:
+def test_chained_exception_keeps_only_its_type(pipeline: _Pipeline) -> None:
     with pytest.raises(RuntimeError):
-        SpanHandler().wrapper(pipeline.tracer, _raise_chained, MULTILINE_MESSAGE)
+        SpanHandler().wrapper(pipeline.tracer, _raise_chained, MARKER)
 
     original, redacted = pipeline.single_span()
     assert MARKER in original.to_json()
@@ -113,16 +106,10 @@ def test_decorator_handler_keeps_frames_and_types_of_chained_exceptions(pipeline
     _assert_structure_kept(original, redacted)
     assert redacted.status.description == "RuntimeError"
 
-    stacktrace = _stacktrace(redacted)
-    assert _frames(stacktrace) == _frames(_stacktrace(original))
-    assert "in _raise\n    raise ValueError(message)\n" in stacktrace
-    assert "\nValueError\n\nThe above exception was the direct cause of the following exception:\n" in stacktrace
-    assert stacktrace.endswith("\nRuntimeError\n")
-
     for before, after in zip(original.events, redacted.events, strict=True):
         assert before.attributes is not None
         assert after.attributes is not None
-        assert set(before.attributes) - set(after.attributes) == {"exception.message"}
+        assert set(before.attributes) - set(after.attributes) == {"exception.message", "exception.stacktrace"}
         assert after.attributes["exception.type"] == "RuntimeError"
         assert after.attributes["exception.escaped"] == before.attributes["exception.escaped"]
 
@@ -147,25 +134,6 @@ def test_logged_exception_keeps_log_location(pipeline: _Pipeline) -> None:
     assert redacted.status.description == "ValueError"
 
 
-def test_rejected_source_of_a_syntax_error_is_removed(pipeline: _Pipeline) -> None:
-    source = f"{MARKER} = = 1"
-    with pytest.raises(SyntaxError), pipeline.tracer.start_as_current_span("compile"):
-        compile(source, "<string>", "exec")
-
-    original, redacted = pipeline.single_span()
-    assert MARKER in original.to_json()
-    assert MARKER not in redacted.to_json()
-    assert _stacktrace(redacted).endswith("\nSyntaxError\n")
-
-
-def test_exception_without_traceback_keeps_its_type(pipeline: _Pipeline) -> None:
-    with pipeline.tracer.start_as_current_span("node") as span:
-        span.record_exception(ValueError(MARKER))
-
-    _, redacted = pipeline.single_span()
-    assert _stacktrace(redacted) == "ValueError\n"
-
-
 def test_error_message_of_other_events_is_removed(pipeline: _Pipeline) -> None:
     with pipeline.tracer.start_as_current_span("retrieval") as span:
         span.add_event("dataset_retrieval.skipped", {"dataset_id": "ds", "error.type": "E", "error.message": MARKER})
@@ -178,7 +146,8 @@ def test_error_message_of_other_events_is_removed(pipeline: _Pipeline) -> None:
     ("description", "expected"),
     [
         ("500 INTERNAL SERVER ERROR", "500 INTERNAL SERVER ERROR"),
-        ("ReadTimeout", "ReadTimeout"),
+        # Exception text can look like a type name.
+        (f"{MARKER}ValueError", None),
         # SQLAlchemy and WSGI instrumentation set exception text without an exception event.
         (f'duplicate key value violates unique constraint "x" DETAIL: ({MARKER})', None),
         (MARKER, None),
@@ -194,6 +163,35 @@ def test_status_description_without_exception_event(
     original, redacted = pipeline.single_span()
     _assert_structure_kept(original, redacted)
     assert redacted.status.description == expected
+
+
+def test_status_uses_the_exception_type_when_other_events_follow(pipeline: _Pipeline) -> None:
+    with pipeline.tracer.start_as_current_span("node") as span:
+        span.record_exception(ValueError(MARKER))
+        span.add_event("cleanup")
+        span.set_status(Status(StatusCode.ERROR, MARKER))
+
+    _, redacted = pipeline.single_span()
+    assert redacted.status.description == "ValueError"
+
+
+def test_force_flush_is_forwarded() -> None:
+    assert ContentRedactingSpanExporter(InMemorySpanExporter()).force_flush()
+
+
+def test_status_description_is_removed_when_the_sdk_drops_the_exception_event() -> None:
+    pipeline = _build_pipeline(SpanLimits(max_events=0))
+    error = ValueError(f"{MARKER}ValueError")
+    with pipeline.tracer.start_as_current_span("node") as span:
+        span.record_exception(error)
+        span.set_status(Status(StatusCode.ERROR, str(error)))
+
+    original, redacted = pipeline.single_span()
+    assert original.status.description == f"{MARKER}ValueError"
+    assert not original.events
+    assert original.dropped_events == 1
+    _assert_structure_kept(original, redacted)
+    assert redacted.status.description is None
 
 
 def test_successful_span_is_unchanged(pipeline: _Pipeline) -> None:

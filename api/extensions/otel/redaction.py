@@ -1,10 +1,10 @@
 """Remove exception text from spans before they leave the process.
 
-Exception and log messages can quote user input. Exception types, stack frames, span
-structure, status codes and timings are kept, so traces stay usable for debugging.
+Exception messages, log messages and formatted stack traces can quote user input. Exception
+types, span structure, status codes and timings are kept. Application logs and Sentry are
+not affected.
 """
 
-import re
 from collections.abc import Sequence
 from typing import override
 
@@ -20,21 +20,10 @@ from opentelemetry.trace import Status, StatusCode
 from werkzeug.http import HTTP_STATUS_CODES
 
 _EXCEPTION_EVENT = "exception"
-_MESSAGE_KEYS = frozenset({EXCEPTION_MESSAGE, "log.message", "error.message"})
-
-_TRACEBACK_HEADER = "Traceback (most recent call last):"
-_CHAIN_SEPARATOR = re.compile(
-    r"(\n\n(?:The above exception was the direct cause of the following exception"
-    r"|During handling of the above exception, another exception occurred):\n\n)"
-    rf"(?={re.escape(_TRACEBACK_HEADER)}\n)"
-)
-_FRAME = re.compile(r'  File "(?P<file>.+)", line \d+, in .+')
-_REPEATED_FRAME = re.compile(r"  \[Previous line repeated \d+ more times?\]")
-_QUALIFIED_TYPE = re.compile(r"[\w.<>]+")
+_CONTENT_KEYS = frozenset({EXCEPTION_MESSAGE, EXCEPTION_STACKTRACE, "log.message", "error.message"})
 
 # Status descriptions that never contain exception text.
 _HTTP_STATUS_LINES = frozenset(f"{code} {phrase.upper()}" for code, phrase in HTTP_STATUS_CODES.items())
-_EXCEPTION_TYPE_NAME = re.compile(r"[A-Za-z_]\w*(?:Error|Exception|Timeout)")
 
 
 class ContentRedactingSpanExporter(SpanExporter):
@@ -78,19 +67,15 @@ def _redact_span(span: ReadableSpan) -> ReadableSpan:
 
 def _redact_event(event: Event) -> Event:
     attributes = event.attributes or {}
-    if _MESSAGE_KEYS.isdisjoint(attributes) and EXCEPTION_STACKTRACE not in attributes:
+    if _CONTENT_KEYS.isdisjoint(attributes):
         return event
 
-    redacted = {key: value for key, value in attributes.items() if key not in _MESSAGE_KEYS}
-    if EXCEPTION_STACKTRACE in redacted:
-        redacted[EXCEPTION_STACKTRACE] = _redact_stacktrace(
-            str(redacted[EXCEPTION_STACKTRACE]), message=str(attributes.get(EXCEPTION_MESSAGE, ""))
-        )
+    redacted = {key: value for key, value in attributes.items() if key not in _CONTENT_KEYS}
     return Event(event.name, attributes=redacted, timestamp=event.timestamp)
 
 
 def _redact_status(status: Status, events: Sequence[Event]) -> Status:
-    """Keep HTTP status lines and exception type names; any other description may be exception text."""
+    """Keep HTTP status lines; replace any other description with the recorded exception type, if there is one."""
     description = status.description
     if not description or description in _HTTP_STATUS_LINES:
         return status
@@ -99,48 +84,4 @@ def _redact_status(status: Status, events: Sequence[Event]) -> Status:
         if event.name == _EXCEPTION_EVENT and event.attributes and EXCEPTION_TYPE in event.attributes:
             return Status(StatusCode.ERROR, str(event.attributes[EXCEPTION_TYPE]))
 
-    if _EXCEPTION_TYPE_NAME.fullmatch(description):
-        return status
     return Status(StatusCode.ERROR)
-
-
-def _redact_stacktrace(stacktrace: str, *, message: str) -> str:
-    # A multi-line message can itself contain a formatted traceback, so remove it before parsing.
-    if "\n" in message:
-        stacktrace = stacktrace.replace(message, "")
-
-    # The capturing group leaves the separators at the odd positions.
-    parts = _CHAIN_SEPARATOR.split(stacktrace)
-    parts[::2] = [_redact_traceback(part) for part in parts[::2]]
-    return "".join(parts) + "\n"
-
-
-def _redact_traceback(text: str) -> str:
-    """Keep the frames and the exception type of one traceback.
-
-    The first unindented line after the frames is ``Type: message``. Everything after the
-    type belongs to the message or its notes.
-    """
-    kept: list[str] = []
-    keep_source = False
-    for line in text.split("\n"):
-        if line == _TRACEBACK_HEADER and not kept:
-            kept.append(line)
-        elif frame := _FRAME.fullmatch(line):
-            kept.append(line)
-            # Pseudo files such as "<string>" and "<template>" hold user-authored code.
-            keep_source = not frame["file"].startswith("<")
-        elif line.startswith("  "):
-            if _REPEATED_FRAME.fullmatch(line):
-                kept.append(line)
-            elif not line.startswith("    "):
-                # Not a frame: the location of a SyntaxError, followed by the rejected source.
-                keep_source = False
-            elif keep_source:
-                kept.append(line)
-        elif line:
-            exception_type = line.partition(":")[0]
-            if _QUALIFIED_TYPE.fullmatch(exception_type):
-                kept.append(exception_type)
-            break
-    return "\n".join(kept)
