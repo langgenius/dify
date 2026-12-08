@@ -25,10 +25,10 @@ import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import {
+  getExternalAgentCancellationDetails,
   getExternalAgentInvocationId,
   isBoundAgentV2Execution,
   isExternalWaitExecution,
-  wasExternalAgentCancellationSent,
 } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { localizeKnowledgeRetrievalV2Error } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/error-message'
@@ -87,6 +87,7 @@ const NodePanel: FC<Props> = ({
 }) => {
   const workflowToolTracing = use(WorkflowToolTracingContext)
   const externalInvocationId = getExternalAgentInvocationId(nodeInfo)
+  const externalCancellation = getExternalAgentCancellationDetails(nodeInfo)
   const pauseReasons = use(WorkflowPauseReasonsContext)
   const externalWaiting =
     nodeInfo.status === 'paused' &&
@@ -361,12 +362,32 @@ const NodePanel: FC<Props> = ({
                     </StatusContainer>
                   )}
                 </div>
-                {wasExternalAgentCancellationSent(nodeInfo) && (
-                  <p className="px-3 py-2 system-xs-regular text-text-secondary">
-                    {t(($) => $['external.workflow.cancellationRequestSent'], {
-                      ns: 'agentRoster',
-                    })}
-                  </p>
+                {externalCancellation && (
+                  <div className="mb-1 rounded-lg border border-divider-subtle bg-components-panel-bg px-3 py-2.5">
+                    <div className="mb-1.5 system-xs-semibold text-text-primary">
+                      {t(($) => $['external.workflow.externalTask'], { ns: 'agentRoster' })}
+                    </div>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 system-xs-regular">
+                      {externalCancellation.externalTaskId && (
+                        <>
+                          <dt className="text-text-tertiary">
+                            {t(($) => $['external.workflow.taskId'], { ns: 'agentRoster' })}
+                          </dt>
+                          <dd className="break-all text-text-primary">
+                            {externalCancellation.externalTaskId}
+                          </dd>
+                        </>
+                      )}
+                      <dt className="text-text-tertiary">
+                        {t(($) => $['external.workflow.cancellation'], { ns: 'agentRoster' })}
+                      </dt>
+                      <dd className="text-text-primary">
+                        {t(($) => $['external.workflow.cancellationRequestSent'], {
+                          ns: 'agentRoster',
+                        })}
+                      </dd>
+                    </dl>
+                  </div>
                 )}
                 {nodeInfo.inputs && (
                   <div className={cn('mb-1')}>

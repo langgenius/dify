@@ -27,10 +27,28 @@ export function getExternalAgentInvocationId(
       : undefined
 }
 
+export type ExternalAgentCancellationDetails = {
+  externalTaskId?: string
+}
+
+export function getExternalAgentCancellationDetails(
+  execution: Pick<WorkflowRunNodeExecutionResponse, 'process_data' | 'execution_metadata'>,
+): ExternalAgentCancellationDetails | undefined {
+  const agentLog = record(record(execution.execution_metadata)?.agent_log)
+  const sent =
+    agentLog?.cancel_request_sent === true ||
+    record(execution.process_data)?.external_agent_cancellation_requested === true
+  if (!sent) return undefined
+  const taskId = agentLog?.external_task_id
+  return {
+    externalTaskId: typeof taskId === 'string' && taskId ? taskId : undefined,
+  }
+}
+
 export function wasExternalAgentCancellationSent(
-  execution: Pick<WorkflowRunNodeExecutionResponse, 'process_data'>,
+  execution: Pick<WorkflowRunNodeExecutionResponse, 'process_data' | 'execution_metadata'>,
 ): boolean {
-  return record(execution.process_data)?.external_agent_cancellation_requested === true
+  return getExternalAgentCancellationDetails(execution) !== undefined
 }
 
 export function isExternalAgentExecutionForBinding(

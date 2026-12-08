@@ -186,6 +186,23 @@ class ExternalInvocationService:
         value = self._store.get(scope, invocation_id)
         return self._commit(value, ExternalInvocationAgg(value, self._settings).stop(self._clock.now()))
 
+    def stop_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> bool:
+        """Apply workflow stop fence immediately to owned invocations without performing HTTP I/O."""
+        woke = False
+        for value in self._store.list_workflow_run_invocations(
+            tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id
+        ):
+            if value.deleted:
+                continue
+            updated = self._respect_execution_fence(value)
+            if updated.version != value.version or (
+                updated.cancel_trigger == CancelTrigger.WORKFLOW_STOP
+                and updated.cancel_state == CancelState.REQUESTED
+                and not updated.cancel_request_started
+            ):
+                woke = True
+        return woke
+
     def reconcile(self, scope: RuntimeScope, *, now: datetime | None = None) -> int:
         """Reject orphaned preparation or mark entered Send unknown, without replaying I/O."""
         return self._store.reconcile(scope, now=self._clock.now() if now is None else now)
@@ -492,24 +509,39 @@ class ExternalInvocationService:
         try:
             receipt = self._gateway.cancel_task(connection, task_id, timeout_seconds=timeout_seconds)
         except GatewayError as error:
-            latest = self._record_cancel_response(started, sent=error.response_received)
+            latest = self._record_cancel_response(started, sent=error.response_received, error=error)
             if latest.cancel_trigger != CancelTrigger.WORKFLOW_STOP:
                 self._read_failed(latest, command, error)
             return
         self._observe(self._record_cancel_response(started, sent=True), receipt)
 
-    def _record_cancel_response(self, value: Invocation, *, sent: bool) -> Invocation:
+    def _record_cancel_response(
+        self, value: Invocation, *, sent: bool, error: GatewayError | None = None
+    ) -> Invocation:
         """Persist reply evidence without changing local Stop or replaying the request after a CAS race."""
         for _ in range(3):
-            state = (
-                CancelState.UNCONFIRMED if value.cancel_trigger == CancelTrigger.WORKFLOW_STOP else value.cancel_state
-            )
-            updated = replace(
-                value,
-                version=value.version + 1,
-                cancel_request_sent=value.cancel_request_sent or sent,
-                cancel_state=state,
-            )
+            if value.cancel_trigger == CancelTrigger.WORKFLOW_STOP:
+                if error is not None and error.code in _NO_CANCEL:
+                    state = CancelState.UNSUPPORTED
+                elif error is not None and error.code == "cancellation_rejected":
+                    state = CancelState.REJECTED
+                else:
+                    state = CancelState.UNCONFIRMED
+                denied = error is not None and error.code in _DENIED_READ
+                updated = replace(
+                    value,
+                    version=value.version + 1,
+                    cancel_request_sent=value.cancel_request_sent or sent,
+                    cancel_state=state,
+                    queries_blocked=value.queries_blocked or denied,
+                    observation_error_code=error.code if error is not None else value.observation_error_code,
+                )
+            else:
+                updated = replace(
+                    value,
+                    version=value.version + 1,
+                    cancel_request_sent=value.cancel_request_sent or sent,
+                )
             if self._store.save(value.scope, value, updated):
                 return updated
             value = self._store.get(value.scope, value.id)
