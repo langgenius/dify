@@ -14,9 +14,12 @@ export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTrig
   const agentStrategy = execution_metadata?.tool_info?.agent_strategy
   const rawLog = execution_metadata?.agent_log
   const history = Array.isArray(rawLog) ? undefined : rawLog
-  if (!agentLog?.length)
-    return history?.action_logs_truncated ? <LargeDataAlert textHasNoExport /> : null
   if (!onShowAgentOrToolLog) return null
+  if (!agentLog?.length) {
+    return history?.action_logs_truncated && !history.action_logs?.length ? (
+      <LargeDataAlert textHasNoExport />
+    ) : null
+  }
 
   const isAgentV2 = nodeInfo.node_type === BlockEnum.AgentV2 || !!history?.action_logs
 

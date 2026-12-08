@@ -32,7 +32,25 @@ _TOOL_FIELD_LIMIT = 16 * 1024
 # Match each whole key once. Searching from inside hyphenated keys can make
 # repeated fragments such as "token-token-..." prohibitively expensive.
 _ASSIGNMENT = re.compile(r"""(?<![\w-])([\w-]+)["']?[ \t]*[:=]""")
-_BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;]+")
+_BEARER = re.compile(r"(?i)\bbearer[ \t]+[^\s,;]+")
+
+_NON_SECRET_TOKEN_KEYS = frozenset(
+    {
+        "maxtokens",
+        "totaltokens",
+        "prompttokens",
+        "completiontokens",
+        "inputtokens",
+        "outputtokens",
+        "cachedtokens",
+        "reasoningtokens",
+        "tokencount",
+        "tokensused",
+        "tokenlimit",
+        "tokenizer",
+        "contextwindowtokens",
+    }
+)
 
 _UNFINISHED_TOOL_ERROR = "Tool call did not return a result."
 
@@ -110,6 +128,9 @@ class _ToolCallState:
     tool_name: str
     tool_input: str
     tool_output: str = ""
+    history_input: str | None = None
+    history_output: str | None = None
+    history_error: str | None = None
     status: ActivityStatus = ActivityStatus.STARTED
     error: str | None = None
     call_limit: ToolCallLimitMetadata | None = None
@@ -135,8 +156,10 @@ def _bounded_text(value: JsonValue | None) -> str:
 def _is_secret_key(key: str) -> bool:
     """Recognize credential fields and prefixed headers across separator and case variants."""
     normalized = key.lower().replace("-", "").replace("_", "")
+    if normalized in _NON_SECRET_TOKEN_KEYS:
+        return False
     return normalized.endswith(("authorization", "cookie", "apikey")) or any(
-        part in normalized for part in ("token", "password", "secret", "credential")
+        part in normalized for part in ("token", "password", "secret", "credential", "base64data")
     )
 
 
@@ -148,11 +171,17 @@ def _redact_line(line: str) -> str:
     return line
 
 
-def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
-    """Sanitize bounded tool text and nested JSON without changing live events.
+def _redact_text(text: str) -> str:
+    """Redact sensitive assignments line-by-line and inline Bearer tokens."""
+    return _BEARER.sub("Bearer [REDACTED]", "\n".join(_redact_line(line) for line in text.split("\n")))
 
-    Malformed or clipped JSON may contain incomplete secret fields. Withhold
-    it rather than storing an unparsed prefix. Limit nested encoded values.
+
+def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
+    """Sanitize tool text and nested JSON without changing live events.
+
+    Non-JSON text or clipped JSON starting with ``{`` or ``[`` falls back to
+    line-based credential redaction so diagnostic logs, shell expressions,
+    and large JSON prefixes remain readable without leaking secrets.
     """
     if depth >= 16:
         return "[truncated]"
@@ -167,15 +196,26 @@ def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
             try:
                 return _history_value(json.loads(value), depth + 1)
             except (ValueError, RecursionError):
-                return "[truncated or invalid JSON]"
-        return _BEARER.sub("Bearer [REDACTED]", "\n".join(_redact_line(line) for line in value.split("\n")))
+                return _redact_text(value)
+        return _redact_text(value)
     return value
 
 
-def _history_text(text: str) -> str:
+def _history_text(value: JsonValue) -> str:
     """Return bounded display text with backend credentials removed from decoded fields."""
-    sanitized = redact_for_agent_backend_log(_history_value(text))
+    sanitized = redact_for_agent_backend_log(_history_value(value))
     return (sanitized if isinstance(sanitized, str) else json.dumps(sanitized, ensure_ascii=False))[:_TOOL_FIELD_LIMIT]
+
+
+def _oversized_history_text(value: JsonValue | None, bounded: str) -> str | None:
+    """Sanitize oversized JSON payloads before field-limit clipping turns them into invalid JSON."""
+    if value is None or len(bounded) < _TOOL_FIELD_LIMIT:
+        return None
+    if isinstance(value, (dict, list)):
+        return _history_text(value)
+    if isinstance(value, str) and len(value) > _TOOL_FIELD_LIMIT and value.lstrip().startswith(("{", "[")):
+        return _history_text(value)
+    return None
 
 
 def _json_bytes(value: object) -> int:
@@ -350,14 +390,23 @@ class WorkflowAgentToolActivityProjector:
         for (run_id, _), state in islice(self._calls.items(), min(slots, len(self._calls))):
             activity = self._snapshot(run_id, state)
             data = activity.data.model_dump(mode="json")
-            data["tool_input"] = _history_text(state.tool_input)
-            data["tool_output"] = _history_text(state.tool_output)
+            data["tool_input"] = (
+                state.history_input if state.history_input is not None else _history_text(state.tool_input)
+            )
+            data["tool_output"] = (
+                state.history_output if state.history_output is not None else _history_text(state.tool_output)
+            )
+            error_text = (
+                state.history_error
+                if state.history_error is not None
+                else (_history_text(state.error) if state.error else None)
+            )
             action = {
                 "message_id": activity.id,
                 "label": activity.label,
                 "status": activity.status,
                 "data": data,
-                "error": _history_text(state.error) if state.error else None,
+                "error": error_text,
                 "metadata": {**activity.metadata, "attempt": metadata.get("attempt", 0)},
             }
             logs.append(action)
@@ -406,10 +455,12 @@ class WorkflowAgentToolActivityProjector:
         key = (run_id, part.tool_call_id)
         if key in self._calls:
             return []
+        bounded_input = _bounded_text(part.args)
         state = _ToolCallState(
             tool_call_id=part.tool_call_id,
             tool_name=part.tool_name,
-            tool_input=_bounded_text(part.args),
+            tool_input=bounded_input,
+            history_input=_oversized_history_text(part.args, bounded_input),
         )
         self._calls[key] = state
         return [self._snapshot(run_id, state)]
@@ -425,11 +476,14 @@ class WorkflowAgentToolActivityProjector:
             return []
         key = (run_id, part.tool_call_id)
         state = self._calls.get(key)
+        bounded_input = _bounded_text(part.args)
+        history_input = _oversized_history_text(part.args, bounded_input)
         if state is None:
             state = _ToolCallState(
                 tool_call_id=part.tool_call_id,
                 tool_name=part.tool_name,
-                tool_input=_bounded_text(part.args),
+                tool_input=bounded_input,
+                history_input=history_input,
                 status=ActivityStatus.RUNNING,
             )
             self._calls[key] = state
@@ -437,7 +491,8 @@ class WorkflowAgentToolActivityProjector:
         if state.status != ActivityStatus.STARTED:
             return []
         state.tool_name = part.tool_name
-        state.tool_input = _bounded_text(part.args)
+        state.tool_input = bounded_input
+        state.history_input = history_input
         state.status = ActivityStatus.RUNNING
         return [self._snapshot(run_id, state)]
 
@@ -482,11 +537,15 @@ class WorkflowAgentToolActivityProjector:
         if state.tool_name == "" and part.tool_name:
             state.tool_name = part.tool_name
         if is_retry:
+            bounded_error = _bounded_text(part.content)
             state.status = ActivityStatus.FAILED
-            state.error = _bounded_text(part.content) or None
+            state.error = bounded_error or None
+            state.history_error = _oversized_history_text(part.content, bounded_error) if state.error else None
         else:
             output = _bounded_text(part.content)
+            history_output = _oversized_history_text(part.content, output)
             state.tool_output = output
+            state.history_output = history_output
             state.call_limit = validated_call_limit(part.metadata)
             if state.call_limit is not None and state.call_limit.execution_status == "not_executed":
                 state.status = ActivityStatus.NOT_EXECUTED
@@ -500,6 +559,7 @@ class WorkflowAgentToolActivityProjector:
             ):
                 state.status = ActivityStatus.FAILED
                 state.error = output or None
+                state.history_error = history_output if state.error else None
             else:
                 state.status = ActivityStatus.SUCCEEDED
         return [self._snapshot(run_id, state)]

@@ -34,7 +34,7 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
 
   const mergeStatus = useMemo(() => {
     if (status === 'start' || status === 'started') return 'running'
-    if (status === 'cancelled') return 'stopped'
+    if (status === 'cancelled' || status === 'not_executed') return 'stopped'
 
     return status
   }, [status])
