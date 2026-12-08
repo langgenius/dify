@@ -392,6 +392,72 @@ def test_retire_unowned_archives_orphan_and_retires_resources(
     assert publications.events == _cleanup_events(seeded)
 
 
+def test_retire_unowned_retires_binding_in_parent_workflow_workspace(
+    retirement_service: WorkflowAgentRetirementService,
+    publications: _Publications,
+    sqlite_session: Session,
+) -> None:
+    """An orphan's binding in a shared Workflow App retires without retiring its active sibling."""
+    seeded = _seed_orphan_aggregate(sqlite_session)
+    parent_app = App(
+        id="parent-workflow-app",
+        tenant_id="tenant-1",
+        name="Workflow",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+        enable_site=False,
+        enable_api=False,
+    )
+    agent = _must_get(sqlite_session, Agent, seeded.agent_id)
+    agent.app_id = parent_app.id
+    workspace = _must_get(sqlite_session, AgentWorkspace, seeded.workspace_id)
+    workspace.app_id = parent_app.id
+    workspace.owner_type = AgentWorkspaceOwnerType.WORKFLOW_RUN
+    workspace.owner_id = "workflow-run-1"
+    binding = _must_get(sqlite_session, AgentWorkspaceBinding, seeded.binding_id)
+    binding.app_id = parent_app.id
+
+    sibling = _workflow_only_agent(agent_id="sibling-agent")
+    sibling.app_id = parent_app.id
+    sibling_binding = AgentWorkspaceBinding(
+        id="sibling-binding",
+        tenant_id="tenant-1",
+        app_id=parent_app.id,
+        workspace_id=workspace.id,
+        agent_id=sibling.id,
+        agent_config_version_id="sibling-config",
+        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+        backend_binding_ref="sibling-binding-ref",
+        status=AgentWorkingResourceStatus.ACTIVE,
+    )
+    sqlite_session.add_all([parent_app, sibling, sibling_binding])
+    sqlite_session.commit()
+
+    retirement_service.retire_unowned(
+        tenant_id="tenant-1",
+        agent_ids=[seeded.agent_id],
+        account_id="account-1",
+    )
+
+    sqlite_session.expire_all()
+    assert agent.status is AgentStatus.ARCHIVED
+    assert binding.status is AgentWorkingResourceStatus.RETIRED
+    assert binding.retired_at is not None
+    assert workspace.status is AgentWorkingResourceStatus.ACTIVE
+    assert workspace.active_guard == 1
+    assert sibling.status is AgentStatus.ACTIVE
+    assert sibling_binding.status is AgentWorkingResourceStatus.ACTIVE
+    assert sibling_binding.retired_at is None
+    assert sqlite_session.get(App, parent_app.id) is not None
+    assert sqlite_session.get(App, seeded.app_id) is None
+    assert sqlite_session.get(Site, seeded.site_id) is None
+    assert _must_get(sqlite_session, AgentHomeSnapshot, seeded.home_id).status is AgentWorkingResourceStatus.RETIRED
+    assert publications.events == [
+        _AppCleanup("tenant-1", seeded.app_id),
+        _ResourceCollection("tenant-1", (), (seeded.binding_id,), (seeded.home_id,), (seeded.agent_id,)),
+    ]
+
+
 def test_hidden_app_cleanup_failure_blocks_collector_and_keeps_committed_state(
     retirement_service: WorkflowAgentRetirementService,
     publications: _Publications,
