@@ -1,17 +1,22 @@
 import type { ExternalAgentOverview } from '../model'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
+import { AgentCardRefreshDialog } from './agent-card-refresh-dialog'
 import { EditExternalAgentConnection } from './edit-connection'
+import { useExternalAgentCardRefresh } from './use-agent-card-refresh'
 
 export type ExternalAgentConnectionProps = {
   overview: ExternalAgentOverview
@@ -22,8 +27,12 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
   const { overview } = props
   const { t, i18n } = useTranslation(['agentRoster'])
   const canManage = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canEditConnection = canManage && !props.readOnly
   const verificationId = useId()
   const tracingId = useId()
+  const refreshButtonRef = useRef<HTMLButtonElement>(null)
+  const refresh = useExternalAgentCardRefresh(overview.asset.id)
+  const refreshLabel = t(($) => $['external.cardRefresh.action'])
   const profile = useQuery(userProfileQueryOptions())
   const members = useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }))
   const connectedMember = members.data?.accounts.find(
@@ -55,7 +64,7 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
           </h2>
           <span aria-hidden className="i-ri-book-open-line size-3.5 text-text-tertiary" />
           <div className="ms-auto">
-            {!props.readOnly && canManage && <EditExternalAgentConnection overview={overview} />}
+            {canEditConnection && <EditExternalAgentConnection overview={overview} />}
           </div>
           <CollapsibleTrigger
             className="group flex items-center justify-center rounded-sm"
@@ -101,13 +110,39 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
                   </InfotipContent>
                 </Infotip>
               </dt>
-              <dd className="text-text-secondary">
+              <dd className="flex min-w-0 items-center gap-1 text-text-secondary">
                 {verifiedDate ? (
                   <time dateTime={new Date(verifiedAt).toISOString()}>
                     {t(($) => $['external.overview.verifiedAt'], { date: verifiedDate })}
                   </time>
                 ) : (
                   '—'
+                )}
+                {canEditConnection && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <IconButton
+                          ref={refreshButtonRef}
+                          className="-my-1 ms-auto shrink-0"
+                          aria-label={refreshLabel}
+                          aria-busy={refresh.pending}
+                          disabled={refresh.pending}
+                          focusableWhenDisabled
+                          onClick={() => refresh.check(overview)}
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              'i-ri-refresh-line size-4',
+                              refresh.pending && 'motion-safe:animate-spin',
+                            )}
+                          />
+                        </IconButton>
+                      }
+                    />
+                    <TooltipContent>{refreshLabel}</TooltipContent>
+                  </Tooltip>
                 )}
               </dd>
             </div>
@@ -128,6 +163,15 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
           </dl>
         </CollapsiblePanel>
       </Collapsible>
+      {canEditConnection && (
+        <AgentCardRefreshDialog
+          agentId={overview.asset.id}
+          handle={refresh.dialog}
+          pending={refresh.pending}
+          finalFocus={refreshButtonRef}
+          onSave={refresh.save}
+        />
+      )}
       <div className="space-y-2 pt-4">
         <div className="flex items-center gap-1.5">
           <span aria-hidden className="i-ri-search-eye-line size-3.5 text-text-tertiary" />

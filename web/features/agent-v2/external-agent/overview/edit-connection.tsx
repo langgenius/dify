@@ -455,6 +455,7 @@ function EditConnectionSession({
             {review && (
               <EditConnectionReview
                 agentId={base.asset.id}
+                className="border-t border-divider-subtle pt-4"
                 review={review}
                 verified={Boolean(verification.evidence) && !saveUnknown}
               />

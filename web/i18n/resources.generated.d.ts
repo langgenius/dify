@@ -189,6 +189,12 @@ export default interface Resources {
     'external.api.saveFailed': 'Could not save changes. Your edits have been kept.'
     'external.api.saveUnknown': 'The save result is unknown. Retry the same save to check its status.'
     'external.appsCount': '{{count}} app' | '{{count}} apps'
+    'external.cardRefresh.action': 'Check for updates'
+    'external.cardRefresh.detailsChanged': 'The agent’s service information has changed.'
+    'external.cardRefresh.failed': 'Could not update the Agent Card.'
+    'external.cardRefresh.title': 'Agent Card updates'
+    'external.cardRefresh.upToDate': 'Agent Card is already up to date.'
+    'external.cardRefresh.updated': 'Agent Card updated.'
     'external.connect': 'Connect external agent'
     'external.connection.affectedApps':
       | '{{count}} app uses this agent'

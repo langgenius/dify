@@ -3,6 +3,8 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -13,8 +15,12 @@ import {
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { apiError, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
+import {
+  createExternalOperation,
+  createExternalVerification,
+} from '../../../roster/__tests__/external-connection-fixture'
 import { ExternalAgentOverviewPage } from '../page'
 
 vi.unmock('react-i18next')
@@ -24,8 +30,10 @@ const api = setupFakeApi({
   console: {
     externalAgents: {
       capabilities: { get: () => createExternalAgentCapabilities() },
+      verify: { post: () => createExternalVerification() },
       byAgentId: {
         get: () => detail,
+        connection: { put: () => createExternalOperation({ kind: 'update_connection' }) },
         references: {
           get: () =>
             createExternalAgentReferences({
@@ -65,6 +73,8 @@ function requests() {
     references: agent.references.get,
     capabilities: agents.capabilities.get,
     tracing: agent.tracing.put,
+    verify: agents.verify.post,
+    saveConnection: agent.connection.put,
     remove: agent.delete,
   }
 }
@@ -92,6 +102,7 @@ async function setup(role: 'owner' | 'normal' = 'owner') {
             <div className="flex h-screen min-w-0 flex-col">
               <ExternalAgentOverviewPage agentId={detail.asset.id} />
             </div>
+            <AppToaster timeout={0} />
           </I18nextProvider>
         </NuqsTestingAdapter>
       </NavigationProvider>
@@ -99,6 +110,7 @@ async function setup(role: 'owner' | 'normal' = 'owner') {
   )
   const leavePage = api.console.externalAgentTests.leavePage.post
   onTestFinished(async () => {
+    toast.dismiss()
     await view.unmount()
     queryClient.clear()
   })
@@ -225,6 +237,160 @@ it.each([404, 410])('returns to the external roster when the agent answers %i', 
     .element(page.getByRole('heading', { name: 'Contract Review Agent', exact: true }))
     .not.toBeInTheDocument()
   expect(requests().references).not.toHaveBeenCalled()
+})
+
+async function checkForAgentCardUpdates() {
+  const refresh = page.getByRole('button', { name: 'Check for updates', exact: true })
+  await refresh.click()
+  return refresh
+}
+
+function notification(name: string) {
+  return page.getByRole('region', { name: 'Notifications' }).getByRole('dialog', { name })
+}
+
+it('refreshes the visible skills using the saved Bearer connection', async () => {
+  const { verify, saveConnection } = requests()
+  const { endpoint, revision_id: revisionId } = detail.connection
+  const agentId = detail.asset.id
+  const proof = createExternalVerification({
+    warnings: { technical: [], business: ['skills_changed'] },
+  })
+  const result = hold(verify)
+  const saving = hold(saveConnection)
+  const { unmountSession } = await setup()
+
+  await page.getByRole('button', { name: 'Manage agent', exact: true }).click()
+  const menu = page.getByRole('menu')
+  await expect.element(menu).toBeVisible()
+  await expect
+    .element(menu.getByRole('menuitem', { name: 'Check for updates', exact: true }))
+    .not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(menu).not.toBeInTheDocument()
+  const refresh = await checkForAgentCardUpdates()
+
+  await expect.element(refresh).toBeDisabled()
+  expect(await result.arrived).toEqual({
+    body: {
+      endpoint,
+      auth_type: 'bearer',
+      credential_action: 'keep',
+      agent_id: agentId,
+      expected_connection_revision_id: revisionId,
+    },
+  })
+  expect(saveConnection).not.toHaveBeenCalled()
+  result.resolve(proof)
+
+  expect(await saving.arrived).toEqual({
+    params: { agent_id: agentId },
+    body: {
+      verification_id: proof.verification_id,
+      expected_revision_id: revisionId,
+      idempotency_key: expect.any(String),
+    },
+  })
+  await expect.element(refresh).toBeDisabled()
+
+  const updatedRevisionId = '77777777-7777-4777-8777-777777777777'
+  detail = {
+    ...detail,
+    asset: { ...detail.asset, active_connection_revision_id: updatedRevisionId },
+    connection: {
+      ...detail.connection,
+      revision_id: updatedRevisionId,
+      card: {
+        ...detail.connection.card,
+        skills: [{ id: 'renewal-review', name: 'Renewal review' }],
+      },
+    },
+  }
+  saving.release()
+
+  const updated = notification('Agent Card updated.')
+  await expect.element(updated.getByText('Agent skills have changed.')).toBeVisible()
+  await expect.element(page.getByRole('heading', { name: 'Renewal review' })).toBeVisible()
+  await expect
+    .element(page.getByRole('heading', { name: 'Contract review' }))
+    .not.toBeInTheDocument()
+  await expect.element(refresh).toBeEnabled()
+  await unmountSession()
+})
+
+it('reports an up-to-date card from the save result for a connection without authentication', async () => {
+  detail.connection = { ...detail.connection, auth_type: 'none', has_credential: false }
+  requests().saveConnection.mockResolvedValueOnce(
+    createExternalOperation({ kind: 'update_connection', result: { changed: false } }),
+  )
+  const { unmountSession } = await setup()
+
+  await checkForAgentCardUpdates()
+  await expect.element(notification('Agent Card is already up to date.')).toBeVisible()
+  expect(requests().verify).toHaveBeenCalledExactlyOnceWith({
+    body: {
+      endpoint: detail.connection.endpoint,
+      auth_type: 'none',
+      credential_action: 'remove',
+      agent_id: detail.asset.id,
+      expected_connection_revision_id: detail.connection.revision_id,
+    },
+  })
+  expect(requests().saveConnection).toHaveBeenCalledOnce()
+  await unmountSession()
+})
+
+it('shows the actionable verification failure without saving the connection', async () => {
+  requests().verify.mockRejectedValueOnce(
+    apiError({
+      code: 'verification_failed',
+      status: 400,
+      message: 'Could not verify the connection.',
+      details: {
+        details: { reason: 'authentication_failed', subreason: 'token_invalid_or_expired' },
+      },
+    }),
+  )
+  const { unmountSession } = await setup()
+
+  const refresh = await checkForAgentCardUpdates()
+  await expect.element(notification('The Bearer token is invalid or has expired.')).toBeVisible()
+  await expect.element(refresh).toBeEnabled()
+  expect(requests().saveConnection).not.toHaveBeenCalled()
+  await unmountSession()
+})
+
+it('requires approval before applying a card update that removes streaming', async () => {
+  const proof = createExternalVerification({
+    capabilities: { streaming: false, traceability_supported: true },
+    warnings: { technical: ['streaming_removed'], business: [] },
+  })
+  requests().verify.mockResolvedValueOnce(proof).mockResolvedValueOnce(proof)
+  const { unmountSession } = await setup()
+  const review = page.getByRole('dialog', { name: 'Agent Card updates', exact: true })
+
+  const refresh = await checkForAgentCardUpdates()
+  await expect.element(review.getByText('What changes if you save')).toBeVisible()
+  await expect.element(review.getByText(/Streaming is no longer supported/)).toBeVisible()
+  expect(requests().saveConnection).not.toHaveBeenCalled()
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect.element(review).not.toBeInTheDocument()
+  await expect.element(refresh).toHaveFocus()
+  expect(requests().saveConnection).not.toHaveBeenCalled()
+
+  await refresh.click()
+  await review.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect.element(review).not.toBeInTheDocument()
+  await expect.element(notification('Agent Card updated.')).toBeVisible()
+  expect(requests().saveConnection).toHaveBeenCalledExactlyOnceWith({
+    params: { agent_id: detail.asset.id },
+    body: {
+      verification_id: proof.verification_id,
+      expected_revision_id: detail.connection.revision_id,
+      idempotency_key: expect.any(String),
+    },
+  })
+  await unmountSession()
 })
 
 it('returns to the external roster as soon as the current agent is deleted', async () => {
