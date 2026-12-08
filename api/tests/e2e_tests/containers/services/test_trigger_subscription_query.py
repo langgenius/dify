@@ -167,9 +167,13 @@ def test_subscription_http_masks_real_secrets_and_preserves_visibility_and_workf
         "credentials": {}
         if credential_type == CredentialType.UNAUTHORIZED
         else {"token": "cr*************et", "username": "octocat"},
+        "secrets": {}
+        if credential_type == CredentialType.UNAUTHORIZED
+        else {"token": {"configured": True, "hint": "cret"}},
         "endpoint": generate_plugin_trigger_endpoint_url(target.endpoint_id),
         "parameters": {"event": "push"},
         "properties": {"secret": "pr***********et", "repository": "dify"},
+        "property_secrets": {"secret": {"configured": True, "hint": "cret"}},
         "workflows_in_use": 1,
     }
     assert all(rows[row.id]["workflows_in_use"] == 0 for row in visible[1:])

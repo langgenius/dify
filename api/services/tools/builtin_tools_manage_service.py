@@ -8,7 +8,6 @@ from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from constants.end_user_connections import OAuthClientSource
 from core.helper.name_generator import generate_incremental_name
 from core.helper.position_helper import is_filtered
@@ -37,6 +36,12 @@ from models.provider_ids import ToolProviderID
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.credentials.query import CredentialQuery, ToolCredentialRecord
+from services.credentials.secret_credentials import (
+    CredentialSecretUpdateError,
+    SecretUpdates,
+    describe_secrets,
+    merge_credentials,
+)
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -89,11 +94,16 @@ class BuiltinToolManageService:
         is_system_oauth_params_exists = verified and BuiltinToolManageService.is_oauth_system_client_exists(
             provider_name
         )
+        schema = provider.get_oauth_client_schema()
+        client_params = BuiltinToolManageService._get_decrypted_custom_oauth_client_params(tenant_id, provider_name)
         result = {
-            "schema": provider.get_oauth_client_schema(),
+            "schema": schema,
             "is_oauth_custom_client_enabled": is_oauth_custom_client_enabled,
             "is_system_oauth_params_exists": is_system_oauth_params_exists,
-            "client_params": BuiltinToolManageService.get_custom_oauth_client_params(tenant_id, provider_name),
+            "client_params": BuiltinToolManageService._mask_oauth_client_params(
+                tenant_id, provider_name, client_params
+            ),
+            "client_secrets": describe_secrets(schema, client_params),
             "redirect_uri": f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider_name}/tool/callback",
         }
         return result
@@ -164,9 +174,16 @@ class BuiltinToolManageService:
         credential_id: str,
         credentials: dict[str, Any] | None = None,
         name: str | None = None,
+        secret_updates: SecretUpdates | None = None,
     ):
-        """
-        update builtin tool provider
+        """Update a credential's values and/or name.
+
+        Values change only for editable credential types and only when ``credentials``
+        or ``secret_updates`` is given; they are merged with the stored values by
+        ``merge_credentials``, validated with the provider when allowed, and
+        re-encrypted. A ``CredentialSecretUpdateError`` propagates unchanged so the
+        transport can report it; other failures become ``ValueError``. On failure
+        nothing is persisted.
         """
         cache: ProviderConfigCache | None = None
         with sessionmaker(bind=db.engine).begin() as session:
@@ -183,7 +200,9 @@ class BuiltinToolManageService:
                 raise ValueError(f"you have not added provider {provider}")
 
             try:
-                if CredentialType.of(db_provider.credential_type).is_editable() and credentials:
+                if CredentialType.of(db_provider.credential_type).is_editable() and (
+                    credentials or secret_updates is not None
+                ):
                     provider_controller = ToolManager.get_builtin_provider(provider, tenant_id)
                     if not provider_controller.need_credentials:
                         raise ValueError(f"provider {provider} does not need credentials")
@@ -192,11 +211,12 @@ class BuiltinToolManageService:
                         tenant_id, db_provider, provider, provider_controller
                     )
 
-                    original_credentials = encrypter.decrypt(db_provider.credentials)
-                    new_credentials: dict[str, Any] = {
-                        key: value if value != HIDDEN_VALUE else original_credentials.get(key, UNKNOWN_VALUE)
-                        for key, value in credentials.items()
-                    }
+                    new_credentials = merge_credentials(
+                        schema=provider_controller.get_credentials_schema_by_type(db_provider.credential_type),
+                        stored=encrypter.decrypt(db_provider.credentials),
+                        values=credentials or {},
+                        secret_updates=secret_updates,
+                    )
 
                     if CredentialType.of(db_provider.credential_type).is_validate_allowed():
                         provider_controller.validate_credentials(user_id, new_credentials)
@@ -223,6 +243,8 @@ class BuiltinToolManageService:
                 # Visibility is immutable after creation — no update path. To change scope,
                 # create a new credential. partial-member access is handled by RBAC.
 
+            except CredentialSecretUpdateError:
+                raise
             except Exception as e:
                 raise ValueError(str(e)) from e
         if cache is not None:
@@ -239,14 +261,27 @@ class BuiltinToolManageService:
         expires_at: int = -1,
         name: str | None = None,
         visibility: str | None = None,
+        secret_updates: SecretUpdates | None = None,
     ):
-        """
-        add builtin tool provider
+        """Create a credential for the provider and return its ID.
+
+        With ``secret_updates``, ``credentials`` holds only non-secret fields and the
+        secrets come from ``secret_updates``; both are checked by ``merge_credentials``
+        against the schema of ``api_type``. A ``CredentialSecretUpdateError`` propagates
+        unchanged; other failures become ``ValueError``. Nothing is persisted on failure.
         """
         try:
             provider_controller = ToolManager.get_builtin_provider(provider, tenant_id)
             if not provider_controller.need_credentials:
                 raise ValueError(f"provider {provider} does not need credentials")
+
+            if secret_updates is not None:
+                credentials = merge_credentials(
+                    schema=provider_controller.get_credentials_schema_by_type(api_type),
+                    stored={},
+                    values=credentials,
+                    secret_updates=secret_updates,
+                )
 
             # Validation may call external services, so it runs before the lock is taken
             # to keep its duration independent of the lock timeout.
@@ -320,6 +355,8 @@ class BuiltinToolManageService:
                     session.add(db_provider)
                     session.flush()
                     credential_id = db_provider.id
+        except CredentialSecretUpdateError:
+            raise
         except Exception as e:
             raise ValueError(str(e)) from e
 
@@ -397,7 +434,7 @@ class BuiltinToolManageService:
             encrypter, _ = BuiltinToolManageService.create_tool_encrypter(
                 tenant_id, provider, provider.provider, provider_controller
             )
-            decrypted = encrypter.mask_plugin_credentials(encrypter.decrypt(provider.credentials))
+            decrypted = encrypter.decrypt(provider.credentials)
             credentials.append(
                 ToolProviderCredentialApiEntity(
                     id=provider.id,
@@ -405,7 +442,10 @@ class BuiltinToolManageService:
                     provider=provider.provider,
                     credential_type=provider.credential_type,
                     is_default=provider.is_default,
-                    credentials=dict(decrypted),
+                    credentials=dict(encrypter.mask_plugin_credentials(decrypted)),
+                    secrets=describe_secrets(
+                        provider_controller.get_credentials_schema_by_type(provider.credential_type), decrypted
+                    ),
                     visibility=provider.visibility,
                     created_by=provider.created_by,
                     partial_member_list=list(provider.partial_member_ids),
@@ -729,11 +769,16 @@ class BuiltinToolManageService:
         provider: str,
         client_params: dict[str, Any] | None = None,
         enable_oauth_custom_client: bool | None = None,
+        secret_updates: SecretUpdates | None = None,
     ):
+        """Save the workspace OAuth client parameters and/or its enabled flag.
+
+        ``client_params`` and ``secret_updates`` are merged with the stored parameters
+        by ``merge_credentials``; a ``CredentialSecretUpdateError`` aborts the save.
+        Changing the parameters or disabling the client disconnects the end-user
+        connections that were authorized through it.
         """
-        setup oauth custom client
-        """
-        if client_params is None and enable_oauth_custom_client is None:
+        if client_params is None and enable_oauth_custom_client is None and secret_updates is None:
             return {"result": "success"}
 
         tool_provider = ToolProviderID(provider)
@@ -768,17 +813,20 @@ class BuiltinToolManageService:
                 )
                 session.add(custom_client_params)
 
-            if client_params is not None:
+            if client_params is not None or secret_updates is not None:
+                schema = provider_controller.get_oauth_client_schema()
                 encrypter, _ = create_provider_encrypter(
                     tenant_id=tenant_id,
-                    config=[x.to_basic_provider_config() for x in provider_controller.get_oauth_client_schema()],
+                    config=[x.to_basic_provider_config() for x in schema],
                     cache=NoOpProviderCredentialCache(),
                 )
                 original_params = encrypter.decrypt(custom_client_params.oauth_params)
-                new_params = {
-                    key: value if value != HIDDEN_VALUE else original_params.get(key, UNKNOWN_VALUE)
-                    for key, value in client_params.items()
-                }
+                new_params = merge_credentials(
+                    schema=schema,
+                    stored=original_params,
+                    values=client_params or {},
+                    secret_updates=secret_updates,
+                )
                 if new_params != original_params:
                     custom_client_params.encrypted_oauth_params = json.dumps(encrypter.encrypt(new_params))
                     invalidate = True
@@ -800,8 +848,31 @@ class BuiltinToolManageService:
 
     @staticmethod
     def get_custom_oauth_client_params(tenant_id: str, provider: str):
-        """
-        get custom oauth client params
+        """Return the workspace OAuth client parameters with secret values masked."""
+        return BuiltinToolManageService._mask_oauth_client_params(
+            tenant_id,
+            provider,
+            BuiltinToolManageService._get_decrypted_custom_oauth_client_params(tenant_id, provider),
+        )
+
+    @staticmethod
+    def _mask_oauth_client_params(tenant_id: str, provider: str, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        if not params:
+            return {}
+        provider_controller = ToolManager.get_builtin_provider(provider, tenant_id)
+        encrypter, _ = create_provider_encrypter(
+            tenant_id=tenant_id,
+            config=[x.to_basic_provider_config() for x in provider_controller.get_oauth_client_schema()],
+            cache=NoOpProviderCredentialCache(),
+        )
+        return encrypter.mask_plugin_credentials(params)
+
+    @staticmethod
+    def _get_decrypted_custom_oauth_client_params(tenant_id: str, provider: str) -> Mapping[str, Any]:
+        """Return the decrypted workspace OAuth client parameters, or {} when none are saved.
+
+        The result holds plaintext secrets and must be masked or described before it
+        reaches a response.
         """
         with Session(db.engine) as session:
             tool_provider = ToolProviderID(provider)
@@ -830,4 +901,4 @@ class BuiltinToolManageService:
                 cache=NoOpProviderCredentialCache(),
             )
 
-            return encrypter.mask_plugin_credentials(encrypter.decrypt(custom_oauth_client_params.oauth_params))
+            return encrypter.decrypt(custom_oauth_client_params.oauth_params)

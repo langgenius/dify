@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
+from core.entities.provider_entities import BasicProviderConfig
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.trigger.entities.entities import Subscription, UnsubscribeResult
 from core.trigger.errors import TriggerProviderCredentialValidationError
@@ -28,9 +29,11 @@ class PluginTriggerSubscriptionGateway:
         self, *, tenant_id: str, provider_id: TriggerProviderID, credential_type: CredentialType
     ) -> TriggerSubscriptionSchemas:
         provider = self._provider(tenant_id=tenant_id, provider_id=provider_id)
+        # Full ProviderConfig entries keep required-ness for merge_credentials; the
+        # encrypters only read each entry's name and type.
         return TriggerSubscriptionSchemas(
-            credentials={credential_type: provider.get_credential_schema_config(credential_type)},
-            properties=provider.get_properties_schema(),
+            credentials={credential_type: list[BasicProviderConfig](provider.get_credentials_schema(credential_type))},
+            properties=list[BasicProviderConfig](provider.entity.subscription_schema or []),
         )
 
     def validate_credentials(

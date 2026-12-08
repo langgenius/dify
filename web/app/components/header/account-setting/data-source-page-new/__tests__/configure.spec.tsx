@@ -1,7 +1,7 @@
 import type {
   DatasourceOAuthSchemaResponse,
   DatasourceProviderAuthResponse,
-  ProviderConfig,
+  ProviderConfigResponse,
 } from '@dify/contracts/api/console/auth/types.gen'
 import type { PluginPayload } from '@/app/components/plugins/plugin-auth/types'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -57,7 +57,7 @@ describe('Configure Component', () => {
     ...overrides,
   })
 
-  const mockFormSchema: ProviderConfig = {
+  const mockFormSchema: ProviderConfigResponse = {
     name: 'api_key',
     label: { en_US: 'API Key', zh_Hans: 'zh_hans' },
     type: FormTypeEnum.textInput,

@@ -4,7 +4,7 @@ from typing import Any, NoReturn, Self
 
 from flask import make_response, redirect, request
 from flask_restx import Resource
-from pydantic import BaseModel, RootModel, model_validator
+from pydantic import BaseModel, Field, RootModel, model_validator
 from werkzeug import Response
 
 from configs import dify_config
@@ -13,6 +13,7 @@ from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
+from controllers.console.error import InvalidCredentialSecretUpdateError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import (
     TriggerOAuthClientChangedError,
@@ -31,15 +32,17 @@ from controllers.console.wraps import (
     model_validate,
     setup_required,
 )
-from core.entities.provider_entities import ProviderConfig
+from core.entities.provider_entities import SecretState
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.provider_config_fields import CredentialValue, ProviderConfigResponse, SecretUpdatesPayload
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.provider_ids import TriggerProviderID
+from services.credentials.secret_credentials import CredentialSecretUpdateError
 from services.trigger.api_entities import (
     SubscriptionBuilderApiEntity,
     TriggerProviderApiEntity,
@@ -85,30 +88,60 @@ class TriggerSubscriptionBuilderCreatePayload(BaseModel):
     credential_type: str = CredentialType.UNAUTHORIZED
 
 
+def _require_values_with_patch(values: object, patch: object, values_field: str) -> None:
+    """Reject a secret patch sent without the non-secret values it completes."""
+    if patch is not None and values is None:
+        raise ValueError(f"{values_field} is required when its secret updates are sent")
+
+
 class TriggerSubscriptionBuilderVerifyPayload(BaseModel):
-    credentials: dict[str, Any] | None = None
+    credentials: dict[str, CredentialValue] | None = None
+    secret_updates: SecretUpdatesPayload = None
+
+    @model_validator(mode="after")
+    def _credentials_with_secret_updates(self) -> Self:
+        _require_values_with_patch(self.credentials, self.secret_updates, "credentials")
+        return self
 
 
 class TriggerSubscriptionVerifyPayload(BaseModel):
-    credentials: dict[str, Any]
+    credentials: dict[str, CredentialValue]
+    secret_updates: SecretUpdatesPayload = None
 
 
 class TriggerSubscriptionBuilderUpdatePayload(BaseModel):
     name: str | None = None
     parameters: dict[str, Any] | None = None
     properties: dict[str, Any] | None = None
-    credentials: dict[str, Any] | None = None
+    credentials: dict[str, CredentialValue] | None = None
+    secret_updates: SecretUpdatesPayload = None
 
     @model_validator(mode="after")
     def check_at_least_one_field(self) -> Self:
         if all(v is None for v in self.model_dump().values()):
             raise ValueError("At least one of name, credentials, parameters, or properties must be provided")
+        _require_values_with_patch(self.credentials, self.secret_updates, "credentials")
+        return self
+
+
+class TriggerSubscriptionUpdatePayload(TriggerSubscriptionBuilderUpdatePayload):
+    property_secret_updates: SecretUpdatesPayload = None
+
+    @model_validator(mode="after")
+    def _properties_with_secret_updates(self) -> Self:
+        _require_values_with_patch(self.properties, self.property_secret_updates, "properties")
         return self
 
 
 class TriggerOAuthClientPayload(BaseModel):
-    client_params: dict[str, object] | None = None
+    client_params: dict[str, CredentialValue] | None = None
+    secret_updates: SecretUpdatesPayload = None
     enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def _client_params_with_secret_updates(self) -> Self:
+        _require_values_with_patch(self.client_params, self.secret_updates, "client_params")
+        return self
 
 
 class TriggerProviderListResponse(RootModel[list[TriggerProviderApiEntity]]):
@@ -141,10 +174,11 @@ class TriggerOAuthClientResponse(ResponseModel):
     configured: bool
     system_configured: bool
     custom_configured: bool
-    oauth_client_schema: list[ProviderConfig]
+    oauth_client_schema: list[ProviderConfigResponse]
     custom_enabled: bool
     redirect_uri: str
-    params: dict[str, object]
+    params: dict[str, object] = Field(description="Saved client parameters; secret fields hold legacy masked values")
+    secrets: dict[str, SecretState] = Field(description="Write-only state of each secret client parameter")
 
 
 class TriggerProviderErrorResponse(ResponseModel):
@@ -156,6 +190,7 @@ register_schema_models(
     TriggerSubscriptionBuilderCreatePayload,
     TriggerSubscriptionBuilderVerifyPayload,
     TriggerSubscriptionBuilderUpdatePayload,
+    TriggerSubscriptionUpdatePayload,
     TriggerSubscriptionVerifyPayload,
     TriggerOAuthClientPayload,
 )
@@ -315,6 +350,7 @@ class TriggerSubscriptionBuilderGetApi(Resource):
     "/workspaces/current/trigger-provider/<path:provider>/subscriptions/builder/verify-and-update/<path:subscription_builder_id>",
 )
 class TriggerSubscriptionBuilderVerifyApi(Resource):
+    @error_responses(InvalidCredentialSecretUpdateError)
     @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderVerifyPayload.__name__])
     @console_ns.response(
         HTTPStatus.OK,
@@ -344,9 +380,12 @@ class TriggerSubscriptionBuilderVerifyApi(Resource):
                 subscription_builder_id=subscription_builder_id,
                 subscription_builder_updater=SubscriptionBuilderUpdater(
                     credentials=req_data.credentials,
+                    secret_updates=req_data.secret_updates,
                 ),
             )
             return dump_response(TriggerVerificationResponse, result)
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
         except Exception as e:
             logger.exception("Error verifying provider credential", exc_info=e)
             raise ValueError(str(e)) from e
@@ -356,6 +395,7 @@ class TriggerSubscriptionBuilderVerifyApi(Resource):
     "/workspaces/current/trigger-provider/<path:provider>/subscriptions/builder/update/<path:subscription_builder_id>",
 )
 class TriggerSubscriptionBuilderUpdateApi(Resource):
+    @error_responses(InvalidCredentialSecretUpdateError)
     @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderUpdatePayload.__name__])
     @console_ns.response(
         HTTPStatus.OK,
@@ -389,10 +429,13 @@ class TriggerSubscriptionBuilderUpdateApi(Resource):
                         parameters=req_data.parameters,
                         properties=req_data.properties,
                         credentials=req_data.credentials,
+                        secret_updates=req_data.secret_updates,
                     ),
                 )
                 .model_dump(mode="json")
             )
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
         except Exception as e:
             logger.exception("Error updating provider credential", exc_info=e)
             raise
@@ -486,8 +529,9 @@ class TriggerSubscriptionUpdateApi(Resource):
         TriggerSubscriptionNameConflictError,
         TriggerSubscriptionChangedError,
         TriggerSubscriptionProviderError,
+        InvalidCredentialSecretUpdateError,
     )
-    @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderUpdatePayload.__name__])
+    @console_ns.expect(console_ns.models[TriggerSubscriptionUpdatePayload.__name__])
     @console_ns.response(
         HTTPStatus.OK, "Trigger subscription updated successfully", console_ns.models[SimpleResultResponse.__name__]
     )
@@ -495,9 +539,9 @@ class TriggerSubscriptionUpdateApi(Resource):
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=[RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())],
     )
-    @model_validate(TriggerSubscriptionBuilderUpdatePayload)
+    @model_validate(TriggerSubscriptionUpdatePayload)
     def post(
-        self, req_data: TriggerSubscriptionBuilderUpdatePayload, context: RequestContext, subscription_id: str
+        self, req_data: TriggerSubscriptionUpdatePayload, context: RequestContext, subscription_id: str
     ) -> dict[str, Any]:
         """Rename a subscription or rebuild its provider configuration."""
         try:
@@ -508,9 +552,13 @@ class TriggerSubscriptionUpdateApi(Resource):
                 properties=req_data.properties,
                 parameters=req_data.parameters,
                 credentials=req_data.credentials,
+                secret_updates=req_data.secret_updates,
+                property_secret_updates=req_data.property_secret_updates,
             )
         except TriggerSubscriptionError as error:
             _raise_subscription_error(error)
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
         return SimpleResultResponse(result="success").model_dump(mode="json")
 
 
@@ -654,10 +702,13 @@ class TriggerOAuthClientManageApi(Resource):
                 "custom_enabled": configuration.custom_enabled,
                 "redirect_uri": f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider}/trigger/callback",
                 "params": dict(configuration.params),
+                "secrets": dict(configuration.secrets),
             },
         )
 
-    @error_responses(TriggerOAuthClientConfigInvalidError, TriggerOAuthClientChangedError)
+    @error_responses(
+        TriggerOAuthClientConfigInvalidError, TriggerOAuthClientChangedError, InvalidCredentialSecretUpdateError
+    )
     @console_ns.expect(console_ns.models[TriggerOAuthClientPayload.__name__])
     @console_ns.response(
         HTTPStatus.OK, "Trigger OAuth client saved successfully", console_ns.models[SimpleResultResponse.__name__]
@@ -675,7 +726,10 @@ class TriggerOAuthClientManageApi(Resource):
                 provider_id=TriggerProviderID(provider),
                 client_params=req_data.client_params,
                 enabled=req_data.enabled,
+                secret_updates=req_data.secret_updates,
             )
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
         except TriggerOAuthClientChanged as error:
             raise TriggerOAuthClientChangedError(str(error)) from error
         except TriggerOAuthClientConfigError as error:
@@ -703,7 +757,10 @@ class TriggerOAuthClientManageApi(Resource):
 )
 class TriggerSubscriptionVerifyApi(Resource):
     @error_responses(
-        TriggerSubscriptionNotFoundError, TriggerSubscriptionInvalidError, TriggerSubscriptionProviderError
+        TriggerSubscriptionNotFoundError,
+        TriggerSubscriptionInvalidError,
+        TriggerSubscriptionProviderError,
+        InvalidCredentialSecretUpdateError,
     )
     @console_ns.expect(console_ns.models[TriggerSubscriptionVerifyPayload.__name__])
     @console_ns.response(
@@ -731,7 +788,10 @@ class TriggerSubscriptionVerifyApi(Resource):
                 provider_id=TriggerProviderID(provider),
                 subscription_id=subscription_id,
                 credentials=req_data.credentials,
+                secret_updates=req_data.secret_updates,
             )
         except TriggerSubscriptionError as error:
             _raise_subscription_error(error)
+        except CredentialSecretUpdateError as error:
+            raise InvalidCredentialSecretUpdateError(str(error)) from error
         return dump_response(TriggerVerificationResponse, result)

@@ -242,3 +242,16 @@ class ProviderConfig(BasicProviderConfig):
 
     def to_basic_provider_config(self) -> BasicProviderConfig:
         return BasicProviderConfig(type=self.type, name=self.name)
+
+
+class SecretState(BaseModel):
+    """Write-only view of one stored secret credential field.
+
+    A response never carries the secret itself. ``configured`` is true when a
+    non-empty value is stored. ``hint`` is at most the last four characters of
+    that value, and is None when nothing is stored or the value is too short to
+    reveal any part of it safely.
+    """
+
+    configured: bool = Field(description="Whether a non-empty secret value is stored")
+    hint: str | None = Field(description="At most the last four characters of the stored secret")

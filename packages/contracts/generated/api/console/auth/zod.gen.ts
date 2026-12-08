@@ -158,17 +158,90 @@ export const zI18nObject = z.object({
 })
 
 /**
- * Option
+ * SecretInputProviderConfigResponse
  */
-export const zOption = z.object({
+export const zSecretInputProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('secret-input'),
+  url: z.string().nullish(),
+})
+
+/**
+ * TextInputProviderConfigResponse
+ */
+export const zTextInputProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('text-input'),
+  url: z.string().nullish(),
+})
+
+/**
+ * BooleanProviderConfigResponse
+ */
+export const zBooleanProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('boolean'),
+  url: z.string().nullish(),
+})
+
+/**
+ * ProviderConfigOptionResponse
+ */
+export const zProviderConfigOptionResponse = z.object({
   label: zI18nObject,
   value: z.string(),
+})
+
+/**
+ * SelectProviderConfigResponse
+ */
+export const zSelectProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  multiple: z.boolean().optional().default(false),
+  name: z.string(),
+  options: z.array(zProviderConfigOptionResponse),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('select'),
+  url: z.string().nullish(),
 })
 
 /**
  * AppSelectorScope
  */
 export const zAppSelectorScope = z.enum(['all', 'chat', 'completion', 'workflow'])
+
+/**
+ * AppSelectorProviderConfigResponse
+ */
+export const zAppSelectorProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  scope: zAppSelectorScope.nullish(),
+  type: z.literal('app-selector'),
+  url: z.string().nullish(),
+})
 
 /**
  * ModelSelectorScope
@@ -184,48 +257,61 @@ export const zModelSelectorScope = z.enum([
 ])
 
 /**
+ * ModelSelectorProviderConfigResponse
+ */
+export const zModelSelectorProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  scope: zModelSelectorScope.nullish(),
+  type: z.literal('model-selector'),
+  url: z.string().nullish(),
+})
+
+/**
  * ToolSelectorScope
  */
 export const zToolSelectorScope = z.enum(['all', 'builtin', 'custom', 'workflow'])
 
 /**
- * ProviderConfigType
+ * ToolsSelectorProviderConfigResponse
  */
-export const zProviderConfigType = z.enum([
-  'app-selector',
-  'array[tools]',
-  'boolean',
-  'model-selector',
-  'secret-input',
-  'select',
-  'text-input',
-])
-
-/**
- * ProviderConfig
- *
- * Model class for common provider settings like credentials
- */
-export const zProviderConfig = z.object({
+export const zToolsSelectorProviderConfigResponse = z.object({
   default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
   help: zI18nObject.nullish(),
   label: zI18nObject.nullish(),
-  multiple: z.boolean().optional().default(false),
   name: z.string(),
-  options: z.array(zOption).nullish(),
   placeholder: zI18nObject.nullish(),
   required: z.boolean().optional().default(false),
-  scope: z.union([zAppSelectorScope, zModelSelectorScope, zToolSelectorScope]).nullish(),
-  type: zProviderConfigType,
+  scope: zToolSelectorScope.nullish(),
+  type: z.literal('array[tools]'),
   url: z.string().nullish(),
 })
+
+/**
+ * ProviderConfigResponse
+ *
+ * One credential form field, discriminated on ``type``.
+ */
+export const zProviderConfigResponse = z.discriminatedUnion('type', [
+  zSecretInputProviderConfigResponse,
+  zTextInputProviderConfigResponse,
+  zBooleanProviderConfigResponse,
+  zSelectProviderConfigResponse,
+  zAppSelectorProviderConfigResponse,
+  zModelSelectorProviderConfigResponse,
+  zToolsSelectorProviderConfigResponse,
+])
 
 /**
  * DatasourceOAuthSchemaResponse
  */
 export const zDatasourceOAuthSchemaResponse = z.object({
-  client_schema: z.array(zProviderConfig),
-  credentials_schema: z.array(zProviderConfig),
+  client_schema: z.array(zProviderConfigResponse),
+  credentials_schema: z.array(zProviderConfigResponse),
   is_oauth_custom_client_enabled: z.boolean(),
   is_system_oauth_params_exists: z.boolean(),
   oauth_custom_client_params: z.record(z.string(), z.unknown()).nullable(),
@@ -237,7 +323,7 @@ export const zDatasourceOAuthSchemaResponse = z.object({
  */
 export const zDatasourceProviderAuthResponse = z.object({
   author: z.string(),
-  credential_schema: z.array(zProviderConfig),
+  credential_schema: z.array(zProviderConfigResponse),
   credentials_list: z.array(zDatasourceCredentialResponse),
   description: zI18nObject,
   icon: z.string(),

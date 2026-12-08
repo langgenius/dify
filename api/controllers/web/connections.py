@@ -30,9 +30,9 @@ from controllers.common.end_user_connections import (
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.web import web_ns
 from controllers.web.wraps import WebApiResource
-from core.entities.provider_entities import ProviderConfig
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.provider_config_fields import ProviderConfigResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from models.model import App, EndUser
@@ -154,7 +154,7 @@ class ConnectionCredentialSchemaQuery(ConnectionTargetInput):
     pass
 
 
-class ConnectionCredentialSchemaResponse(RootModel[list[ProviderConfig]]):
+class ConnectionCredentialSchemaResponse(RootModel[list[ProviderConfigResponse]]):
     pass
 
 

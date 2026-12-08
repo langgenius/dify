@@ -1,6 +1,6 @@
-import type { ProviderConfig } from '@dify/contracts/api/web/types.gen'
+import type { ProviderConfigResponse } from '@dify/contracts/api/web/types.gen'
 
-export const testApiKeySchema: ProviderConfig[] = [
+export const testApiKeySchema: ProviderConfigResponse[] = [
   {
     name: 'api_key',
     type: 'secret-input',

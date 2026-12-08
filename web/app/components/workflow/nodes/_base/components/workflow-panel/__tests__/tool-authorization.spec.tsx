@@ -113,7 +113,6 @@ const setup = ({
         label: { en_US: 'API Key' },
         type: 'secret-input',
         required: true,
-        multiple: false,
       },
     ],
   )

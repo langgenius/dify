@@ -40,6 +40,7 @@ setupFakeApi({
                         provider: 'provider',
                         credential_type: 'api-key',
                         is_default: true,
+                        secrets: {},
                       },
                     ],
                     supported_credential_types: ['api-key'],

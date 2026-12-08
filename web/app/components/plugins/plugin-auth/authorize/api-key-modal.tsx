@@ -1,3 +1,4 @@
+import type { CredentialValue } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
 import type { PluginPayload } from '../types'
 import type { PermissionProfile } from './permission-selector'
@@ -39,7 +40,7 @@ export type ApiKeyModalDataSource = {
   save: (values: {
     name: string
     credentialId?: string
-    credentials: Record<string, unknown>
+    credentials: Record<string, CredentialValue>
     visibility: CredentialPermission
   }) => Promise<void | { credentialId: string }>
 }

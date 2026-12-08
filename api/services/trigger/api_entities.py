@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core.entities.provider_entities import ProviderConfig
+from core.entities.provider_entities import ProviderConfig, SecretState
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.common_entities import I18nObject
 from core.trigger.entities.entities import EventIdentity, EventParameter, SubscriptionConstructor
@@ -15,10 +15,16 @@ class TriggerProviderSubscriptionApiEntity(BaseModel):
     name: str = Field(description="The name of the subscription")
     provider: str = Field(description="The provider id of the subscription")
     credential_type: CredentialType = Field(description="The type of the credential")
-    credentials: dict[str, Any] = Field(description="The credentials of the subscription")
+    credentials: dict[str, Any] = Field(
+        description="The credentials of the subscription; secret fields hold legacy masked values"
+    )
+    secrets: dict[str, SecretState] = Field(description="Write-only state of each secret credential field")
     endpoint: str = Field(description="The endpoint of the subscription")
     parameters: dict[str, Any] = Field(description="The parameters of the subscription")
-    properties: dict[str, Any] = Field(description="The properties of the subscription")
+    properties: dict[str, Any] = Field(
+        description="The properties of the subscription; secret fields hold legacy masked values"
+    )
+    property_secrets: dict[str, SecretState] = Field(description="Write-only state of each secret property field")
     workflows_in_use: int = Field(description="The number of workflows using this subscription")
 
 
@@ -65,7 +71,10 @@ class SubscriptionBuilderApiEntity(BaseModel):
     endpoint: str = Field(description="The endpoint id of the subscription builder")
     parameters: Mapping[str, Any] = Field(description="The parameters of the subscription builder")
     properties: Mapping[str, Any] = Field(description="The properties of the subscription builder")
-    credentials: Mapping[str, str] = Field(description="The credentials of the subscription builder")
+    credentials: Mapping[str, str] = Field(
+        description="The credentials of the subscription builder; secret fields hold legacy masked values"
+    )
+    secrets: dict[str, SecretState] = Field(description="Write-only state of each secret credential field")
     credential_type: CredentialType = Field(description="The credential type of the subscription builder")
 
 

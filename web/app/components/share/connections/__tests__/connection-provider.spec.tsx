@@ -4,7 +4,7 @@ import type {
   EndUserConnectionPreflightPayload,
   EndUserConnectionPreflightResponse,
   EndUserConnectionResponse,
-  ProviderConfig,
+  ProviderConfigResponse,
   WebAppConnectionRequirement,
 } from '@dify/contracts/api/web/types.gen'
 import type { WebAppEntryState } from '../../webapp-entry'
@@ -91,7 +91,7 @@ function connection(overrides: Partial<EndUserConnectionResponse> = {}): EndUser
 const personal = connection()
 const work = connection({ id: secondId, name: 'Work GitHub', account_label: 'work@example.com' })
 
-const credentialSchema: ProviderConfig[] = [
+const credentialSchema: ProviderConfigResponse[] = [
   { name: 'access_token', type: 'secret-input', label: { en_US: 'Access token' }, required: true },
   { name: 'name', type: 'text-input', label: { en_US: 'Provider user name' }, required: true },
   { name: 'sandbox', type: 'boolean', label: { en_US: 'Sandbox' }, required: true, default: false },
@@ -808,7 +808,7 @@ describe('WebAppConnectionsProvider', () => {
                   label: { en_US: 'Current access token' },
                   required: true,
                 },
-              ] satisfies ProviderConfig[])
+              ] satisfies ProviderConfigResponse[])
         },
       })
       const originalScope = { address, entry: entry() }
