@@ -15,6 +15,7 @@ from core.helper.name_generator import generate_incremental_name
 from enums.credentials import CredentialType as ProviderCredentialType
 from enums.credentials import PermissionEnum
 from libs.datetime_utils import naive_utc_now
+from libs.uuid_utils import normalize_uuid
 from models.account import Tenant
 from models.dataset import Dataset, Document
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
@@ -78,22 +79,24 @@ class SQLAlchemyDatasourceCredentialRepository:
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,
     ) -> DatasourceCredentialRecord | None:
-        """Return the explicitly selected visible credential using the same actor visibility query."""
-        query = _visible_credentials(DatasourceScope(workspace_id, plugin_id, provider), actor_id)
-        with self._session_factory() as session:
-            row = session.scalar(query.where(DatasourceProvider.id == credential_id))
-            return _datasource_credential_record(row) if row is not None else None
+        return self.get_visible_preferred(
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            credential_id=credential_id,
+            provider=provider,
+            plugin_id=plugin_id,
+        )
 
     def get_visible_preferred(
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         provider: str,
         plugin_id: str,
         credential_id: str | None,
@@ -104,7 +107,9 @@ class SQLAlchemyDatasourceCredentialRepository:
         """
         query = _visible_credentials(DatasourceScope(workspace_id, plugin_id, provider), actor_id)
         if credential_id is not None:
-            query = query.where(DatasourceProvider.id == credential_id)
+            if not isinstance(credential_id, str) or not credential_id:
+                raise ValueError("credential_id must be a valid UUID")
+            query = query.where(DatasourceProvider.id == normalize_uuid(credential_id))
         query = query.order_by(DatasourceProvider.is_default.desc(), DatasourceProvider.created_at.asc()).limit(1)
         with self._session_factory() as session:
             row = session.scalar(query)
@@ -309,7 +314,7 @@ def _lock_provider_credential(
     )
 
 
-def _visible_credentials(scope: DatasourceScope, actor_id: str):
+def _visible_credentials(scope: DatasourceScope, actor_id: str | None):
     query = select(DatasourceProvider).where(*_provider_owner(scope))
     return apply_datasource_credential_visibility(query, workspace_id=scope.workspace_id, actor_id=actor_id)
 

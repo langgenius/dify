@@ -744,7 +744,7 @@ class SnippetService:
                 app_id=snippet.id,
                 source_workflow=source_workflow,
                 draft_workflow=draft_workflow,
-                account=account,
+                account_id=account.id,
                 updated_at_factory=lambda: datetime.now(UTC).replace(tzinfo=None),
             )
             session.add(draft_workflow)

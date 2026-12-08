@@ -36,6 +36,8 @@ class ImportPipelineCommand:
     yaml_content: str | None = None
     yaml_url: str | None = None
     target_pipeline_id: str | None = None
+    expected_dataset_id: str | None = None
+    dataset_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -100,28 +102,9 @@ class PendingPipelineImport:
     mode: ImportMode
     yaml_content: str
     target_pipeline_id: str | None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ImportWriteRules:
-    """What the use case decided about one write. The two import paths differ only in these.
-
-    - ``target_required``: a target pipeline that is gone fails the write. Otherwise a new pipeline is created.
-    - ``fallback_dataset_name``: the name of a new knowledge base whose pipeline has no name. Empty keeps
-      the name empty.
-    - ``number_dataset_name``: a new knowledge base's name gets a numeric suffix that is unique in the
-      workspace.
-    - ``keep_published_chunk_structure``: a published pipeline refuses a document with another chunk
-      structure.
-    - ``replace_dataset_settings``: an existing knowledge base takes the document's chunk structure,
-      technique and retrieval settings.
-    """
-
-    target_required: bool
-    fallback_dataset_name: str
-    number_dataset_name: bool
-    keep_published_chunk_structure: bool
-    replace_dataset_settings: bool
+    expected_dataset_id: str | None = None
+    dataset_name: str | None = None
+    icon: DatasetIconChoice | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -129,13 +112,17 @@ class PipelineImportWrite:
     """Everything one import writes, validated before the write transaction opens.
 
     ``icon`` is the icon of a knowledge base this import creates. ``knowledge_index_settings`` holds the
-    settings of each Knowledge Index node in graph order and is never empty.
+    settings of each Knowledge Index node in graph order and is never empty. A confirmed overwrite
+    sets ``replace_dataset_settings`` to replace the unpublished dataset's index configuration.
     """
 
     workspace_id: str
     account_id: str
-    rules: ImportWriteRules
     target_pipeline_id: str | None
+    expected_dataset_id: str | None = None
+    dataset_name: str | None = None
+    selected_icon: bool = False
+    replace_dataset_settings: bool = False
     metadata: PipelineMetadata
     icon: PipelineIcon
     workflow: PipelineWorkflowDsl
@@ -179,25 +166,20 @@ class PipelineExportSource:
 class PipelineDslRepository(Protocol):
     """Pipelines, their draft workflows and their knowledge bases, scoped by workspace."""
 
-    def pipeline_exists(self, workspace_id: str, pipeline_id: str) -> bool:
+    def pipeline_exists(self, workspace_id: str, pipeline_id: str, *, dataset_id: str | None = None) -> bool:
         """Whether the workspace has the pipeline. An id that cannot be a pipeline id is not found."""
         ...
 
-    def save_import(
-        self, write: PipelineImportWrite, *, before_commit: Callable[[], None] | None = None
-    ) -> PipelineImportWritten:
-        """Write the pipeline, its draft workflow and its knowledge base in one transaction.
+    def save_import(self, write: PipelineImportWrite) -> PipelineImportWritten:
+        """Lock the admitted binding and draft and commit the import in one transaction.
 
-        ``before_commit`` runs after the writes and before the commit; an error it raises rolls the writes
-        back and propagates. On failure nothing is written. Raises ``PipelineNotFoundError`` when the rules
-        require the target and it is gone, ``ChunkStructureConflictError`` when the rules protect a published pipeline's
-        chunk structure, ``InvalidPipelineDslError`` when the pipeline or knowledge base name is longer than
-        it can be stored, and ``PipelineDslWorkflowError`` when a workflow variable is invalid, a value cannot
-        be stored as JSON, or the workflow references an uploaded file the workspace does not own.
+        A lost commit acknowledgement raises PipelineImportCommitUnknownError.
         """
         ...
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
+    def read_export_source(
+        self, workspace_id: str, pipeline_id: str, *, include_secret: bool, dataset_id: str | None = None
+    ) -> PipelineExportSource:
         """Read what an export needs. Secret values are blanked unless ``include_secret`` is set.
 
         Raises ``PipelineNotFoundError`` when the workspace has no such pipeline, and
@@ -208,6 +190,10 @@ class PipelineDslRepository(Protocol):
 
 class PendingImportStore(Protocol):
     """Short-lived storage for documents awaiting confirmation."""
+
+    def acquire_confirmation(self, import_id: str, account_id: str) -> Callable[[], None] | None:
+        """Return a release callback for an expiring, exclusive confirmation, or None when already held."""
+        ...
 
     def hold(self, import_id: str, pending: PendingPipelineImport) -> None: ...
 

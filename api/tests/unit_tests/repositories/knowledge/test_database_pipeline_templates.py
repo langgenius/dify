@@ -1,9 +1,7 @@
-import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from models.dataset import PipelineBuiltInTemplate
-from services.rag_pipeline.pipeline_template.database.database_retrieval import DatabasePipelineTemplateRetrieval
-from services.rag_pipeline.pipeline_template.pipeline_template_type import PipelineTemplateType
+from repositories.knowledge.pipeline_template_repository import BuiltInTemplateRepository
 
 TEMPLATE_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -30,8 +28,7 @@ def _template(
     return template
 
 
-@pytest.mark.parametrize("sqlite_session", [(PipelineBuiltInTemplate,)], indirect=True)
-def test_get_pipeline_templates(sqlite_session: Session) -> None:
+def test_get_pipeline_templates(sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]) -> None:
     target = _template()
     wrong_language = _template(
         template_id="22222222-2222-2222-2222-222222222222",
@@ -40,11 +37,10 @@ def test_get_pipeline_templates(sqlite_session: Session) -> None:
     )
     sqlite_session.add_all([target, wrong_language])
     sqlite_session.commit()
-    retrieval = DatabasePipelineTemplateRetrieval()
+    retrieval = BuiltInTemplateRepository(sqlite_session_factory)
 
-    result = retrieval.get_pipeline_templates("en-US", session=sqlite_session)
+    result = retrieval.get_pipeline_templates("en-US", "workspace")
 
-    assert retrieval.get_type() == PipelineTemplateType.DATABASE
     assert result == {
         "pipeline_templates": [
             {
@@ -59,16 +55,16 @@ def test_get_pipeline_templates(sqlite_session: Session) -> None:
             }
         ]
     }
-    assert sqlite_session.in_transaction()
 
 
-@pytest.mark.parametrize("sqlite_session", [(PipelineBuiltInTemplate,)], indirect=True)
-def test_get_pipeline_template_detail_returns_detail(sqlite_session: Session) -> None:
+def test_get_pipeline_template_detail_returns_detail(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     sqlite_session.add(_template())
     sqlite_session.commit()
-    retrieval = DatabasePipelineTemplateRetrieval()
+    retrieval = BuiltInTemplateRepository(sqlite_session_factory)
 
-    detail = retrieval.get_pipeline_template_detail(TEMPLATE_ID, "tenant-1", session=sqlite_session)
+    detail = retrieval.get_pipeline_template_detail(TEMPLATE_ID, "tenant-1")
 
     assert detail == {
         "id": TEMPLATE_ID,
@@ -79,14 +75,13 @@ def test_get_pipeline_template_detail_returns_detail(sqlite_session: Session) ->
         "export_data": "workflow:\n  graph:\n    nodes: []",
         "graph": {"nodes": []},
     }
-    assert sqlite_session.in_transaction()
 
 
-@pytest.mark.parametrize("sqlite_session", [(PipelineBuiltInTemplate,)], indirect=True)
-def test_get_pipeline_template_detail_returns_none_when_not_found(sqlite_session: Session) -> None:
-    retrieval = DatabasePipelineTemplateRetrieval()
+def test_get_pipeline_template_detail_returns_none_when_not_found(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    retrieval = BuiltInTemplateRepository(sqlite_session_factory)
 
-    result = retrieval.get_pipeline_template_detail(TEMPLATE_ID, "tenant-1", session=sqlite_session)
+    result = retrieval.get_pipeline_template_detail(TEMPLATE_ID, "tenant-1")
 
     assert result is None
-    assert sqlite_session.in_transaction()
