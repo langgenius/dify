@@ -163,7 +163,12 @@ class WorkflowAppGenerator(BaseAppGenerator):
         graph_engine_layers: Sequence[GraphEngineLayer] = (),
         pause_state_config: PauseStateLayerConfig | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str, None, None]:
-        with self._bind_file_access_scope(tenant_id=app_model.tenant_id, user=user, invoke_from=invoke_from):
+        with self._bind_file_access_scope(
+            tenant_id=app_model.tenant_id,
+            user=user,
+            invoke_from=invoke_from,
+            workflow_app_id=app_model.id,
+        ):
             files: Sequence[Mapping[str, Any]] = args.get("files") or []
 
             # parse files
@@ -350,6 +355,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         """
         with self._bind_file_access_scope(
             tenant_id=application_generate_entity.app_config.tenant_id,
+            workflow_app_id=app_model.id,
             user=user,
             invoke_from=invoke_from,
         ):

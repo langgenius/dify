@@ -109,6 +109,7 @@ class BaseAppGenerator:
         tenant_id: str,
         user: Account | EndUser,
         invoke_from: InvokeFrom,
+        workflow_app_id: str | None = None,
     ) -> AbstractContextManager[None]:
         """Bind request-scoped file ownership markers for downstream file lookups."""
 
@@ -122,6 +123,12 @@ class BaseAppGenerator:
                 tenant_id=tenant_id,
                 user_id=user_id,
                 user_from=user_from,
+                workflow_app_id=workflow_app_id
+                if invoke_from == InvokeFrom.SERVICE_API
+                and isinstance(user, EndUser)
+                and user.app_id == workflow_app_id
+                and user.tenant_id == tenant_id
+                else None,
                 invoke_from=invoke_from,
             )
         )

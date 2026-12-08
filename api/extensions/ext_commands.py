@@ -47,7 +47,10 @@ def init_app(app: DifyApp):
         vdb_migrate,
     )
 
+    from commands.workflow_file_grants import workflow_file_grants
+
     cmds_to_register = [
+        workflow_file_grants,
         reset_password,
         reset_email,
         reset_encrypt_key_pair,

@@ -2344,6 +2344,23 @@ class DatasetApiTokenBinding(Base):
     created_at: Mapped[datetime] = mapped_column(sa.DateTime, nullable=False, server_default=func.current_timestamp())
 
 
+class WorkflowUploadGrant(Base):
+    """Admin-approved reuse of one upload by a Service API workflow audience."""
+
+    __tablename__ = "workflow_upload_grants"
+
+    tenant_id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    app_id: Mapped[str] = mapped_column(StringUUID, sa.ForeignKey("apps.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[str] = mapped_column(
+        StringUUID,
+        sa.ForeignKey("upload_files.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # Internal EndUser UUID, or "*" only for an explicitly app-wide grant.
+    audience: Mapped[str] = mapped_column(String(36), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(StringUUID, index=True)
+
+
 class UploadFile(TypeBase):
     __tablename__ = "upload_files"
     __table_args__ = (

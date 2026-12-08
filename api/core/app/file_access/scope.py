@@ -33,6 +33,8 @@ class FileAccessScope:
     granted_upload_file_ids: frozenset[str] = field(default_factory=frozenset)
     granted_retriever_segment_ids: frozenset[str] = field(default_factory=frozenset)
 
+    workflow_app_id: str | None = None
+
     @property
     def requires_user_ownership(self) -> bool:
         return self.user_from == UserFrom.END_USER

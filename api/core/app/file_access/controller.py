@@ -9,6 +9,7 @@ from sqlalchemy.sql import Select
 
 from models import ToolFile, UploadFile
 from models.enums import CreatorUserRole
+from models.model import WorkflowUploadGrant
 
 from .protocols import FileAccessControllerProtocol
 from .scope import FileAccessScope, get_current_file_access_scope
@@ -55,6 +56,18 @@ class DatabaseFileAccessController(FileAccessControllerProtocol):
             UploadFile.created_by_role == CreatorUserRole.END_USER,
             UploadFile.created_by == resolved_scope.user_id,
         )
+        if resolved_scope.workflow_app_id:
+            approved = (
+                select(WorkflowUploadGrant.file_id)
+                .where(
+                    WorkflowUploadGrant.tenant_id == resolved_scope.tenant_id,
+                    WorkflowUploadGrant.app_id == resolved_scope.workflow_app_id,
+                    WorkflowUploadGrant.file_id == UploadFile.id,
+                    WorkflowUploadGrant.audience.in_(("*", resolved_scope.user_id)),
+                )
+                .exists()
+            )
+            user_owned_filter = or_(user_owned_filter, approved)
         if not resolved_scope.granted_upload_file_ids:
             return scoped_stmt.where(user_owned_filter)
 
