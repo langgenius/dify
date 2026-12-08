@@ -34,6 +34,9 @@ export function ConfigureSectionConfigurableItem({
         {icon}
         <span className="min-w-0 truncate system-sm-medium text-text-primary">{label}</span>
       </div>
+      {hasBadge && (
+        <Badge className="group-focus-within:opacity-0 group-hover:opacity-0">{badge}</Badge>
+      )}
       {!readOnly && (
         <div className="pointer-events-none absolute inset-e-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1 bg-components-panel-on-panel-item-bg-hover opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
           {onEdit && (
@@ -59,9 +62,6 @@ export function ConfigureSectionConfigurableItem({
             <TooltipContent>{t(($) => $['operation.remove'])}</TooltipContent>
           </Tooltip>
         </div>
-      )}
-      {hasBadge && (
-        <Badge className="group-focus-within:opacity-0 group-hover:opacity-0">{badge}</Badge>
       )}
     </div>
   )
