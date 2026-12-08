@@ -55,8 +55,8 @@ class AgentDifyctlPatService:
         if personal_access_tokens is None:
             from extensions.ext_application_services import application_services
 
-            self._get_pat_service: Callable[[], PersonalAccessTokenService] = (
-                lambda: application_services().personal_access_tokens
+            self._get_pat_service: Callable[[], PersonalAccessTokenService] = lambda: (
+                application_services().personal_access_tokens
             )
         else:
             self._get_pat_service = personal_access_tokens

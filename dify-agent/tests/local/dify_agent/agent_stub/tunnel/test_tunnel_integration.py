@@ -583,9 +583,7 @@ async def test_shell_capability_wrap_run_binds_difyctl_token_over_reverse_tunnel
     assert str(captured_upstream[0].url) == "http://dify-api.internal:5001/openapi/v1/workspaces"
     assert captured_upstream[0].headers["authorization"] == f"Bearer {difyctl_secret}"
     assert run_calls and all(
-        difyctl_secret not in script
-        and difyctl_secret not in (env or {}).values()
-        and "DIFY_TOKEN" not in (env or {})
+        difyctl_secret not in script and difyctl_secret not in (env or {}).values() and "DIFY_TOKEN" not in (env or {})
         for script, env, _tunnel_id in run_calls
     )
 
