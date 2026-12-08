@@ -14,7 +14,7 @@ import AnnotationFull from '@/app/components/billing/annotation-full'
 import AnnotationFullModal from '@/app/components/billing/annotation-full/modal'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import Billing from '@/app/components/billing/billing-page'
-import PlanComp from '@/app/components/billing/plan'
+import { PlanComp } from '@/app/components/billing/plan'
 import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
 import PriorityLabel from '@/app/components/billing/priority-label'
 import TriggerEventsLimitModal from '@/app/components/billing/trigger-events-limit-modal'
@@ -136,7 +136,7 @@ describe('Billing Page + Plan Integration', () => {
         ['usagePage.appRuns', /200\s*\/\s*500/],
       ] as const) {
         const card = screen.getByRole('group', { name: `billing.${name}` })
-        expect(within(card).getByRole('definition').textContent).toMatch(value)
+        expect(within(card).getByTestId('billing-quota-value').textContent).toMatch(value)
       }
     })
 
@@ -149,7 +149,7 @@ describe('Billing Page + Plan Integration', () => {
       render(<PlanComp loc="test" />, {}, true)
 
       const quotaCard = screen.getByRole('group', { name: /usagePage\.vectorSpace/i })
-      const quotaValue = within(quotaCard).getByRole('definition')
+      const quotaValue = within(quotaCard).getByTestId('billing-quota-value')
       expect(quotaValue).toHaveTextContent('--')
       expect(quotaValue).not.toHaveTextContent('< 50')
     })
@@ -163,7 +163,9 @@ describe('Billing Page + Plan Integration', () => {
       render(<PlanComp loc="test" />)
 
       expect(
-        within(screen.getByRole('group', { name: /usagePage\.appRuns/i })).getByRole('definition'),
+        within(screen.getByRole('group', { name: /usagePage\.appRuns/i })).getByTestId(
+          'billing-quota-value',
+        ),
       ).toHaveTextContent('billing.plansCommon.unlimited')
     })
   })
@@ -552,7 +554,7 @@ describe('Usage Display Edge Cases', () => {
       render(<PlanComp loc="test" />)
 
       const storage = screen.getByRole('group', { name: /usagePage\.vectorSpace/i })
-      expect(within(storage).getByRole('definition')).toHaveTextContent('< 50')
+      expect(within(storage).getByTestId('billing-quota-value')).toHaveTextContent('< 50')
       expect(within(storage).queryByRole('meter')).not.toBeInTheDocument()
     })
 
@@ -565,8 +567,10 @@ describe('Usage Display Edge Cases', () => {
       render(<PlanComp loc="test" />)
 
       const storage = screen.getByRole('group', { name: /usagePage\.vectorSpace/i })
-      expect(within(storage).getByRole('definition').textContent).toMatch(/1024\s*\/\s*5120MB/)
-      expect(within(storage).getByRole('meter')).toHaveAttribute('aria-valuenow', '20')
+      expect(within(storage).getByTestId('billing-quota-value').textContent).toMatch(
+        /1024\s*\/\s*5120MB/,
+      )
+      expect(within(storage).getByRole('meter')).toHaveAttribute('aria-valuetext', '1024 / 5120MB')
     })
   })
 

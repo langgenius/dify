@@ -4,10 +4,9 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import UsageInfo from '@/app/components/billing/usage-info'
+import { UsageInfo } from '@/app/components/billing/usage-info'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
@@ -17,8 +16,15 @@ import { ALL_PLANS } from '../config'
 import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
-import PlanLimitInfo from '../usage-info/plan-limit-info'
-import VectorSpaceInfo from '../usage-info/vector-space-info'
+import {
+  UsageCard,
+  UsageCardHeader,
+  UsageCardHelp,
+  UsageCardHint,
+  UsageCardLabel,
+  UsageCardValue,
+} from '../usage-info/usage-card'
+import { VectorSpaceInfo } from '../usage-info/vector-space-info'
 import Professional from './assets/professional'
 import Sandbox from './assets/sandbox'
 import Team from './assets/team'
@@ -38,7 +44,7 @@ export function PlanLoading() {
   )
 }
 
-const PlanComp = ({ loc }: Props) => {
+export function PlanComp({ loc }: Props) {
   const { t } = useTranslation(['billing', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -168,40 +174,65 @@ const PlanComp = ({ loc }: Props) => {
         />
         {isCloudEdition && (
           <>
-            <PlanLimitInfo
-              iconClassName="i-custom-vender-workflow-api-aggregate"
-              name={t(($) => $['usagePage.appRequestRateLimit'], { ns: 'billing' })}
-              tooltip={t(($) => $['usagePage.appRequestRateLimitTooltip'], { ns: 'billing' })}
-              value={formatNumber(planInfo.appRequestRateLimit)}
-              unit={perMinute}
-            />
-            <PlanLimitInfo
-              iconClassName="i-ri-book-read-line"
-              name={t(($) => $['usagePage.knowledgeRequestRateLimit'], { ns: 'billing' })}
-              value={formatNumber(planInfo.documentsRequestQuota)}
-              unit={perMinute}
-            />
-            <PlanLimitInfo
-              iconClassName="i-ri-node-tree"
-              name={t(($) => $['usagePage.workflowExecutionQueue'], { ns: 'billing' })}
-              value={t(($) => $[`usagePage.workflowExecutionSpeed.${planInfo.workflowExecution}`], {
-                ns: 'billing',
-              })}
-            />
-            <PlanLimitInfo
-              iconClassName="i-ri-file-settings-line"
-              name={t(($) => $['usagePage.documentProcessing'], { ns: 'billing' })}
-              tooltip={t(($) => $['usagePage.documentProcessingTooltip'], { ns: 'billing' })}
-              value={t(
-                ($) =>
-                  $[`usagePage.documentProcessingPriority.${planInfo.documentProcessingPriority}`],
-                { ns: 'billing' },
-              )}
-            />
+            <UsageCard iconClassName="i-custom-vender-workflow-api-aggregate">
+              <UsageCardHeader>
+                <UsageCardLabel>
+                  {t(($) => $['usagePage.appRequestRateLimit'], { ns: 'billing' })}
+                </UsageCardLabel>
+                <UsageCardHelp>
+                  {t(($) => $['usagePage.appRequestRateLimitTooltip'], { ns: 'billing' })}
+                </UsageCardHelp>
+              </UsageCardHeader>
+              <UsageCardValue>
+                {formatNumber(planInfo.appRequestRateLimit)}
+                <UsageCardHint>{perMinute}</UsageCardHint>
+              </UsageCardValue>
+            </UsageCard>
+            <UsageCard iconClassName="i-ri-book-read-line">
+              <UsageCardHeader>
+                <UsageCardLabel>
+                  {t(($) => $['usagePage.knowledgeRequestRateLimit'], { ns: 'billing' })}
+                </UsageCardLabel>
+              </UsageCardHeader>
+              <UsageCardValue>
+                {formatNumber(planInfo.documentsRequestQuota)}
+                <UsageCardHint>{perMinute}</UsageCardHint>
+              </UsageCardValue>
+            </UsageCard>
+            <UsageCard iconClassName="i-ri-node-tree">
+              <UsageCardHeader>
+                <UsageCardLabel>
+                  {t(($) => $['usagePage.workflowExecutionQueue'], { ns: 'billing' })}
+                </UsageCardLabel>
+              </UsageCardHeader>
+              <UsageCardValue>
+                {t(($) => $[`usagePage.workflowExecutionSpeed.${planInfo.workflowExecution}`], {
+                  ns: 'billing',
+                })}
+              </UsageCardValue>
+            </UsageCard>
+            <UsageCard iconClassName="i-ri-file-settings-line">
+              <UsageCardHeader>
+                <UsageCardLabel>
+                  {t(($) => $['usagePage.documentProcessing'], { ns: 'billing' })}
+                </UsageCardLabel>
+                <UsageCardHelp>
+                  {t(($) => $['usagePage.documentProcessingTooltip'], { ns: 'billing' })}
+                </UsageCardHelp>
+              </UsageCardHeader>
+              <UsageCardValue>
+                {t(
+                  ($) =>
+                    $[
+                      `usagePage.documentProcessingPriority.${planInfo.documentProcessingPriority}`
+                    ],
+                  { ns: 'billing' },
+                )}
+              </UsageCardValue>
+            </UsageCard>
           </>
         )}
       </div>
     </div>
   )
 }
-export default memo(PlanComp)

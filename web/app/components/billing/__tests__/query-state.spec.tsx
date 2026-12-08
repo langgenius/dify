@@ -96,18 +96,21 @@ function renderBillingQuotas(limit: number, usage: number) {
 }
 
 it.each([
-  { limit: 0, usage: 0, percent: 100 },
-  { limit: 100, usage: 25, percent: 25 },
-  { limit: 100, usage: 100, percent: 100 },
+  { limit: 0, usage: 0, now: 1, max: 1 },
+  { limit: 100, usage: 25, now: 25, max: 100 },
+  { limit: 100, usage: 100, now: 100, max: 100 },
 ])(
   'renders trigger event and App Runs quotas with limit $limit and usage $usage',
-  async ({ limit, usage, percent }) => {
+  async ({ limit, usage, now, max }) => {
     renderBillingQuotas(limit, usage)
 
     for (const name of ['billing.usagePage.triggerEvents', 'billing.usagePage.appRuns']) {
       const quota = within(await screen.findByRole('group', { name }))
       expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(`${usage}/${limit}`)
-      expect(quota.getByRole('meter', { name })).toHaveAttribute('aria-valuenow', String(percent))
+      const meter = quota.getByRole('meter', { name })
+      expect(meter).toHaveAttribute('aria-valuenow', String(now))
+      expect(meter).toHaveAttribute('aria-valuemax', String(max))
+      expect(meter).toHaveAttribute('aria-valuetext', `${usage} / ${limit}`)
       expect(quota.queryByText('billing.plansCommon.unlimited')).not.toBeInTheDocument()
     }
 
