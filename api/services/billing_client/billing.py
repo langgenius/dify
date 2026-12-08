@@ -239,7 +239,7 @@ class GetSubscriptionInfoReply(BillingModel):
     model_load_balancing_enabled: bool
     knowledge_pipeline_publish_enabled: bool
     next_credit_reset_date: int
-    workflow_max_tree_depth: int
+    workflow_max_tree_depth: int = 50
 
 
 class GetSubscriptionPaymentLinkReply(BillingModel):
