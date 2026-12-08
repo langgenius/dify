@@ -6,9 +6,7 @@ queries/documents. Non-content attributes stay unchanged.
 """
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -21,10 +19,12 @@ from enums import DeploymentEdition
 from extensions.otel.parser import LLMNodeOTelParser, NodeOTelParser, RetrievalNodeOTelParser, ToolNodeOTelParser
 from graphon.engine_events import NodeRunSucceededEvent
 from graphon.entities.base_node_data import BaseNodeData
-from graphon.enums import BuiltinNodeTypes, NodeType
+from graphon.enums import BuiltinNodeTypes
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.tool.entities import ToolNodeData
+from graphon.runtime import RuntimeState, VariablePool
+from tests.workflow_test_utils import build_test_graph_init_params
 
 LLM_CONTENT_KEYS = {"gen_ai.prompt", "gen_ai.completion", "gen_ai.input.messages", "gen_ai.output.messages"}
 TOOL_CONTENT_KEYS = {"gen_ai.tool.call.arguments", "gen_ai.tool.call.result"}
@@ -32,18 +32,46 @@ RETRIEVAL_CONTENT_KEYS = {"retrieval.query", "retrieval.document"}
 CHAIN_CONTENT_KEYS = {"input.value", "output.value"}
 
 
-@dataclass
-class _ParserNode:
-    """Only the node fields the OTel parsers read."""
-
-    id: str
-    title: str
-    execution_id: str
-    node_type: NodeType
-    _node_data: ToolNodeData | None = None
+class _StubNodeData(BaseNodeData):
+    pass
 
 
-type ParserCase = tuple[NodeOTelParser, _ParserNode, NodeRunResult, set[str], dict[str, str | int]]
+class _StubNodeMixin:
+    @classmethod
+    def version(cls) -> str:
+        # Below the production version, so the shared node registry never resolves to a stub.
+        return "0"
+
+    def _run(self) -> NodeRunResult:
+        raise NotImplementedError
+
+
+class _LLMNode(_StubNodeMixin, Node[_StubNodeData]):
+    node_type = BuiltinNodeTypes.LLM
+
+
+class _ToolNode(_StubNodeMixin, Node[ToolNodeData]):
+    node_type = BuiltinNodeTypes.TOOL
+
+
+class _RetrievalNode(_StubNodeMixin, Node[_StubNodeData]):
+    node_type = BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL
+
+
+def _build_node[NodeDataT: BaseNodeData](node_class: type[Node[NodeDataT]], data: NodeDataT) -> Node[NodeDataT]:
+    node = node_class(
+        "node",
+        data,
+        init_params=build_test_graph_init_params(),
+        runtime_state=RuntimeState(variable_pool=VariablePool(), start_at=0.0, workflow_id="workflow"),
+    )
+    node.bind_execution_id("node-exec")
+    return node
+
+
+type ParserCase = tuple[
+    NodeOTelParser, Node[_StubNodeData] | Node[ToolNodeData], NodeRunResult, set[str], dict[str, str | int]
+]
 
 
 @pytest.fixture
@@ -58,7 +86,7 @@ def tracer_provider() -> Iterator[tuple[TracerProvider, InMemorySpanExporter]]:
 def _parse(
     tracer_provider: tuple[TracerProvider, InMemorySpanExporter],
     parser: NodeOTelParser,
-    node: _ParserNode,
+    node: Node[_StubNodeData] | Node[ToolNodeData],
     result: NodeRunResult,
 ) -> Attributes:
     provider, exporter = tracer_provider
@@ -70,14 +98,14 @@ def _parse(
         start_at=datetime.now(),
         node_run_result=result,
     )
-    parser.parse(node=cast(Node[BaseNodeData], node), span=span, error=None, result_event=event)
+    parser.parse(node=node, span=span, error=None, result_event=event)
     span.end()
     (finished,) = exporter.get_finished_spans()
     return finished.attributes
 
 
 def _llm_case() -> ParserCase:
-    node = _ParserNode(id="llm", title="LLM", execution_id="llm-exec", node_type=BuiltinNodeTypes.LLM)
+    node = _build_node(_LLMNode, _StubNodeData(type=BuiltinNodeTypes.LLM, title="LLM"))
     result = NodeRunResult(
         inputs={"query": "secret question"},
         outputs={"text": "secret answer", "finish_reason": "stop"},
@@ -112,18 +140,14 @@ def _tool_case() -> ParserCase:
         tool_configurations={},
         tool_parameters={},
     )
-    node = _ParserNode(
-        id="tool", title="Tool", execution_id="tool-exec", node_type=BuiltinNodeTypes.TOOL, _node_data=tool_data
-    )
+    node = _build_node(_ToolNode, tool_data)
     result = NodeRunResult(inputs={"arg": "secret arg"}, outputs={"text": "secret result"}, metadata={})
     kept: dict[str, str | int] = {"gen_ai.tool.name": "Tool", "gen_ai.tool.type": ToolProviderType.BUILT_IN.value}
     return ToolNodeOTelParser(), node, result, TOOL_CONTENT_KEYS, kept
 
 
 def _retrieval_case() -> ParserCase:
-    node = _ParserNode(
-        id="retrieval", title="Retrieval", execution_id="retrieval-exec", node_type=BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL
-    )
+    node = _build_node(_RetrievalNode, _StubNodeData(type=BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL, title="Retrieval"))
     result = NodeRunResult(
         inputs={"query": "secret query"},
         outputs={"result": [{"content": "secret chunk", "metadata": {"score": 0.9, "document_id": "doc-1"}}]},
