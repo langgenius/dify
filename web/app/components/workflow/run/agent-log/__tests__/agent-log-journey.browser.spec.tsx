@@ -202,3 +202,45 @@ it('opens a historical Agent V2 tool failure from the run trace', async () => {
   await expect.element(screen.getByText('"tool_output"')).toBeVisible()
   await expect.element(screen.getByText('"No matches"')).toBeVisible()
 })
+
+it('renders a warning icon and styled error banner for not_executed tool calls', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
+  onTestFinished(() => queryClient.clear())
+  const node = trace({
+    title: 'Quota agent',
+    execution_metadata: {
+      total_tokens: 0,
+      total_price: 0,
+      currency: 'USD',
+      agent_log: {
+        action_logs: [
+          {
+            message_id: 'tool-quota',
+            label: 'Run shell',
+            status: 'not_executed',
+            error: 'Call limit reached (3 per run). This request was not executed.',
+            data: { tool_input: 'ls', tool_output: '' },
+          },
+        ],
+      },
+    },
+  })
+  const screen = await render(
+    <Providers>
+      <TracingPanel list={[node]} />
+    </Providers>,
+  )
+
+  await screen.getByRole('button', { name: /Quota agent/ }).click()
+  await screen.getByRole('button', { name: /runLog.detail/ }).click()
+  const rowButton = screen.getByRole('button', { name: /Run shell/ })
+  await expect.element(rowButton).toBeVisible()
+  expect(rowButton.element().querySelector('.i-ri-alert-fill')).not.toBeNull()
+  await rowButton.click()
+  const statusBanner = screen.getByRole('status')
+  await expect
+    .element(statusBanner)
+    .toHaveTextContent('Call limit reached (3 per run). This request was not executed.')
+  await expect.element(statusBanner).toHaveClass('bg-workflow-display-warning-bg')
+})

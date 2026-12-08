@@ -266,7 +266,7 @@ describe('ResultPanel', () => {
   })
 
   it('shows a notice without a details button when all saved actions were truncated', () => {
-    render(
+    const { rerender } = render(
       <ResultPanel
         nodeInfo={createNodeInfo({
           node_type: BlockEnum.AgentV2,
@@ -280,6 +280,51 @@ describe('ResultPanel', () => {
 
     expect(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport')).toBeVisible()
     expect(screen.queryByRole('button', { name: /runLog.detail/ })).not.toBeInTheDocument()
+
+    // Read-only panels without an action-log callback must not show a dangling truncation notice.
+    rerender(
+      <ResultPanel
+        nodeInfo={createNodeInfo({
+          node_type: BlockEnum.AgentV2,
+          agentLog: [],
+          execution_metadata: { agent_log: { action_logs: [], action_logs_truncated: true } },
+        })}
+        status={NodeRunningStatus.Succeeded}
+      />,
+    )
+
+    expect(
+      screen.queryByText('workflowDebug.debug.variableInspect.largeDataNoExport'),
+    ).not.toBeInTheDocument()
+
+    // Unformatted executions that still carry saved action_logs must not misreport zero saved actions.
+    rerender(
+      <ResultPanel
+        nodeInfo={createNodeInfo({
+          node_type: BlockEnum.AgentV2,
+          agentLog: undefined,
+          execution_metadata: {
+            agent_log: {
+              action_logs: [
+                {
+                  message_id: 'tool-1',
+                  label: 'Lookup',
+                  status: 'succeeded',
+                  data: { tool_input: 'a', tool_output: 'b' },
+                },
+              ],
+              action_logs_truncated: true,
+            },
+          },
+        })}
+        status={NodeRunningStatus.Succeeded}
+        handleShowAgentOrToolLog={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.queryByText('workflowDebug.debug.variableInspect.largeDataNoExport'),
+    ).not.toBeInTheDocument()
   })
 
   it('should still render the output editor while the node is running even without outputs', () => {

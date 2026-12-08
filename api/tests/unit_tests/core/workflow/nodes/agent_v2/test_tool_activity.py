@@ -984,3 +984,56 @@ def test_action_log_budget_smaller_than_one_summary(monkeypatch: pytest.MonkeyPa
     metadata = {"attempt": 1}
     projector.append_action_logs(metadata)
     assert metadata == {"attempt": 1, "action_logs_truncated": True}
+
+
+def test_action_logs_preserve_bracketed_text_and_token_metrics() -> None:
+    """Non-JSON text starting with brackets or token counts must stay readable while redacting secrets."""
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"script": "[ -f a.txt ] && echo ok", "api_key": "private"}))
+    error = (
+        "[ERROR] max_tokens=4096 exceeded context window\n"
+        "[INFO] Authorization: Bearer private\n"
+        "token bearer\n"
+        "failed to complete"
+    )
+    projector.handle(_tool_result("a", content=error, outcome="failure"))
+    projector.finish("failed")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    stored_input = json.loads(action["data"]["tool_input"])
+    assert stored_input == {"script": "[ -f a.txt ] && echo ok", "api_key": "[REDACTED]"}
+    assert "[ERROR] max_tokens=4096 exceeded context window" in action["error"]
+    assert "[INFO] Authorization:[REDACTED]" in action["error"]
+    assert "token bearer\nfailed to complete" in action["error"]
+    assert "private" not in json.dumps(metadata)
+
+
+def test_action_logs_preserve_oversized_json_and_redact_malformed_json() -> None:
+    """Oversized JSON payloads must keep redacted prefixes instead of being replaced by a placeholder."""
+    projector = _projector()
+    (live_call,) = projector.handle(
+        _tool_call("a", args={"api_key": "private", "payload": "a" * (_TOOL_FIELD_LIMIT + 100)})
+    )
+    oversized_output = json.dumps({"secret": "private", "items": "b" * (_TOOL_FIELD_LIMIT + 100)})
+    projector.handle(_tool_result("a", content=oversized_output))
+    projector.handle(_tool_call("b", args={"note": "[2026-12-08] done"}))
+    projector.handle(_tool_result("b", content='{"password":"private", broken'))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    first, second = logs
+    assert '"api_key": "[REDACTED]"' in first["data"]["tool_input"]
+    assert '"payload": "aaaa' in first["data"]["tool_input"]
+    assert len(first["data"]["tool_input"]) == _TOOL_FIELD_LIMIT
+    assert '"secret": "[REDACTED]"' in first["data"]["tool_output"]
+    assert '"items": "bbbb' in first["data"]["tool_output"]
+    assert len(first["data"]["tool_output"]) == _TOOL_FIELD_LIMIT
+    assert json.loads(second["data"]["tool_input"]) == {"note": "[2026-12-08] done"}
+    assert second["data"]["tool_output"] == '{"password":[REDACTED]'
+    assert "private" not in json.dumps(metadata)
+    assert "private" in live_call.data.tool_input
