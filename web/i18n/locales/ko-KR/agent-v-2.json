@@ -102,7 +102,7 @@
   "agentDetail.configure.difyctl.status.accessIssue": "Access issue",
   "agentDetail.configure.difyctl.status.active": "Active",
   "agentDetail.configure.difyctl.status.revoked": "Revoked",
-  "agentDetail.configure.difyctl.title": "Dify CLI (difyctl)",
+  "agentDetail.configure.difyctl.title": "Dify CLI",
   "agentDetail.configure.files.add": "파일 추가",
   "agentDetail.configure.files.buildNote.generated": "생성됨",
   "agentDetail.configure.files.buildNote.richTooltip": "에이전트가 Build mode에서 설정한 내용의 기록입니다. 모든 대화 시작 시 Prompt와 함께 이 기록을 읽습니다. <docLink>자세히 알아보기</docLink>",

@@ -102,7 +102,7 @@
   "agentDetail.configure.difyctl.status.accessIssue": "Access issue",
   "agentDetail.configure.difyctl.status.active": "Active",
   "agentDetail.configure.difyctl.status.revoked": "Revoked",
-  "agentDetail.configure.difyctl.title": "Dify CLI (difyctl)",
+  "agentDetail.configure.difyctl.title": "Dify CLI",
   "agentDetail.configure.files.add": "Dodaj plik",
   "agentDetail.configure.files.buildNote.generated": "Wygenerowano",
   "agentDetail.configure.files.buildNote.richTooltip": "Zapis agenta tego, co skonfigurował w trybie Build. Odczytuje go na początku każdej rozmowy razem z Twoim Promptem. <docLink>Dowiedz się więcej</docLink>",

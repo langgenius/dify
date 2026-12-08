@@ -102,7 +102,7 @@
   "agentDetail.configure.difyctl.status.accessIssue": "Access issue",
   "agentDetail.configure.difyctl.status.active": "Active",
   "agentDetail.configure.difyctl.status.revoked": "Revoked",
-  "agentDetail.configure.difyctl.title": "Dify CLI (difyctl)",
+  "agentDetail.configure.difyctl.title": "Dify CLI",
   "agentDetail.configure.files.add": "Додати файл",
   "agentDetail.configure.files.buildNote.generated": "Згенеровано",
   "agentDetail.configure.files.buildNote.richTooltip": "Запис агента про те, що він налаштував у режимі Build. Він читає його на початку кожної розмови разом із вашим Prompt. <docLink>Докладніше</docLink>",

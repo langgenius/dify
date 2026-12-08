@@ -102,7 +102,7 @@
   "agentDetail.configure.difyctl.status.accessIssue": "Access issue",
   "agentDetail.configure.difyctl.status.active": "Active",
   "agentDetail.configure.difyctl.status.revoked": "Revoked",
-  "agentDetail.configure.difyctl.title": "Dify CLI (difyctl)",
+  "agentDetail.configure.difyctl.title": "Dify CLI",
   "agentDetail.configure.files.add": "Thêm tệp",
   "agentDetail.configure.files.buildNote.generated": "Đã tạo",
   "agentDetail.configure.files.buildNote.richTooltip": "Bản ghi của tác nhân về những gì nó đã thiết lập trong chế độ Build. Nó đọc bản ghi này ở đầu mỗi cuộc trò chuyện, cùng với Prompt của bạn. <docLink>Tìm hiểu thêm</docLink>",

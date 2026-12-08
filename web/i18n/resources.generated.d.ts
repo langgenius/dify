@@ -614,7 +614,7 @@ export default interface Resources {
     'agentDetail.configure.difyctl.status.accessIssue': 'Access issue'
     'agentDetail.configure.difyctl.status.active': 'Active'
     'agentDetail.configure.difyctl.status.revoked': 'Revoked'
-    'agentDetail.configure.difyctl.title': 'Dify CLI (difyctl)'
+    'agentDetail.configure.difyctl.title': 'Dify CLI'
     'agentDetail.configure.files.add': 'Add file'
     'agentDetail.configure.files.buildNote.generated': 'Generated'
     'agentDetail.configure.files.buildNote.richTooltip': "The agent's record of what it set up in Build mode. It reads this at the start of every conversation, alongside your Prompt. <docLink>Learn more</docLink>"
@@ -6557,6 +6557,7 @@ export default interface Resources {
     'code.account_not_found': 'The account was not found.'
     'code.account_not_initialized': "The account hasn't been set up yet. Complete the setup first."
     'code.account_not_link_tenant': "The account doesn't belong to any workspace."
+    'code.agent_archived_error': 'The archived Agent cannot be modified.'
     'code.agent_build_sandbox_not_found': 'The build sandbox is no longer available.'
     'code.agent_model_not_configured': "Configure the model for the Agent's Soul first."
     'code.agent_name_conflict_error': 'An Agent with this name already exists.'

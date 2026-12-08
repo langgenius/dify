@@ -102,7 +102,7 @@
   "agentDetail.configure.difyctl.status.accessIssue": "アクセス異常",
   "agentDetail.configure.difyctl.status.active": "有効",
   "agentDetail.configure.difyctl.status.revoked": "失効済み",
-  "agentDetail.configure.difyctl.title": "Dify CLI (difyctl)",
+  "agentDetail.configure.difyctl.title": "Dify CLI",
   "agentDetail.configure.files.add": "ファイルを追加",
   "agentDetail.configure.files.buildNote.generated": "生成済み",
   "agentDetail.configure.files.buildNote.richTooltip": "Build モードでエージェントが設定した内容の記録です。各会話の開始時に、Prompt と一緒にこれを読み取ります。<docLink>詳しく見る</docLink>",

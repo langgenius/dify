@@ -102,7 +102,7 @@
   "agentDetail.configure.difyctl.status.accessIssue": "權限異常",
   "agentDetail.configure.difyctl.status.active": "生效中",
   "agentDetail.configure.difyctl.status.revoked": "已撤銷",
-  "agentDetail.configure.difyctl.title": "Dify CLI (difyctl)",
+  "agentDetail.configure.difyctl.title": "Dify CLI",
   "agentDetail.configure.files.add": "新增檔案",
   "agentDetail.configure.files.buildNote.generated": "已生成",
   "agentDetail.configure.files.buildNote.richTooltip": "Agent 在建置模式中完成的設定都記錄在這裡。每次對話開始時，它會連同提示詞一起讀取這份記錄。<docLink>了解更多</docLink>",

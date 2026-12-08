@@ -102,7 +102,7 @@
   "agentDetail.configure.difyctl.status.accessIssue": "Access issue",
   "agentDetail.configure.difyctl.status.active": "Active",
   "agentDetail.configure.difyctl.status.revoked": "Revoked",
-  "agentDetail.configure.difyctl.title": "Dify CLI (difyctl)",
+  "agentDetail.configure.difyctl.title": "Dify CLI",
   "agentDetail.configure.files.add": "ເພີ່ມໄຟລ໌",
   "agentDetail.configure.files.buildNote.generated": "ສ້າງຂຶ້ນແລ້ວ",
   "agentDetail.configure.files.buildNote.richTooltip": "ບັນທຶກຂອງຕົວແທນກ່ຽວກັບສິ່ງທີ່ມັນຕັ້ງຄ່າໃນໂໝດສ້າງ. ມັນຈະອ່ານສິ່ງນີ້ໃນຕອນເລີ່ມຕົ້ນຂອງທຸກການສົນທະນາ ພ້ອມກັບ Prompt ຂອງທ່ານ. <docLink>ຮຽນຮູ້ເພີ່ມເຕີມ</docLink>",
