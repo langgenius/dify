@@ -10,6 +10,7 @@ import { I18nextProvider } from 'react-i18next'
 import { v4 } from 'uuid'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import ConsoleNotificationStack from '@/app/(console)/notification-stack'
 import Logs from '@/app/components/app/log'
 import {
   appId,
@@ -30,8 +31,8 @@ import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import LogExportNotifications from '../result-notifications'
 import { captureLogExportDownloads, logExportAccountId } from './test-helpers'
 
 vi.unmock('react-i18next')
@@ -75,6 +76,10 @@ const fake = setupFakeApi(() => {
   hasActive = false
   return {
     console: {
+      notification: {
+        get: () => ({ should_show: false, notifications: [] }),
+        dismiss: { post: () => ({ result: 'success' }) },
+      },
       workspaces: {
         current: {
           logExports: {
@@ -198,12 +203,12 @@ function ConsolePage({ withLogs }: { withLogs: boolean }) {
           <button type="button">Workspace control</button>
         </main>
       )}
-      <LogExportNotifications />
+      <ConsoleNotificationStack />
     </div>
   )
 }
 
-async function renderConsole(withLogs = false) {
+async function renderConsole(withLogs = false, edition: 'CLOUD' | 'COMMUNITY' = 'COMMUNITY') {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -215,17 +220,23 @@ async function renderConsole(withLogs = false) {
     queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
     accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: false },
+    systemFeatures: { deployment_edition: edition, is_email_setup: false },
+    ...(edition === 'CLOUD' && {
+      features: { billing: { subscription: { plan: 'professional' } } },
+    }),
   })
   const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
+  const { NavigationProvider } = createTestNavigation({ url: '/apps' })
   const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <I18nextProvider i18n={i18n}>
-          <ConsolePage withLogs={withLogs} />
-        </I18nextProvider>
-      </UrlState>
-    </ConsoleProvider>,
+    <NavigationProvider>
+      <ConsoleProvider>
+        <UrlState>
+          <I18nextProvider i18n={i18n}>
+            <ConsolePage withLogs={withLogs} />
+          </I18nextProvider>
+        </UrlState>
+      </ConsoleProvider>
+    </NavigationProvider>,
   )
   return { screen, queryClient }
 }
@@ -424,6 +435,54 @@ it('does not advance on a failed or filtered-empty next page, and can still reac
   await expect.element(cardRegion().getByText('First')).not.toBeInTheDocument()
   await cardRegion().getByRole('button', { name: 'Back' }).click()
   await expect.element(cardRegion().getByText('First')).toBeVisible()
+})
+
+it('keeps operations and export notifications separately reachable in the real Console stack', async () => {
+  await page.viewport(1280, 800)
+  resultsByScope.set(scopeKey(currentScope), [
+    createResult(),
+    createResult({ task_id: retryId }),
+    createResult({ task_id: v4(), status: 'failed' }),
+  ])
+  fake.console.notification.get.mockResolvedValue({
+    should_show: true,
+    notifications: [
+      {
+        notification_id: 'notice-1',
+        frequency: 'once',
+        lang: 'en-US',
+        title: 'Operations update',
+        subtitle: 'Details',
+        title_pic_url: '',
+        body: JSON.stringify({
+          main: 'Notice body',
+          actions: [
+            { action: 'close', action_name: 'dismiss', text: 'Dismiss notice', type: 'default' },
+          ],
+        }),
+      },
+    ],
+  })
+  await renderConsole(false, 'CLOUD')
+  const title = page.getByText('Operations update')
+  await expect.element(title).toBeVisible()
+  await expect.element(cardRegion()).toBeVisible()
+  const bounds = () => {
+    const cards = cardRegion().element()
+    const notice = Array.from(cards.parentElement!.children).find((child) =>
+      child.contains(title.element()),
+    )!
+    return { cards: cards.getBoundingClientRect(), notice: notice.getBoundingClientRect() }
+  }
+  expect(bounds().cards.bottom).toBeLessThanOrEqual(bounds().notice.top)
+  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
+  await page.viewport(390, 550)
+  await expect.poll(() => cardRegion().getByRole('article').elements().length).toBe(1)
+  expect(bounds().cards.bottom).toBeLessThanOrEqual(bounds().notice.top)
+  expect(bounds().notice.right).toBeLessThanOrEqual(390)
+  await page.getByRole('button', { name: 'Dismiss notice' }).click()
+  await expect.element(title).not.toBeInTheDocument()
+  await expect.element(cardRegion()).toBeVisible()
 })
 
 it('downloads through the existing kind/workspace route, and consumes the card across tabs', async () => {

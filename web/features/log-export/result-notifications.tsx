@@ -202,7 +202,7 @@ function LogExportResultTracker({
       {shown.length > 0 && (
         <section
           aria-label={t(($) => $['export.title'], { ns: 'appLog' })}
-          className="pointer-events-none fixed inset-e-6 bottom-6 z-40 flex w-90 max-w-[calc(100vw-3rem)] flex-col gap-2"
+          className="flex shrink-0 flex-col gap-2"
         >
           {shown.map((result) => (
             <LogExportResultCard
