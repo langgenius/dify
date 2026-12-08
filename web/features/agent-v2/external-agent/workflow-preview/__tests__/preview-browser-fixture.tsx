@@ -12,6 +12,7 @@ import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, InputVarType, VarType } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
@@ -46,6 +47,7 @@ export function createExternalAgentWorkflowGraph({
     desc: '',
     selected: true,
     ...createExternalAgentWorkflowPreviewData(agent),
+    ...(withErrorBranches ? { error_strategy: ErrorHandleTypeEnum.failBranch } : {}),
     agent_binding: {
       binding_type: 'roster_agent',
       agent_id: agent.id,
