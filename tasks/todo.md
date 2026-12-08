@@ -141,22 +141,24 @@
 
 - 完成（九次变更：config_note 回退）：config_note 完整恢复 upstream Build-Draft-only —— request builder 不再下发 `expose_note`/`note_writable`，repository 删除 `_commit_snapshot_note`（snapshot 一律不可写），service 删除 note 写旁路与审计 logger，dify-agent config 层删除 note 专用渲染/提示并把 note 恢复为 manifest 只读数据，Go CLI 删除 `resolveConfigNotePath` 与 `./.dify_conf` 限制并重新生成 `_agent_cli_help.json`。保留 harness、shell timeout ceiling、`expose_cli_help`、shell_run-only、compaction off、receipt。验证：API 定向 **206 passed**（agent_app/agent_v2 request builder + config service + ext logging，含新增 normal-run/snapshot 写 note 被拒用例）；dify-agent layers/config **17 passed**、typecheck 0 errors；Go `./internal/agentcli ./cmd/dify-agent-cli` 除既有 unix-socket 环境 flake 外全绿；ruff check/format 全绿
 
-- [ ] **Task B1**: transcript 模块契约与注册
+- [x] **Task B1**: transcript 模块契约与注册
   - Acceptance: 新增 `DifyTranscriptLayerConfig(path, shell)` / `State(last_saved_hash, last_saved_item_count, last_notified_hash)`；`REGISTRY` 注册；minimal 提示含路径与编辑规则
   - Verify: 新模块测试 + `make -C dify-agent typecheck`
   - Files: `dify-agent/src/dify_agent/layers/transcript/`、`dify-agent/src/dify_agent/runtime/modules.py`
-- [ ] **Task B2**: 文件读写、校验与 last_good
+- [x] **Task B2**: 文件读写、校验与 last_good
   - Acceptance: 固定路径 `./.dify_transcript.json`；`ModelMessagesTypeAdapter` 校验；无字节上限；非法编辑可恢复 last_good
   - Verify: `tests/local/dify_agent/layers/transcript`
   - Files: `dify-agent/src/dify_agent/layers/transcript/`
-- [ ] **Task B3**: 采纳、tail 保留、持久 notice 与状态行
+- [x] **Task B3**: 采纳、tail 保留、持久 notice 与状态行
   - Acceptance: `before_model_request` 采纳编辑到 `ctx.messages` 并保留 snapshot 之后的 tail；非法回退 + 持久 `[harness]` notice；`after_run` 保存无后续请求的最终回复；状态行写入 transcript
   - Verify: 单元 + fake model 多步集成；断言 history 持久化采纳结果、receipt 不写入 transcript
   - Files: `dify-agent/src/dify_agent/layers/transcript/`、runtime/history 相关测试
-- [ ] **Task B4**: API 组合与 layer id
+- [x] **Task B4**: API 组合与 layer id
   - Acceptance: 仅 minimal early-return 路径加入 transcript（history 后、model 前）；standard/workflow 层集合不变
   - Verify: `tests/unit_tests/clients/agent_backend/test_request_builder.py`
   - Files: `api/clients/agent_backend/{__init__.py,request_builder.py}`
+- 完成（minimal transcript 核心）：新增 `dify-agent/src/dify_agent/layers/transcript/`（Config/State/Capability），固定 workspace 文件 `./.dify_transcript.json`，通过 shell 基 64 读写并用 `ModelMessagesTypeAdapter` 校验；首次请求初始化，`before_model_request` 比较 hash、采纳编辑并保留 tail、非法编辑恢复 `.dify_transcript.last_good.json` 并追加持久 `[harness]` notice；`after_run` 保存最终回复与 `[harness]` 状态行；注册 `transcript` 模块（依赖 shell）。API minimal early-return 路径新增 `DIFY_TRANSCRIPT_LAYER_ID`，standard/workflow 不加入。验证：dify-agent transcript **4 passed**、runtime+layers **541 passed/4 skipped**、typecheck 0 errors；API request builder + agent_app + workflow **187 passed**；ruff 全绿
+
 - [ ] **Task B5**: E2E `@transcript` 场景
   - Acceptance: 首轮生成文件、轮内编辑生效、非法编辑回退并出现 notice
   - Verify: Node 24 + `DEPLOYMENT_EDITION=COMMUNITY` 的 `e2e:full --tags "@agent-v2 and @fake-model and @transcript"`

@@ -31,6 +31,7 @@ from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.read_media import DifyReadMediaLayerConfig
 from dify_agent.layers.runtime import DifyRuntimeLayerConfig
 from dify_agent.layers.shell import DifyShellLayerConfig
+from dify_agent.layers.transcript import DifyTranscriptLayerConfig
 from dify_agent.layers.user_prompt import (
     DifyUserPromptFileConfig,
     DifyUserPromptImageConfig,
@@ -63,6 +64,7 @@ DIFY_KNOWLEDGE_BASE_LAYER_ID = "knowledge"
 DIFY_KNOWLEDGE_FS_LAYER_ID = "knowledge_fs"
 DIFY_SHELL_LAYER_ID = "shell"
 DIFY_READ_MEDIA_LAYER_ID = "read_media"
+DIFY_TRANSCRIPT_LAYER_ID = "transcript"
 type AgentConfigVersionKind = Literal["snapshot", "draft", "build_draft"]
 
 
@@ -378,6 +380,14 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_AGENT_HISTORY_LAYER_ID,
+                )
+            )
+
+        if minimal and include_shell:
+            layers.append(
+                RunLayerSpec(
+                    name=DIFY_TRANSCRIPT_LAYER_ID,
+                    config=DifyTranscriptLayerConfig(shell=DIFY_SHELL_LAYER_ID).model_dump(mode="json"),
                 )
             )
 

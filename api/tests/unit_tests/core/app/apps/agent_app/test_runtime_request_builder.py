@@ -387,6 +387,7 @@ class TestAgentAppRuntimeRequestBuilder:
             DIFY_SHELL_LAYER_ID,
             DIFY_CONFIG_LAYER_ID,
             "history",
+            "transcript",
             "llm",
         ]
 

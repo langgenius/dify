@@ -30,6 +30,7 @@ from clients.agent_backend import (
     DIFY_EXECUTION_CONTEXT_LAYER_ID,
     DIFY_KNOWLEDGE_BASE_LAYER_ID,
     DIFY_PLUGIN_TOOLS_LAYER_ID,
+    DIFY_TRANSCRIPT_LAYER_ID,
     WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
     WORKFLOW_USER_PROMPT_LAYER_ID,
     AgentBackendAgentAppRunInput,
@@ -998,7 +999,7 @@ def test_minimal_profile_keeps_only_core_layers() -> None:
     request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
     layer_names = frozenset(layer.name for layer in request.composition.layers)
 
-    assert layer_names == _MINIMAL_CORE_LAYERS
+    assert layer_names == _MINIMAL_CORE_LAYERS | {DIFY_TRANSCRIPT_LAYER_ID}
 
 
 def test_minimal_profile_drops_every_optional_layer_even_when_configured() -> None:
@@ -1013,6 +1014,7 @@ def test_minimal_profile_drops_every_optional_layer_even_when_configured() -> No
     assert "knowledge_fs" not in layer_names
     assert DIFY_READ_MEDIA_LAYER_ID not in layer_names
     assert DIFY_AGENT_OUTPUT_LAYER_ID not in layer_names
+    assert DIFY_TRANSCRIPT_LAYER_ID in layer_names
 
 
 def test_standard_profile_keeps_every_configured_layer() -> None:
@@ -1029,6 +1031,7 @@ def test_standard_profile_keeps_every_configured_layer() -> None:
         DIFY_READ_MEDIA_LAYER_ID,
         DIFY_AGENT_OUTPUT_LAYER_ID,
     }
+    assert DIFY_TRANSCRIPT_LAYER_ID not in layer_names
 
 
 def test_default_harness_is_standard_and_trims_nothing() -> None:
