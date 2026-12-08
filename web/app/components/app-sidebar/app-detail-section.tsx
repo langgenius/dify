@@ -102,8 +102,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               href: `/app/${appId}/evaluation`,
               icon: 'i-ri-flask-line',
               selectedIcon: 'i-ri-flask-fill',
-              disabled: !appDetail.workflow,
-              disabledReason: t(($) => $.unavailableUntilPublished, { ns: 'evaluation' }),
             },
           ]
         : []),

@@ -1,5 +1,5 @@
 import type { Snippet } from '@/types/snippet'
-import { screen, waitFor } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import SnippetEvaluationPage from '../snippet-evaluation-page'
 
@@ -71,7 +71,7 @@ describe('SnippetEvaluationPage', () => {
     )
   })
 
-  it('redirects an unpublished snippet to orchestrate', async () => {
+  it('renders evaluation for an unpublished snippet so it can preview the page', async () => {
     mockUseSnippetApiDetail.mockReturnValue({
       data: createSnippet({ is_published: false }),
       isLoading: false,
@@ -81,9 +81,7 @@ describe('SnippetEvaluationPage', () => {
       features: { evaluation_enabled: true },
     })
 
-    await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/snippets/snippet-1/orchestrate')
-    })
-    expect(screen.queryByTestId('evaluation')).not.toBeInTheDocument()
+    expect(await screen.findByTestId('evaluation')).toHaveTextContent('snippet-1')
+    expect(mockReplace).not.toHaveBeenCalled()
   })
 })

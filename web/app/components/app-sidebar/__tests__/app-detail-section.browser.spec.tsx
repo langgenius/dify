@@ -160,20 +160,19 @@ describe('AppDetailSection', () => {
       .toHaveAttribute('href', '/app/app-1/evaluation')
   })
 
-  it('explains why evaluation is disabled before the workflow is published', async () => {
+  it('links to evaluation before the workflow is published so it can preview the page', async () => {
     const screen = await renderSection({
       mode: 'workflow',
       permissions: [AppACLPermission.ViewLayout],
       evaluation: 'enabled',
     })
 
-    const evaluation = screen.getByRole('button', { name: 'evaluation.title' })
-    await expect.element(evaluation).toHaveAttribute('aria-disabled', 'true')
     await expect
       .element(screen.getByRole('link', { name: 'evaluation.title' }))
+      .toHaveAttribute('href', '/app/app-1/evaluation')
+    await expect
+      .element(screen.getByRole('button', { name: 'evaluation.title' }))
       .not.toBeInTheDocument()
-    await userEvent.hover(evaluation)
-    await expect.element(screen.getByText('evaluation.unavailableUntilPublished')).toBeVisible()
   })
 
   it('links evaluation when the workspace can upgrade into it so it can preview the page', async () => {

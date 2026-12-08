@@ -3,6 +3,9 @@ import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
 import evaluation from '@/i18n/locales/en-US/evaluation.json'
+import plugin from '@/i18n/locales/en-US/plugin.json'
+import { createHttpError } from '@/service/http-error'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { createTestQueryClient } from '@/test/query-client'
@@ -37,6 +40,9 @@ const triggerWorkflow = createWorkflowResponseFixture({
   graph: { nodes: [{ id: 'webhook-1', data: { type: 'trigger-webhook' } }], edges: [] },
 })
 
+const httpError = (status: number, message: string) =>
+  createHttpError({ status, statusText: '', headers: new Headers() }, { message })
+
 beforeEach(() => {
   api.appPublishedWorkflow.mockReset().mockResolvedValue(startWorkflow)
   api.snippetPublishedWorkflow.mockReset().mockResolvedValue(startWorkflow)
@@ -47,13 +53,16 @@ async function renderGuard(resourceType: 'apps' | 'snippets') {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { common, evaluation } },
+    resources: { 'en-US': { common, evaluation, plugin } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
 
+  const queryClient = createTestQueryClient()
+  seedSystemFeatures(queryClient)
+
   return render(
-    <QueryClientTestProvider queryClient={createTestQueryClient()}>
+    <QueryClientTestProvider queryClient={queryClient}>
       <I18nextProvider i18n={i18n}>
         <EvaluationTargetWorkflowGuard resourceType={resourceType} resourceId={TARGET_ID}>
           <button type="button">Run evaluation</button>
@@ -96,4 +105,70 @@ it('keeps evaluation available for a Start node with no input variables', async 
 
   await expect.element(screen.getByRole('button', { name: 'Run evaluation' })).toBeVisible()
   await expect.element(screen.getByRole('status')).not.toBeInTheDocument()
+})
+
+async function expectUnpublishedPreview(
+  screen: Awaited<ReturnType<typeof renderGuard>>,
+  { prompt, orchestrateHref }: { prompt: string; orchestrateHref: string },
+) {
+  await expect.element(screen.getByText(prompt)).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: 'Go to Orchestrate' }))
+    .toHaveAttribute('href', orchestrateHref)
+  const learnMore = screen.getByRole('link', { name: /^Learn more/ }).first()
+  await expect.element(learnMore).toHaveAttribute('href', expect.stringContaining('/evaluate/'))
+  await expect.element(learnMore).not.toHaveAttribute('aria-disabled')
+  await expect.element(screen.getByRole('button', { name: 'Add Metric' })).toBeDisabled()
+  await expect.element(screen.getByRole('button', { name: 'Upload & Run Test' })).toBeDisabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'Run evaluation' }))
+    .not.toBeInTheDocument()
+}
+
+it('previews app evaluation and links back to the editor before the workflow is published', async () => {
+  // The backend answers an unpublished target with a `null` body.
+  api.appPublishedWorkflow.mockResolvedValue(null)
+  const screen = await renderGuard('apps')
+
+  await expectUnpublishedPreview(screen, {
+    prompt: 'Publish your workflow before setting up evaluation.',
+    orchestrateHref: `/app/${TARGET_ID}/workflow`,
+  })
+  expect(api.appPublishedWorkflow).toHaveBeenCalledOnce()
+})
+
+it('treats a missing published app workflow as unpublished', async () => {
+  api.appPublishedWorkflow.mockRejectedValue(httpError(404, 'Published workflow not found'))
+  const screen = await renderGuard('apps')
+
+  await expectUnpublishedPreview(screen, {
+    prompt: 'Publish your workflow before setting up evaluation.',
+    orchestrateHref: `/app/${TARGET_ID}/workflow`,
+  })
+})
+
+it('previews snippet evaluation and links back to the editor before the snippet is published', async () => {
+  api.snippetPublishedWorkflow.mockResolvedValue(null)
+  const screen = await renderGuard('snippets')
+
+  await expectUnpublishedPreview(screen, {
+    prompt: 'Publish your snippet before setting up evaluation.',
+    orchestrateHref: `/snippets/${TARGET_ID}/orchestrate`,
+  })
+})
+
+it('offers a retry instead of the preview when the publish check fails', async () => {
+  api.appPublishedWorkflow.mockRejectedValueOnce(httpError(500, 'Server error'))
+  const screen = await renderGuard('apps')
+
+  await expect
+    .element(screen.getByRole('alert'))
+    .toHaveTextContent('The published version could not be checked. Please try again.')
+  await expect
+    .element(screen.getByRole('link', { name: 'Go to Orchestrate' }))
+    .not.toBeInTheDocument()
+
+  await screen.getByRole('button', { name: 'Try Again' }).click()
+
+  await expect.element(screen.getByRole('button', { name: 'Run evaluation' })).toBeVisible()
 })

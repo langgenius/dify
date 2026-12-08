@@ -1,13 +1,10 @@
 'use client'
 
 import { useEffect, useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import EvaluationPlanGuard from '@/app/components/billing/evaluation-plan-guard'
 import Evaluation from '@/app/components/evaluation'
-import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { buildSnippetDetailPayload, useSnippetApiDetail } from '@/service/use-snippets'
 import SnippetLayout from './components/snippet-layout'
 import { useSnippetDetailStore } from './store'
@@ -17,8 +14,6 @@ type SnippetEvaluationPageProps = {
 }
 
 const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
-  const { t } = useTranslation(['evaluation'])
-  const router = useRouter()
   const { data, isLoading } = useSnippetApiDetail(snippetId)
   const { reset, setNavigationState } = useSnippetDetailStore(
     useShallow((state) => ({
@@ -41,22 +36,15 @@ const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
   useEffect(() => {
     if (!snippet) return
 
-    if (!snippet.is_published) {
-      // Say why the evaluation link went to the editor instead.
-      toast.info(t(($) => $.unavailableUntilPublished))
-      router.replace(`/snippets/${snippetId}/orchestrate`)
-      return
-    }
-
     setNavigationState({
       snippetId,
       snippet,
       readonly: true,
       onFieldsChange: undefined,
     })
-  }, [router, setNavigationState, snippet, snippetId, t])
+  }, [setNavigationState, snippet, snippetId])
 
-  if (isLoading || !snippet || !snippet.is_published) {
+  if (isLoading || !snippet) {
     return (
       <div className="flex h-full items-center justify-center bg-background-body">
         <LoadingPlaceholder />

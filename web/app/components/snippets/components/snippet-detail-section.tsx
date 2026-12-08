@@ -32,7 +32,6 @@ export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
         inputFieldCount={snippetInputFields.length}
         snippetId={snippetNavigation.snippet?.id}
         section={section}
-        isPublished={snippetNavigation.snippet?.is_published}
         evaluationEnabled={isEvaluationVisible}
       />
     )
