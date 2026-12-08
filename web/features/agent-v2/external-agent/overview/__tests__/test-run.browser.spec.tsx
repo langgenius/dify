@@ -78,13 +78,15 @@ const api = {
 const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
 const task = () => panel().getByRole('textbox', { name: 'Task', exact: true })
 const status = () => panel().getByRole('status')
-async function openAndRun() {
+const stopButton = () => panel().getByRole('button', { name: 'Stop test', exact: true })
+async function openAndSubmit() {
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await task().fill('Review this contract.')
   await panel().getByRole('button', { name: 'Run test', exact: true }).click()
-  await expect
-    .element(panel().getByRole('button', { name: 'Stop test', exact: true }))
-    .toBeEnabled()
+}
+async function openAndRun() {
+  await openAndSubmit()
+  await expect.element(stopButton()).toBeEnabled()
 }
 function usePollClock() {
   vi.useFakeTimers({
@@ -162,9 +164,7 @@ it.each([
       }),
     )
     await renderTestPanel()
-    await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-    await task().fill('Review this contract.')
-    await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+    await openAndSubmit()
     await expect.element(status().getByText('Success', { exact: true })).toBeVisible()
     await expect.element(status().getByText(expectedTime, { exact: true })).toBeVisible()
     await expect
@@ -204,7 +204,7 @@ it('polls the fixed anchor, cancels its latest retry child, and gives completion
     await vi.advanceTimersByTimeAsync(1_500)
   })
   await expect.poll(() => api.read.mock.calls.length).toBe(1)
-  await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+  await stopButton().click()
   await expect.element(status().getByText('Success', { exact: true })).toBeVisible()
   expect(api.cancel).toHaveBeenCalledWith({
     params: { agent_id: testOverview().asset.id, invocation_id: childId },
@@ -270,7 +270,7 @@ it.each([
       return { result: 'requested' }
     })
     await openAndRun()
-    await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+    await stopButton().click()
 
     await expect.element(status().getByText(expectedStatus, { exact: true })).toBeVisible()
     await expect.element(status().getByText(expectedDescription, { exact: true })).toBeVisible()
@@ -296,9 +296,7 @@ it('localizes a bare gateway error and recovers the identical request even if ex
       apiError({ status: 502, message: 'Bad Gateway', details: { message: '' } }),
     )
     .mockResolvedValue(testResult('succeeded'))
-  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-  await task().fill('Review this contract.')
-  await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+  await openAndSubmit()
   await expect.element(status().getByText('Error', { exact: true })).toBeVisible()
   await expect
     .element(
@@ -363,9 +361,7 @@ it('keeps a failed agent result and its error message in the result section', as
     testResult('failed', { error_message: 'The agent rejected this task.' }),
   )
   await renderTestPanel()
-  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-  await task().fill('Review this contract.')
-  await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+  await openAndSubmit()
   await expect.element(status().getByText('Failed', { exact: true })).toBeVisible()
   await expect
     .element(
@@ -388,9 +384,7 @@ it('keeps a failed agent result and its error message in the result section', as
 it('finishes the funnel with error when the start request is rejected', async () => {
   api.start.mockRejectedValueOnce(apiError({ status: 400, message: 'Invalid test request.' }))
   await renderTestPanel()
-  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-  await task().fill('Review this contract.')
-  await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+  await openAndSubmit()
   await expect.element(status().getByText('Error', { exact: true })).toBeVisible()
   await expectTestEvents(
     { action: 'opened' },
@@ -436,7 +430,7 @@ it('finishes a confirmed cancellation without a failure notice when the drawer i
   await renderTestPanel()
   const cancellationResult = hold(api.read)
   await openAndRun()
-  await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+  await stopButton().click()
   await cancellationResult.arrived
   await panel().getByRole('button', { name: 'Close', exact: true }).click()
   await expect.element(panel()).not.toBeInTheDocument()

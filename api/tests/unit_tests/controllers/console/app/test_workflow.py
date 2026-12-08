@@ -162,7 +162,7 @@ def _make_workflow(**overrides) -> Workflow:
 
 @pytest.mark.parametrize(
     "advisory",
-    ["clean", "warning", "checker-error", "formatter-error", "empty", "non-object", "invalid-json", "bound-agent"],
+    ["clean", "warning", "checker-error", "formatter-error", "bound-agent"],
 )
 def test_publish_workflow_returns_success(
     app: Flask,
@@ -170,7 +170,7 @@ def test_publish_workflow_returns_success(
     sqlite_session: Session,
     advisory: str,
 ) -> None:
-    current_user = SimpleNamespace(id="account-1")
+    current_user = _account()
     app_model = _app(app_id="app-1", tenant_id="tenant-1")
     sqlite_session.add(app_model)
     sqlite_session.commit()
@@ -209,11 +209,10 @@ def test_publish_workflow_returns_success(
             ],
             "edges": [],
         }
-    workflow = SimpleNamespace(
+    workflow = _make_workflow(
         id="published-workflow",
-        graph_dict=graph,
+        graph_dict={} if advisory == "clean" else graph,
         created_at=datetime(2026, 8, 17, 12, 0, 0),
-        graph={"clean": "{}", "empty": None, "non-object": "[]", "invalid-json": "{"}.get(advisory, json.dumps(graph)),
     )
     if advisory == "checker-error":
         monkeypatch.setattr(
@@ -223,11 +222,9 @@ def test_publish_workflow_returns_success(
         monkeypatch.setattr(
             variable_reference_validator, "format_variable_reference_errors", Mock(side_effect=RuntimeError("format"))
         )
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        Mock(return_value=SimpleNamespace(publish_workflow=Mock(return_value=workflow))),
-    )
+    service = workflow_module.WorkflowService(session_maker=sessionmaker(bind=sqlite_session.get_bind()))
+    monkeypatch.setattr(service, "publish_workflow", lambda **_kwargs: workflow)
+    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
     with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
         response = inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
             workflow_module.PublishedWorkflowApi(),
@@ -250,6 +247,12 @@ def test_publish_workflow_returns_success(
         assert "skipped branch" in response["warning"]
     else:
         assert "warning" not in response
+
+
+@pytest.mark.parametrize("graph_text", [None, "[]", "{"])
+def test_publish_advisory_ignores_unreadable_graphs(graph_text: str | None) -> None:
+    """An advisory checker cannot produce a warning without a readable graph object."""
+    assert variable_reference_validator.advisory_variable_reference_warning(graph_text) is None
 
 
 def test_publish_workflow_rolls_back_on_service_failure(
