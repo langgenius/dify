@@ -423,14 +423,14 @@ class RecordingNamespaceIssuer(RecordingCapabilityIssuer):
         self, *, tenant_id: str, account_id: str, operation_id: str, trace_id: str | None = None
     ) -> KnowledgeFSIssuedProductCapability:
         self.calls.append(
-            {"tenant_id": tenant_id, "account_id": account_id, "namespace": "true", "operation_id": str(operation_id)}
+            {"tenant_id": tenant_id, "account_id": account_id, "namespace": "true", "operation_id": operation_id}
         )
         if self.error is not None and self.error_at in (None, len(self.calls) - 1):
             raise self.error
         return KnowledgeFSIssuedProductCapability(
             token="namespace-token",
             expires_at=datetime(2030, 1, 1, tzinfo=UTC),
-            operation_id=str(operation_id),
+            operation_id=operation_id,
             knowledge_space_id=tenant_id,
             knowledge_space_revision=0,
             trace_id=trace_id or "trace-1",
@@ -455,8 +455,8 @@ class StreamingRemote(RecordingRemote):
         self.requests.append(
             {
                 "sse": True,
-                "operation_id": str(request.operation_id),
-                "method": str(request.method),
+                "operation_id": request.operation_id,
+                "method": request.method,
                 "path": request.path,
                 "capability_token": request.capability_token,
                 "trace_id": request.trace_id,

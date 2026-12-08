@@ -261,8 +261,8 @@ class RecordingUploadRemote(RecordingRemote):
     def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> JsonValue:
         self.requests.append(
             {
-                "operation_id": str(request.operation_id),
-                "method": str(request.method),
+                "operation_id": request.operation_id,
+                "method": request.method,
                 "path": request.path,
                 "namespace_id": request.namespace_id,
                 "knowledge_space_id": request.knowledge_space_id,
@@ -277,8 +277,8 @@ class RecordingUploadRemote(RecordingRemote):
     def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> JsonValue:
         self.requests.append(
             {
-                "operation_id": str(request.operation_id),
-                "method": str(request.method),
+                "operation_id": request.operation_id,
+                "method": request.method,
                 "path": request.path,
                 "namespace_id": request.namespace_id,
                 "knowledge_space_id": request.knowledge_space_id,

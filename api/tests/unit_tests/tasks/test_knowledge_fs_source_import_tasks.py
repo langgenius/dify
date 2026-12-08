@@ -53,7 +53,7 @@ class _ScriptedRemote:
         return payload_type.model_validate(self.bodies[operation_id][-1])
 
     def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> JsonValue:
-        operation_id = str(request.operation_id)
+        operation_id = request.operation_id
         self.bodies.setdefault(operation_id, []).append(request.payload)
         queue = self.replies.get(operation_id, [])
         reply = queue.pop(0) if len(queue) > 1 else (queue[0] if queue else None)

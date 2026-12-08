@@ -58,7 +58,7 @@ class RecordingCapabilityIssuer:
                 "tenant_id": tenant_id,
                 "account_id": account_id,
                 "control_space_id": control_space_id,
-                "operation_id": str(operation_id),
+                "operation_id": operation_id,
                 "resource_id": resource_id,
             }
         )
@@ -67,7 +67,7 @@ class RecordingCapabilityIssuer:
         return KnowledgeFSIssuedProductCapability(
             token="capability-token",
             expires_at=datetime(2030, 1, 1, tzinfo=UTC),
-            operation_id=str(operation_id),
+            operation_id=operation_id,
             knowledge_space_id=KNOWLEDGE_SPACE_ID,
             knowledge_space_revision=7,
             trace_id=trace_id or "trace-1",
@@ -91,8 +91,8 @@ class RecordingRemote:
     def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> JsonValue:
         self.requests.append(
             {
-                "operation_id": str(request.operation_id),
-                "method": str(request.method),
+                "operation_id": request.operation_id,
+                "method": request.method,
                 "path": request.path,
                 "namespace_id": request.namespace_id,
                 "knowledge_space_id": request.knowledge_space_id,
